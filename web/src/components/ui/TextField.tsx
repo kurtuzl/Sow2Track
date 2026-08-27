@@ -1,0 +1,86 @@
+import {
+  useId,
+  useState,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from 'react'
+import { Eye, EyeOff } from 'lucide-react'
+
+interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
+  label: ReactNode
+  /** Rendered on the right side of the label row (e.g. a "Forgot Password?" link). */
+  labelAccessory?: ReactNode
+  hint?: ReactNode
+  error?: string
+}
+
+// Input styling mirrors the Figma Make prototype:
+// `w-full px-4 py-3 rounded-xl border border-neutral-300 focus:ring-2 focus:ring-emerald-500 focus:border-transparent`.
+export function TextField({
+  label,
+  labelAccessory,
+  hint,
+  error,
+  className = '',
+  id,
+  type = 'text',
+  ...props
+}: TextFieldProps) {
+  const generatedId = useId()
+  const inputId = id ?? generatedId
+  const describedBy = error
+    ? `${inputId}-error`
+    : hint
+      ? `${inputId}-hint`
+      : undefined
+
+  const isPassword = type === 'password'
+  const [revealed, setRevealed] = useState(false)
+  const resolvedType = isPassword && revealed ? 'text' : type
+
+  return (
+    <div className={className}>
+      <div className="mb-1.5 flex items-center justify-between">
+        <label htmlFor={inputId} className="block text-sm font-medium text-neutral-700">
+          {label}
+        </label>
+        {labelAccessory}
+      </div>
+      <div className="relative">
+        <input
+          id={inputId}
+          type={resolvedType}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+          className={`block w-full rounded-xl border bg-white px-4 py-3 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:outline-none focus:ring-2 disabled:bg-neutral-50 disabled:text-neutral-500 ${
+            isPassword ? 'pr-12' : ''
+          } ${
+            error
+              ? 'border-red-400 focus:border-transparent focus:ring-red-300'
+              : 'border-neutral-300 focus:border-transparent focus:ring-emerald-500'
+          }`}
+          {...props}
+        />
+        {isPassword && (
+          <button
+            type="button"
+            onClick={() => setRevealed((v) => !v)}
+            aria-label={revealed ? 'Hide password' : 'Show password'}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 transition-colors hover:text-neutral-600"
+          >
+            {revealed ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+          </button>
+        )}
+      </div>
+      {error ? (
+        <p id={`${inputId}-error`} className="mt-1.5 text-sm text-red-600">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={`${inputId}-hint`} className="mt-1.5 text-sm text-neutral-500">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  )
+}

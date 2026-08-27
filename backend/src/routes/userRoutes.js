@@ -5,7 +5,7 @@ const { requireRole } = require("../middleware/roleMiddleware");
 
 const router = express.Router();
 
-router.post("/profile", createUserProfile);
+router.post("/profile", verifyToken, createUserProfile);
 
 router.get("/protected-test", verifyToken, (req, res) => {
   res.json({

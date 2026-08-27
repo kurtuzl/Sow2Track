@@ -32,3 +32,12 @@ mobile/**/Pods/
 
 # Swift package manager
 mobile/**/.swiftpm/
+
+# Android generated files
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/.cxx/
+mobile/android/local.properties
+mobile/android/**/build/
+mobile/android/**/.gradle/
+mobile/android/**/GeneratedPluginRegistrant.java

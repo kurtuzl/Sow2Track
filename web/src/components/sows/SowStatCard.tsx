@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 
-export type StatTone = 'emerald' | 'blue' | 'purple' | 'neutral'
+export type StatTone = 'emerald' | 'blue' | 'purple' | 'neutral' | 'amber' | 'red'
 
 interface SowStatCardProps {
   icon: LucideIcon
@@ -44,6 +44,20 @@ const TONES: Record<
     label: 'text-neutral-600',
     value: 'text-neutral-700',
     caption: 'text-neutral-500',
+  },
+  amber: {
+    card: 'bg-amber-50 border-amber-200',
+    icon: 'text-amber-600',
+    label: 'text-amber-700',
+    value: 'text-amber-700',
+    caption: 'text-amber-600',
+  },
+  red: {
+    card: 'bg-red-50 border-red-200',
+    icon: 'text-red-600',
+    label: 'text-red-700',
+    value: 'text-red-700',
+    caption: 'text-red-600',
   },
 }
 

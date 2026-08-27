@@ -14,6 +14,7 @@ const USE_MOCK = (import.meta.env.VITE_USE_MOCK_SOW_API ?? 'true') !== 'false'
 
 export interface SowApi {
   list(): Promise<Sow[]>
+  get(id: string): Promise<Sow>
   create(input: SowRegistrationInput): Promise<Sow>
 }
 
@@ -34,6 +35,10 @@ const realSowApi: SowApi = {
   async list() {
     const res = await apiRequest<{ sows: Sow[] }>('/api/sows')
     return res.sows
+  },
+  async get(id) {
+    const res = await apiRequest<{ sow: Sow }>(`/api/sows/${id}`)
+    return res.sow
   },
   async create(input) {
     const res = await apiRequest<{ sow: Sow }>('/api/sows', {
@@ -80,6 +85,12 @@ function createMockSowApi(): SowApi {
       // Simulate a network round-trip so loading states are exercised.
       await new Promise((resolve) => setTimeout(resolve, 250))
       return [...store].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    },
+    async get(id) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      const sow = store.find((s) => s.id === id)
+      if (!sow) throw new Error('Sow not found.')
+      return sow
     },
     async create(input) {
       await new Promise((resolve) => setTimeout(resolve, 250))

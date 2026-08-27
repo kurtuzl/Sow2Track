@@ -22,15 +22,16 @@ interface NavItem {
   to: string
   label: string
   icon: LucideIcon
-  /** Slice 1 only ships Sow Management. Other modules render but are not navigable. */
+  /** Modules not yet built render but are not navigable. */
   enabled: boolean
 }
 
 // Mirrors the Figma Make sidebar (`src/app/components/Layout.tsx`). Every module is
-// shown for visual parity; only Sow Management is interactive in this slice.
+// shown for visual parity; built modules (Sow Management, Sow in Gestation) are
+// interactive, the rest are disabled until their slice lands.
 const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, enabled: false },
-  { to: '/gestation', label: 'Sow in Gestation', icon: PiggyBank, enabled: false },
+  { to: '/gestation', label: 'Sow in Gestation', icon: PiggyBank, enabled: true },
   { to: '/sows', label: 'Sow Management', icon: Archive, enabled: true },
   { to: '/calendar', label: 'Calendar', icon: Calendar, enabled: false },
   { to: '/tasks', label: 'Tasks', icon: CheckSquare, enabled: false },

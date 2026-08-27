@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import type { Sow, SowStatus } from '../../lib/types'
 import { formatDate } from '../../lib/dates'
 
@@ -10,7 +11,10 @@ const STATUS_BADGE: Record<SowStatus, string> = {
 
 export function SowCard({ sow }: { sow: Sow }) {
   return (
-    <div className="block rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm transition-shadow hover:shadow-md">
+    <Link
+      to={`/sows/${sow.id}`}
+      className="block rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
+    >
       <div className="mb-3 flex items-start justify-between">
         <div>
           <h3 className="text-lg font-semibold text-neutral-900">{sow.tagId}</h3>
@@ -37,6 +41,6 @@ export function SowCard({ sow }: { sow: Sow }) {
           </div>
         </div>
       </div>
-    </div>
+    </Link>
   )
 }

@@ -39,3 +39,52 @@ export interface SowRegistrationInput {
   weight: string
   notes: string
 }
+
+// ── Slice 2: Gestation Tracking ────────────────────────────────────────────
+
+/**
+ * Where a breeding sits in the confirm/rebreed flow (Figma prototype):
+ * `pending` after recording, `confirmed` once pregnancy is verified (starts the
+ * gestation countdown), `unsuccessful` if it failed (can then be rebred).
+ */
+export type PregnancyStatus = 'pending' | 'confirmed' | 'unsuccessful'
+
+/** One insemination attempt within a breeding record. */
+export interface BreedingAttempt {
+  date: string
+  boarId: string
+  result: PregnancyStatus
+}
+
+/**
+ * A breeding / mating record for a sow. `expectedFarrowingDate` is
+ * breedingDate + gestationDays and is authoritative from the backend; the web
+ * app recomputes it locally only for the live form preview.
+ */
+export interface Breeding {
+  id: string
+  sowId: string
+  sowNumber: string
+  breed: string
+  breedingDate: string
+  gestationDays: number
+  expectedFarrowingDate: string
+  boarId: string
+  notes: string
+  pregnancyStatus: PregnancyStatus
+  breedingAttempts: BreedingAttempt[]
+  /** Farrowing completion — a later slice. Always false in Slice 2. */
+  completed: boolean
+  createdAt: string
+}
+
+/** Fields captured by the "Create Breeding" form. */
+export interface BreedingInput {
+  sowId: string
+  sowNumber: string
+  breed: string
+  breedingDate: string
+  gestationDays: number
+  boarId: string
+  notes: string
+}

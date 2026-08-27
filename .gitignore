@@ -1,0 +1,22 @@
+# Node.js
+backend/node_modules/
+
+# Firebase private credentials
+backend/serviceAccountKey.json
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Flutter generated files
+mobile/.dart_tool/
+mobile/build/
+mobile/.packages
+mobile/.pub-cache/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+
+# IDE files
+.vscode/
+.idea/

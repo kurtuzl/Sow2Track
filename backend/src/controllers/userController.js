@@ -2,12 +2,15 @@ const { db } = require("../config/firebase");
 
 const createUserProfile = async (req, res) => {
   try {
-    const { uid, email, displayName, role } = req.body;
+    // The uid always comes from the verified ID token — never the request body —
+    // so a caller can only create/overwrite their own profile.
+    const uid = req.user.uid;
+    const { email, displayName, role } = req.body;
 
-    if (!uid || !email || !displayName || !role) {
+    if (!email || !displayName || !role) {
       return res.status(400).json({
         success: false,
-        message: "uid, email, displayName, and role are required."
+        message: "email, displayName, and role are required."
       });
     }
 

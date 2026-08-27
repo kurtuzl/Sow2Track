@@ -1,0 +1,27 @@
+const express = require("express");
+const {
+  listBreedings,
+  createBreeding,
+  updateBreeding,
+  confirmPregnancy,
+  markUnsuccessful,
+  rebreed,
+  deleteBreeding,
+} = require("../controllers/breedingController");
+const { verifyToken } = require("../middleware/authMiddleware");
+const { requireRole } = require("../middleware/roleMiddleware");
+
+const router = express.Router();
+
+// Every breeding route requires a valid ID token and the Owner role.
+router.use(verifyToken, requireRole(["Owner"]));
+
+router.get("/", listBreedings);
+router.post("/", createBreeding);
+router.patch("/:id", updateBreeding);
+router.post("/:id/confirm", confirmPregnancy);
+router.post("/:id/unsuccessful", markUnsuccessful);
+router.post("/:id/rebreed", rebreed);
+router.delete("/:id", deleteBreeding);
+
+module.exports = router;

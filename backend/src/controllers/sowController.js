@@ -1,0 +1,102 @@
+const { db } = require("../config/firebase");
+
+const COLLECTION = "sows";
+
+const toISO = (value) =>
+  value && typeof value.toDate === "function"
+    ? value.toDate().toISOString()
+    : value ?? null;
+
+const serializeSow = (doc) => {
+  const data = doc.data();
+  return {
+    id: doc.id,
+    tagId: data.tagId,
+    breed: data.breed ?? "",
+    weight: data.weight ?? "",
+    status: data.status ?? "Open",
+    notes: data.notes ?? "",
+    ownerId: data.ownerId,
+    createdAt: toISO(data.createdAt),
+  };
+};
+
+const listSows = async (req, res) => {
+  try {
+    const snap = await db
+      .collection(COLLECTION)
+      .where("ownerId", "==", req.user.uid)
+      .orderBy("createdAt", "desc")
+      .get();
+
+    res.json({ success: true, sows: snap.docs.map(serializeSow) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load sows." });
+  }
+};
+
+const getSow = async (req, res) => {
+  try {
+    const snap = await db.collection(COLLECTION).doc(req.params.id).get();
+
+    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+      return res.status(404).json({ success: false, message: "Sow not found." });
+    }
+
+    res.json({ success: true, sow: serializeSow(snap) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load sow." });
+  }
+};
+
+const createSow = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const tagId = typeof body.tagId === "string" ? body.tagId.trim() : "";
+
+    if (!tagId) {
+      return res
+        .status(400)
+        .json({ success: false, message: "tagId is required." });
+    }
+
+    // Duplicate check within this owner's herd (case-insensitive).
+    const existing = await db
+      .collection(COLLECTION)
+      .where("ownerId", "==", req.user.uid)
+      .get();
+
+    const clash = existing.docs.some(
+      (d) => (d.data().tagId || "").toLowerCase() === tagId.toLowerCase()
+    );
+    if (clash) {
+      return res.status(409).json({
+        success: false,
+        message: "This Sow ID already exists. Please use a different ID.",
+      });
+    }
+
+    const now = new Date();
+    const doc = {
+      tagId,
+      breed: typeof body.breed === "string" ? body.breed.trim() : "",
+      weight: typeof body.weight === "string" ? body.weight.trim() : "",
+      status: "Open",
+      notes: typeof body.notes === "string" ? body.notes.trim() : "",
+      ownerId: req.user.uid,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const ref = await db.collection(COLLECTION).add(doc);
+    const saved = await ref.get();
+    res.status(201).json({ success: true, sow: serializeSow(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to create sow." });
+  }
+};
+
+module.exports = { listSows, getSow, createSow };

@@ -1,16 +1,48 @@
-# React + Vite
+# Sow2Track — Web
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Owner-facing web client for Sow2Track. Built with Vite + React + TypeScript and
+Tailwind CSS v3.
 
-Currently, two official plugins are available:
+## Slice 1 scope
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **User Login** — email/password via Firebase Authentication, plus Sign Up and
+  Forgot Password (`sendPasswordResetEmail`).
+- **Sow Registration / Sow Management** — register a sow and view the herd list.
 
-## React Compiler
+Gestation Tracking and Expected Farrowing Date are **not** part of this slice.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Setup
 
-## Expanding the ESLint configuration
+```bash
+npm install
+cp .env.example .env   # then fill in the Firebase Web app config
+npm run dev
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+### Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `VITE_FIREBASE_*` | Firebase Web app config (Project settings → Your apps → Web). |
+| `VITE_API_BASE_URL` | Sow2Track backend base URL. Defaults to `http://localhost:5000`. |
+| `VITE_USE_MOCK_SOW_API` | `true` while the backend has no `/api/sows` endpoint. Set `false` once it exists. |
+
+The app shows a setup screen until the Firebase variables are present.
+
+## How auth lines up with the backend
+
+- **Sign up** calls `POST /api/auth/register` (backend creates the user with the
+  Admin SDK), then signs in on the client, then calls `POST /api/users/profile`
+  with `role: "Owner"`.
+- **Login** uses the Firebase client SDK directly; the ID token is attached as
+  `Authorization: Bearer <token>` on API calls, matching the backend's
+  `verifyToken` middleware.
+
+## Scripts
+
+| Script | Description |
+| --- | --- |
+| `npm run dev` | Start the dev server. |
+| `npm run build` | Type-check and build for production. |
+| `npm run lint` | Run ESLint. |
+| `npm run typecheck` | Type-check only. |

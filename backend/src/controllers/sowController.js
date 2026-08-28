@@ -16,6 +16,8 @@ const serializeSow = (doc) => {
     weight: data.weight ?? "",
     status: data.status ?? "Open",
     notes: data.notes ?? "",
+    archived: data.archived ?? false,
+    archivedAt: toISO(data.archivedAt),
     ownerId: data.ownerId,
     createdAt: toISO(data.createdAt),
   };
@@ -99,4 +101,82 @@ const createSow = async (req, res) => {
   }
 };
 
-module.exports = { listSows, getSow, createSow };
+// PATCH /api/sows/:id — edit fields and/or archive/restore. Owner-scoped.
+const updateSow = async (req, res) => {
+  try {
+    const ref = db.collection(COLLECTION).doc(req.params.id);
+    const snap = await ref.get();
+
+    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+      return res.status(404).json({ success: false, message: "Sow not found." });
+    }
+
+    const body = req.body || {};
+    const updates = { updatedAt: new Date() };
+
+    if (typeof body.tagId === "string") {
+      const nextTag = body.tagId.trim();
+      if (!nextTag) {
+        return res
+          .status(400)
+          .json({ success: false, message: "tagId cannot be empty." });
+      }
+
+      // Duplicate check within this owner's herd, excluding this sow.
+      const owned = await db
+        .collection(COLLECTION)
+        .where("ownerId", "==", req.user.uid)
+        .get();
+
+      const clash = owned.docs.some(
+        (d) =>
+          d.id !== req.params.id &&
+          (d.data().tagId || "").toLowerCase() === nextTag.toLowerCase()
+      );
+      if (clash) {
+        return res.status(409).json({
+          success: false,
+          message: "This Sow ID already exists. Please use a different ID.",
+        });
+      }
+
+      updates.tagId = nextTag;
+    }
+
+    if (typeof body.breed === "string") updates.breed = body.breed.trim();
+    if (typeof body.weight === "string") updates.weight = body.weight.trim();
+    if (typeof body.notes === "string") updates.notes = body.notes.trim();
+
+    if (typeof body.archived === "boolean") {
+      updates.archived = body.archived;
+      updates.archivedAt = body.archived ? new Date() : null;
+    }
+
+    await ref.update(updates);
+    const saved = await ref.get();
+    res.json({ success: true, sow: serializeSow(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to update sow." });
+  }
+};
+
+// DELETE /api/sows/:id — hard delete. Owner-scoped.
+const deleteSow = async (req, res) => {
+  try {
+    const ref = db.collection(COLLECTION).doc(req.params.id);
+    const snap = await ref.get();
+
+    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+      return res.status(404).json({ success: false, message: "Sow not found." });
+    }
+
+    await ref.delete();
+    res.json({ success: true, message: "Sow deleted successfully." });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to delete sow." });
+  }
+};
+
+module.exports = { listSows, getSow, createSow, updateSow, deleteSow };

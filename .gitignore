@@ -1,11 +1,43 @@
-**/node_modules/
-**/dist/
-**/build/
-*.tsbuildinfo
+# Node.js
+backend/node_modules/
+
+# Firebase private credentials
+backend/serviceAccountKey.json
+
+# Environment files
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+
+# Flutter generated files
+mobile/.dart_tool/
+mobile/build/
+mobile/.packages
+mobile/.pub-cache/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+
+# IDE files
 .vscode/
 .idea/
-.DS_Store
-Thumbs.db
+
+# Flutter generated iOS/macOS files
+mobile/**/Flutter/ephemeral/
+mobile/**/Flutter/Generated.xcconfig
+mobile/**/Flutter/flutter_export_environment.sh
+mobile/**/Flutter/.last_build_id
+
+# CocoaPods
+mobile/**/Pods/
+
+# Swift package manager
+mobile/**/.swiftpm/
+
+# Android generated files
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/.cxx/
+mobile/android/local.properties
+mobile/android/**/build/
+mobile/android/**/.gradle/
+mobile/android/**/GeneratedPluginRegistrant.java

@@ -1,0 +1,508 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { toast } from 'sonner'
+import {
+  Archive,
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  MoreVertical,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  XCircle,
+} from 'lucide-react'
+import { EditSowModal } from '../../components/sows/EditSowModal'
+import { breedingApi } from '../../lib/api/breedings'
+import { sowApi } from '../../lib/api/sows'
+import { formatDate } from '../../lib/dates'
+import { gestationDay, gestationProgress } from '../../lib/gestation'
+import type { Breeding, Sow } from '../../lib/types'
+
+function cycleBadge(breeding: Breeding): { label: string; cls: string } {
+  if (breeding.completed) return { label: 'Completed', cls: 'bg-neutral-100 text-neutral-600' }
+  if (breeding.pregnancyStatus === 'pending')
+    return { label: 'Pending Confirmation', cls: 'bg-amber-50 text-amber-700' }
+  if (breeding.pregnancyStatus === 'unsuccessful')
+    return { label: 'Unsuccessful', cls: 'bg-red-50 text-red-700' }
+  return { label: 'In Gestation', cls: 'bg-emerald-50 text-emerald-700' }
+}
+
+export function SowDetailsPage() {
+  const { id = '' } = useParams()
+  const navigate = useNavigate()
+
+  const [sow, setSow] = useState<Sow | null>(null)
+  const [breedings, setBreedings] = useState<Breeding[]>([])
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [errorMessage, setErrorMessage] = useState('')
+
+  const [showEdit, setShowEdit] = useState(false)
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [showMoreMenu, setShowMoreMenu] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const moreMenuRef = useRef<HTMLDivElement>(null)
+
+  const loadData = useCallback(async () => {
+    try {
+      const [sowData, breedingList] = await Promise.all([
+        sowApi.get(id),
+        breedingApi.list(),
+      ])
+      setSow(sowData)
+      setBreedings(
+        breedingList
+          .filter((b) => b.sowId === id)
+          .sort(
+            (a, b) =>
+              new Date(b.breedingDate).getTime() -
+              new Date(a.breedingDate).getTime(),
+          ),
+      )
+      setStatus('ready')
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Could not load this sow.',
+      )
+      setStatus('error')
+    }
+  }, [id])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadData()
+  }, [loadData])
+
+  useEffect(() => {
+    if (!showMoreMenu) return
+    function onClick(event: MouseEvent) {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
+        setShowMoreMenu(false)
+      }
+    }
+    document.addEventListener('mousedown', onClick)
+    return () => document.removeEventListener('mousedown', onClick)
+  }, [showMoreMenu])
+
+  const activeBreeding = useMemo(
+    () => breedings.find((b) => !b.completed),
+    [breedings],
+  )
+  const derivedStatus =
+    activeBreeding?.pregnancyStatus === 'confirmed' ? 'In Gestation' : 'Open'
+  const totalFarrowings = breedings.filter((b) => b.completed).length
+
+  function fail(error: unknown, fallback: string) {
+    toast.error(error instanceof Error ? error.message : fallback)
+  }
+
+  function handleUpdated(updated: Sow) {
+    setSow(updated)
+    setShowEdit(false)
+  }
+
+  async function handleArchive() {
+    if (!sow) return
+    setBusy(true)
+    try {
+      await sowApi.update(sow.id, { archived: true })
+      toast.success(`${sow.tagId} archived`)
+      navigate('/sows')
+    } catch (error) {
+      fail(error, 'Could not archive the sow.')
+      setBusy(false)
+      setShowArchiveConfirm(false)
+    }
+  }
+
+  async function handleRestore() {
+    if (!sow || busy) return
+    setBusy(true)
+    try {
+      const updated = await sowApi.update(sow.id, { archived: false })
+      setSow(updated)
+      toast.success(`${updated.tagId} restored to active`)
+    } catch (error) {
+      fail(error, 'Could not restore the sow.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!sow) return
+    setBusy(true)
+    try {
+      await sowApi.remove(sow.id)
+      toast.success('Sow deleted successfully')
+      navigate('/sows')
+    } catch (error) {
+      fail(error, 'Could not delete the sow.')
+      setBusy(false)
+      setShowDeleteConfirm(false)
+    }
+  }
+
+  if (status === 'loading') {
+    return (
+      <div className="flex min-h-full items-center justify-center bg-neutral-50">
+        <span
+          aria-hidden="true"
+          className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
+        />
+      </div>
+    )
+  }
+
+  if (status === 'error' || !sow) {
+    return (
+      <div className="min-h-full bg-neutral-50 px-8 py-6">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="mb-4 flex items-center gap-2 text-neutral-600 transition-colors hover:text-neutral-900"
+        >
+          <ArrowLeft className="size-5" />
+          <span>Back</span>
+        </button>
+        <p className="text-neutral-500">{errorMessage || 'Sow not found.'}</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-full bg-neutral-50">
+      {/* Header band */}
+      <div className="border-b border-neutral-200 bg-white px-8 pb-6 pt-6">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="mb-4 flex items-center gap-2 text-neutral-600 transition-colors hover:text-neutral-900"
+        >
+          <ArrowLeft className="size-5" />
+          <span>Back</span>
+        </button>
+
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold text-neutral-900">{sow.tagId}</h1>
+            <p className="mt-1 text-neutral-600">{sow.breed || '—'}</p>
+          </div>
+
+          <div className="flex flex-shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowEdit(true)}
+              className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
+            >
+              <Pencil className="size-4" />
+              Edit
+            </button>
+
+            {sow.archived ? (
+              <button
+                type="button"
+                onClick={handleRestore}
+                disabled={busy}
+                className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <RotateCcw className="size-4" />
+                Restore
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowArchiveConfirm(true)}
+                className="flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-amber-600"
+              >
+                <Archive className="size-4" />
+                Archive
+              </button>
+            )}
+
+            <div className="relative" ref={moreMenuRef}>
+              <button
+                type="button"
+                onClick={() => setShowMoreMenu((v) => !v)}
+                aria-label="More actions"
+                aria-haspopup="menu"
+                aria-expanded={showMoreMenu}
+                className="rounded-xl p-2 text-neutral-600 transition-colors hover:bg-neutral-100"
+              >
+                <MoreVertical className="size-5" />
+              </button>
+              {showMoreMenu && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full z-10 mt-1 w-40 overflow-hidden rounded-2xl border border-neutral-200 bg-white py-1 shadow-lg"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreMenu(false)
+                      setShowDeleteConfirm(true)
+                    }}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-sm text-red-600 transition-colors hover:bg-red-50"
+                  >
+                    <Trash2 className="size-4" />
+                    Delete Sow
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {sow.archived && (
+        <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-8 py-3">
+          <Archive className="size-4 flex-shrink-0 text-amber-600" />
+          <p className="text-sm font-medium text-amber-800">
+            This sow is archived
+            {sow.archivedAt ? ` · ${formatDate(sow.archivedAt)}` : ''}
+          </p>
+        </div>
+      )}
+
+      <div className="space-y-6 px-8 py-6">
+        {/* Sow Information */}
+        <div className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
+          <h2 className="mb-4 font-semibold text-neutral-900">Sow Information</h2>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <div className="mb-1 text-sm text-neutral-500">Registration Date</div>
+              <div className="font-medium text-neutral-900">
+                {formatDate(sow.createdAt)}
+              </div>
+            </div>
+            <div>
+              <div className="mb-1 text-sm text-neutral-500">Weight</div>
+              <div className="font-medium text-neutral-900">
+                {sow.weight ? `${sow.weight} kg` : '—'}
+              </div>
+            </div>
+            <div>
+              <div className="mb-1 text-sm text-neutral-500">Status</div>
+              <div className="font-medium text-neutral-900">{derivedStatus}</div>
+            </div>
+            <div>
+              <div className="mb-1 text-sm text-neutral-500">Total Farrowings</div>
+              <div className="font-medium text-neutral-900">{totalFarrowings}</div>
+            </div>
+          </div>
+          {sow.notes && (
+            <div className="mt-4 border-t border-neutral-100 pt-4">
+              <div className="mb-1 text-sm text-neutral-500">Notes</div>
+              <div className="text-neutral-900">{sow.notes}</div>
+            </div>
+          )}
+        </div>
+
+        {/* Reproductive History */}
+        <div className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
+          <h2 className="mb-4 font-semibold text-neutral-900">Reproductive History</h2>
+          {breedings.length === 0 ? (
+            <p className="text-sm text-neutral-500">No reproductive history recorded</p>
+          ) : (
+            <div className="space-y-3">
+              {breedings.map((breeding, idx) => {
+                const cycleNumber = breedings.length - idx
+                const badge = cycleBadge(breeding)
+                const isActive = !breeding.completed
+                const day = gestationDay(breeding.breedingDate)
+                const progress = gestationProgress(day, breeding.gestationDays)
+
+                return (
+                  <div
+                    key={breeding.id}
+                    className={`rounded-xl border p-4 ${
+                      isActive
+                        ? 'border-neutral-200 bg-white'
+                        : 'border-neutral-100 bg-neutral-50/60'
+                    }`}
+                  >
+                    <div className="mb-3 flex items-center justify-between">
+                      <span className="text-sm font-semibold text-neutral-700">
+                        Cycle #{cycleNumber}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-1 text-xs font-medium ${badge.cls}`}
+                      >
+                        {badge.label}
+                      </span>
+                    </div>
+
+                    <div className="mb-3 grid grid-cols-2 gap-2">
+                      <div>
+                        <div className="text-xs text-neutral-500">Breeding Date</div>
+                        <div className="text-sm font-medium text-neutral-900">
+                          {formatDate(breeding.breedingDate)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-neutral-500">
+                          Expected Farrowing
+                        </div>
+                        <div className="text-sm font-medium text-neutral-900">
+                          {formatDate(breeding.expectedFarrowingDate)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {isActive && breeding.pregnancyStatus === 'confirmed' && (
+                      <div className="mb-3">
+                        <div className="mb-1 flex items-center justify-between">
+                          <span className="text-xs text-neutral-600">
+                            Day {day} of {breeding.gestationDays}
+                          </span>
+                          <span className="text-xs font-semibold text-emerald-600">
+                            {progress}%
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-200">
+                          <div
+                            className="h-full bg-emerald-600 transition-all duration-300"
+                            style={{ width: `${progress}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {breeding.breedingAttempts.length > 1 && (
+                      <div className="mb-3 rounded-xl border border-neutral-100 bg-neutral-50 p-3">
+                        <div className="mb-2 text-xs font-semibold text-neutral-600">
+                          Breeding Attempts
+                        </div>
+                        <div className="space-y-1.5">
+                          {breeding.breedingAttempts.map((attempt, i) => (
+                            <div key={i} className="flex items-center gap-2 text-xs">
+                              {attempt.result === 'confirmed' ? (
+                                <CheckCircle2 className="size-3.5 flex-shrink-0 text-emerald-600" />
+                              ) : attempt.result === 'unsuccessful' ? (
+                                <XCircle className="size-3.5 flex-shrink-0 text-red-500" />
+                              ) : (
+                                <Clock className="size-3.5 flex-shrink-0 text-amber-500" />
+                              )}
+                              <span className="text-neutral-700">
+                                Attempt {i + 1}: {formatDate(attempt.date)}
+                                {attempt.boarId ? ` — ${attempt.boarId}` : ''}
+                              </span>
+                              <span
+                                className={`ml-auto font-medium capitalize ${
+                                  attempt.result === 'confirmed'
+                                    ? 'text-emerald-600'
+                                    : attempt.result === 'unsuccessful'
+                                      ? 'text-red-500'
+                                      : 'text-amber-600'
+                                }`}
+                              >
+                                {attempt.result}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {breeding.notes && (
+                      <div className="border-t border-neutral-100 pt-2">
+                        <div className="mb-0.5 text-xs text-neutral-500">Notes</div>
+                        <div className="text-sm text-neutral-800">{breeding.notes}</div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {showEdit && (
+        <EditSowModal
+          sow={sow}
+          onClose={() => setShowEdit(false)}
+          onUpdated={handleUpdated}
+        />
+      )}
+
+      {showArchiveConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-start gap-3">
+              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-amber-100">
+                <Archive className="size-5 text-amber-600" />
+              </div>
+              <div>
+                <h3 className="mb-1 font-semibold text-neutral-900">
+                  Archive this sow?
+                </h3>
+                <p className="text-sm leading-relaxed text-neutral-500">
+                  This sow will be removed from active sow management, but all
+                  records and history will be preserved.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setShowArchiveConfirm(false)}
+                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleArchive}
+                disabled={busy}
+                className="flex-1 rounded-xl bg-amber-500 py-3 font-semibold text-white transition-colors hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Archive
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-start gap-3">
+              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
+                <Trash2 className="size-5 text-red-600" />
+              </div>
+              <div>
+                <h3 className="mb-1 font-semibold text-neutral-900">
+                  Delete this sow?
+                </h3>
+                <p className="text-sm leading-relaxed text-neutral-500">
+                  This sow and all its records and history will be permanently
+                  removed. This cannot be undone.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(false)}
+                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={busy}
+                className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

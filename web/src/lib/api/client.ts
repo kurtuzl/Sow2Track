@@ -1,0 +1,71 @@
+import { auth } from '../firebase'
+
+export const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') || 'http://localhost:5000'
+
+export class ApiError extends Error {
+  status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+interface RequestOptions {
+  method?: string
+  body?: unknown
+  /** Attach the current user's Firebase ID token as a Bearer header. */
+  auth?: boolean
+}
+
+/**
+ * Thin wrapper around fetch for the Sow2Track backend. Keeps the ID-token
+ * handling in one place so it stays compatible with the backend's
+ * `verifyToken` middleware (Authorization: Bearer <idToken>).
+ */
+export async function apiRequest<T>(
+  path: string,
+  { method = 'GET', body, auth: withAuth = true }: RequestOptions = {},
+): Promise<T> {
+  const headers: Record<string, string> = {}
+
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+  }
+
+  if (withAuth) {
+    const user = auth.currentUser
+    if (!user) {
+      throw new ApiError('You must be signed in to do that.', 401)
+    }
+    headers.Authorization = `Bearer ${await user.getIdToken()}`
+  }
+
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(
+      `Cannot reach the API at ${API_BASE_URL}. Is the backend running?`,
+      0,
+    )
+  }
+
+  const text = await response.text()
+  const data = text ? (JSON.parse(text) as unknown) : null
+
+  if (!response.ok) {
+    const message =
+      (data as { message?: string } | null)?.message ??
+      `Request failed with status ${response.status}`
+    throw new ApiError(message, response.status)
+  }
+
+  return data as T
+}

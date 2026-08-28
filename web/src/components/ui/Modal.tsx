@@ -1,0 +1,61 @@
+import { useEffect, type ReactNode } from 'react'
+import { X } from 'lucide-react'
+
+interface ModalProps {
+  open: boolean
+  onClose: () => void
+  title: string
+  description?: string
+  children: ReactNode
+}
+
+// Layout matches the Figma Make `AddSowModal`:
+// overlay `bg-black/50`, panel `rounded-2xl max-w-lg shadow-2xl max-h-[90vh] overflow-y-auto`,
+// header `px-6 py-4 border-b`, `rounded-full` close button. The body owns its own padding.
+export function Modal({ open, onClose, title, description, children }: ModalProps) {
+  useEffect(() => {
+    if (!open) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = ''
+    }
+  }, [open, onClose])
+
+  if (!open) return null
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl"
+      >
+        <div className="flex items-center justify-between gap-4 border-b border-neutral-200 bg-white px-6 py-4">
+          <div>
+            <h2 id="modal-title" className="text-xl font-semibold text-neutral-900">
+              {title}
+            </h2>
+            {description && (
+              <p className="mt-0.5 text-sm text-neutral-500">{description}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-full p-2 text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-700"
+          >
+            <X className="size-5" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}

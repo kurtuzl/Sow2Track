@@ -1,14 +1,14 @@
-import type { Sow, SowRegistrationInput } from '../types'
+import type { Sow, SowRegistrationInput, SowUpdateInput } from '../types'
 import { apiRequest } from './client'
 
 /**
  * Sow Management data access.
  *
- * The real backend (backend/ folder) does not expose /api/sows yet. Until it
- * does, this module falls back to an in-memory mock so the UI can be built and
- * demoed. Flip VITE_USE_MOCK_SOW_API to "false" once the endpoint lands — no
- * component changes required. This deliberately avoids localStorage so mock
- * data never becomes a de facto persistence layer.
+ * Talks to the real backend (`GET/POST /api/sows`) when
+ * VITE_USE_MOCK_SOW_API="false" (see web/.env). Otherwise it falls back to an
+ * in-memory mock for offline UI work — no component changes required. The mock
+ * deliberately avoids localStorage so it never becomes a de facto persistence
+ * layer.
  */
 const USE_MOCK = (import.meta.env.VITE_USE_MOCK_SOW_API ?? 'true') !== 'false'
 
@@ -16,6 +16,9 @@ export interface SowApi {
   list(): Promise<Sow[]>
   get(id: string): Promise<Sow>
   create(input: SowRegistrationInput): Promise<Sow>
+  /** Edit fields and/or archive/restore (`archived: true|false`). */
+  update(id: string, input: SowUpdateInput): Promise<Sow>
+  remove(id: string): Promise<void>
 }
 
 function toSow(input: SowRegistrationInput, id: string): Sow {
@@ -46,6 +49,20 @@ const realSowApi: SowApi = {
       body: input,
     })
     return res.sow
+  },
+  async update(id, input) {
+    // NOTE: PATCH /api/sows/:id is not implemented on the backend yet — this
+    // will error against the live API until it is (works against the mock).
+    const res = await apiRequest<{ sow: Sow }>(`/api/sows/${id}`, {
+      method: 'PATCH',
+      body: input,
+    })
+    return res.sow
+  },
+  async remove(id) {
+    // NOTE: DELETE /api/sows/:id is not implemented on the backend yet — this
+    // will error against the live API until it is (works against the mock).
+    await apiRequest<null>(`/api/sows/${id}`, { method: 'DELETE' })
   },
 }
 
@@ -100,6 +117,37 @@ function createMockSowApi(): SowApi {
       const sow = toSow(input, `mock-${crypto.randomUUID()}`)
       store.unshift(sow)
       return sow
+    },
+    async update(id, input) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      const sow = store.find((s) => s.id === id)
+      if (!sow) throw new Error('Sow not found.')
+
+      if (input.tagId !== undefined) {
+        const nextTag = input.tagId.trim()
+        if (
+          store.some(
+            (s) => s.id !== id && s.tagId.toLowerCase() === nextTag.toLowerCase(),
+          )
+        ) {
+          throw new Error('This Sow ID already exists. Please use a different ID.')
+        }
+        sow.tagId = nextTag
+      }
+      if (input.breed !== undefined) sow.breed = input.breed.trim()
+      if (input.weight !== undefined) sow.weight = input.weight.trim()
+      if (input.notes !== undefined) sow.notes = input.notes.trim()
+      if (input.archived !== undefined) {
+        sow.archived = input.archived
+        sow.archivedAt = input.archived ? new Date().toISOString() : null
+      }
+      return { ...sow }
+    },
+    async remove(id) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      const idx = store.findIndex((s) => s.id === id)
+      if (idx === -1) throw new Error('Sow not found.')
+      store.splice(idx, 1)
     },
   }
 }

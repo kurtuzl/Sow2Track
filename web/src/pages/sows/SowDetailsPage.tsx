@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { toast } from 'sonner'
 import {
+  Archive,
   ArrowLeft,
   CheckCircle2,
   Clock,
-  Plus,
+  MoreVertical,
+  Pencil,
+  RotateCcw,
+  Trash2,
   XCircle,
 } from 'lucide-react'
-import { Button } from '../../components/ui/Button'
-import { BreedingFormModal } from '../../components/gestation/BreedingFormModal'
+import { EditSowModal } from '../../components/sows/EditSowModal'
 import { breedingApi } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
 import { formatDate } from '../../lib/dates'
@@ -32,7 +36,13 @@ export function SowDetailsPage() {
   const [breedings, setBreedings] = useState<Breeding[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
-  const [createOpen, setCreateOpen] = useState(false)
+
+  const [showEdit, setShowEdit] = useState(false)
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [showMoreMenu, setShowMoreMenu] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const moreMenuRef = useRef<HTMLDivElement>(null)
 
   const loadData = useCallback(async () => {
     try {
@@ -64,6 +74,17 @@ export function SowDetailsPage() {
     void loadData()
   }, [loadData])
 
+  useEffect(() => {
+    if (!showMoreMenu) return
+    function onClick(event: MouseEvent) {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
+        setShowMoreMenu(false)
+      }
+    }
+    document.addEventListener('mousedown', onClick)
+    return () => document.removeEventListener('mousedown', onClick)
+  }, [showMoreMenu])
+
   const activeBreeding = useMemo(
     () => breedings.find((b) => !b.completed),
     [breedings],
@@ -72,14 +93,55 @@ export function SowDetailsPage() {
     activeBreeding?.pregnancyStatus === 'confirmed' ? 'In Gestation' : 'Open'
   const totalFarrowings = breedings.filter((b) => b.completed).length
 
-  function handleCreated(breeding: Breeding) {
-    setBreedings((prev) =>
-      [breeding, ...prev].sort(
-        (a, b) =>
-          new Date(b.breedingDate).getTime() - new Date(a.breedingDate).getTime(),
-      ),
-    )
-    setCreateOpen(false)
+  function fail(error: unknown, fallback: string) {
+    toast.error(error instanceof Error ? error.message : fallback)
+  }
+
+  function handleUpdated(updated: Sow) {
+    setSow(updated)
+    setShowEdit(false)
+  }
+
+  async function handleArchive() {
+    if (!sow) return
+    setBusy(true)
+    try {
+      await sowApi.update(sow.id, { archived: true })
+      toast.success(`${sow.tagId} archived`)
+      navigate('/sows')
+    } catch (error) {
+      fail(error, 'Could not archive the sow.')
+      setBusy(false)
+      setShowArchiveConfirm(false)
+    }
+  }
+
+  async function handleRestore() {
+    if (!sow || busy) return
+    setBusy(true)
+    try {
+      const updated = await sowApi.update(sow.id, { archived: false })
+      setSow(updated)
+      toast.success(`${updated.tagId} restored to active`)
+    } catch (error) {
+      fail(error, 'Could not restore the sow.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!sow) return
+    setBusy(true)
+    try {
+      await sowApi.remove(sow.id)
+      toast.success('Sow deleted successfully')
+      navigate('/sows')
+    } catch (error) {
+      fail(error, 'Could not delete the sow.')
+      setBusy(false)
+      setShowDeleteConfirm(false)
+    }
   }
 
   if (status === 'loading') {
@@ -127,14 +189,82 @@ export function SowDetailsPage() {
             <h1 className="text-2xl font-bold text-neutral-900">{sow.tagId}</h1>
             <p className="mt-1 text-neutral-600">{sow.breed || '—'}</p>
           </div>
-          {!activeBreeding && (
-            <Button size="sm" onClick={() => setCreateOpen(true)}>
-              <Plus className="size-4" />
-              Record Breeding
-            </Button>
-          )}
+
+          <div className="flex flex-shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowEdit(true)}
+              className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
+            >
+              <Pencil className="size-4" />
+              Edit
+            </button>
+
+            {sow.archived ? (
+              <button
+                type="button"
+                onClick={handleRestore}
+                disabled={busy}
+                className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <RotateCcw className="size-4" />
+                Restore
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowArchiveConfirm(true)}
+                className="flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-amber-600"
+              >
+                <Archive className="size-4" />
+                Archive
+              </button>
+            )}
+
+            <div className="relative" ref={moreMenuRef}>
+              <button
+                type="button"
+                onClick={() => setShowMoreMenu((v) => !v)}
+                aria-label="More actions"
+                aria-haspopup="menu"
+                aria-expanded={showMoreMenu}
+                className="rounded-xl p-2 text-neutral-600 transition-colors hover:bg-neutral-100"
+              >
+                <MoreVertical className="size-5" />
+              </button>
+              {showMoreMenu && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full z-10 mt-1 w-40 overflow-hidden rounded-2xl border border-neutral-200 bg-white py-1 shadow-lg"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreMenu(false)
+                      setShowDeleteConfirm(true)
+                    }}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-sm text-red-600 transition-colors hover:bg-red-50"
+                  >
+                    <Trash2 className="size-4" />
+                    Delete Sow
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
+
+      {sow.archived && (
+        <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-8 py-3">
+          <Archive className="size-4 flex-shrink-0 text-amber-600" />
+          <p className="text-sm font-medium text-amber-800">
+            This sow is archived
+            {sow.archivedAt ? ` · ${formatDate(sow.archivedAt)}` : ''}
+          </p>
+        </div>
+      )}
 
       <div className="space-y-6 px-8 py-6">
         {/* Sow Information */}
@@ -290,12 +420,89 @@ export function SowDetailsPage() {
         </div>
       </div>
 
-      <BreedingFormModal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        availableSows={sow ? [sow] : []}
-        onCreated={handleCreated}
-      />
+      {showEdit && (
+        <EditSowModal
+          sow={sow}
+          onClose={() => setShowEdit(false)}
+          onUpdated={handleUpdated}
+        />
+      )}
+
+      {showArchiveConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-start gap-3">
+              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-amber-100">
+                <Archive className="size-5 text-amber-600" />
+              </div>
+              <div>
+                <h3 className="mb-1 font-semibold text-neutral-900">
+                  Archive this sow?
+                </h3>
+                <p className="text-sm leading-relaxed text-neutral-500">
+                  This sow will be removed from active sow management, but all
+                  records and history will be preserved.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setShowArchiveConfirm(false)}
+                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleArchive}
+                disabled={busy}
+                className="flex-1 rounded-xl bg-amber-500 py-3 font-semibold text-white transition-colors hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Archive
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-start gap-3">
+              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
+                <Trash2 className="size-5 text-red-600" />
+              </div>
+              <div>
+                <h3 className="mb-1 font-semibold text-neutral-900">
+                  Delete this sow?
+                </h3>
+                <p className="text-sm leading-relaxed text-neutral-500">
+                  This sow and all its records and history will be permanently
+                  removed. This cannot be undone.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(false)}
+                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={busy}
+                className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

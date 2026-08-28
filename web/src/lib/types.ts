@@ -30,6 +30,9 @@ export interface Sow {
   status: SowStatus
   notes: string
   createdAt: string
+  /** Archived sows are hidden from active Sow Management but keep their records. */
+  archived?: boolean
+  archivedAt?: string | null
 }
 
 /** Fields captured by the Add Sow form (Figma `AddSowModal`, single mode). */
@@ -38,6 +41,15 @@ export interface SowRegistrationInput {
   breed: string
   weight: string
   notes: string
+}
+
+/** Partial sow edit — used by the Edit Sow modal and the Archive/Restore actions. */
+export interface SowUpdateInput {
+  tagId?: string
+  breed?: string
+  weight?: string
+  notes?: string
+  archived?: boolean
 }
 
 // ── Slice 2: Gestation Tracking ────────────────────────────────────────────

@@ -41,8 +41,11 @@ export function SowManagementPage() {
   }
 
   function handleCreated(sow: Sow) {
+    // Show the new sow immediately, then refresh from GET /api/sows so the list
+    // reflects the server's authoritative state.
     setSows((prev) => [sow, ...prev])
     setModalOpen(false)
+    void loadSows()
   }
 
   const counts = useMemo(() => {

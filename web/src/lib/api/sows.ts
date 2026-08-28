@@ -4,11 +4,11 @@ import { apiRequest } from './client'
 /**
  * Sow Management data access.
  *
- * The real backend (backend/ folder) does not expose /api/sows yet. Until it
- * does, this module falls back to an in-memory mock so the UI can be built and
- * demoed. Flip VITE_USE_MOCK_SOW_API to "false" once the endpoint lands — no
- * component changes required. This deliberately avoids localStorage so mock
- * data never becomes a de facto persistence layer.
+ * Talks to the real backend (`GET/POST /api/sows`) when
+ * VITE_USE_MOCK_SOW_API="false" (see web/.env). Otherwise it falls back to an
+ * in-memory mock for offline UI work — no component changes required. The mock
+ * deliberately avoids localStorage so it never becomes a de facto persistence
+ * layer.
  */
 const USE_MOCK = (import.meta.env.VITE_USE_MOCK_SOW_API ?? 'true') !== 'false'
 

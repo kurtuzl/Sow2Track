@@ -6,11 +6,7 @@ import { BreedingFormModal } from '../../components/gestation/BreedingFormModal'
 import { EditBreedingModal } from '../../components/gestation/EditBreedingModal'
 import { GestationCard } from '../../components/gestation/GestationCard'
 import { PendingBreedingCard } from '../../components/gestation/PendingBreedingCard'
-import {
-  breedingApi,
-  isUsingMockBreedingApi,
-  type RebreedInput,
-} from '../../lib/api/breedings'
+import { breedingApi, type RebreedInput } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
 import { daysUntilFarrowing } from '../../lib/gestation'
 import type { Breeding, Sow } from '../../lib/types'
@@ -194,13 +190,6 @@ export function GestationPage() {
 
       {/* Content */}
       <div className="space-y-6 px-8 py-6">
-        {isUsingMockBreedingApi && (
-          <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            Showing sample data. The <code>/api/breedings</code> backend endpoint is
-            not available yet, so breedings are kept in memory for this session only.
-          </p>
-        )}
-
         {status === 'loading' && (
           <div className="flex items-center justify-center gap-3 py-12 text-sm text-neutral-500">
             <span

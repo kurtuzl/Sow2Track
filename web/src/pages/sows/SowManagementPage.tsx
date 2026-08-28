@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Circle, PiggyBank, Plus, Search } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Archive, Circle, PiggyBank, Plus, Search } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { SowCard } from '../../components/sows/SowCard'
 import { SowStatCard } from '../../components/sows/SowStatCard'
 import { isUsingMockSowApi, sowApi } from '../../lib/api/sows'
+import { formatDate } from '../../lib/dates'
 import type { Sow } from '../../lib/types'
 import { SowRegistrationForm } from './SowRegistrationForm'
 
@@ -14,13 +16,14 @@ export function SowManagementPage() {
   const [errorMessage, setErrorMessage] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [showArchived, setShowArchived] = useState(false)
 
   const loadSows = useCallback(async () => {
     try {
       const data = await sowApi.list()
-      // Archived sows are hidden from active Sow Management (see Sow Details →
-      // Archive). They keep all their records and can be restored.
-      setSows(data.filter((sow) => !sow.archived))
+      // Keep the full herd in state. Archived sows (see Sow Details → Archive)
+      // are split out below into their own "Archived Sows" section.
+      setSows(data)
       setStatus('ready')
     } catch (error) {
       setErrorMessage(
@@ -50,23 +53,39 @@ export function SowManagementPage() {
     void loadSows()
   }
 
+  // Active vs archived. Stats, the header count and search all operate on the
+  // active herd; archived sows get their own section at the bottom.
+  const activeSows = useMemo(() => sows.filter((sow) => !sow.archived), [sows])
+  const archivedSows = useMemo(() => sows.filter((sow) => sow.archived), [sows])
+
   const counts = useMemo(() => {
     const c = { inGestation: 0, open: 0 }
-    for (const sow of sows) {
+    for (const sow of activeSows) {
       if (sow.status === 'In Gestation') c.inGestation++
       else if (sow.status === 'Open') c.open++
     }
     return c
-  }, [sows])
+  }, [activeSows])
 
-  const filteredSows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
-    if (!q) return sows
-    return sows.filter(
-      (sow) =>
-        sow.tagId.toLowerCase().includes(q) || sow.breed.toLowerCase().includes(q),
-    )
-  }, [sows, searchQuery])
+  const matchesQuery = useCallback(
+    (sow: Sow) => {
+      const q = searchQuery.trim().toLowerCase()
+      if (!q) return true
+      return (
+        sow.tagId.toLowerCase().includes(q) || sow.breed.toLowerCase().includes(q)
+      )
+    },
+    [searchQuery],
+  )
+
+  const filteredSows = useMemo(
+    () => activeSows.filter(matchesQuery),
+    [activeSows, matchesQuery],
+  )
+  const filteredArchived = useMemo(
+    () => archivedSows.filter(matchesQuery),
+    [archivedSows, matchesQuery],
+  )
 
   return (
     <div className="min-h-full bg-neutral-50">
@@ -76,7 +95,7 @@ export function SowManagementPage() {
           <div>
             <h1 className="text-2xl font-bold text-neutral-900">Sow Management</h1>
             <p className="mt-1 text-sm text-neutral-600">
-              {sows.length} {sows.length === 1 ? 'sow' : 'sows'} active
+              {activeSows.length} {activeSows.length === 1 ? 'sow' : 'sows'} active
             </p>
           </div>
           <Button size="sm" onClick={() => setModalOpen(true)}>
@@ -104,7 +123,7 @@ export function SowManagementPage() {
           <SowStatCard
             icon={PiggyBank}
             label="Total Active"
-            value={sows.length}
+            value={activeSows.length}
             caption="All active sows"
             tone="neutral"
             className="hidden lg:block"
@@ -166,7 +185,7 @@ export function SowManagementPage() {
           </div>
         )}
 
-        {status === 'ready' && sows.length > 0 && (
+        {status === 'ready' && activeSows.length > 0 && (
           <>
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
               {filteredSows.map((sow) => (
@@ -179,6 +198,50 @@ export function SowManagementPage() {
               </div>
             )}
           </>
+        )}
+
+        {/* Archived Sows — collapsed by default, toggled with the Hide/Show control */}
+        {status === 'ready' && archivedSows.length > 0 && (
+          <div className="pt-4">
+            <button
+              type="button"
+              onClick={() => setShowArchived((v) => !v)}
+              className="flex w-full items-center gap-2 py-2 text-sm font-medium text-neutral-500 transition-colors hover:text-neutral-700"
+            >
+              <Archive className="size-4" />
+              Archived Sows ({archivedSows.length})
+              <span className="ml-auto text-xs">{showArchived ? 'Hide' : 'Show'}</span>
+            </button>
+
+            {showArchived && (
+              <div className="mt-2 grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                {filteredArchived.map((sow) => (
+                  <Link
+                    key={sow.id}
+                    to={`/sows/${sow.id}`}
+                    className="block rounded-2xl border border-neutral-100 bg-white p-4 opacity-60 shadow-sm transition-opacity hover:opacity-80"
+                  >
+                    <div className="mb-2 flex items-start justify-between">
+                      <div>
+                        <h3 className="text-lg font-semibold text-neutral-700">
+                          {sow.tagId}
+                        </h3>
+                        <p className="text-sm text-neutral-500">{sow.breed || '—'}</p>
+                      </div>
+                      <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-500">
+                        Archived
+                      </span>
+                    </div>
+                    {sow.archivedAt && (
+                      <p className="text-xs text-neutral-400">
+                        Archived {formatDate(sow.archivedAt)}
+                      </p>
+                    )}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </div>
 

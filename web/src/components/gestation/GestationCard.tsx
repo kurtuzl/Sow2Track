@@ -18,12 +18,18 @@ interface GestationCardProps {
   breeding: Breeding
   onEdit: () => void
   onDelete: () => void
+  onFarrowed: () => void
 }
 
 // Confirmed-gestation card — the gestation-tracking parts of the Figma Make
-// "Sow in Gestation" card (`src/app/components/pages/Home.tsx`). Daily logs,
-// health assessments and farrowing controls belong to later slices.
-export function GestationCard({ breeding, onEdit, onDelete }: GestationCardProps) {
+// "Sow in Gestation" card (`src/app/components/pages/Home.tsx`). Daily logs and
+// health assessments belong to later slices.
+export function GestationCard({
+  breeding,
+  onEdit,
+  onDelete,
+  onFarrowed,
+}: GestationCardProps) {
   const day = gestationDay(breeding.breedingDate)
   const daysLeft = daysUntilFarrowing(breeding.expectedFarrowingDate)
   const urgency = farrowingUrgency(daysLeft)
@@ -97,6 +103,14 @@ export function GestationCard({ breeding, onEdit, onDelete }: GestationCardProps
           </div>
         )}
       </div>
+
+      <button
+        type="button"
+        onClick={onFarrowed}
+        className="mt-4 w-full rounded-xl bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 transition-colors duration-150 hover:bg-blue-100"
+      >
+        Farrowed
+      </button>
     </div>
   )
 }

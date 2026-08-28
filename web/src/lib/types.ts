@@ -85,8 +85,15 @@ export interface Breeding {
   notes: string
   pregnancyStatus: PregnancyStatus
   breedingAttempts: BreedingAttempt[]
-  /** Farrowing completion — a later slice. Always false in Slice 2. */
+  /** True once a farrowing result has been recorded — ends the gestation. */
   completed: boolean
+  /** Farrowing result — populated only while `completed` is true. */
+  farrowingDate?: string | null
+  totalBorn?: number | null
+  bornAlive?: number | null
+  stillborn?: number | null
+  mummified?: number | null
+  farrowingNotes?: string
   createdAt: string
 }
 

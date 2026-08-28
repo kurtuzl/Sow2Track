@@ -6,13 +6,22 @@ interface ModalProps {
   onClose: () => void
   title: string
   description?: string
+  /** Panel max width. Defaults to `lg`; `2xl` matches the Figma Farrowing Result modal. */
+  size?: 'lg' | '2xl'
   children: ReactNode
 }
 
 // Layout matches the Figma Make `AddSowModal`:
 // overlay `bg-black/50`, panel `rounded-2xl max-w-lg shadow-2xl max-h-[90vh] overflow-y-auto`,
 // header `px-6 py-4 border-b`, `rounded-full` close button. The body owns its own padding.
-export function Modal({ open, onClose, title, description, children }: ModalProps) {
+export function Modal({
+  open,
+  onClose,
+  title,
+  description,
+  size = 'lg',
+  children,
+}: ModalProps) {
   useEffect(() => {
     if (!open) return
     function onKey(event: KeyboardEvent) {
@@ -34,7 +43,9 @@ export function Modal({ open, onClose, title, description, children }: ModalProp
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl"
+        className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl bg-white shadow-2xl ${
+          size === '2xl' ? 'max-w-2xl' : 'max-w-lg'
+        }`}
       >
         <div className="flex items-center justify-between gap-4 border-b border-neutral-200 bg-white px-6 py-4">
           <div>

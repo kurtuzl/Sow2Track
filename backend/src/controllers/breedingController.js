@@ -33,9 +33,45 @@ const serializeBreeding = (doc) => {
       ? data.breedingAttempts
       : [],
     completed: Boolean(data.completed),
+    farrowingDate: data.farrowingDate ?? null,
+    totalBorn: data.totalBorn ?? null,
+    bornAlive: data.bornAlive ?? null,
+    stillborn: data.stillborn ?? null,
+    mummified: data.mummified ?? null,
+    farrowingNotes: data.farrowingNotes ?? "",
     ownerId: data.ownerId,
     createdAt: toISO(data.createdAt),
   };
+};
+
+// Validate the litter payload shared by POST /:id/farrow and the farrowing-record
+// edit path in PATCH /:id. Returns { error } or { value }.
+const parseFarrowingResult = (body) => {
+  if (!body.farrowingDate || !DATE_RE.test(body.farrowingDate)) {
+    return { error: "farrowingDate must be in YYYY-MM-DD format." };
+  }
+  const value = { farrowingDate: body.farrowingDate };
+  for (const key of ["totalBorn", "bornAlive", "stillborn", "mummified"]) {
+    const n = Number(body[key]);
+    if (!Number.isInteger(n) || n < 0) {
+      return { error: `${key} must be a whole number of 0 or more.` };
+    }
+    value[key] = n;
+  }
+  const sum = value.bornAlive + value.stillborn + value.mummified;
+  if (sum !== value.totalBorn) {
+    return {
+      error: `Total Born (${value.totalBorn}) must equal Born Alive + Stillborn + Mummified (${sum}).`,
+    };
+  }
+  const rawNotes =
+    typeof body.farrowingNotes === "string"
+      ? body.farrowingNotes
+      : typeof body.notes === "string"
+        ? body.notes
+        : "";
+  value.farrowingNotes = rawNotes.trim();
+  return { value };
 };
 
 // Fetch a breeding and confirm it belongs to the caller.
@@ -187,7 +223,18 @@ const updateBreeding = async (req, res) => {
       updates.gestationDays = days;
     }
     if (body.boarId !== undefined) updates.boarId = String(body.boarId).trim();
-    if (typeof body.notes === "string") updates.notes = body.notes.trim();
+    if (typeof body.notes === "string" && body.farrowingDate === undefined) {
+      updates.notes = body.notes.trim();
+    }
+
+    // Farrowing-record edit (from the "Edit Farrowing Record" modal).
+    if (body.farrowingDate !== undefined) {
+      const { error, value } = parseFarrowingResult(body);
+      if (error) {
+        return res.status(400).json({ success: false, message: error });
+      }
+      Object.assign(updates, value);
+    }
 
     if (updates.breedingDate !== undefined || updates.gestationDays !== undefined) {
       updates.expectedFarrowingDate = computeEFD(
@@ -310,6 +357,92 @@ const deleteBreeding = async (req, res) => {
   }
 };
 
+// POST /api/breedings/:id/farrow — record the farrowing result and complete the
+// gestation. Owner-scoped.
+const farrowBreeding = async (req, res) => {
+  try {
+    const owned = await getOwned(req.params.id, req.user.uid);
+    if (!owned) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    if (owned.data.completed) {
+      return res.status(409).json({
+        success: false,
+        message: "This breeding already has a farrowing record.",
+      });
+    }
+
+    const { error, value } = parseFarrowingResult(req.body || {});
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
+    }
+
+    await owned.ref.update({
+      completed: true,
+      ...value,
+      updatedAt: new Date(),
+    });
+
+    // The gestation is over — free the sow unless it has another active breeding.
+    const sowBreedings = await db
+      .collection(COLLECTION)
+      .where("ownerId", "==", req.user.uid)
+      .where("sowId", "==", owned.data.sowId)
+      .get();
+    const otherActive = sowBreedings.docs.some(
+      (d) => d.id !== req.params.id && !d.data().completed
+    );
+    if (!otherActive) {
+      await setSowStatus(owned.data.sowId, req.user.uid, "Open");
+    }
+
+    await respond(res, owned.ref);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to record farrowing." });
+  }
+};
+
+// DELETE /api/breedings/:id/farrow — remove the farrowing record and reopen the
+// gestation. Owner-scoped.
+const deleteFarrowingRecord = async (req, res) => {
+  try {
+    const owned = await getOwned(req.params.id, req.user.uid);
+    if (!owned) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    if (!owned.data.completed) {
+      return res.status(409).json({
+        success: false,
+        message: "This breeding has no farrowing record to delete.",
+      });
+    }
+
+    await owned.ref.update({
+      completed: false,
+      farrowingDate: null,
+      totalBorn: null,
+      bornAlive: null,
+      stillborn: null,
+      mummified: null,
+      farrowingNotes: "",
+      updatedAt: new Date(),
+    });
+
+    // The pregnancy was previously confirmed — put the sow back in gestation.
+    if (owned.data.pregnancyStatus === "confirmed") {
+      await setSowStatus(owned.data.sowId, req.user.uid, "In Gestation");
+    }
+
+    await respond(res, owned.ref);
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to delete farrowing record." });
+  }
+};
+
 module.exports = {
   listBreedings,
   createBreeding,
@@ -318,4 +451,6 @@ module.exports = {
   markUnsuccessful,
   rebreed,
   deleteBreeding,
+  farrowBreeding,
+  deleteFarrowingRecord,
 };

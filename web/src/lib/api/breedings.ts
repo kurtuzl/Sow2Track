@@ -20,6 +20,16 @@ export interface RebreedInput {
   boarId?: string
 }
 
+/** Litter result captured by the Farrowing Result modal. */
+export interface FarrowingResultInput {
+  farrowingDate: string
+  totalBorn: number
+  bornAlive: number
+  stillborn: number
+  mummified: number
+  notes: string
+}
+
 export interface BreedingApi {
   list(): Promise<Breeding[]>
   create(input: BreedingInput): Promise<Breeding>
@@ -27,6 +37,12 @@ export interface BreedingApi {
   confirm(id: string): Promise<Breeding>
   markUnsuccessful(id: string): Promise<Breeding>
   rebreed(id: string, input: RebreedInput): Promise<Breeding>
+  /** Record the farrowing result and complete the gestation. */
+  farrow(id: string, input: FarrowingResultInput): Promise<Breeding>
+  /** Edit an existing farrowing record (keeps the breeding completed). */
+  updateFarrowing(id: string, input: FarrowingResultInput): Promise<Breeding>
+  /** Remove the farrowing record and reopen the gestation. */
+  deleteFarrowing(id: string): Promise<Breeding>
   remove(id: string): Promise<void>
 }
 
@@ -67,6 +83,34 @@ export const breedingApi: BreedingApi = {
     const res = await apiRequest<{ breeding: Breeding }>(
       `/api/breedings/${id}/rebreed`,
       { method: 'POST', body: input },
+    )
+    return res.breeding
+  },
+  async farrow(id, input) {
+    const res = await apiRequest<{ breeding: Breeding }>(
+      `/api/breedings/${id}/farrow`,
+      { method: 'POST', body: input },
+    )
+    return res.breeding
+  },
+  async updateFarrowing(id, input) {
+    const res = await apiRequest<{ breeding: Breeding }>(`/api/breedings/${id}`, {
+      method: 'PATCH',
+      body: {
+        farrowingDate: input.farrowingDate,
+        totalBorn: input.totalBorn,
+        bornAlive: input.bornAlive,
+        stillborn: input.stillborn,
+        mummified: input.mummified,
+        farrowingNotes: input.notes,
+      },
+    })
+    return res.breeding
+  },
+  async deleteFarrowing(id) {
+    const res = await apiRequest<{ breeding: Breeding }>(
+      `/api/breedings/${id}/farrow`,
+      { method: 'DELETE' },
     )
     return res.breeding
   },

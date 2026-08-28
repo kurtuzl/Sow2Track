@@ -6,6 +6,7 @@ import { BreedingFormModal } from '../../components/gestation/BreedingFormModal'
 import { EditBreedingModal } from '../../components/gestation/EditBreedingModal'
 import { GestationCard } from '../../components/gestation/GestationCard'
 import { PendingBreedingCard } from '../../components/gestation/PendingBreedingCard'
+import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { breedingApi, type RebreedInput } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
 import { daysUntilFarrowing } from '../../lib/gestation'
@@ -21,6 +22,7 @@ export function GestationPage() {
   const [editing, setEditing] = useState<Breeding | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [farrowingFor, setFarrowingFor] = useState<Breeding | null>(null)
 
   const loadData = useCallback(async () => {
     try {
@@ -90,6 +92,15 @@ export function GestationPage() {
   function handleUpdated(breeding: Breeding) {
     setBreedings((prev) => prev.map((b) => (b.id === breeding.id ? breeding : b)))
     setEditing(null)
+  }
+
+  function handleFarrowed(updated: Breeding) {
+    // The farrowing result is saved on the same breeding record. Once completed,
+    // it drops out of `activeBreedings` → the sow leaves "Sows in Gestation" and
+    // the counts update. The result is viewed in Sow Details → Reproductive
+    // History, so there is no "Farrowed" section here.
+    setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
+    setFarrowingFor(null)
   }
 
   async function runAction(
@@ -257,6 +268,7 @@ export function GestationPage() {
                       breeding={breeding}
                       onEdit={() => setEditing(breeding)}
                       onDelete={() => setDeletingId(breeding.id)}
+                      onFarrowed={() => setFarrowingFor(breeding)}
                     />
                   ))}
                 </div>
@@ -278,6 +290,14 @@ export function GestationPage() {
           breeding={editing}
           onClose={() => setEditing(null)}
           onUpdated={handleUpdated}
+        />
+      )}
+
+      {farrowingFor && (
+        <FarrowingResultModal
+          breeding={farrowingFor}
+          onClose={() => setFarrowingFor(null)}
+          onSaved={handleFarrowed}
         />
       )}
 

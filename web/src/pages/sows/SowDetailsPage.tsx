@@ -19,8 +19,10 @@ import { formatDate } from '../../lib/dates'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
 import type { Breeding, Sow } from '../../lib/types'
 
-function cycleBadge(breeding: Breeding): { label: string; cls: string } {
-  if (breeding.completed) return { label: 'Completed', cls: 'bg-neutral-100 text-neutral-600' }
+// Active cycles carry a status badge; completed cycles show their farrowing
+// result instead (matches the Figma `SowDetails` Reproductive History).
+function cycleBadge(breeding: Breeding): { label: string; cls: string } | null {
+  if (breeding.completed) return null
   if (breeding.pregnancyStatus === 'pending')
     return { label: 'Pending Confirmation', cls: 'bg-amber-50 text-amber-700' }
   if (breeding.pregnancyStatus === 'unsuccessful')
@@ -327,11 +329,13 @@ export function SowDetailsPage() {
                       <span className="text-sm font-semibold text-neutral-700">
                         Cycle #{cycleNumber}
                       </span>
-                      <span
-                        className={`rounded-full px-2 py-1 text-xs font-medium ${badge.cls}`}
-                      >
-                        {badge.label}
-                      </span>
+                      {badge && (
+                        <span
+                          className={`rounded-full px-2 py-1 text-xs font-medium ${badge.cls}`}
+                        >
+                          {badge.label}
+                        </span>
+                      )}
                     </div>
 
                     <div className="mb-3 grid grid-cols-2 gap-2">
@@ -349,6 +353,45 @@ export function SowDetailsPage() {
                           {formatDate(breeding.expectedFarrowingDate)}
                         </div>
                       </div>
+
+                      {!isActive && (
+                        <>
+                          <div>
+                            <div className="text-xs text-neutral-500">
+                              Actual Farrowing
+                            </div>
+                            <div className="text-sm font-semibold text-neutral-900">
+                              {breeding.farrowingDate
+                                ? formatDate(breeding.farrowingDate)
+                                : '—'}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-xs text-neutral-500">Total Born</div>
+                            <div className="text-sm font-bold text-neutral-900">
+                              {breeding.totalBorn ?? '—'}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-xs text-emerald-600">Born Alive</div>
+                            <div className="text-sm font-bold text-emerald-700">
+                              {breeding.bornAlive ?? '—'}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-xs text-neutral-500">Stillborn</div>
+                            <div className="text-sm font-semibold text-neutral-700">
+                              {breeding.stillborn ?? 0}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-xs text-neutral-500">Mummified</div>
+                            <div className="text-sm font-semibold text-neutral-700">
+                              {breeding.mummified ?? 0}
+                            </div>
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     {isActive && breeding.pregnancyStatus === 'confirmed' && (
@@ -406,10 +449,12 @@ export function SowDetailsPage() {
                       </div>
                     )}
 
-                    {breeding.notes && (
+                    {(isActive ? breeding.notes : breeding.farrowingNotes) && (
                       <div className="border-t border-neutral-100 pt-2">
                         <div className="mb-0.5 text-xs text-neutral-500">Notes</div>
-                        <div className="text-sm text-neutral-800">{breeding.notes}</div>
+                        <div className="text-sm text-neutral-800">
+                          {isActive ? breeding.notes : breeding.farrowingNotes}
+                        </div>
                       </div>
                     )}
                   </div>

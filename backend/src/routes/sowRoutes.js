@@ -2,7 +2,9 @@ const express = require("express");
 const {
   getSows,
   getSowById,
-  createSow
+  createSow,
+  updateSow,
+  deleteSow
 } = require("../controllers/sowController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
@@ -16,5 +18,7 @@ router.use(verifyToken, requireRole(["Owner"]));
 router.get("/", getSows);
 router.get("/:id", getSowById);
 router.post("/", createSow);
+router.patch("/:id", updateSow);
+router.delete("/:id", deleteSow);
 
 module.exports = router;

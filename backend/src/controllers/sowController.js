@@ -2,6 +2,11 @@ const { db } = require("../config/firebase");
 
 const sowsCollection = () => db.collection("sows");
 
+const toISO = (value) =>
+  value && typeof value.toDate === "function"
+    ? value.toDate().toISOString()
+    : value ?? null;
+
 // Shape returned to clients — matches the Sow type used by the Sow2Track Web UI
 // (web/src/lib/types.ts): id, tagId, breed, weight, status, notes, createdAt.
 const serializeSow = (doc) => {
@@ -13,6 +18,8 @@ const serializeSow = (doc) => {
     weight: data.weight || "",
     status: data.status || "Open",
     notes: data.notes || "",
+    archived: data.archived ?? false,
+    archivedAt: toISO(data.archivedAt),
     ownerId: data.ownerId,
     createdAt:
       data.createdAt && typeof data.createdAt.toDate === "function"
@@ -133,8 +140,120 @@ const createSow = async (req, res) => {
   }
 };
 
+// PATCH /api/sows/:id - edit fields and/or archive/restore. Owner-scoped.
+const updateSow = async (req, res) => {
+  try {
+    const ref = sowsCollection().doc(req.params.id);
+    const snap = await ref.get();
+
+    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+      return res.status(404).json({
+        success: false,
+        message: "Sow not found."
+      });
+    }
+
+    const body = req.body || {};
+    const updates = { updatedAt: new Date() };
+
+    if (typeof body.tagId === "string") {
+      const nextTag = body.tagId.trim();
+
+      if (!nextTag) {
+        return res.status(400).json({
+          success: false,
+          message: "tagId cannot be empty."
+        });
+      }
+
+      const owned = await sowsCollection()
+        .where("ownerId", "==", req.user.uid)
+        .get();
+
+      const clash = owned.docs.some(
+        (doc) =>
+          doc.id !== req.params.id &&
+          (doc.data().tagId || "").toLowerCase() === nextTag.toLowerCase()
+      );
+
+      if (clash) {
+        return res.status(409).json({
+          success: false,
+          message: "This Sow ID already exists. Please use a different ID."
+        });
+      }
+
+      updates.tagId = nextTag;
+    }
+
+    if (typeof body.breed === "string") {
+      updates.breed = body.breed.trim();
+    }
+
+    if (typeof body.weight === "string") {
+      updates.weight = body.weight.trim();
+    }
+
+    if (typeof body.notes === "string") {
+      updates.notes = body.notes.trim();
+    }
+
+    if (typeof body.archived === "boolean") {
+      updates.archived = body.archived;
+      updates.archivedAt = body.archived ? new Date() : null;
+    }
+
+    await ref.update(updates);
+
+    const saved = await ref.get();
+
+    res.json({
+      success: true,
+      sow: serializeSow(saved)
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to update sow."
+    });
+  }
+};
+
+// DELETE /api/sows/:id - hard delete. Owner-scoped.
+const deleteSow = async (req, res) => {
+  try {
+    const ref = sowsCollection().doc(req.params.id);
+    const snap = await ref.get();
+
+    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+      return res.status(404).json({
+        success: false,
+        message: "Sow not found."
+      });
+    }
+
+    await ref.delete();
+
+    res.json({
+      success: true,
+      message: "Sow deleted successfully."
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to delete sow."
+    });
+  }
+};
+
 module.exports = {
   getSows,
   getSowById,
-  createSow
+  createSow,
+  updateSow,
+  deleteSow
 };

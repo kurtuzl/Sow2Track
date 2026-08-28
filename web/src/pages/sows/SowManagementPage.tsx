@@ -18,7 +18,9 @@ export function SowManagementPage() {
   const loadSows = useCallback(async () => {
     try {
       const data = await sowApi.list()
-      setSows(data)
+      // Archived sows are hidden from active Sow Management (see Sow Details →
+      // Archive). They keep all their records and can be restored.
+      setSows(data.filter((sow) => !sow.archived))
       setStatus('ready')
     } catch (error) {
       setErrorMessage(

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "56645180939",
+    "project_id": "sow2track-63579",
+    "storage_bucket": "sow2track-63579.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:56645180939:android:ccbfeae4bf203787f7f10e",
+        "android_client_info": {
+          "package_name": "com.example.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB68qw3dcwx8L-KcZoBHdgknvzWANgz4f8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,204 @@
+import 'package:flutter/foundation.dart';
+
+import '../core/date_utils.dart';
+import '../core/errors.dart';
+import '../models/breeding.dart';
+import '../models/sow.dart';
+import '../services/breeding_api.dart';
+import '../services/sow_api.dart';
+
+/// Loads breedings (+ sows for the "New Breeding" picker) and exposes the
+/// derived views the Home / Sow-in-Gestation screen needs, mirroring the
+/// Figma `Home.tsx`. All data is real (`GET /api/breedings`, `GET /api/sows`);
+/// gestation day / days-remaining / progress are computed client-side from
+/// Philippine time, exactly as the web client does.
+class BreedingController extends ChangeNotifier {
+  BreedingController({
+    required this.sowApi,
+    required this.breedingApi,
+  });
+
+  final SowApi sowApi;
+  final BreedingApi breedingApi;
+
+  bool _loading = false;
+  bool get loading => _loading;
+
+  bool _initialised = false;
+  bool get initialised => _initialised;
+
+  String? _error;
+  String? get error => _error;
+
+  List<Breeding> _breedings = const [];
+  List<Sow> _sows = const [];
+  List<Breeding> get breedings => _breedings;
+  List<Sow> get sows => _sows;
+
+  Future<void> load() async {
+    _loading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final results = await Future.wait([breedingApi.list(), sowApi.list()]);
+      _breedings = results[0] as List<Breeding>;
+      _sows = results[1] as List<Sow>;
+      _initialised = true;
+    } catch (error) {
+      _error = describeError(error);
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  // ---- derived views (mirror Home.tsx ordering) ----
+
+  List<Breeding> get _sorted {
+    final list = [..._breedings];
+    list.sort((a, b) {
+      if (a.completed && !b.completed) return 1;
+      if (!a.completed && b.completed) return -1;
+      final ea = parseDate(a.expectedFarrowingDate) ?? DateTime(2100);
+      final eb = parseDate(b.expectedFarrowingDate) ?? DateTime(2100);
+      return ea.compareTo(eb);
+    });
+    return list;
+  }
+
+  List<Breeding> get activeBreedings =>
+      _sorted.where((b) => !b.completed).toList();
+
+  /// Undefined pregnancyStatus is treated as confirmed (matches Home.tsx).
+  List<Breeding> get confirmedBreedings => activeBreedings
+      .where((b) =>
+          b.pregnancyStatus.isEmpty ||
+          b.pregnancyStatus == Breeding.statusConfirmed)
+      .toList();
+
+  List<Breeding> get pendingBreedings => activeBreedings
+      .where((b) =>
+          b.pregnancyStatus == Breeding.statusPending ||
+          b.pregnancyStatus == Breeding.statusUnsuccessful)
+      .toList();
+
+  List<Breeding> get farrowedBreedings =>
+      _sorted.where((b) => b.completed).toList();
+
+  int gestationDay(Breeding b) {
+    final start = parseDate(b.breedingDate);
+    if (start == null) return 0;
+    final days = calendarDaysBetween(start, nowInManila());
+    return days < 0 ? 0 : days;
+  }
+
+  int daysRemaining(Breeding b) {
+    final efd = parseDate(b.expectedFarrowingDate);
+    if (efd == null) return 0;
+    return calendarDaysBetween(nowInManila(), efd);
+  }
+
+  int progressPercent(Breeding b) {
+    final pct = (gestationDay(b) / b.gestationDays * 100).round();
+    if (pct < 0) return 0;
+    return pct > 100 ? 100 : pct;
+  }
+
+  int get inGestationCount => confirmedBreedings.length;
+
+  int get nearFarrowingCount => confirmedBreedings.where((b) {
+        final d = daysRemaining(b);
+        return d >= 0 && d <= 7;
+      }).length;
+
+  int get overdueCount =>
+      confirmedBreedings.where((b) => daysRemaining(b) < 0).length;
+
+  /// Sows eligible for a new breeding record (not archived, no active breeding).
+  List<Sow> get sowsWithoutActiveBreeding {
+    final busy =
+        _breedings.where((b) => !b.completed).map((b) => b.sowId).toSet();
+    return _sows.where((s) => !s.archived && !busy.contains(s.id)).toList();
+  }
+
+  // ---- mutations: run the API call, then reload so the UI reflects the
+  //      server's canonical state. Errors propagate to the caller. ----
+
+  Future<void> _mutate(Future<void> Function() action) async {
+    await action();
+    await load();
+  }
+
+  Future<void> createBreeding({
+    required String sowId,
+    required String sowNumber,
+    required String breed,
+    required String breedingDate,
+    required String boarId,
+    int gestationDays = 114,
+    String? notes,
+  }) =>
+      _mutate(() async {
+        await breedingApi.create(
+          sowId: sowId,
+          sowNumber: sowNumber,
+          breed: breed,
+          breedingDate: breedingDate,
+          boarId: boarId,
+          gestationDays: gestationDays,
+          notes: notes,
+        );
+      });
+
+  Future<void> updateBreeding(
+    String id, {
+    String? breedingDate,
+    int? gestationDays,
+    String? boarId,
+    String? notes,
+  }) =>
+      _mutate(() async {
+        await breedingApi.update(
+          id,
+          breedingDate: breedingDate,
+          gestationDays: gestationDays,
+          boarId: boarId,
+          notes: notes,
+        );
+      });
+
+  Future<void> confirmPregnancy(String id) =>
+      _mutate(() async => breedingApi.confirmPregnancy(id));
+
+  Future<void> markUnsuccessful(String id) =>
+      _mutate(() async => breedingApi.markUnsuccessful(id));
+
+  Future<void> rebreed(String id,
+          {required String breedingDate, String? boarId}) =>
+      _mutate(() async =>
+          breedingApi.rebreed(id, breedingDate: breedingDate, boarId: boarId));
+
+  Future<void> recordFarrowing(
+    String id, {
+    required String farrowingDate,
+    required int totalBorn,
+    required int bornAlive,
+    required int stillborn,
+    required int mummified,
+    String? notes,
+  }) =>
+      _mutate(() async {
+        await breedingApi.recordFarrowing(
+          id,
+          farrowingDate: farrowingDate,
+          totalBorn: totalBorn,
+          bornAlive: bornAlive,
+          stillborn: stillborn,
+          mummified: mummified,
+          notes: notes,
+        );
+      });
+
+  Future<void> deleteBreeding(String id) =>
+      _mutate(() => breedingApi.delete(id));
+}

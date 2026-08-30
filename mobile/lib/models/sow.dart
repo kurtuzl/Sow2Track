@@ -1,0 +1,50 @@
+/// Mirrors the sow shape returned by the backend (`sowController.serializeSow`)
+/// for `GET/POST/PATCH /api/sows`.
+class Sow {
+  const Sow({
+    required this.id,
+    required this.tagId,
+    required this.breed,
+    required this.weight,
+    required this.status,
+    required this.notes,
+    required this.archived,
+    required this.ownerId,
+    this.archivedAt,
+    this.createdAt,
+  });
+
+  final String id;
+  final String tagId;
+  final String breed;
+  final String weight;
+
+  /// Backend only emits `Open` or `In Gestation`.
+  final String status;
+  final String notes;
+  final bool archived;
+  final String ownerId;
+  final DateTime? archivedAt;
+  final DateTime? createdAt;
+
+  static const String statusOpen = 'Open';
+  static const String statusInGestation = 'In Gestation';
+
+  bool get isInGestation => status == statusInGestation;
+
+  factory Sow.fromJson(Map<String, dynamic> json) => Sow(
+        id: json['id'] as String? ?? '',
+        tagId: json['tagId'] as String? ?? '',
+        breed: json['breed'] as String? ?? '',
+        weight: json['weight'] as String? ?? '',
+        status: json['status'] as String? ?? statusOpen,
+        notes: json['notes'] as String? ?? '',
+        archived: json['archived'] as bool? ?? false,
+        ownerId: json['ownerId'] as String? ?? '',
+        archivedAt: _parseDate(json['archivedAt']),
+        createdAt: _parseDate(json['createdAt']),
+      );
+
+  static DateTime? _parseDate(Object? value) =>
+      value is String ? DateTime.tryParse(value) : null;
+}

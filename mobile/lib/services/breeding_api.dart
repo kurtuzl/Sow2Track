@@ -1,0 +1,96 @@
+import '../core/api_client.dart';
+import '../models/breeding.dart';
+
+/// Wraps the breeding / gestation / farrowing endpoints under `/api/breedings`
+/// (Owner-only on the backend).
+class BreedingApi {
+  BreedingApi(this._client);
+
+  final ApiClient _client;
+
+  Future<List<Breeding>> list() async {
+    final data = await _client.get('/api/breedings') as Map<String, dynamic>;
+    final items = data['breedings'] as List<dynamic>? ?? const [];
+    return items
+        .whereType<Map<String, dynamic>>()
+        .map(Breeding.fromJson)
+        .toList();
+  }
+
+  Future<Breeding> create({
+    required String sowId,
+    required String sowNumber,
+    required String breedingDate,
+    required String boarId,
+    int? gestationDays,
+    String? breed,
+    String? notes,
+  }) =>
+      _one(_client.post('/api/breedings', body: {
+        'sowId': sowId,
+        'sowNumber': sowNumber,
+        'breedingDate': breedingDate,
+        'boarId': boarId,
+        'gestationDays': ?gestationDays,
+        'breed': ?breed,
+        'notes': ?notes,
+      }));
+
+  Future<Breeding> update(
+    String id, {
+    String? breedingDate,
+    int? gestationDays,
+    String? boarId,
+    String? notes,
+  }) =>
+      _one(_client.patch('/api/breedings/$id', body: {
+        'breedingDate': ?breedingDate,
+        'gestationDays': ?gestationDays,
+        'boarId': ?boarId,
+        'notes': ?notes,
+      }));
+
+  Future<Breeding> confirmPregnancy(String id) =>
+      _one(_client.post('/api/breedings/$id/confirm'));
+
+  Future<Breeding> markUnsuccessful(String id) =>
+      _one(_client.post('/api/breedings/$id/unsuccessful'));
+
+  Future<Breeding> rebreed(
+    String id, {
+    required String breedingDate,
+    String? boarId,
+  }) =>
+      _one(_client.post('/api/breedings/$id/rebreed', body: {
+        'breedingDate': breedingDate,
+        'boarId': ?boarId,
+      }));
+
+  Future<Breeding> recordFarrowing(
+    String id, {
+    required String farrowingDate,
+    required int totalBorn,
+    required int bornAlive,
+    required int stillborn,
+    required int mummified,
+    String? notes,
+  }) =>
+      _one(_client.post('/api/breedings/$id/farrow', body: {
+        'farrowingDate': farrowingDate,
+        'totalBorn': totalBorn,
+        'bornAlive': bornAlive,
+        'stillborn': stillborn,
+        'mummified': mummified,
+        'notes': ?notes,
+      }));
+
+  Future<Breeding> deleteFarrowingRecord(String id) =>
+      _one(_client.delete('/api/breedings/$id/farrow'));
+
+  Future<void> delete(String id) => _client.delete('/api/breedings/$id');
+
+  Future<Breeding> _one(Future<dynamic> request) async {
+    final data = await request as Map<String, dynamic>;
+    return Breeding.fromJson(data['breeding'] as Map<String, dynamic>);
+  }
+}

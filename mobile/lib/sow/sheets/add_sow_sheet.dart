@@ -1,0 +1,452 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/errors.dart';
+import '../../shared/widgets/app_bottom_sheet.dart';
+import '../../shared/widgets/primary_button.dart';
+import '../../shared/widgets/snack.dart';
+import '../../state/sow_controller.dart';
+
+/// Figma `modals/AddSowModal.tsx` → `POST /api/sows`. Register Single or
+/// Register Multiple (Save & Add Another / Done, with a session chip list).
+Future<void> openAddSowSheet(BuildContext context) {
+  return showAppBottomSheet<void>(
+    context,
+    title: 'Add Sow',
+    child: const _AddSowForm(),
+  );
+}
+
+enum _Mode { single, multiple }
+
+const _breeds = ['Yorkshire', 'Landrace'];
+
+class _AddSowForm extends StatefulWidget {
+  const _AddSowForm();
+
+  @override
+  State<_AddSowForm> createState() => _AddSowFormState();
+}
+
+class _AddSowFormState extends State<_AddSowForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _sowId = TextEditingController();
+  final _weight = TextEditingController();
+  final _notes = TextEditingController();
+
+  _Mode _mode = _Mode.single;
+  String _breed = _breeds.first;
+  bool _saving = false;
+  final List<String> _added = [];
+
+  @override
+  void dispose() {
+    _sowId.dispose();
+    _weight.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  void _resetFields() {
+    _sowId.clear();
+    _weight.clear();
+    _notes.clear();
+    setState(() => _breed = _breeds.first);
+  }
+
+  /// Creates one sow. Returns the trimmed Sow ID on success, `null` on failure
+  /// (a snackbar has already been shown).
+  Future<String?> _create() async {
+    if (!_formKey.currentState!.validate()) return null;
+    final tagId = _sowId.text.trim();
+
+    // Match the Figma's instant check against IDs added earlier this session
+    // (the backend also rejects duplicates with a 409 + the same message).
+    if (_added.any((n) => n.toLowerCase() == tagId.toLowerCase())) {
+      showSnack(
+        context,
+        'This Sow ID already exists. Please use a different ID.',
+        isError: true,
+      );
+      return null;
+    }
+
+    setState(() => _saving = true);
+    try {
+      await context.read<SowController>().createSow(
+            tagId: tagId,
+            breed: _breed,
+            weight: _weight.text.trim().isEmpty ? null : _weight.text.trim(),
+            notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+          );
+      return tagId;
+    } catch (error) {
+      if (mounted) {
+        setState(() => _saving = false);
+        showSnack(context, describeError(error), isError: true);
+      }
+      return null;
+    }
+  }
+
+  Future<void> _submitSingle() async {
+    final tagId = await _create();
+    if (tagId == null || !mounted) return;
+    Navigator.of(context).pop();
+    showSnack(context, 'Sow added successfully');
+  }
+
+  Future<void> _saveAndAddAnother() async {
+    final tagId = await _create();
+    if (tagId == null || !mounted) return;
+    setState(() {
+      _added.add(tagId);
+      _saving = false;
+    });
+    _resetFields();
+    showSnack(context, '$tagId registered! Add the next sow.');
+  }
+
+  void _done() {
+    if (_added.isNotEmpty) {
+      showSnack(
+        context,
+        '${_added.length} sow${_added.length > 1 ? 's' : ''} '
+        'registered successfully',
+      );
+    }
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _ModeToggle(
+            mode: _mode,
+            enabled: !_saving,
+            onChanged: (m) => setState(() {
+              _mode = m;
+              if (m == _Mode.single) _added.clear();
+            }),
+          ),
+          const SizedBox(height: 20),
+          if (_mode == _Mode.multiple && _added.isNotEmpty) ...[
+            _SessionList(added: _added),
+            const SizedBox(height: 16),
+          ],
+          _SowFields(
+            sowId: _sowId,
+            weight: _weight,
+            notes: _notes,
+            breed: _breed,
+            enabled: !_saving,
+            onBreedChanged: (v) => setState(() => _breed = v),
+          ),
+          const SizedBox(height: 24),
+          if (_mode == _Mode.single)
+            PrimaryButton(
+              label: 'Add Sow',
+              loading: _saving,
+              onPressed: _submitSingle,
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: PrimaryButton(
+                    label: 'Save & Add Another',
+                    loading: _saving,
+                    onPressed: _saveAndAddAnother,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _saving ? null : _done,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.emerald700,
+                      side: const BorderSide(
+                        color: AppColors.emerald600,
+                        width: 1.5,
+                      ),
+                    ),
+                    child: const Text('Done'),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeToggle extends StatelessWidget {
+  const _ModeToggle({
+    required this.mode,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final _Mode mode;
+  final bool enabled;
+  final ValueChanged<_Mode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget seg(String label, _Mode value) {
+      final active = mode == value;
+      return Expanded(
+        child: GestureDetector(
+          onTap: enabled && !active ? () => onChanged(value) : null,
+          child: Container(
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            color: active ? AppColors.emerald600 : AppColors.white,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: active ? AppColors.white : AppColors.neutral600,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral200),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: [
+          seg('Register Single', _Mode.single),
+          seg('Register Multiple', _Mode.multiple),
+        ],
+      ),
+    );
+  }
+}
+
+class _SessionList extends StatelessWidget {
+  const _SessionList({required this.added});
+
+  final List<String> added;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.emerald50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.emerald200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Registered this session (${added.length})',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.emerald700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final name in added)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.emerald200),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.check_circle,
+                          size: 12, color: AppColors.emerald600),
+                      const SizedBox(width: 4),
+                      Text(
+                        name,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.emerald700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The four shared fields — used by Add Sow (both modes) and Edit Sow.
+class _SowFields extends StatelessWidget {
+  const _SowFields({
+    required this.sowId,
+    required this.weight,
+    required this.notes,
+    required this.breed,
+    required this.enabled,
+    required this.onBreedChanged,
+    this.breedOptions = _breeds,
+  });
+
+  final TextEditingController sowId;
+  final TextEditingController weight;
+  final TextEditingController notes;
+  final String breed;
+  final bool enabled;
+  final ValueChanged<String> onBreedChanged;
+  final List<String> breedOptions;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _Label('Sow ID'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: sowId,
+          enabled: enabled,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(hintText: 'SOW-001'),
+          validator: (v) =>
+              (v == null || v.trim().isEmpty) ? 'Sow ID is required.' : null,
+        ),
+        const SizedBox(height: 16),
+        const _Label('Breed'),
+        const SizedBox(height: 6),
+        DropdownButtonFormField<String>(
+          initialValue: breed,
+          isExpanded: true,
+          items: [
+            for (final b in breedOptions)
+              DropdownMenuItem(value: b, child: Text(b)),
+          ],
+          onChanged: enabled ? (v) => onBreedChanged(v ?? breed) : null,
+        ),
+        const SizedBox(height: 16),
+        const _Label.optional('Weight (kg)'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: weight,
+          enabled: enabled,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+          ],
+          decoration: const InputDecoration(hintText: '150'),
+        ),
+        const SizedBox(height: 16),
+        const _Label.optional('Notes'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: notes,
+          enabled: enabled,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            hintText: 'Any additional information...',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Label extends StatelessWidget {
+  const _Label(this.text) : optionalHint = false;
+  const _Label.optional(this.text) : optionalHint = true;
+
+  final String text;
+  final bool optionalHint;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context)
+        .textTheme
+        .bodyMedium
+        ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: optionalHint
+          ? RichText(
+              text: TextSpan(
+                style: style,
+                children: [
+                  TextSpan(text: '$text '),
+                  const TextSpan(
+                    text: '(Optional)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w400,
+                      color: AppColors.neutral500,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Text(text, style: style),
+    );
+  }
+}
+
+/// Exposed so Edit Sow reuses the exact same field block.
+class SowFormFields extends StatelessWidget {
+  const SowFormFields({
+    super.key,
+    required this.sowId,
+    required this.weight,
+    required this.notes,
+    required this.breed,
+    required this.enabled,
+    required this.onBreedChanged,
+    this.breedOptions = _breeds,
+  });
+
+  final TextEditingController sowId;
+  final TextEditingController weight;
+  final TextEditingController notes;
+  final String breed;
+  final bool enabled;
+  final ValueChanged<String> onBreedChanged;
+  final List<String> breedOptions;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SowFields(
+      sowId: sowId,
+      weight: weight,
+      notes: notes,
+      breed: breed,
+      enabled: enabled,
+      onBreedChanged: onBreedChanged,
+      breedOptions: breedOptions,
+    );
+  }
+}
+
+/// Default breed options, exported for Edit Sow.
+List<String> get sowBreedOptions => List.unmodifiable(_breeds);

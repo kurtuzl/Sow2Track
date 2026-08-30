@@ -1,0 +1,259 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../breeding/sheets/edit_breeding_sheet.dart';
+import '../../breeding/sheets/farrowing_result_sheet.dart';
+import '../../core/app_colors.dart';
+import '../../core/date_utils.dart';
+import '../../core/errors.dart';
+import '../../models/breeding.dart';
+import '../../shared/widgets/card_icon_button.dart';
+import '../../shared/widgets/confirm_dialog.dart';
+import '../../shared/widgets/pill.dart';
+import '../../shared/widgets/snack.dart';
+import '../../state/breeding_controller.dart';
+
+/// A confirmed-gestation card — Figma `Home.tsx` confirmed section.
+class GestationCard extends StatelessWidget {
+  const GestationCard({super.key, required this.breeding});
+
+  final Breeding breeding;
+
+  ({Color fg, Color bg}) _daysPill(int daysRemaining) {
+    if (daysRemaining <= 7) {
+      return (fg: AppColors.red600, bg: AppColors.red50);
+    }
+    if (daysRemaining <= 14) {
+      return (fg: AppColors.orange600, bg: AppColors.orange50);
+    }
+    return (fg: AppColors.emerald600, bg: AppColors.emerald50);
+  }
+
+  Future<void> _delete(BuildContext context) async {
+    final ok = await showConfirmDialog(
+      context,
+      icon: Icons.delete_outline,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: 'Delete this breeding record?',
+      message: 'This breeding record and all its associated data will be '
+          'permanently removed.',
+      confirmLabel: 'Delete',
+      confirmColor: AppColors.red600,
+    );
+    if (!ok || !context.mounted) return;
+    try {
+      await context.read<BreedingController>().deleteBreeding(breeding.id);
+      if (context.mounted) showSnack(context, 'Breeding record deleted');
+    } catch (error) {
+      if (context.mounted) {
+        showSnack(context, describeError(error), isError: true);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.read<BreedingController>();
+    final daysRemaining = c.daysRemaining(breeding);
+    final gestDay = c.gestationDay(breeding);
+    final pct = c.progressPercent(breeding);
+    final pill = _daysPill(daysRemaining);
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.neutral100),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      breeding.sowNumber,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.neutral900,
+                      ),
+                    ),
+                    Text(
+                      breeding.breed,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.neutral600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Pill(
+                text: '$daysRemaining days',
+                foreground: pill.fg,
+                background: pill.bg,
+              ),
+              CardIconButton(
+                icon: Icons.edit_outlined,
+                tooltip: 'Edit',
+                onPressed: () => openEditBreedingSheet(context, breeding),
+              ),
+              CardIconButton(
+                icon: Icons.delete_outline,
+                tooltip: 'Delete',
+                onPressed: () => _delete(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _IconLine(
+            icon: Icons.calendar_today_outlined,
+            text: 'Expected: ${formatDate(breeding.expectedFarrowingDate)}',
+          ),
+          const SizedBox(height: 8),
+          _IconLine(
+            icon: Icons.trending_up,
+            text: 'Day $gestDay of gestation',
+          ),
+          const SizedBox(height: 12),
+          _Progress(percent: pct, gestDay: gestDay, total: breeding.gestationDays),
+          if (breeding.notes.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.blue50,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Notes',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.blue900,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    breeding.notes,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.blue800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                backgroundColor: AppColors.blue50,
+                foregroundColor: AppColors.blue700,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              onPressed: () => openFarrowingResultSheet(context, breeding),
+              child: const Text('Farrowed'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IconLine extends StatelessWidget {
+  const _IconLine({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: AppColors.neutral600),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Progress extends StatelessWidget {
+  const _Progress({
+    required this.percent,
+    required this.gestDay,
+    required this.total,
+  });
+
+  final int percent;
+  final int gestDay;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Gestation Progress',
+              style: TextStyle(fontSize: 12, color: AppColors.neutral600),
+            ),
+            Text(
+              '$percent%',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.emerald600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: percent / 100,
+            minHeight: 8,
+            backgroundColor: AppColors.neutral200,
+            valueColor:
+                const AlwaysStoppedAnimation<Color>(AppColors.emerald600),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '$gestDay of $total days',
+          style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+        ),
+      ],
+    );
+  }
+}

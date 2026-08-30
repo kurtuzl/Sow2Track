@@ -1,0 +1,429 @@
+import 'package:flutter/material.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/date_utils.dart';
+import '../../models/breeding.dart';
+
+/// "Reproductive History" card on Sow Details — Figma `SowDetails.tsx`.
+/// One block per breeding cycle (newest first). [dayOf] / [progressOf] are the
+/// client-side gestation-day / progress computations from `SowController`.
+class ReproductiveHistory extends StatelessWidget {
+  const ReproductiveHistory({
+    super.key,
+    required this.breedings,
+    required this.dayOf,
+    required this.progressOf,
+  });
+
+  final List<Breeding> breedings;
+  final int Function(Breeding) dayOf;
+  final int Function(Breeding) progressOf;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.neutral100),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Reproductive History',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral900,
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (breedings.isEmpty)
+            const Text(
+              'No reproductive history recorded',
+              style: TextStyle(fontSize: 14, color: AppColors.neutral500),
+            )
+          else
+            for (var i = 0; i < breedings.length; i++) ...[
+              _CycleBlock(
+                breeding: breedings[i],
+                cycleNumber: breedings.length - i,
+                dayOf: dayOf,
+                progressOf: progressOf,
+              ),
+              if (i != breedings.length - 1) const SizedBox(height: 12),
+            ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CycleBlock extends StatelessWidget {
+  const _CycleBlock({
+    required this.breeding,
+    required this.cycleNumber,
+    required this.dayOf,
+    required this.progressOf,
+  });
+
+  final Breeding breeding;
+  final int cycleNumber;
+  final int Function(Breeding) dayOf;
+  final int Function(Breeding) progressOf;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = breeding;
+    final isActive = !b.completed;
+    final badge = _badge(b);
+    final notes = _notes(b).trim();
+
+    final cells = <Widget>[
+      _Cell(label: 'Breeding Date', value: formatDate(b.breedingDate)),
+      _Cell(
+        label: 'Expected Farrowing',
+        value: formatDate(b.expectedFarrowingDate),
+      ),
+      if (!isActive) ...[
+        _Cell(
+          label: 'Actual Farrowing',
+          value: b.farrowingDate != null ? formatDate(b.farrowingDate) : '—',
+          bold: true,
+        ),
+        _Cell(
+          label: 'Total Born',
+          value: b.totalBorn?.toString() ?? '—',
+          bold: true,
+        ),
+        _Cell(
+          label: 'Born Alive',
+          value: b.bornAlive?.toString() ?? '—',
+          bold: true,
+          labelColor: AppColors.emerald600,
+          valueColor: AppColors.emerald700,
+        ),
+        _Cell(label: 'Stillborn', value: '${b.stillborn ?? 0}'),
+        _Cell(label: 'Mummified', value: '${b.mummified ?? 0}'),
+      ],
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isActive ? AppColors.white : AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isActive ? AppColors.neutral200 : AppColors.neutral100,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Cycle #$cycleNumber',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.neutral700,
+                  ),
+                ),
+              ),
+              if (badge != null)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: badge.background,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badge.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: badge.foreground,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _CellGrid(cells: cells),
+          if (isActive && b.pregnancyStatus == Breeding.statusConfirmed) ...[
+            const SizedBox(height: 12),
+            _Progress(day: dayOf(b), total: b.gestationDays, percent: progressOf(b)),
+          ],
+          if (isActive && b.breedingAttempts.length > 1) ...[
+            const SizedBox(height: 12),
+            _Attempts(attempts: b.breedingAttempts),
+          ],
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Divider(height: 1, color: AppColors.neutral100),
+            const SizedBox(height: 8),
+            const Text(
+              'Notes',
+              style: TextStyle(fontSize: 12, color: AppColors.neutral500),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              notes,
+              style: const TextStyle(fontSize: 14, color: AppColors.neutral700),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _notes(Breeding b) => b.completed ? (b.farrowingNotes ?? '') : b.notes;
+
+  _Badge? _badge(Breeding b) {
+    if (b.completed) return null;
+    switch (b.pregnancyStatus) {
+      case Breeding.statusPending:
+        return const _Badge(
+          'Pending Confirmation',
+          AppColors.amber700,
+          AppColors.amber50,
+        );
+      case Breeding.statusUnsuccessful:
+        return const _Badge(
+          'Unsuccessful',
+          AppColors.red700,
+          AppColors.red50,
+        );
+      default:
+        return const _Badge(
+          'In Gestation',
+          AppColors.emerald700,
+          AppColors.emerald50,
+        );
+    }
+  }
+}
+
+class _Badge {
+  const _Badge(this.label, this.foreground, this.background);
+  final String label;
+  final Color foreground;
+  final Color background;
+}
+
+class _CellGrid extends StatelessWidget {
+  const _CellGrid({required this.cells});
+
+  final List<Widget> cells;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (var i = 0; i < cells.length; i += 2) {
+      rows.add(
+        Padding(
+          padding: EdgeInsets.only(top: i == 0 ? 0 : 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: cells[i]),
+              const SizedBox(width: 8),
+              Expanded(
+                child: i + 1 < cells.length
+                    ? cells[i + 1]
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+  }
+}
+
+class _Cell extends StatelessWidget {
+  const _Cell({
+    required this.label,
+    required this.value,
+    this.bold = false,
+    this.labelColor = AppColors.neutral500,
+    this.valueColor = AppColors.neutral900,
+  });
+
+  final String label;
+  final String value;
+  final bool bold;
+  final Color labelColor;
+  final Color valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 12, color: labelColor)),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            color: valueColor,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Progress extends StatelessWidget {
+  const _Progress({
+    required this.day,
+    required this.total,
+    required this.percent,
+  });
+
+  final int day;
+  final int total;
+  final int percent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Day $day of $total',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.neutral600,
+                ),
+              ),
+            ),
+            Text(
+              '$percent%',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.emerald600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: (percent / 100).clamp(0, 1).toDouble(),
+            minHeight: 8,
+            backgroundColor: AppColors.neutral200,
+            valueColor:
+                const AlwaysStoppedAnimation<Color>(AppColors.emerald600),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Attempts extends StatelessWidget {
+  const _Attempts({required this.attempts});
+
+  final List<BreedingAttempt> attempts;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral100),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Breeding Attempts',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < attempts.length; i++) ...[
+            if (i != 0) const SizedBox(height: 6),
+            _AttemptRow(index: i + 1, attempt: attempts[i]),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AttemptRow extends StatelessWidget {
+  const _AttemptRow({required this.index, required this.attempt});
+
+  final int index;
+  final BreedingAttempt attempt;
+
+  @override
+  Widget build(BuildContext context) {
+    IconData icon;
+    Color color;
+    switch (attempt.result) {
+      case Breeding.statusConfirmed:
+        icon = Icons.check_circle;
+        color = AppColors.emerald600;
+      case Breeding.statusUnsuccessful:
+        icon = Icons.cancel;
+        color = AppColors.red500;
+      default:
+        icon = Icons.schedule;
+        color = AppColors.amber500;
+    }
+
+    final boar = (attempt.boarId ?? '').trim();
+    final label = 'Attempt $index: ${formatDate(attempt.date)}'
+        '${boar.isEmpty ? '' : ' — $boar'}';
+    final result = attempt.result.isEmpty
+        ? ''
+        : '${attempt.result[0].toUpperCase()}${attempt.result.substring(1)}';
+
+    return Row(
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.neutral700,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          result,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: color,
+          ),
+        ),
+      ],
+    );
+  }
+}

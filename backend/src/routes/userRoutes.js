@@ -1,11 +1,17 @@
 const express = require("express");
-const { createUserProfile } = require("../controllers/userController");
+const {
+  createUserProfile,
+  getMyProfile
+} = require("../controllers/userController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
 
 const router = express.Router();
 
 router.post("/profile", verifyToken, createUserProfile);
+
+// Auth required, no role required — a user reading their own profile/role.
+router.get("/me", verifyToken, getMyProfile);
 
 router.get("/protected-test", verifyToken, (req, res) => {
   res.json({

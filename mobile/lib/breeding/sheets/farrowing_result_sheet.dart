@@ -1,0 +1,236 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/date_utils.dart';
+import '../../core/errors.dart';
+import '../../models/breeding.dart';
+import '../../shared/widgets/app_bottom_sheet.dart';
+import '../../shared/widgets/date_field.dart';
+import '../../shared/widgets/primary_button.dart';
+import '../../shared/widgets/snack.dart';
+import '../../state/breeding_controller.dart';
+
+/// Figma `modals/FarrowingResultModal.tsx` → `POST /api/breedings/:id/farrow`.
+Future<void> openFarrowingResultSheet(BuildContext context, Breeding breeding) {
+  return showAppBottomSheet<void>(
+    context,
+    title: 'Farrowing Result',
+    child: _FarrowingResultForm(breeding: breeding),
+  );
+}
+
+class _FarrowingResultForm extends StatefulWidget {
+  const _FarrowingResultForm({required this.breeding});
+
+  final Breeding breeding;
+
+  @override
+  State<_FarrowingResultForm> createState() => _FarrowingResultFormState();
+}
+
+class _FarrowingResultFormState extends State<_FarrowingResultForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _total = TextEditingController();
+  final _alive = TextEditingController();
+  final _still = TextEditingController();
+  final _mummified = TextEditingController();
+  final _notes = TextEditingController();
+
+  String _farrowingDate = todayString();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _total.dispose();
+    _alive.dispose();
+    _still.dispose();
+    _mummified.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  int _int(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
+
+  bool get _allEntered =>
+      _total.text.isNotEmpty &&
+      _alive.text.isNotEmpty &&
+      _still.text.isNotEmpty &&
+      _mummified.text.isNotEmpty;
+
+  bool get _sumMismatch =>
+      _allEntered &&
+      _int(_alive) + _int(_still) + _int(_mummified) != _int(_total);
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (_sumMismatch) return;
+
+    setState(() => _saving = true);
+    try {
+      await context.read<BreedingController>().recordFarrowing(
+            widget.breeding.id,
+            farrowingDate: _farrowingDate,
+            totalBorn: _int(_total),
+            bornAlive: _int(_alive),
+            stillborn: _int(_still),
+            mummified: _int(_mummified),
+            notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+          );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      showSnack(context, 'Farrowing result saved');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = _int(_total);
+    final sum = _int(_alive) + _int(_still) + _int(_mummified);
+
+    return Form(
+      key: _formKey,
+      onChanged: () => setState(() {}),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DateField(
+            label: 'Farrowing Date',
+            value: _farrowingDate,
+            enabled: !_saving,
+            onChanged: (v) => setState(() => _farrowingDate = v),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(child: _NumberField('Total Born', _total, !_saving)),
+              const SizedBox(width: 16),
+              Expanded(child: _NumberField('Born Alive', _alive, !_saving)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(child: _NumberField('Stillborn', _still, !_saving)),
+              const SizedBox(width: 16),
+              Expanded(
+                  child: _NumberField('Mummified', _mummified, !_saving)),
+            ],
+          ),
+          if (_allEntered) ...[
+            const SizedBox(height: 12),
+            _SumHint(mismatch: _sumMismatch, total: total, sum: sum),
+          ],
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Notes (Optional)',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: _notes,
+            enabled: !_saving,
+            maxLines: 3,
+            decoration: const InputDecoration(
+                hintText: 'Any additional observations...'),
+          ),
+          const SizedBox(height: 24),
+          PrimaryButton(
+            label: 'Save Farrowing Result',
+            loading: _saving,
+            onPressed: _sumMismatch ? null : _submit,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NumberField extends StatelessWidget {
+  const _NumberField(this.label, this.controller, this.enabled);
+
+  final String label;
+  final TextEditingController controller;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: Theme.of(context)
+              .textTheme
+              .bodyMedium
+              ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+        ),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: controller,
+          enabled: enabled,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(hintText: '0'),
+          validator: (v) {
+            final n = int.tryParse((v ?? '').trim());
+            if (n == null || n < 0) return 'Enter a number';
+            return null;
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _SumHint extends StatelessWidget {
+  const _SumHint({
+    required this.mismatch,
+    required this.total,
+    required this.sum,
+  });
+
+  final bool mismatch;
+  final int total;
+  final int sum;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = mismatch ? AppColors.red700 : AppColors.emerald700;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: mismatch ? AppColors.red50 : AppColors.emerald50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: mismatch ? AppColors.red200 : AppColors.emerald200,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, size: 16, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              mismatch
+                  ? 'Total Born ($total) must equal Born Alive + Stillborn + '
+                      'Mummified ($sum).'
+                  : 'Born Alive + Stillborn + Mummified = $total total',
+              style: TextStyle(fontSize: 14, color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

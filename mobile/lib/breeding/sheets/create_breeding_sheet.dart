@@ -1,0 +1,194 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/date_utils.dart';
+import '../../core/errors.dart';
+import '../../models/sow.dart';
+import '../../shared/widgets/app_bottom_sheet.dart';
+import '../../shared/widgets/date_field.dart';
+import '../../shared/widgets/primary_button.dart';
+import '../../shared/widgets/snack.dart';
+import '../../state/breeding_controller.dart';
+
+/// Figma `modals/CreateBreedingModal.tsx` → `POST /api/breedings`.
+Future<void> openCreateBreedingSheet(BuildContext context) {
+  return showAppBottomSheet<void>(
+    context,
+    title: 'Create Breeding',
+    child: const _CreateBreedingForm(),
+  );
+}
+
+class _CreateBreedingForm extends StatefulWidget {
+  const _CreateBreedingForm();
+
+  @override
+  State<_CreateBreedingForm> createState() => _CreateBreedingFormState();
+}
+
+class _CreateBreedingFormState extends State<_CreateBreedingForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _boarId = TextEditingController();
+  final _notes = TextEditingController();
+
+  String? _sowId;
+  String _breedingDate = todayString();
+  int _gestationDays = 114;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _boarId.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit(List<Sow> available) async {
+    if (!_formKey.currentState!.validate() || _sowId == null) {
+      if (_sowId == null) showSnack(context, 'Choose a sow', isError: true);
+      return;
+    }
+    final sow = available.firstWhere((s) => s.id == _sowId);
+    setState(() => _saving = true);
+    try {
+      await context.read<BreedingController>().createBreeding(
+            sowId: sow.id,
+            sowNumber: sow.tagId,
+            breed: sow.breed,
+            breedingDate: _breedingDate,
+            boarId: _boarId.text.trim(),
+            gestationDays: _gestationDays,
+            notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+          );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      showSnack(context, 'Breeding recorded — confirm pregnancy when ready');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final available = context.select<BreedingController, List<Sow>>(
+      (c) => c.sowsWithoutActiveBreeding,
+    );
+
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Label('Select Sow'),
+          const SizedBox(height: 6),
+          if (available.isEmpty)
+            _MutedBox(
+              'No sows available. All sows are currently in gestation.',
+            )
+          else
+            DropdownButtonFormField<String>(
+              initialValue: _sowId,
+              isExpanded: true,
+              decoration: const InputDecoration(hintText: 'Choose a sow'),
+              items: [
+                for (final s in available)
+                  DropdownMenuItem(
+                    value: s.id,
+                    child: Text('${s.tagId} - ${s.breed}'),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _sowId = v),
+            ),
+          const SizedBox(height: 16),
+          DateField(
+            label: 'Breeding Date',
+            value: _breedingDate,
+            enabled: !_saving,
+            onChanged: (v) => setState(() => _breedingDate = v),
+          ),
+          const SizedBox(height: 16),
+          _Label('Gestation Days'),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<int>(
+            initialValue: _gestationDays,
+            isExpanded: true,
+            items: [
+              for (var d = 105; d <= 125; d++)
+                DropdownMenuItem(
+                  value: d,
+                  child: Text('$d days${d == 114 ? ' (default)' : ''}'),
+                ),
+            ],
+            onChanged: _saving
+                ? null
+                : (v) => setState(() => _gestationDays = v ?? 114),
+          ),
+          const SizedBox(height: 16),
+          _Label('Boar ID'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: _boarId,
+            enabled: !_saving,
+            decoration: const InputDecoration(hintText: 'BOAR-001'),
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'Enter the boar ID' : null,
+          ),
+          const SizedBox(height: 16),
+          _Label('Notes (Optional)'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: _notes,
+            enabled: !_saving,
+            maxLines: 3,
+            decoration:
+                const InputDecoration(hintText: 'Any additional information...'),
+          ),
+          const SizedBox(height: 24),
+          PrimaryButton(
+            label: 'Create Breeding',
+            loading: _saving,
+            onPressed: available.isEmpty ? null : () => _submit(available),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Label extends StatelessWidget {
+  const _Label(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          text,
+          style: Theme.of(context)
+              .textTheme
+              .bodyMedium
+              ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+        ),
+      );
+}
+
+class _MutedBox extends StatelessWidget {
+  const _MutedBox(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.neutral50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.neutral300),
+        ),
+        child: Text(
+          text,
+          style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+        ),
+      );
+}

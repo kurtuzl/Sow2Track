@@ -1,0 +1,597 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../core/app_colors.dart';
+import '../core/date_utils.dart';
+import '../core/errors.dart';
+import '../models/breeding.dart';
+import '../models/sow.dart';
+import '../shared/widgets/confirm_dialog.dart';
+import '../shared/widgets/snack.dart';
+import '../state/auth_controller.dart';
+import '../state/sow_controller.dart';
+import 'sheets/edit_sow_sheet.dart';
+import 'widgets/reproductive_history.dart';
+
+/// Sow Details — Figma `pages/SowDetails.tsx`. Sow Information + Reproductive
+/// History, with Edit / Archive / Restore / Delete (Owner-only).
+class SowDetailsScreen extends StatefulWidget {
+  const SowDetailsScreen({super.key, required this.sowId, this.initialSow});
+
+  final String sowId;
+  final Sow? initialSow;
+
+  @override
+  State<SowDetailsScreen> createState() => _SowDetailsScreenState();
+}
+
+class _SowDetailsScreenState extends State<SowDetailsScreen> {
+  late Future<List<Breeding>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  Future<List<Breeding>> _load() async {
+    final c = context.read<SowController>();
+    await c.ensureLoaded();
+    return c.loadSowBreedings(widget.sowId);
+  }
+
+  void _reload() => setState(() => _future = _load());
+
+  void _back() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/sow');
+    }
+  }
+
+  Future<void> _edit(Sow sow) => openEditSowSheet(context, sow);
+
+  Future<void> _restore(Sow sow) async {
+    try {
+      await context.read<SowController>().restoreSow(sow.id);
+      if (!mounted) return;
+      showSnack(context, '${sow.tagId} restored to active');
+    } catch (error) {
+      if (!mounted) return;
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  Future<void> _archive(Sow sow) async {
+    final ok = await showConfirmDialog(
+      context,
+      icon: Icons.archive_outlined,
+      iconColor: AppColors.amber600,
+      iconBackground: AppColors.amber100,
+      title: 'Archive this sow?',
+      message: 'This sow will be removed from active sow management, but all '
+          'records and history will be preserved.',
+      confirmLabel: 'Archive',
+      confirmColor: AppColors.amber500,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await context.read<SowController>().archiveSow(sow.id);
+      if (!mounted) return;
+      showSnack(context, '${sow.tagId} archived');
+      context.go('/sow');
+    } catch (error) {
+      if (!mounted) return;
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  Future<void> _delete(Sow sow) async {
+    final ok = await showConfirmDialog(
+      context,
+      icon: Icons.delete_outline,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: 'Delete this sow?',
+      message: 'This sow and all its records, assessments, and history will be '
+          'permanently removed. This cannot be undone.',
+      confirmLabel: 'Delete',
+      confirmColor: AppColors.red600,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await context.read<SowController>().deleteSow(sow.id);
+      if (!mounted) return;
+      showSnack(context, 'Sow deleted successfully');
+      context.go('/sow');
+    } catch (error) {
+      if (!mounted) return;
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<SowController>();
+
+    return Scaffold(
+      backgroundColor: AppColors.neutral50,
+      body: FutureBuilder<List<Breeding>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return _Shell(
+              onBack: _back,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 64),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            );
+          }
+
+          if (snapshot.hasError) {
+            return _Shell(
+              onBack: _back,
+              child: _ErrorState(
+                message: describeError(snapshot.error!),
+                onRetry: _reload,
+              ),
+            );
+          }
+
+          final sow = c.sowById(widget.sowId) ?? widget.initialSow;
+          if (sow == null) {
+            return _Shell(
+              onBack: _back,
+              child: const _ErrorState(message: 'Sow not found'),
+            );
+          }
+
+          final history = snapshot.data ?? const <Breeding>[];
+          final isOwner = context.watch<AuthController>().isOwner;
+
+          return CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: _Header(
+                  sow: sow,
+                  isOwner: isOwner,
+                  onBack: _back,
+                  onEdit: () => _edit(sow),
+                  onArchive: () => _archive(sow),
+                  onRestore: () => _restore(sow),
+                  onDelete: () => _delete(sow),
+                ),
+              ),
+              SliverList(
+                delegate: SliverChildListDelegate([
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _InfoCard(
+                          sow: sow,
+                          totalFarrowings:
+                              history.where((b) => b.completed).length,
+                        ),
+                        const SizedBox(height: 24),
+                        ReproductiveHistory(
+                          breedings: history,
+                          dayOf: c.gestationDay,
+                          progressOf: c.progressPercent,
+                        ),
+                      ],
+                    ),
+                  ),
+                ]),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// White header band with just the Back button — used for the loading / error /
+/// not-found states so the screen is always dismissible.
+class _Shell extends StatelessWidget {
+  const _Shell({required this.onBack, required this.child});
+
+  final VoidCallback onBack;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          color: AppColors.white,
+          padding: const EdgeInsets.fromLTRB(24, 12, 16, 16),
+          child: SafeArea(
+            bottom: false,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _BackButton(onTap: onBack),
+            ),
+          ),
+        ),
+        const Divider(height: 1, color: AppColors.neutral200),
+        Expanded(child: SingleChildScrollView(child: child)),
+      ],
+    );
+  }
+}
+
+class _BackButton extends StatelessWidget {
+  const _BackButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: const Padding(
+        padding: EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
+            SizedBox(width: 8),
+            Text('Back', style: TextStyle(color: AppColors.neutral600)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.sow,
+    required this.isOwner,
+    required this.onBack,
+    required this.onEdit,
+    required this.onArchive,
+    required this.onRestore,
+    required this.onDelete,
+  });
+
+  final Sow sow;
+  final bool isOwner;
+  final VoidCallback onBack;
+  final VoidCallback onEdit;
+  final VoidCallback onArchive;
+  final VoidCallback onRestore;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          color: AppColors.white,
+          padding: const EdgeInsets.fromLTRB(24, 12, 16, 24),
+          child: SafeArea(
+            bottom: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _BackButton(onTap: onBack),
+                const SizedBox(height: 16),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            sow.tagId,
+                            style: const TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.neutral900,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            sow.breed.isEmpty ? '—' : sow.breed,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: AppColors.neutral600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (isOwner) ...[
+                      const SizedBox(width: 8),
+                      _Actions(
+                        archived: sow.archived,
+                        onEdit: onEdit,
+                        onArchive: onArchive,
+                        onRestore: onRestore,
+                        onDelete: onDelete,
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const Divider(height: 1, color: AppColors.neutral200),
+        if (sow.archived)
+          Container(
+            width: double.infinity,
+            color: AppColors.amber50,
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            child: Row(
+              children: [
+                const Icon(Icons.archive_outlined,
+                    size: 16, color: AppColors.amber600),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'This sow is archived'
+                    '${sow.archivedAt != null ? ' · ${formatDate(sow.archivedAt!.toIso8601String())}' : ''}',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.amber900,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Actions extends StatelessWidget {
+  const _Actions({
+    required this.archived,
+    required this.onEdit,
+    required this.onArchive,
+    required this.onRestore,
+    required this.onDelete,
+  });
+
+  final bool archived;
+  final VoidCallback onEdit;
+  final VoidCallback onArchive;
+  final VoidCallback onRestore;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _PillButton(
+          icon: Icons.edit_outlined,
+          label: 'Edit',
+          color: AppColors.emerald600,
+          onTap: onEdit,
+        ),
+        const SizedBox(width: 8),
+        if (archived)
+          _PillButton(
+            icon: Icons.restore,
+            label: 'Restore',
+            color: AppColors.blue600,
+            onTap: onRestore,
+          )
+        else
+          _PillButton(
+            icon: Icons.archive_outlined,
+            label: 'Archive',
+            color: AppColors.amber500,
+            onTap: onArchive,
+          ),
+        PopupMenuButton<String>(
+          icon: const Icon(Icons.more_vert, color: AppColors.neutral600),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          onSelected: (value) {
+            if (value == 'delete') onDelete();
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem<String>(
+              value: 'delete',
+              child: Row(
+                children: [
+                  Icon(Icons.delete_outline, size: 18, color: AppColors.red600),
+                  SizedBox(width: 12),
+                  Text('Delete Sow', style: TextStyle(color: AppColors.red600)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _PillButton extends StatelessWidget {
+  const _PillButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: color,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: AppColors.white),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: AppColors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoCard extends StatelessWidget {
+  const _InfoCard({required this.sow, required this.totalFarrowings});
+
+  final Sow sow;
+  final int totalFarrowings;
+
+  @override
+  Widget build(BuildContext context) {
+    final registered = sow.createdAt == null
+        ? '—'
+        : formatDate(sow.createdAt!.toIso8601String());
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.neutral100),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Sow Information',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral900,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _Kv(label: 'Registration Date', value: registered),
+              ),
+              Expanded(
+                child: _Kv(
+                  label: 'Weight',
+                  value: sow.weight.isEmpty ? '—' : sow.weight,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _Kv(label: 'Status', value: sow.status)),
+              Expanded(
+                child: _Kv(
+                  label: 'Total Farrowings',
+                  value: '$totalFarrowings',
+                ),
+              ),
+            ],
+          ),
+          if (sow.notes.trim().isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Divider(height: 1, color: AppColors.neutral100),
+            const SizedBox(height: 12),
+            _Kv(label: 'Notes', value: sow.notes.trim()),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Kv extends StatelessWidget {
+  const _Kv({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+            color: AppColors.neutral900,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ErrorState extends StatelessWidget {
+  const _ErrorState({required this.message, this.onRetry});
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.neutral500),
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+          ],
+        ],
+      ),
+    );
+  }
+}

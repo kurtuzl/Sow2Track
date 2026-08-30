@@ -1,0 +1,100 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import 'core/api_client.dart';
+import 'core/router.dart';
+import 'core/theme.dart';
+import 'services/auth_service.dart';
+import 'services/breeding_api.dart';
+import 'services/sow_api.dart';
+import 'services/user_api.dart';
+import 'shared/widgets/loading_screen.dart';
+import 'state/auth_controller.dart';
+import 'state/breeding_controller.dart';
+import 'state/sow_controller.dart';
+
+/// Composition root: wires services + state once, then renders the router.
+class Sow2TrackApp extends StatefulWidget {
+  const Sow2TrackApp({super.key});
+
+  @override
+  State<Sow2TrackApp> createState() => _Sow2TrackAppState();
+}
+
+class _Sow2TrackAppState extends State<Sow2TrackApp> {
+  late final ApiClient _apiClient;
+  late final AuthService _authService;
+  late final AuthController _authController;
+  late final SowApi _sowApi;
+  late final BreedingApi _breedingApi;
+  late final BreedingController _breedingController;
+  late final SowController _sowController;
+  GoRouter? _router;
+
+  @override
+  void initState() {
+    super.initState();
+
+    // The ApiClient needs a token source and the AuthService needs the
+    // UserApi -> break the cycle with a late-bound reference.
+    late final AuthService authServiceRef;
+    _apiClient = ApiClient(tokenProvider: () => authServiceRef.idToken());
+    final userApi = UserApi(_apiClient);
+    authServiceRef = AuthService(userApi: userApi);
+
+    _authService = authServiceRef;
+    _authController = AuthController(_authService, userApi);
+    _sowApi = SowApi(_apiClient);
+    _breedingApi = BreedingApi(_apiClient);
+    _breedingController =
+        BreedingController(sowApi: _sowApi, breedingApi: _breedingApi);
+    _sowController =
+        SowController(sowApi: _sowApi, breedingApi: _breedingApi);
+  }
+
+  @override
+  void dispose() {
+    _sowController.dispose();
+    _breedingController.dispose();
+    _authController.dispose();
+    _apiClient.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Sow2TrackTheme.light();
+
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AuthController>.value(value: _authController),
+        ChangeNotifierProvider<BreedingController>.value(
+          value: _breedingController,
+        ),
+        ChangeNotifierProvider<SowController>.value(value: _sowController),
+        Provider<AuthService>.value(value: _authService),
+        Provider<SowApi>.value(value: _sowApi),
+        Provider<BreedingApi>.value(value: _breedingApi),
+      ],
+      child: Consumer<AuthController>(
+        builder: (context, auth, _) {
+          if (auth.status == AuthStatus.unknown) {
+            return MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: theme,
+              home: const LoadingScreen(),
+            );
+          }
+
+          final router = _router ??= createRouter(auth);
+          return MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            theme: theme,
+            routerConfig: router,
+          );
+        },
+      ),
+    );
+  }
+}

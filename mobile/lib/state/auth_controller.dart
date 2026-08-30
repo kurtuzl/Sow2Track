@@ -1,0 +1,230 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+
+import '../core/errors.dart';
+import '../models/user_profile.dart';
+import '../services/auth_service.dart';
+import '../services/user_api.dart';
+
+enum AuthStatus { unknown, authenticated, unauthenticated }
+
+/// Load state of the backend profile, which carries the authoritative role.
+enum ProfileStatus { none, loading, ready, error }
+
+/// App-wide auth state. Bridges [AuthService]'s Firebase stream into a
+/// [ChangeNotifier] and resolves the signed-in user's real role from the
+/// backend (`GET /api/users/me`), validating it against the role picked on the
+/// Login screen.
+class AuthController extends ChangeNotifier {
+  AuthController(this._authService, this._userApi) {
+    _sub = _authService.authStateChanges().listen(_onAuthStateChanged);
+  }
+
+  final AuthService _authService;
+  final UserApi _userApi;
+  late final StreamSubscription<User?> _sub;
+
+  AuthStatus _status = AuthStatus.unknown;
+  AuthStatus get status => _status;
+
+  User? _user;
+  User? get user => _user;
+
+  UserProfile? _profile;
+  UserProfile? get profile => _profile;
+
+  ProfileStatus _profileStatus = ProfileStatus.none;
+  ProfileStatus get profileStatus => _profileStatus;
+
+  /// Only the most recent profile resolution is allowed to apply its result.
+  int _resolveSeq = 0;
+
+  /// Role the Login screen selected, set just before sign-in so the resolved
+  /// profile can be validated against it. Null outside an explicit login.
+  String? _expectedRole;
+
+  /// Set when the last login was rejected for a role mismatch (or the role
+  /// could not be verified) — the Login screen shows this.
+  String? _roleError;
+  String? get roleError => _roleError;
+
+  /// Set when the profile could not be loaded and no login is waiting on it.
+  String? _profileError;
+  String? get profileError => _profileError;
+
+  bool get isAuthenticated => _status == AuthStatus.authenticated;
+
+  /// A login-time role check is in progress: the router holds the user on
+  /// `/login` and the Sign In button keeps spinning until this clears.
+  bool get pendingRoleCheck => _expectedRole != null;
+
+  String? get role => _profile?.role;
+  bool get isOwner => _profile?.isOwner ?? false;
+  bool get isCaretaker => _profile?.isCaretaker ?? false;
+  bool get roleLoading => _profileStatus == ProfileStatus.loading;
+
+  // ---- Login / register / reset ----
+
+  /// Signs in and validates the account's actual role against [expectedRole].
+  /// On a Firebase sign-in error this rethrows. On a role mismatch the profile
+  /// resolution (async, via the auth-state stream) signs the user back out and
+  /// sets [roleError]; the user never reaches Home.
+  Future<void> signInWithRole({
+    required String email,
+    required String password,
+    required String expectedRole,
+  }) async {
+    _expectedRole = expectedRole;
+    _roleError = null;
+    notifyListeners();
+    try {
+      await _authService.signIn(email: email, password: password);
+    } catch (error) {
+      _expectedRole = null; // sign-in failed — nothing to validate
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> register({
+    required String email,
+    required String password,
+    required String displayName,
+    String role = UserProfile.roleOwner,
+  }) async {
+    await _authService.register(
+      email: email,
+      password: password,
+      displayName: displayName,
+      role: role,
+    );
+    // AuthService writes the Firestore profile *after* sign-in, so the load
+    // kicked off by the auth-state change 404'd. Re-resolve now that it exists.
+    final uid = _user?.uid;
+    if (uid != null) {
+      final seq = ++_resolveSeq;
+      _profileStatus = ProfileStatus.loading;
+      _profileError = null;
+      notifyListeners();
+      await _resolveProfile(uid, seq);
+    }
+  }
+
+  Future<void> sendPasswordResetEmail(String email) =>
+      _authService.sendPasswordResetEmail(email);
+
+  Future<void> signOut() => _authService.signOut();
+
+  void clearRoleError() {
+    if (_roleError == null) return;
+    _roleError = null;
+    notifyListeners();
+  }
+
+  // ---- internals ----
+
+  void _onAuthStateChanged(User? user) {
+    final previousUid = _user?.uid;
+    _user = user;
+
+    if (user == null) {
+      _resolveSeq++; // invalidate any in-flight resolution
+      _status = AuthStatus.unauthenticated;
+      _profile = null;
+      _profileStatus = ProfileStatus.none;
+      _profileError = null;
+      _expectedRole = null;
+      // NOTE: `_roleError` is intentionally kept so the Login screen can show a
+      // mismatch message after the automatic sign-out.
+      notifyListeners();
+      return;
+    }
+
+    _status = AuthStatus.authenticated;
+
+    // A different account signed in — drop any stale profile/role immediately.
+    if (user.uid != previousUid) {
+      _profile = null;
+      _profileError = null;
+    }
+
+    final seq = ++_resolveSeq;
+    _profileStatus = ProfileStatus.loading;
+    notifyListeners();
+
+    unawaited(_resolveProfile(user.uid, seq));
+  }
+
+  Future<void> _resolveProfile(String uid, int seq) async {
+    UserProfile profile;
+    try {
+      profile = await _userApi.fetchMe();
+    } catch (error) {
+      if (seq != _resolveSeq || _user?.uid != uid) return;
+      final message = describeError(error);
+      if (_expectedRole != null) {
+        // A login is waiting on this — don't strand it. Reject and let the user
+        // retry rather than entering the app half-verified.
+        _roleError = 'Could not verify your account role. $message';
+        _expectedRole = null;
+        notifyListeners();
+        await _authService.signOut();
+        return;
+      }
+      _profileStatus = ProfileStatus.error;
+      _profileError = message;
+      notifyListeners();
+      return;
+    }
+
+    if (seq != _resolveSeq || _user?.uid != uid) return;
+
+    if (!profile.hasKnownRole) {
+      if (_expectedRole != null) {
+        _roleError = 'Your account role could not be determined.';
+        _expectedRole = null;
+        notifyListeners();
+        await _authService.signOut();
+        return;
+      }
+      _profile = profile;
+      _profileStatus = ProfileStatus.error;
+      _profileError = 'Your account role is missing.';
+      notifyListeners();
+      return;
+    }
+
+    final expected = _expectedRole;
+    if (expected != null && profile.role != expected) {
+      _roleError = _mismatchMessage(profile.role);
+      _expectedRole = null;
+      notifyListeners();
+      await _authService.signOut(); // -> _onAuthStateChanged(null) resets state
+      return;
+    }
+
+    _profile = profile;
+    _profileStatus = ProfileStatus.ready;
+    _profileError = null;
+    _roleError = null;
+    _expectedRole = null;
+    notifyListeners();
+  }
+
+  String _mismatchMessage(String actualRole) {
+    final article =
+        actualRole.isNotEmpty && 'AEIOUaeiou'.contains(actualRole[0])
+            ? 'an'
+            : 'a';
+    return 'This account is registered as $article $actualRole account. '
+        'Select "$actualRole" and sign in again.';
+  }
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    super.dispose();
+  }
+}

@@ -1,0 +1,182 @@
+import 'package:flutter/foundation.dart';
+
+import '../core/date_utils.dart';
+import '../core/errors.dart';
+import '../models/breeding.dart';
+import '../models/sow.dart';
+import '../services/breeding_api.dart';
+import '../services/sow_api.dart';
+
+/// Load state of the sow list (`GET /api/sows`).
+enum SowLoadStatus { idle, loading, ready, error }
+
+/// Owns the herd for the Sow Management screens — Figma `pages/SowProfile.tsx`
+/// (list) and `pages/SowDetails.tsx`. All data is real: `GET/POST/PATCH/DELETE
+/// /api/sows` via [SowApi] and `GET /api/breedings` via [BreedingApi] for the
+/// Reproductive History. Every mutation re-runs `GET /api/sows` so the UI always
+/// reflects the server's canonical state, mirroring the web client.
+class SowController extends ChangeNotifier {
+  SowController({required this.sowApi, required this.breedingApi});
+
+  final SowApi sowApi;
+  final BreedingApi breedingApi;
+
+  SowLoadStatus _status = SowLoadStatus.idle;
+  SowLoadStatus get status => _status;
+
+  bool _initialised = false;
+  bool get initialised => _initialised;
+
+  String? _error;
+  String? get error => _error;
+
+  List<Sow> _sows = const [];
+  List<Sow> get sows => _sows;
+
+  /// Cache of the most recent `GET /api/breedings` result, refreshed every time
+  /// a Sow Details screen loads its Reproductive History.
+  List<Breeding> _breedings = const [];
+
+  // ---- list loading ----
+
+  /// Fetches the herd. Pass [silent] for a background refresh (after a mutation
+  /// or pull-to-refresh) so the list stays on screen instead of flashing the
+  /// full-screen spinner.
+  Future<void> load({bool silent = false}) async {
+    if (!silent) {
+      _status = SowLoadStatus.loading;
+      _error = null;
+      notifyListeners();
+    }
+    try {
+      _sows = await sowApi.list();
+      _initialised = true;
+      _status = SowLoadStatus.ready;
+      _error = null;
+    } catch (error) {
+      _error = describeError(error);
+      _status = SowLoadStatus.error;
+    }
+    notifyListeners();
+  }
+
+  Future<void> ensureLoaded() async {
+    if (_initialised) return;
+    await load();
+  }
+
+  // ---- derived views (mirror SowProfile.tsx) ----
+
+  List<Sow> get activeSows => _sows.where((s) => !s.archived).toList();
+  List<Sow> get archivedSows => _sows.where((s) => s.archived).toList();
+
+  bool _matches(Sow sow, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return sow.tagId.toLowerCase().contains(q) ||
+        sow.breed.toLowerCase().contains(q);
+  }
+
+  List<Sow> filterActive(String query) =>
+      activeSows.where((s) => _matches(s, query)).toList();
+
+  List<Sow> filterArchived(String query) =>
+      archivedSows.where((s) => _matches(s, query)).toList();
+
+  /// Active sows currently carrying a confirmed pregnancy (backend keeps
+  /// `sow.status` in sync via the breeding flow).
+  int get inGestationCount =>
+      activeSows.where((s) => s.status == Sow.statusInGestation).length;
+
+  int get openCount =>
+      activeSows.where((s) => s.status == Sow.statusOpen).length;
+
+  Sow? sowById(String id) {
+    for (final sow in _sows) {
+      if (sow.id == id) return sow;
+    }
+    return null;
+  }
+
+  // ---- Reproductive History (Sow Details) ----
+
+  /// Fresh `GET /api/breedings`, filtered to [sowId] and sorted newest breeding
+  /// first — matches `SowDetails.tsx`.
+  Future<List<Breeding>> loadSowBreedings(String sowId) async {
+    _breedings = await breedingApi.list();
+    final list = _breedings.where((b) => b.sowId == sowId).toList()
+      ..sort((a, b) {
+        final da = parseDate(a.breedingDate) ?? DateTime(1900);
+        final db = parseDate(b.breedingDate) ?? DateTime(1900);
+        return db.compareTo(da);
+      });
+    return list;
+  }
+
+  /// Elapsed gestation days for [b], from the breeding date in Philippine time
+  /// (same computation as `BreedingController`).
+  int gestationDay(Breeding b) {
+    final start = parseDate(b.breedingDate);
+    if (start == null) return 0;
+    final days = calendarDaysBetween(start, nowInManila());
+    return days < 0 ? 0 : days;
+  }
+
+  int progressPercent(Breeding b) {
+    if (b.gestationDays <= 0) return 0;
+    final pct = (gestationDay(b) / b.gestationDays * 100).round();
+    if (pct < 0) return 0;
+    return pct > 100 ? 100 : pct;
+  }
+
+  // ---- mutations: run the API call, then silently reload the list ----
+
+  Future<Sow> createSow({
+    required String tagId,
+    String? breed,
+    String? weight,
+    String? notes,
+  }) async {
+    final sow = await sowApi.create(
+      tagId: tagId,
+      breed: breed,
+      weight: weight,
+      notes: notes,
+    );
+    await load(silent: true);
+    return sow;
+  }
+
+  Future<Sow> updateSow(
+    String id, {
+    String? tagId,
+    String? breed,
+    String? weight,
+    String? notes,
+  }) async {
+    final sow = await sowApi.update(
+      id,
+      tagId: tagId,
+      breed: breed,
+      weight: weight,
+      notes: notes,
+    );
+    await load(silent: true);
+    return sow;
+  }
+
+  Future<void> archiveSow(String id) async {
+    await sowApi.update(id, archived: true);
+    await load(silent: true);
+  }
+
+  Future<void> restoreSow(String id) async {
+    await sowApi.update(id, archived: false);
+    await load(silent: true);
+  }
+
+  Future<void> deleteSow(String id) async {
+    await sowApi.delete(id);
+    await load(silent: true);
+  }
+}

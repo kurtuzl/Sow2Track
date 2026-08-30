@@ -1,0 +1,59 @@
+import 'package:go_router/go_router.dart';
+
+import '../auth/forgot_password_screen.dart';
+import '../auth/login_screen.dart';
+import '../auth/signup_screen.dart';
+import '../home/home_screen.dart';
+import '../models/sow.dart';
+import '../sow/sow_details_screen.dart';
+import '../sow/sow_management_screen.dart';
+import '../state/auth_controller.dart';
+
+const _authRoutes = {'/login', '/signup', '/forgot-password'};
+
+/// Central route table. Redirects are driven by [AuthController.status]; the
+/// splash for `AuthStatus.unknown` is handled one level up in `app.dart`.
+///
+/// Content screens live behind the drawer. Home and Sow Management are wired;
+/// Calendar, Tasks, Sow Condition, Caretaker and Settings appear in the drawer
+/// but stay disabled until their phases land, so they have no routes yet.
+GoRouter createRouter(AuthController auth) {
+  return GoRouter(
+    initialLocation: '/',
+    refreshListenable: auth,
+    redirect: (context, state) {
+      if (auth.status == AuthStatus.unknown) return null;
+
+      final atAuthRoute = _authRoutes.contains(state.matchedLocation);
+      if (auth.status == AuthStatus.unauthenticated) {
+        return atAuthRoute ? null : '/login';
+      }
+
+      // Signed in, but a Login-time role check is still running — keep the user
+      // on the auth screen so a wrong-role account never reaches Home.
+      if (auth.pendingRoleCheck) return null;
+
+      return atAuthRoute ? '/' : null;
+    },
+    routes: [
+      GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+      GoRoute(path: '/signup', builder: (_, _) => const SignUpScreen()),
+      GoRoute(
+        path: '/forgot-password',
+        builder: (_, _) => const ForgotPasswordScreen(),
+      ),
+      GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+      GoRoute(
+        path: '/sow',
+        builder: (_, _) => const SowManagementScreen(),
+      ),
+      GoRoute(
+        path: '/sow/:id',
+        builder: (context, state) => SowDetailsScreen(
+          sowId: state.pathParameters['id']!,
+          initialSow: state.extra is Sow ? state.extra as Sow : null,
+        ),
+      ),
+    ],
+  );
+}

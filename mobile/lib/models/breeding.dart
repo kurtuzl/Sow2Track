@@ -1,0 +1,109 @@
+/// One entry in [Breeding.breedingAttempts] (backend `withLastAttempt`).
+class BreedingAttempt {
+  const BreedingAttempt({
+    required this.date,
+    required this.result,
+    this.boarId,
+  });
+
+  final String date; // yyyy-MM-dd
+  final String? boarId;
+
+  /// `pending`, `confirmed`, or `unsuccessful`.
+  final String result;
+
+  factory BreedingAttempt.fromJson(Map<String, dynamic> json) =>
+      BreedingAttempt(
+        date: json['date'] as String? ?? '',
+        boarId: json['boarId'] as String?,
+        result: json['result'] as String? ?? 'pending',
+      );
+}
+
+/// Mirrors `breedingController.serializeBreeding` for
+/// `GET/POST/PATCH /api/breedings` and the
+/// `/:id/{confirm,unsuccessful,rebreed,farrow}` actions.
+class Breeding {
+  const Breeding({
+    required this.id,
+    required this.sowId,
+    required this.sowNumber,
+    required this.breed,
+    required this.breedingDate,
+    required this.gestationDays,
+    required this.expectedFarrowingDate,
+    required this.boarId,
+    required this.notes,
+    required this.pregnancyStatus,
+    required this.breedingAttempts,
+    required this.completed,
+    required this.ownerId,
+    this.farrowingDate,
+    this.totalBorn,
+    this.bornAlive,
+    this.stillborn,
+    this.mummified,
+    this.farrowingNotes,
+    this.createdAt,
+  });
+
+  final String id;
+  final String sowId;
+  final String sowNumber;
+  final String breed;
+  final String breedingDate; // yyyy-MM-dd
+  final int gestationDays;
+  final String expectedFarrowingDate; // yyyy-MM-dd
+  final String boarId;
+  final String notes;
+
+  /// `pending`, `confirmed`, or `unsuccessful`.
+  final String pregnancyStatus;
+  final List<BreedingAttempt> breedingAttempts;
+  final bool completed;
+  final String ownerId;
+
+  // Farrowing result — populated after POST /api/breedings/:id/farrow.
+  final String? farrowingDate;
+  final int? totalBorn;
+  final int? bornAlive;
+  final int? stillborn;
+  final int? mummified;
+  final String? farrowingNotes;
+
+  final DateTime? createdAt;
+
+  static const String statusPending = 'pending';
+  static const String statusConfirmed = 'confirmed';
+  static const String statusUnsuccessful = 'unsuccessful';
+
+  bool get isConfirmed => pregnancyStatus == statusConfirmed;
+
+  factory Breeding.fromJson(Map<String, dynamic> json) => Breeding(
+        id: json['id'] as String? ?? '',
+        sowId: json['sowId'] as String? ?? '',
+        sowNumber: json['sowNumber'] as String? ?? '',
+        breed: json['breed'] as String? ?? '',
+        breedingDate: json['breedingDate'] as String? ?? '',
+        gestationDays: (json['gestationDays'] as num?)?.toInt() ?? 114,
+        expectedFarrowingDate: json['expectedFarrowingDate'] as String? ?? '',
+        boarId: json['boarId'] as String? ?? '',
+        notes: json['notes'] as String? ?? '',
+        pregnancyStatus: json['pregnancyStatus'] as String? ?? statusPending,
+        breedingAttempts: (json['breedingAttempts'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(BreedingAttempt.fromJson)
+            .toList(),
+        completed: json['completed'] as bool? ?? false,
+        ownerId: json['ownerId'] as String? ?? '',
+        farrowingDate: json['farrowingDate'] as String?,
+        totalBorn: (json['totalBorn'] as num?)?.toInt(),
+        bornAlive: (json['bornAlive'] as num?)?.toInt(),
+        stillborn: (json['stillborn'] as num?)?.toInt(),
+        mummified: (json['mummified'] as num?)?.toInt(),
+        farrowingNotes: json['farrowingNotes'] as String?,
+        createdAt: json['createdAt'] is String
+            ? DateTime.tryParse(json['createdAt'] as String)
+            : null,
+      );
+}

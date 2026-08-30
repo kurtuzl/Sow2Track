@@ -1,0 +1,263 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/core/api_client.dart';
+import 'package:mobile/core/api_exception.dart';
+import 'package:mobile/core/date_utils.dart';
+import 'package:mobile/models/breeding.dart';
+import 'package:mobile/models/sow.dart';
+import 'package:mobile/services/breeding_api.dart';
+import 'package:mobile/services/sow_api.dart';
+import 'package:mobile/state/sow_controller.dart';
+
+Future<String?> _noToken() async => null;
+
+Sow _sow({
+  required String id,
+  String? tagId,
+  String breed = 'Yorkshire',
+  String status = Sow.statusOpen,
+  String weight = '',
+  String notes = '',
+  bool archived = false,
+  String? archivedAt,
+}) =>
+    Sow.fromJson({
+      'id': id,
+      'tagId': tagId ?? 'SW-$id',
+      'breed': breed,
+      'weight': weight,
+      'status': status,
+      'notes': notes,
+      'archived': archived,
+      'archivedAt': archivedAt,
+      'ownerId': 'owner-1',
+      'createdAt': '2026-01-01T00:00:00.000Z',
+    });
+
+Breeding _breeding({
+  required String id,
+  required String sowId,
+  required String breedingDate,
+  String efd = '2026-06-01',
+  int gestationDays = 114,
+  String status = 'confirmed',
+  bool completed = false,
+}) =>
+    Breeding.fromJson({
+      'id': id,
+      'sowId': sowId,
+      'sowNumber': 'SW-$sowId',
+      'breed': 'Landrace',
+      'breedingDate': breedingDate,
+      'gestationDays': gestationDays,
+      'expectedFarrowingDate': efd,
+      'boarId': 'BR-1',
+      'notes': '',
+      'pregnancyStatus': status,
+      'breedingAttempts': const [],
+      'completed': completed,
+      'ownerId': 'owner-1',
+    });
+
+class _FakeSowApi extends SowApi {
+  _FakeSowApi(this._store) : super(ApiClient(tokenProvider: _noToken));
+
+  List<Sow> _store;
+  int listCalls = 0;
+  bool failList = false;
+  final List<Map<String, Object?>> creates = [];
+  final List<Map<String, Object?>> updates = [];
+  final List<String> deletes = [];
+
+  @override
+  Future<List<Sow>> list() async {
+    listCalls++;
+    if (failList) throw ApiException('You do not have permission.', statusCode: 403);
+    return List.of(_store);
+  }
+
+  @override
+  Future<Sow> create({
+    required String tagId,
+    String? breed,
+    String? weight,
+    String? notes,
+  }) async {
+    creates.add({'tagId': tagId, 'breed': breed, 'weight': weight, 'notes': notes});
+    final created = _sow(
+      id: 'new-${creates.length}',
+      tagId: tagId,
+      breed: breed ?? '',
+      weight: weight ?? '',
+      notes: notes ?? '',
+    );
+    _store = [..._store, created];
+    return created;
+  }
+
+  @override
+  Future<Sow> update(
+    String id, {
+    String? tagId,
+    String? breed,
+    String? weight,
+    String? notes,
+    bool? archived,
+  }) async {
+    updates.add({
+      'id': id,
+      'tagId': tagId,
+      'breed': breed,
+      'weight': weight,
+      'notes': notes,
+      'archived': archived,
+    });
+    _store = _store.map((s) {
+      if (s.id != id) return s;
+      return Sow.fromJson({
+        'id': s.id,
+        'tagId': tagId ?? s.tagId,
+        'breed': breed ?? s.breed,
+        'weight': weight ?? s.weight,
+        'status': s.status,
+        'notes': notes ?? s.notes,
+        'archived': archived ?? s.archived,
+        'archivedAt': (archived ?? s.archived) ? '2026-03-01T00:00:00.000Z' : null,
+        'ownerId': s.ownerId,
+        'createdAt': '2026-01-01T00:00:00.000Z',
+      });
+    }).toList();
+    return _store.firstWhere((s) => s.id == id);
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    deletes.add(id);
+    _store = _store.where((s) => s.id != id).toList();
+  }
+}
+
+class _FakeBreedingApi extends BreedingApi {
+  _FakeBreedingApi(this.data) : super(ApiClient(tokenProvider: _noToken));
+
+  final List<Breeding> data;
+  int listCalls = 0;
+
+  @override
+  Future<List<Breeding>> list() async {
+    listCalls++;
+    return List.of(data);
+  }
+}
+
+void main() {
+  test('load populates the herd and reports ready', () async {
+    final api = _FakeSowApi([_sow(id: '1'), _sow(id: '2')]);
+    final c = SowController(sowApi: api, breedingApi: _FakeBreedingApi(const []));
+
+    expect(c.status, SowLoadStatus.idle);
+    await c.load();
+
+    expect(c.initialised, isTrue);
+    expect(c.status, SowLoadStatus.ready);
+    expect(c.sows.length, 2);
+    expect(c.error, isNull);
+  });
+
+  test('load surfaces an API error and stays uninitialised', () async {
+    final api = _FakeSowApi([])..failList = true;
+    final c = SowController(sowApi: api, breedingApi: _FakeBreedingApi(const []));
+
+    await c.load();
+
+    expect(c.status, SowLoadStatus.error);
+    expect(c.initialised, isFalse);
+    expect(c.error, contains('permission'));
+  });
+
+  test('stats and filters use active (non-archived) sows only', () async {
+    final api = _FakeSowApi([
+      _sow(id: '1', status: Sow.statusInGestation, breed: 'Yorkshire'),
+      _sow(id: '2', status: Sow.statusOpen, breed: 'Landrace'),
+      _sow(id: '3', status: Sow.statusInGestation, breed: 'Yorkshire'),
+      _sow(id: '4', status: Sow.statusOpen, archived: true),
+    ]);
+    final c = SowController(sowApi: api, breedingApi: _FakeBreedingApi(const []));
+    await c.load();
+
+    expect(c.inGestationCount, 2);
+    expect(c.openCount, 1); // archived Open sow excluded
+    expect(c.activeSows.length, 3);
+    expect(c.archivedSows.single.id, '4');
+
+    // search matches tagId or breed, case-insensitive
+    expect(c.filterActive('landrace').map((s) => s.id), ['2']);
+    expect(c.filterActive('SW-1').map((s) => s.id), ['1']);
+    expect(c.filterActive('').length, 3);
+  });
+
+  test('createSow calls POST then reloads the list', () async {
+    final api = _FakeSowApi([_sow(id: '1')]);
+    final c = SowController(sowApi: api, breedingApi: _FakeBreedingApi(const []));
+    await c.load();
+    final callsBefore = api.listCalls;
+
+    await c.createSow(tagId: 'SW-99', breed: 'Landrace', weight: '150');
+
+    expect(api.creates.single['tagId'], 'SW-99');
+    expect(api.creates.single['weight'], '150');
+    expect(api.listCalls, callsBefore + 1); // refreshed after the mutation
+    expect(c.sows.any((s) => s.tagId == 'SW-99'), isTrue);
+  });
+
+  test('archive / restore send the archived flag and reload', () async {
+    final api = _FakeSowApi([_sow(id: '1')]);
+    final c = SowController(sowApi: api, breedingApi: _FakeBreedingApi(const []));
+    await c.load();
+
+    await c.archiveSow('1');
+    expect(api.updates.last['archived'], isTrue);
+    expect(c.archivedSows.single.id, '1');
+
+    await c.restoreSow('1');
+    expect(api.updates.last['archived'], isFalse);
+    expect(c.archivedSows, isEmpty);
+  });
+
+  test('deleteSow calls DELETE then reloads', () async {
+    final api = _FakeSowApi([_sow(id: '1'), _sow(id: '2')]);
+    final c = SowController(sowApi: api, breedingApi: _FakeBreedingApi(const []));
+    await c.load();
+
+    await c.deleteSow('1');
+
+    expect(api.deletes, ['1']);
+    expect(c.sows.map((s) => s.id), ['2']);
+  });
+
+  test('loadSowBreedings fetches, filters by sow, and sorts newest first',
+      () async {
+    final breedingApi = _FakeBreedingApi([
+      _breeding(id: 'a', sowId: '1', breedingDate: '2026-01-01'),
+      _breeding(id: 'b', sowId: '1', breedingDate: '2026-03-01'),
+      _breeding(id: 'c', sowId: '2', breedingDate: '2026-02-01'),
+    ]);
+    final c = SowController(sowApi: _FakeSowApi([]), breedingApi: breedingApi);
+
+    final list = await c.loadSowBreedings('1');
+
+    expect(list.map((b) => b.id), ['b', 'a']);
+    expect(breedingApi.listCalls, 1);
+  });
+
+  test('gestationDay and progressPercent track Philippine time', () async {
+    final start = dateString(nowInManila().subtract(const Duration(days: 57)));
+    final c = SowController(
+      sowApi: _FakeSowApi([]),
+      breedingApi: _FakeBreedingApi(const []),
+    );
+    final b = _breeding(id: '1', sowId: '1', breedingDate: start);
+
+    expect(c.gestationDay(b), 57);
+    expect(c.progressPercent(b), 50); // 57 / 114
+  });
+}

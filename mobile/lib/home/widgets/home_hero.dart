@@ -1,0 +1,144 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/date_utils.dart';
+import '../../state/breeding_controller.dart';
+
+/// Home header — Mobile Figma content (the "Welcome back!" greeting + live
+/// Philippine date/time and the In Gestation / Near Farrowing / Overdue stats)
+/// rendered in the Web prototype's light theme: a white band with a bottom
+/// border instead of the emerald hero, and three bordered pastel stat cards.
+class HomeHero extends StatelessWidget {
+  const HomeHero({super.key, required this.now});
+
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<BreedingController>();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      decoration: const BoxDecoration(
+        color: AppColors.white,
+        border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Welcome back!',
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: AppColors.neutral900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            formatLongDate(now),
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+          ),
+          Text(
+            formatClockTime(now),
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+          ),
+          const SizedBox(height: 20),
+          // `IntrinsicHeight` + `stretch` makes all three cards match the
+          // tallest one, so "Near Farrowing" wrapping to two lines no longer
+          // leaves the other two shorter. `Expanded` keeps them equal width
+          // and responsive at any phone width.
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _StatCard(
+                    value: c.inGestationCount,
+                    label: 'In Gestation',
+                    background: AppColors.emerald50,
+                    border: AppColors.emerald100,
+                    valueColor: AppColors.emerald700,
+                    labelColor: AppColors.emerald600,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _StatCard(
+                    value: c.nearFarrowingCount,
+                    label: 'Near Farrowing',
+                    background: AppColors.amber50,
+                    border: AppColors.amber100,
+                    valueColor: AppColors.amber700,
+                    labelColor: AppColors.amber600,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _StatCard(
+                    value: c.overdueCount,
+                    label: 'Overdue',
+                    background: AppColors.red50,
+                    border: AppColors.red100,
+                    valueColor: AppColors.red700,
+                    labelColor: AppColors.red600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({
+    required this.value,
+    required this.label,
+    required this.background,
+    required this.border,
+    required this.valueColor,
+    required this.labelColor,
+  });
+
+  final int value;
+  final String label;
+  final Color background;
+  final Color border;
+  final Color valueColor;
+  final Color labelColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$value',
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: valueColor,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: TextStyle(fontSize: 13, color: labelColor),
+          ),
+        ],
+      ),
+    );
+  }
+}

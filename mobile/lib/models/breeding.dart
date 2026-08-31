@@ -1,3 +1,5 @@
+import '../core/date_utils.dart';
+
 /// One entry in [Breeding.breedingAttempts] (backend `withLastAttempt`).
 class BreedingAttempt {
   const BreedingAttempt({
@@ -78,6 +80,30 @@ class Breeding {
   static const String statusUnsuccessful = 'unsuccessful';
 
   bool get isConfirmed => pregnancyStatus == statusConfirmed;
+
+  /// Orders two records oldest -> newest by the actual sequence of the sow's
+  /// reproductive cycles: primarily the record's creation time ([createdAt]),
+  /// which reflects the order the cycles were entered, with [breedingDate] only
+  /// as a tie-breaker. [breedingDate] is intentionally NOT the primary key — it
+  /// can be back-dated, so it does not reliably reflect cycle order. Used only
+  /// to assign the chronological cycle number (Cycle #1 = the sow's first
+  /// reproductive cycle, highest number = most recent). The Reproductive History
+  /// list is then displayed strictly by that cycle number, highest first.
+  static int compareChronology(Breeding a, Breeding b) {
+    final byCreated = _compareNullableDates(a.createdAt, b.createdAt);
+    if (byCreated != 0) return byCreated;
+    return _compareNullableDates(
+      parseDate(a.breedingDate),
+      parseDate(b.breedingDate),
+    );
+  }
+
+  static int _compareNullableDates(DateTime? a, DateTime? b) {
+    if (a == null && b == null) return 0;
+    if (a == null) return -1; // unknown dates sort earliest (treated as oldest)
+    if (b == null) return 1;
+    return a.compareTo(b);
+  }
 
   factory Breeding.fromJson(Map<String, dynamic> json) => Breeding(
         id: json['id'] as String? ?? '',

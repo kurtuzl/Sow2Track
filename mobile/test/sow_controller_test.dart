@@ -41,6 +41,7 @@ Breeding _breeding({
   int gestationDays = 114,
   String status = 'confirmed',
   bool completed = false,
+  String? createdAt,
 }) =>
     Breeding.fromJson({
       'id': id,
@@ -56,6 +57,7 @@ Breeding _breeding({
       'breedingAttempts': const [],
       'completed': completed,
       'ownerId': 'owner-1',
+      'createdAt': ?createdAt,
     });
 
 class _FakeSowApi extends SowApi {
@@ -174,6 +176,25 @@ void main() {
     expect(c.error, contains('permission'));
   });
 
+  test('reset clears the cached herd so the next screen reloads fresh', () async {
+    final api = _FakeSowApi([_sow(id: '1'), _sow(id: '2')]);
+    final c = SowController(sowApi: api, breedingApi: _FakeBreedingApi(const []));
+    await c.load();
+    expect(c.sows.length, 2);
+    expect(c.initialised, isTrue);
+
+    c.reset();
+
+    expect(c.sows, isEmpty);
+    expect(c.initialised, isFalse);
+    expect(c.status, SowLoadStatus.idle);
+
+    // ensureLoaded now re-fetches (previous account's data is gone).
+    await c.ensureLoaded();
+    expect(c.sows.length, 2);
+    expect(api.listCalls, 2);
+  });
+
   test('stats and filters use active (non-archived) sows only', () async {
     final api = _FakeSowApi([
       _sow(id: '1', status: Sow.statusInGestation, breed: 'Yorkshire'),
@@ -234,19 +255,98 @@ void main() {
     expect(c.sows.map((s) => s.id), ['2']);
   });
 
-  test('loadSowBreedings fetches, filters by sow, and sorts newest first',
-      () async {
+  test('loadSowBreedings fetches, filters by sow, and orders by cycle number '
+      '(createdAt) descending', () async {
     final breedingApi = _FakeBreedingApi([
-      _breeding(id: 'a', sowId: '1', breedingDate: '2026-01-01'),
-      _breeding(id: 'b', sowId: '1', breedingDate: '2026-03-01'),
-      _breeding(id: 'c', sowId: '2', breedingDate: '2026-02-01'),
+      _breeding(
+          id: 'a',
+          sowId: '1',
+          breedingDate: '2026-01-01',
+          createdAt: '2026-01-02T00:00:00.000Z',
+          completed: true),
+      _breeding(
+          id: 'b',
+          sowId: '1',
+          breedingDate: '2026-03-01',
+          createdAt: '2026-03-02T00:00:00.000Z',
+          completed: true),
+      _breeding(
+          id: 'c',
+          sowId: '2',
+          breedingDate: '2026-02-01',
+          createdAt: '2026-02-02T00:00:00.000Z',
+          completed: true),
     ]);
     final c = SowController(sowApi: _FakeSowApi([]), breedingApi: breedingApi);
 
     final list = await c.loadSowBreedings('1');
 
+    // a = Cycle #1, b = Cycle #2 -> highest first.
     expect(list.map((b) => b.id), ['b', 'a']);
     expect(breedingApi.listCalls, 1);
+  });
+
+  test('loadSowBreedings numbers cycles by createdAt: the most recently created '
+      'record is the highest cycle number and appears first, even when it is '
+      'the active cycle with the oldest breedingDate (reported real data)',
+      () async {
+    final breedingApi = _FakeBreedingApi([
+      _breeding(
+          id: 'c1',
+          sowId: '1',
+          breedingDate: '2026-08-28',
+          createdAt: '2026-08-28T12:55:00.000Z',
+          completed: true),
+      _breeding(
+          id: 'c2',
+          sowId: '1',
+          breedingDate: '2026-08-28',
+          createdAt: '2026-08-28T14:37:00.000Z',
+          completed: true),
+      _breeding(
+          id: 'c3',
+          sowId: '1',
+          breedingDate: '2026-08-07',
+          createdAt: '2026-08-30T09:56:00.000Z',
+          completed: true),
+      // Active / In Gestation — created LAST, oldest breedingDate -> Cycle #4.
+      _breeding(
+          id: 'c4',
+          sowId: '1',
+          breedingDate: '2026-07-15',
+          createdAt: '2026-08-30T13:41:00.000Z',
+          completed: false),
+    ]);
+    final c = SowController(sowApi: _FakeSowApi([]), breedingApi: breedingApi);
+
+    final list = await c.loadSowBreedings('1');
+
+    expect(list.map((b) => b.id), ['c4', 'c3', 'c2', 'c1']);
+  });
+
+  test(
+      'loadSowBreedings puts the higher cycle number first even when dates tie '
+      '(most recently created is the later cycle)', () async {
+    final breedingApi = _FakeBreedingApi([
+      _breeding(
+        id: 'first',
+        sowId: '1',
+        breedingDate: '2026-02-01',
+        createdAt: '2026-02-01T08:00:00.000Z',
+      ),
+      _breeding(
+        id: 'second',
+        sowId: '1',
+        breedingDate: '2026-02-01',
+        createdAt: '2026-02-01T12:00:00.000Z',
+      ),
+    ]);
+    final c = SowController(sowApi: _FakeSowApi([]), breedingApi: breedingApi);
+
+    final list = await c.loadSowBreedings('1');
+
+    // Same breeding date -> the later-created record is the newer cycle.
+    expect(list.map((b) => b.id), ['second', 'first']);
   });
 
   test('gestationDay and progressPercent track Philippine time', () async {

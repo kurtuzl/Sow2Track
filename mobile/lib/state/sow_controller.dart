@@ -65,6 +65,25 @@ class SowController extends ChangeNotifier {
     await load();
   }
 
+  /// Drops every cached herd / breeding record and load state. Called by the
+  /// composition root whenever the authenticated Firebase account changes (or
+  /// signs out) so one account's data can never linger in memory for another.
+  /// Screens re-fetch on their next mount because [initialised] is now false.
+  void reset() {
+    if (!_initialised &&
+        _sows.isEmpty &&
+        _breedings.isEmpty &&
+        _status == SowLoadStatus.idle) {
+      return;
+    }
+    _sows = const [];
+    _breedings = const [];
+    _initialised = false;
+    _status = SowLoadStatus.idle;
+    _error = null;
+    notifyListeners();
+  }
+
   // ---- derived views (mirror SowProfile.tsx) ----
 
   List<Sow> get activeSows => _sows.where((s) => !s.archived).toList();
@@ -100,16 +119,15 @@ class SowController extends ChangeNotifier {
 
   // ---- Reproductive History (Sow Details) ----
 
-  /// Fresh `GET /api/breedings`, filtered to [sowId] and sorted newest breeding
-  /// first — matches `SowDetails.tsx`.
+  /// Fresh `GET /api/breedings`, filtered to [sowId]. The Reproductive History
+  /// list is displayed strictly by cycle number, highest first; the widget
+  /// assigns the cycle numbers (via [Breeding.compareChronology]) and does the
+  /// final ordering. Sorted here with the same key reversed so the list already
+  /// arrives newest-cycle-first.
   Future<List<Breeding>> loadSowBreedings(String sowId) async {
     _breedings = await breedingApi.list();
     final list = _breedings.where((b) => b.sowId == sowId).toList()
-      ..sort((a, b) {
-        final da = parseDate(a.breedingDate) ?? DateTime(1900);
-        final db = parseDate(b.breedingDate) ?? DateTime(1900);
-        return db.compareTo(da);
-      });
+      ..sort((a, b) => Breeding.compareChronology(b, a));
     return list;
   }
 

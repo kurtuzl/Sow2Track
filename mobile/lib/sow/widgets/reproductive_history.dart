@@ -5,8 +5,13 @@ import '../../core/date_utils.dart';
 import '../../models/breeding.dart';
 
 /// "Reproductive History" card on Sow Details — Figma `SowDetails.tsx`.
-/// One block per breeding cycle (newest first). [dayOf] / [progressOf] are the
-/// client-side gestation-day / progress computations from `SowController`.
+/// One block per breeding cycle. The "Cycle #" label is the chronological cycle
+/// number (Cycle #1 = the sow's first reproductive cycle by record creation
+/// time, highest number = most recent); the list is then displayed strictly by
+/// that number, highest first (Cycle #4 → #3 → #2 → #1). Active/completed status
+/// never affects the number or the order.
+/// [dayOf] / [progressOf] are the client-side gestation-day / progress
+/// computations from `SowController`.
 class ReproductiveHistory extends StatelessWidget {
   const ReproductiveHistory({
     super.key,
@@ -21,6 +26,18 @@ class ReproductiveHistory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Rank every breeding for this sow oldest -> newest (by record creation
+    // time) so Cycle #1 is the first reproductive cycle, then display strictly
+    // by that cycle number, highest first — independent of breeding date or
+    // active/completed status.
+    final chronological = [...breedings]..sort(Breeding.compareChronology);
+    final cycleNumbers = <String, int>{
+      for (var i = 0; i < chronological.length; i++) chronological[i].id: i + 1,
+    };
+    final ordered = [...breedings]..sort(
+        (a, b) => (cycleNumbers[b.id] ?? 0).compareTo(cycleNumbers[a.id] ?? 0),
+      );
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -47,14 +64,14 @@ class ReproductiveHistory extends StatelessWidget {
               style: TextStyle(fontSize: 14, color: AppColors.neutral500),
             )
           else
-            for (var i = 0; i < breedings.length; i++) ...[
+            for (var i = 0; i < ordered.length; i++) ...[
               _CycleBlock(
-                breeding: breedings[i],
-                cycleNumber: breedings.length - i,
+                breeding: ordered[i],
+                cycleNumber: cycleNumbers[ordered[i].id] ?? (ordered.length - i),
                 dayOf: dayOf,
                 progressOf: progressOf,
               ),
-              if (i != breedings.length - 1) const SizedBox(height: 12),
+              if (i != ordered.length - 1) const SizedBox(height: 12),
             ],
         ],
       ),

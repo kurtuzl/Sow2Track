@@ -124,4 +124,22 @@ void main() {
       ['b'],
     );
   });
+
+  test('reset clears cached breedings and sows on account change', () async {
+    final controller = BreedingController(
+      sowApi: _FakeSowApi(const []),
+      breedingApi: _FakeBreedingApi([
+        _breeding(id: '1', breedingDate: '2026-01-01', efd: '2026-04-25'),
+      ]),
+    );
+    await controller.load();
+    expect(controller.breedings, isNotEmpty);
+    expect(controller.initialised, isTrue);
+
+    controller.reset();
+
+    expect(controller.breedings, isEmpty);
+    expect(controller.sows, isEmpty);
+    expect(controller.initialised, isFalse);
+  });
 }

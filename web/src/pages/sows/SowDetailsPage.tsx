@@ -19,6 +19,27 @@ import { formatDate } from '../../lib/dates'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
 import type { Breeding, Sow } from '../../lib/types'
 
+// Parse a date string to a comparable epoch; unparseable / missing values sort
+// as the oldest possible (epoch 0), matching the mobile client.
+function timeValue(value: string | null | undefined): number {
+  const t = value ? new Date(value).getTime() : Number.NaN
+  return Number.isNaN(t) ? 0 : t
+}
+
+// Orders two breeding records oldest -> newest by the actual sequence of the
+// sow's reproductive cycles: primarily the record's creation time (`createdAt`),
+// which reflects the order the cycles were entered, with `breedingDate` only as
+// a tie-breaker. `breedingDate` is intentionally NOT the primary key — it can be
+// back-dated, so it does not reliably reflect cycle order. Used only to assign
+// the chronological cycle number (Cycle #1 = the sow's first reproductive cycle,
+// highest number = most recent). The list is then displayed strictly by that
+// cycle number, highest first.
+function compareChronology(a: Breeding, b: Breeding): number {
+  const byCreated = timeValue(a.createdAt) - timeValue(b.createdAt)
+  if (byCreated !== 0) return byCreated
+  return timeValue(a.breedingDate) - timeValue(b.breedingDate)
+}
+
 // Active cycles carry a status badge; completed cycles show their farrowing
 // result instead (matches the Figma `SowDetails` Reproductive History).
 function cycleBadge(breeding: Breeding): { label: string; cls: string } | null {
@@ -53,15 +74,7 @@ export function SowDetailsPage() {
         breedingApi.list(),
       ])
       setSow(sowData)
-      setBreedings(
-        breedingList
-          .filter((b) => b.sowId === id)
-          .sort(
-            (a, b) =>
-              new Date(b.breedingDate).getTime() -
-              new Date(a.breedingDate).getTime(),
-          ),
-      )
+      setBreedings(breedingList.filter((b) => b.sowId === id))
       setStatus('ready')
     } catch (error) {
       setErrorMessage(
@@ -86,6 +99,22 @@ export function SowDetailsPage() {
     document.addEventListener('mousedown', onClick)
     return () => document.removeEventListener('mousedown', onClick)
   }, [showMoreMenu])
+
+  const reproductiveHistory = useMemo(() => {
+    // Chronological cycle numbers (Cycle #1 = the sow's first breeding),
+    // computed independently of the display order.
+    const chronological = [...breedings].sort(compareChronology)
+    const cycleNumberById = new Map(
+      chronological.map((breeding, index) => [breeding.id, index + 1]),
+    )
+    // Display strictly by cycle number, highest first: #4 → #3 → #2 → #1.
+    return breedings
+      .map((breeding) => ({
+        breeding,
+        cycleNumber: cycleNumberById.get(breeding.id) ?? 0,
+      }))
+      .sort((a, b) => b.cycleNumber - a.cycleNumber)
+  }, [breedings])
 
   const activeBreeding = useMemo(
     () => breedings.find((b) => !b.completed),
@@ -305,12 +334,11 @@ export function SowDetailsPage() {
         {/* Reproductive History */}
         <div className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
           <h2 className="mb-4 font-semibold text-neutral-900">Reproductive History</h2>
-          {breedings.length === 0 ? (
+          {reproductiveHistory.length === 0 ? (
             <p className="text-sm text-neutral-500">No reproductive history recorded</p>
           ) : (
             <div className="space-y-3">
-              {breedings.map((breeding, idx) => {
-                const cycleNumber = breedings.length - idx
+              {reproductiveHistory.map(({ breeding, cycleNumber }) => {
                 const badge = cycleBadge(breeding)
                 const isActive = !breeding.completed
                 const day = gestationDay(breeding.breedingDate)

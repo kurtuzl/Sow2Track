@@ -64,4 +64,73 @@ void main() {
     expect(breeding.breedingAttempts.single.result, 'confirmed');
     expect(breeding.totalBorn, isNull);
   });
+
+  group('Breeding.compareChronology', () {
+    Breeding make(String id, {String breedingDate = '', String? createdAt}) =>
+        Breeding.fromJson({
+          'id': id,
+          'sowId': 'sow-1',
+          'sowNumber': 'SW-001',
+          'breed': '',
+          'breedingDate': breedingDate,
+          'gestationDays': 114,
+          'expectedFarrowingDate': '',
+          'boarId': '',
+          'notes': '',
+          'pregnancyStatus': 'confirmed',
+          'breedingAttempts': const [],
+          'completed': false,
+          'ownerId': 'owner-1',
+          'createdAt': ?createdAt,
+        });
+
+    test('orders by createdAt (record creation order), oldest first', () {
+      final list = [
+        make('new', createdAt: '2026-06-01T00:00:00.000Z'),
+        make('old', createdAt: '2026-01-01T00:00:00.000Z'),
+        make('mid', createdAt: '2026-03-01T00:00:00.000Z'),
+      ]..sort(Breeding.compareChronology);
+
+      expect(list.map((b) => b.id), ['old', 'mid', 'new']);
+    });
+
+    test('createdAt wins even when breedingDate order disagrees', () {
+      // Reported real-data shape: the record created last carries the OLDEST
+      // breeding date but is still the most recent reproductive cycle.
+      final list = [
+        make(
+          'active-newest-cycle',
+          breedingDate: '2026-07-15',
+          createdAt: '2026-08-30T13:41:00.000Z',
+        ),
+        make(
+          'completed-first-cycle',
+          breedingDate: '2026-08-28',
+          createdAt: '2026-08-28T12:55:00.000Z',
+        ),
+      ]..sort(Breeding.compareChronology);
+
+      expect(list.map((b) => b.id), ['completed-first-cycle', 'active-newest-cycle']);
+    });
+
+    test('falls back to breedingDate when createdAt is missing/equal', () {
+      final list = [
+        make('new', breedingDate: '2026-06-01'),
+        make('old', breedingDate: '2026-01-01'),
+        make('mid', breedingDate: '2026-03-01'),
+      ]..sort(Breeding.compareChronology);
+
+      expect(list.map((b) => b.id), ['old', 'mid', 'new']);
+    });
+
+    test('a record with no createdAt sorts earliest', () {
+      final list = [
+        make('has-created', createdAt: '2026-01-01T00:00:00.000Z'),
+        make('no-created'),
+      ]..sort(Breeding.compareChronology);
+
+      expect(list.map((b) => b.id), ['no-created', 'has-created']);
+    });
+  });
+
 }

@@ -32,6 +32,10 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final SowController _sowController;
   GoRouter? _router;
 
+  /// UID of the account the data controllers currently hold data for. Tracked so
+  /// a change (sign-in as a different account, or sign-out) can flush that data.
+  String? _dataOwnerUid;
+
   @override
   void initState() {
     super.initState();
@@ -51,10 +55,25 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         BreedingController(sowApi: _sowApi, breedingApi: _breedingApi);
     _sowController =
         SowController(sowApi: _sowApi, breedingApi: _breedingApi);
+
+    // When the authenticated Firebase account changes (or signs out), drop the
+    // herd / breeding data cached for the previous account so Mobile can never
+    // show another account's records. Screens reload fresh on their next mount.
+    _dataOwnerUid = _authController.user?.uid;
+    _authController.addListener(_handleAuthChange);
+  }
+
+  void _handleAuthChange() {
+    final uid = _authController.user?.uid;
+    if (uid == _dataOwnerUid) return;
+    _dataOwnerUid = uid;
+    _sowController.reset();
+    _breedingController.reset();
   }
 
   @override
   void dispose() {
+    _authController.removeListener(_handleAuthChange);
     _sowController.dispose();
     _breedingController.dispose();
     _authController.dispose();

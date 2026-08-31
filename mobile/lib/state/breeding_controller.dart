@@ -52,6 +52,21 @@ class BreedingController extends ChangeNotifier {
     }
   }
 
+  /// Drops every cached breeding / sow record and load state. Called by the
+  /// composition root whenever the authenticated Firebase account changes (or
+  /// signs out) so one account's data can never linger in memory for another.
+  void reset() {
+    if (!_initialised && _breedings.isEmpty && _sows.isEmpty && !_loading) {
+      return;
+    }
+    _breedings = const [];
+    _sows = const [];
+    _initialised = false;
+    _loading = false;
+    _error = null;
+    notifyListeners();
+  }
+
   // ---- derived views (mirror Home.tsx ordering) ----
 
   List<Breeding> get _sorted {

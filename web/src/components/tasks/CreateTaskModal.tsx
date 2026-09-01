@@ -1,0 +1,290 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Check, ChevronDown, Search, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { Modal } from '../ui/Modal'
+import { Button } from '../ui/Button'
+import { TextField } from '../ui/TextField'
+import { TextArea } from '../ui/TextArea'
+import { DateField } from '../ui/DateField'
+import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
+import { taskApi } from '../../lib/api/tasks'
+import { getTodayString } from '../../lib/dates'
+import type { Sow, Task, TaskCategory } from '../../lib/types'
+
+interface CreateTaskModalProps {
+  sows: Sow[]
+  onClose: () => void
+  /** Fires once per created task — one task per selected sow, none selected → one unassigned task. */
+  onCreated: (tasks: Task[]) => void
+}
+
+// Figma Make `CreateTaskModal`: title, category, a searchable multi-select of
+// active sows (creates one task per selected sow), description, due date + time.
+export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalProps) {
+  const activeSows = sows.filter((s) => !s.archived)
+
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [dueDate, setDueDate] = useState(getTodayString())
+  const [dueTime, setDueTime] = useState('09:00')
+  const [category, setCategory] = useState<TaskCategory>('general')
+  const [selectedSowIds, setSelectedSowIds] = useState<string[]>([])
+  const [sowSearch, setSowSearch] = useState('')
+  const [showSowDropdown, setShowSowDropdown] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const dropdownRef = useRef<HTMLDivElement>(null)
+
+  const filteredSows = activeSows.filter(
+    (s) =>
+      s.tagId.toLowerCase().includes(sowSearch.toLowerCase()) ||
+      s.breed.toLowerCase().includes(sowSearch.toLowerCase()),
+  )
+
+  useEffect(() => {
+    function handler(event: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setShowSowDropdown(false)
+        setSowSearch('')
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
+
+  function toggleSow(sowId: string) {
+    setSelectedSowIds((prev) =>
+      prev.includes(sowId) ? prev.filter((id) => id !== sowId) : [...prev, sowId],
+    )
+  }
+
+  const selectAll = () => setSelectedSowIds(filteredSows.map((s) => s.id))
+  const clearAll = () => setSelectedSowIds([])
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (!title.trim()) {
+      toast.error('Enter a task title.')
+      return
+    }
+
+    const base = {
+      title: title.trim(),
+      description: description.trim(),
+      category,
+      dueDate,
+      dueTime,
+    }
+
+    setSubmitting(true)
+    try {
+      const created =
+        selectedSowIds.length === 0
+          ? [await taskApi.create(base)]
+          : await Promise.all(
+              selectedSowIds.map((sowId) => taskApi.create({ ...base, sowId })),
+            )
+      toast.success(
+        created.length > 1 ? `${created.length} tasks created successfully` : 'Task created successfully',
+      )
+      onCreated(created)
+      onClose()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not create the task.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Create Task">
+      <form onSubmit={handleSubmit} className="space-y-5 p-6" noValidate>
+        <TextField
+          label="Task Title"
+          required
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Enter task title"
+        />
+
+        <div>
+          <label
+            htmlFor="task-category"
+            className="mb-1.5 block text-sm font-medium text-neutral-700"
+          >
+            Category
+          </label>
+          <select
+            id="task-category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as TaskCategory)}
+            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            {TASK_CATEGORY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Related Sows — multi-select */}
+        <div ref={dropdownRef} className="relative">
+          <label className="mb-1.5 block text-sm font-medium text-neutral-700">
+            Related Sows <span className="font-normal text-neutral-400">(Optional)</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => setShowSowDropdown((v) => !v)}
+            className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent ${
+              showSowDropdown
+                ? 'border-emerald-500 ring-2 ring-emerald-500'
+                : 'border-neutral-300 hover:border-neutral-400'
+            }`}
+          >
+            <span className={selectedSowIds.length === 0 ? 'text-neutral-400' : 'text-neutral-900'}>
+              {selectedSowIds.length === 0
+                ? 'Select sows'
+                : `${selectedSowIds.length} sow${selectedSowIds.length !== 1 ? 's' : ''} selected`}
+            </span>
+            <ChevronDown
+              className={`size-4 flex-shrink-0 text-neutral-400 transition-transform ${
+                showSowDropdown ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {selectedSowIds.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {selectedSowIds.map((id) => {
+                const sow = activeSows.find((s) => s.id === id)
+                if (!sow) return null
+                return (
+                  <span
+                    key={id}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 py-1 pl-2.5 pr-1 text-xs font-medium text-emerald-700"
+                  >
+                    {sow.tagId}
+                    <button
+                      type="button"
+                      onClick={() => toggleSow(id)}
+                      className="rounded p-0.5 transition-colors hover:bg-emerald-100"
+                      aria-label={`Remove ${sow.tagId}`}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )
+              })}
+            </div>
+          )}
+
+          {showSowDropdown && (
+            <div className="absolute left-0 right-0 z-20 mt-1 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-lg">
+              <div className="space-y-2 border-b border-neutral-100 p-2.5">
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-neutral-400" />
+                  <input
+                    type="text"
+                    value={sowSearch}
+                    onChange={(e) => setSowSearch(e.target.value)}
+                    placeholder="Search sows..."
+                    className="w-full rounded-lg border border-neutral-200 py-1.5 pl-8 pr-3 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:border-transparent"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={selectAll}
+                    className="flex-1 rounded-lg bg-emerald-50 py-1.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-100"
+                  >
+                    Select All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearAll}
+                    className="flex-1 rounded-lg bg-neutral-50 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100"
+                  >
+                    Clear All
+                  </button>
+                </div>
+              </div>
+
+              <ul className="max-h-48 overflow-y-auto">
+                {filteredSows.length === 0 ? (
+                  <li className="px-4 py-4 text-center text-xs text-neutral-400">No sows found</li>
+                ) : (
+                  filteredSows.map((sow) => {
+                    const selected = selectedSowIds.includes(sow.id)
+                    return (
+                      <li key={sow.id}>
+                        <button
+                          type="button"
+                          onClick={() => toggleSow(sow.id)}
+                          className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50"
+                        >
+                          <div
+                            className={`flex size-4 flex-shrink-0 items-center justify-center rounded border transition-colors ${
+                              selected ? 'border-emerald-600 bg-emerald-600' : 'border-neutral-300 bg-white'
+                            }`}
+                          >
+                            {selected && <Check className="size-2.5 text-white" />}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <span className="text-sm font-medium text-neutral-900">{sow.tagId}</span>
+                            <span className="ml-1.5 text-xs text-neutral-400">· {sow.breed || '—'}</span>
+                          </div>
+                          <span
+                            className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                              sow.status === 'In Gestation'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-blue-50 text-blue-700'
+                            }`}
+                          >
+                            {sow.status}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })
+                )}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        <TextArea
+          label="Description (Optional)"
+          rows={3}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Add more details..."
+        />
+
+        <div className="grid grid-cols-2 gap-4">
+          <DateField label="Due Date" required value={dueDate} onChange={setDueDate} />
+          <div>
+            <label
+              htmlFor="task-due-time"
+              className="mb-1.5 block text-sm font-medium text-neutral-700"
+            >
+              Time
+            </label>
+            <input
+              id="task-due-time"
+              type="time"
+              required
+              value={dueTime}
+              onChange={(e) => setDueTime(e.target.value)}
+              className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+        </div>
+
+        <Button type="submit" fullWidth size="lg" loading={submitting}>
+          {selectedSowIds.length > 1 ? `Create ${selectedSowIds.length} Tasks` : 'Create Task'}
+        </Button>
+      </form>
+    </Modal>
+  )
+}

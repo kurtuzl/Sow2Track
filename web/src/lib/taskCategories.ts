@@ -1,0 +1,148 @@
+import {
+  Circle,
+  ClipboardList,
+  Droplets,
+  PiggyBank,
+  Thermometer,
+  UserCheck,
+  type LucideIcon,
+} from 'lucide-react'
+import type { TaskCategory } from './types'
+
+/**
+ * Category → color/icon/label config shared by the Calendar and Tasks pages.
+ * Mirrors the Figma Make prototype's `getCategoryConfig` (Calendar.tsx) and the
+ * category badge classes in Tasks.tsx — colors and labels are pinned to the
+ * prototype, not invented here.
+ */
+export interface CategoryConfig {
+  label: string
+  Icon: LucideIcon
+  /** Icon/text color on calendar chips and the sidebar. */
+  textClass: string
+  /** Background for calendar chips, sidebar rows, and modal header. */
+  bgClass: string
+  /** Legend/filter-dot color. */
+  dotClass: string
+  /** Task card category pill (Tasks.tsx). */
+  badgeClass: string
+}
+
+const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
+  farrowing: {
+    label: 'Farrowing',
+    Icon: PiggyBank,
+    textClass: 'text-emerald-600',
+    bgClass: 'bg-emerald-50',
+    dotClass: 'bg-emerald-500',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+  feeding: {
+    label: 'Feeding',
+    Icon: ClipboardList,
+    textClass: 'text-blue-600',
+    bgClass: 'bg-blue-50',
+    dotClass: 'bg-blue-500',
+    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
+  },
+  cleaning: {
+    label: 'Cleaning',
+    Icon: Droplets,
+    textClass: 'text-purple-600',
+    bgClass: 'bg-purple-50',
+    dotClass: 'bg-purple-500',
+    badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
+  },
+  'health-monitoring': {
+    label: 'Health Monitoring',
+    Icon: Thermometer,
+    textClass: 'text-amber-500',
+    bgClass: 'bg-amber-50',
+    dotClass: 'bg-amber-400',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+  },
+  'assisted-farrowing': {
+    label: 'Assisted Farrowing',
+    Icon: UserCheck,
+    textClass: 'text-teal-600',
+    bgClass: 'bg-teal-50',
+    dotClass: 'bg-teal-500',
+    badgeClass: 'bg-teal-50 text-teal-700 border-teal-200',
+  },
+  general: {
+    label: 'General',
+    Icon: Circle,
+    textClass: 'text-neutral-500',
+    bgClass: 'bg-neutral-100',
+    dotClass: 'bg-neutral-400',
+    badgeClass: 'bg-neutral-100 text-neutral-600 border-neutral-200',
+  },
+}
+
+/** Looks up a category's display config, falling back to "general". */
+export function categoryConfig(category: string | undefined | null): CategoryConfig {
+  return CATEGORY_CONFIG[category as TaskCategory] ?? CATEGORY_CONFIG.general
+}
+
+/** `<select>` options for the Create/Edit Task forms, in Figma's order. */
+export const TASK_CATEGORY_OPTIONS: { value: TaskCategory; label: string }[] = [
+  { value: 'general', label: 'General' },
+  { value: 'feeding', label: 'Feeding' },
+  { value: 'cleaning', label: 'Cleaning' },
+  { value: 'health-monitoring', label: 'Health Monitoring' },
+  { value: 'farrowing', label: 'Farrowing' },
+  { value: 'assisted-farrowing', label: 'Assisted Farrowing' },
+]
+
+export type CalendarFilterKey = 'all' | TaskCategory
+
+/** Calendar page filter tabs, in Figma's order ("All" first). */
+export const CALENDAR_FILTER_TABS: { key: CalendarFilterKey; label: string }[] = [
+  { key: 'all', label: 'All' },
+  ...TASK_CATEGORY_OPTIONS.map((option) => ({ key: option.value, label: option.label })),
+]
+
+/** Filter-tab pill classes, mirroring Figma's `getTabClasses`. */
+export function tabClasses(key: CalendarFilterKey, active: boolean): string {
+  if (active) {
+    switch (key) {
+      case 'all':
+      case 'farrowing':
+        return 'bg-emerald-600 text-white border-emerald-600'
+      case 'feeding':
+        return 'bg-blue-600 text-white border-blue-600'
+      case 'cleaning':
+        return 'bg-purple-600 text-white border-purple-600'
+      case 'health-monitoring':
+        return 'bg-amber-500 text-white border-amber-500'
+      case 'assisted-farrowing':
+        return 'bg-teal-600 text-white border-teal-600'
+      default:
+        return 'bg-neutral-600 text-white border-neutral-600'
+    }
+  }
+  switch (key) {
+    case 'feeding':
+      return 'bg-blue-50 text-blue-600 border-blue-200 hover:bg-blue-100'
+    case 'cleaning':
+      return 'bg-purple-50 text-purple-600 border-purple-200 hover:bg-purple-100'
+    case 'health-monitoring':
+      return 'bg-amber-50 text-amber-600 border-amber-200 hover:bg-amber-100'
+    case 'farrowing':
+      return 'bg-emerald-50 text-emerald-600 border-emerald-200 hover:bg-emerald-100'
+    case 'assisted-farrowing':
+      return 'bg-teal-50 text-teal-600 border-teal-200 hover:bg-teal-100'
+    default:
+      return 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50'
+  }
+}
+
+/** Calendar page legend (top-right of the header), in Figma's order. */
+export const CALENDAR_LEGEND: { label: string; dotClass: string }[] = [
+  { label: 'Farrowing (Due)', dotClass: 'bg-emerald-500' },
+  { label: 'Feeding', dotClass: 'bg-blue-500' },
+  { label: 'Cleaning', dotClass: 'bg-purple-500' },
+  { label: 'Health Monitoring', dotClass: 'bg-amber-400' },
+  { label: 'Assisted Farrowing', dotClass: 'bg-teal-500' },
+  { label: 'General', dotClass: 'bg-neutral-400' },
+]

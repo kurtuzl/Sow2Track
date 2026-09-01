@@ -8,6 +8,8 @@ import { SignUpPage } from './pages/auth/SignUpPage'
 import { GestationPage } from './pages/gestation/GestationPage'
 import { SowDetailsPage } from './pages/sows/SowDetailsPage'
 import { SowManagementPage } from './pages/sows/SowManagementPage'
+import { CalendarPage } from './pages/calendar/CalendarPage'
+import { TasksPage } from './pages/tasks/TasksPage'
 
 export default function App() {
   return (
@@ -40,6 +42,8 @@ export default function App() {
         <Route path="/sows" element={<SowManagementPage />} />
         <Route path="/sows/:id" element={<SowDetailsPage />} />
         <Route path="/gestation" element={<GestationPage />} />
+        <Route path="/calendar" element={<CalendarPage />} />
+        <Route path="/tasks" element={<TasksPage />} />
       </Route>
 
       <Route path="/" element={<Navigate to="/sows" replace />} />

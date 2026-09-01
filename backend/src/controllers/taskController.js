@@ -1,0 +1,268 @@
+const { db } = require("../config/firebase");
+
+const tasksCollection = () => db.collection("tasks");
+const sowsCollection = () => db.collection("sows");
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const CATEGORIES = [
+  "general",
+  "feeding",
+  "cleaning",
+  "health-monitoring",
+  "farrowing",
+  "assisted-farrowing",
+];
+
+const toISO = (value) =>
+  value && typeof value.toDate === "function"
+    ? value.toDate().toISOString()
+    : value ?? null;
+
+// Shape returned to clients — matches the Task type used by the Sow2Track Web
+// UI (web/src/lib/types.ts).
+const serializeTask = (doc) => {
+  const data = doc.data();
+  return {
+    id: doc.id,
+    title: data.title || "",
+    description: data.description || "",
+    category: data.category || "general",
+    sowId: data.sowId ?? null,
+    dueDate: data.dueDate,
+    dueTime: data.dueTime || "09:00",
+    completed: Boolean(data.completed),
+    completedAt: data.completedAt ?? null,
+    ownerId: data.ownerId,
+    createdAt: toISO(data.createdAt),
+  };
+};
+
+// Confirm a sowId belongs to the same owner before attaching it to a task.
+const assertOwnedSow = async (sowId, uid) => {
+  const snap = await sowsCollection().doc(sowId).get();
+  if (!snap.exists || snap.data().ownerId !== uid) {
+    return false;
+  }
+  return true;
+};
+
+// GET /api/tasks — every task that belongs to the signed-in owner, sorted by
+// due date/time (nearest first). A single equality filter needs no composite
+// Firestore index (matches the sows/breedings pattern).
+const listTasks = async (req, res) => {
+  try {
+    const snapshot = await tasksCollection()
+      .where("ownerId", "==", req.user.uid)
+      .get();
+
+    const tasks = snapshot.docs
+      .map(serializeTask)
+      .sort((a, b) =>
+        `${a.dueDate}T${a.dueTime}`.localeCompare(`${b.dueDate}T${b.dueTime}`)
+      );
+
+    res.json({ success: true, tasks });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load tasks." });
+  }
+};
+
+// POST /api/tasks — create a task for the signed-in owner.
+const createTask = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const dueDate = body.dueDate;
+
+    if (!title) {
+      return res.status(400).json({ success: false, message: "title is required." });
+    }
+    if (!dueDate || !DATE_RE.test(dueDate)) {
+      return res.status(400).json({
+        success: false,
+        message: "dueDate must be in YYYY-MM-DD format.",
+      });
+    }
+
+    const category =
+      typeof body.category === "string" && CATEGORIES.includes(body.category)
+        ? body.category
+        : "general";
+
+    const dueTime =
+      typeof body.dueTime === "string" && TIME_RE.test(body.dueTime)
+        ? body.dueTime
+        : "09:00";
+
+    let sowId = null;
+    if (body.sowId) {
+      const owned = await assertOwnedSow(body.sowId, req.user.uid);
+      if (!owned) {
+        return res.status(400).json({ success: false, message: "Sow not found." });
+      }
+      sowId = body.sowId;
+    }
+
+    const now = new Date();
+    const docRef = await tasksCollection().add({
+      title,
+      description: typeof body.description === "string" ? body.description.trim() : "",
+      category,
+      sowId,
+      dueDate,
+      dueTime,
+      completed: false,
+      completedAt: null,
+      ownerId: req.user.uid,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const saved = await docRef.get();
+    res.status(201).json({ success: true, task: serializeTask(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to create task." });
+  }
+};
+
+// PATCH /api/tasks/:id — edit fields. Owner-scoped.
+const updateTask = async (req, res) => {
+  try {
+    const ref = tasksCollection().doc(req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+      return res.status(404).json({ success: false, message: "Task not found." });
+    }
+
+    const body = req.body || {};
+    const updates = { updatedAt: new Date() };
+
+    if (typeof body.title === "string") {
+      const title = body.title.trim();
+      if (!title) {
+        return res.status(400).json({ success: false, message: "title cannot be empty." });
+      }
+      updates.title = title;
+    }
+    if (typeof body.description === "string") {
+      updates.description = body.description.trim();
+    }
+    if (body.category !== undefined) {
+      if (!CATEGORIES.includes(body.category)) {
+        return res.status(400).json({ success: false, message: "Invalid category." });
+      }
+      updates.category = body.category;
+    }
+    if (body.dueDate !== undefined) {
+      if (!DATE_RE.test(body.dueDate)) {
+        return res.status(400).json({
+          success: false,
+          message: "dueDate must be in YYYY-MM-DD format.",
+        });
+      }
+      updates.dueDate = body.dueDate;
+    }
+    if (body.dueTime !== undefined) {
+      if (!TIME_RE.test(body.dueTime)) {
+        return res.status(400).json({
+          success: false,
+          message: "dueTime must be in HH:mm format.",
+        });
+      }
+      updates.dueTime = body.dueTime;
+    }
+    if (body.sowId !== undefined) {
+      if (body.sowId === null || body.sowId === "") {
+        updates.sowId = null;
+      } else {
+        const owned = await assertOwnedSow(body.sowId, req.user.uid);
+        if (!owned) {
+          return res.status(400).json({ success: false, message: "Sow not found." });
+        }
+        updates.sowId = body.sowId;
+      }
+    }
+
+    await ref.update(updates);
+    const saved = await ref.get();
+    res.json({ success: true, task: serializeTask(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to update task." });
+  }
+};
+
+// POST /api/tasks/:id/complete — mark a task done. Owner-scoped.
+const completeTask = async (req, res) => {
+  try {
+    const ref = tasksCollection().doc(req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+      return res.status(404).json({ success: false, message: "Task not found." });
+    }
+
+    await ref.update({
+      completed: true,
+      completedAt: new Date().toISOString().split("T")[0],
+      updatedAt: new Date(),
+    });
+
+    const saved = await ref.get();
+    res.json({ success: true, task: serializeTask(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to complete task." });
+  }
+};
+
+// POST /api/tasks/:id/reopen — mark a completed task incomplete again. Owner-scoped.
+const reopenTask = async (req, res) => {
+  try {
+    const ref = tasksCollection().doc(req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+      return res.status(404).json({ success: false, message: "Task not found." });
+    }
+
+    await ref.update({
+      completed: false,
+      completedAt: null,
+      updatedAt: new Date(),
+    });
+
+    const saved = await ref.get();
+    res.json({ success: true, task: serializeTask(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to reopen task." });
+  }
+};
+
+// DELETE /api/tasks/:id — hard delete. Owner-scoped.
+const deleteTask = async (req, res) => {
+  try {
+    const ref = tasksCollection().doc(req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+      return res.status(404).json({ success: false, message: "Task not found." });
+    }
+
+    await ref.delete();
+    res.json({ success: true, message: "Task deleted successfully." });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to delete task." });
+  }
+};
+
+module.exports = {
+  listTasks,
+  createTask,
+  updateTask,
+  completeTask,
+  reopenTask,
+  deleteTask,
+};

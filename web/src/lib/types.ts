@@ -107,3 +107,48 @@ export interface BreedingInput {
   boarId: string
   notes: string
 }
+
+// ── Slice 3: Calendar & Tasks ──────────────────────────────────────────────
+
+/** Task categories, matching the Figma Make prototype and its color coding. */
+export type TaskCategory =
+  | 'general'
+  | 'feeding'
+  | 'cleaning'
+  | 'health-monitoring'
+  | 'farrowing'
+  | 'assisted-farrowing'
+
+/** A caretaking task, optionally tied to a sow. Owner-only in this slice. */
+export interface Task {
+  id: string
+  title: string
+  description: string
+  category: TaskCategory
+  sowId: string | null
+  dueDate: string
+  dueTime: string
+  completed: boolean
+  completedAt: string | null
+  createdAt: string
+}
+
+/** Fields captured by the "Create Task" form. */
+export interface TaskInput {
+  title: string
+  description: string
+  category: TaskCategory
+  sowId?: string | null
+  dueDate: string
+  dueTime: string
+}
+
+/** Partial task edit — used by the Edit Task modal. */
+export interface TaskUpdateInput {
+  title?: string
+  description?: string
+  category?: TaskCategory
+  sowId?: string | null
+  dueDate?: string
+  dueTime?: string
+}

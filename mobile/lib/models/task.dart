@@ -1,0 +1,81 @@
+/// The six task categories recognised by the backend
+/// (`backend/src/controllers/taskController.js` `CATEGORIES`) and the Sow2Track
+/// Web UI (`web/src/lib/types.ts`).
+enum TaskCategory {
+  general('general'),
+  feeding('feeding'),
+  cleaning('cleaning'),
+  healthMonitoring('health-monitoring'),
+  farrowing('farrowing'),
+  assistedFarrowing('assisted-farrowing');
+
+  const TaskCategory(this.wire);
+
+  /// The exact string persisted in Firestore / sent over the API.
+  final String wire;
+
+  /// Maps an API string back to the enum, falling back to [general] for any
+  /// unknown value (matches the backend's own default).
+  static TaskCategory fromWire(String? value) {
+    for (final category in TaskCategory.values) {
+      if (category.wire == value) return category;
+    }
+    return TaskCategory.general;
+  }
+}
+
+/// Mirrors `taskController.serializeTask` for `GET/POST/PATCH /api/tasks` and
+/// the `/:id/{complete,reopen}` actions. Same shape the Web app consumes.
+class Task {
+  const Task({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.category,
+    required this.sowId,
+    required this.dueDate,
+    required this.dueTime,
+    required this.completed,
+    required this.completedAt,
+    required this.ownerId,
+    this.createdAt,
+  });
+
+  final String id;
+  final String title;
+  final String description;
+  final TaskCategory category;
+
+  /// Related sow id, or null when the task is not tied to a sow.
+  final String? sowId;
+
+  final String dueDate; // yyyy-MM-dd
+  final String dueTime; // HH:mm (24-hour)
+  final bool completed;
+
+  /// `yyyy-MM-dd` string set when the task is completed, else null. Kept as text
+  /// — the backend emits a bare date here, not a full ISO timestamp.
+  final String? completedAt;
+
+  final String ownerId;
+  final DateTime? createdAt;
+
+  factory Task.fromJson(Map<String, dynamic> json) => Task(
+        id: json['id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        description: json['description'] as String? ?? '',
+        category: TaskCategory.fromWire(json['category'] as String?),
+        sowId: switch (json['sowId']) {
+          final String s when s.isNotEmpty => s,
+          _ => null,
+        },
+        dueDate: json['dueDate'] as String? ?? '',
+        dueTime: json['dueTime'] as String? ?? '09:00',
+        completed: json['completed'] as bool? ?? false,
+        completedAt: json['completedAt'] as String?,
+        ownerId: json['ownerId'] as String? ?? '',
+        createdAt: json['createdAt'] is String
+            ? DateTime.tryParse(json['createdAt'] as String)
+            : null,
+      );
+}

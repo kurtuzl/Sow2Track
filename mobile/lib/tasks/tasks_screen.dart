@@ -1,0 +1,360 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../core/app_colors.dart';
+import '../core/errors.dart';
+import '../models/task.dart';
+import '../shared/widgets/app_scaffold.dart';
+import '../shared/widgets/confirm_dialog.dart';
+import '../shared/widgets/snack.dart';
+import '../state/task_controller.dart';
+import 'sheets/create_task_sheet.dart';
+import 'sheets/edit_task_sheet.dart';
+import 'widgets/task_card.dart';
+
+enum _Filter { all, missing, completed }
+
+/// Tasks — Figma Make `pages/Tasks.tsx`. Real data via `GET /api/tasks` and the
+/// `/:id/{complete,reopen}` + `PATCH` + `DELETE` actions (Owner-only backend).
+class TasksScreen extends StatefulWidget {
+  const TasksScreen({super.key});
+
+  @override
+  State<TasksScreen> createState() => _TasksScreenState();
+}
+
+class _TasksScreenState extends State<TasksScreen> {
+  _Filter _filter = _Filter.all;
+  final Set<String> _busy = {};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = context.read<TaskController>();
+      if (!c.initialised) c.load();
+    });
+  }
+
+  Future<void> _toggle(TaskController c, Task task) async {
+    setState(() => _busy.add(task.id));
+    try {
+      final updated = await c.toggleCompletion(task);
+      if (!mounted) return;
+      showSnack(
+        context,
+        updated.completed ? 'Task completed' : 'Task marked as incomplete',
+      );
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(task.id));
+    }
+  }
+
+  Future<void> _delete(TaskController c, Task task) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      icon: Icons.delete_outline,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: 'Delete this task?',
+      message:
+          'This task and its recorded details will be permanently removed.',
+      confirmLabel: 'Delete',
+      confirmColor: AppColors.red600,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _busy.add(task.id));
+    try {
+      await c.deleteTask(task.id);
+      if (mounted) showSnack(context, 'Task deleted');
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(task.id));
+    }
+  }
+
+  List<Task> _visible(TaskController c) => switch (_filter) {
+        _Filter.all => c.activeTasks,
+        _Filter.missing => c.missingTasks,
+        _Filter.completed => c.completedTasks,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<TaskController>();
+
+    return AppScaffold(
+      currentRoute: '/tasks',
+      body: RefreshIndicator(
+        onRefresh: () => c.load(silent: true),
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            _Header(controller: c, filter: _filter, onFilter: _setFilter),
+            _body(c),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _setFilter(_Filter f) => setState(() => _filter = f);
+
+  Widget _body(TaskController c) {
+    if (!c.initialised && c.status == TaskLoadStatus.loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 64),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (!c.initialised && c.status == TaskLoadStatus.error) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: _ErrorBox(
+          message: c.error ?? 'Could not load tasks.',
+          onRetry: c.load,
+        ),
+      );
+    }
+
+    final tasks = _visible(c);
+    if (tasks.isEmpty) return _EmptyState(filter: _filter);
+
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final task in tasks) ...[
+            TaskCard(
+              task: task,
+              sow: c.sowById(task.sowId),
+              overdue: c.isOverdue(task),
+              busy: _busy.contains(task.id),
+              onToggle: () => _toggle(c, task),
+              onEdit: () => openEditTaskSheet(context, task),
+              onDelete: () => _delete(c, task),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.controller,
+    required this.filter,
+    required this.onFilter,
+  });
+
+  final TaskController controller;
+  final _Filter filter;
+  final ValueChanged<_Filter> onFilter;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final subtitle = c.initialised
+        ? '${c.activeTasks.length} active, ${c.completedTasks.length} completed'
+        : ' ';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+      decoration: const BoxDecoration(
+        color: AppColors.white,
+        border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Tasks',
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.neutral900,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.neutral600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  minimumSize: Size.zero,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                onPressed: () => openCreateTaskSheet(context),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('New Task'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              for (final option in const [
+                (_Filter.all, 'All'),
+                (_Filter.missing, 'Missing'),
+                (_Filter.completed, 'Completed'),
+              ]) ...[
+                _FilterTab(
+                  label: option.$2,
+                  active: filter == option.$1,
+                  onTap: () => onFilter(option.$1),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilterTab extends StatelessWidget {
+  const _FilterTab({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: active ? AppColors.emerald600 : AppColors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: active ? AppColors.emerald600 : AppColors.neutral200,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: active ? AppColors.white : AppColors.neutral600,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.filter});
+
+  final _Filter filter;
+
+  @override
+  Widget build(BuildContext context) {
+    final (title, subtitle) = switch (filter) {
+      _Filter.completed => (
+          'No Completed Tasks',
+          'Tasks you complete will appear here.',
+        ),
+      _Filter.missing => (
+          'No Missing Tasks',
+          "Great! You're on track with all your tasks.",
+        ),
+      _Filter.all => (
+          'No Tasks Found',
+          'Create a task to get started.',
+        ),
+    };
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 64, 24, 64),
+      child: Column(
+        children: [
+          const Icon(Icons.check_circle_outline,
+              size: 64, color: AppColors.neutral300),
+          const SizedBox(height: 16),
+          Text(
+            title,
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral900,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorBox extends StatelessWidget {
+  const _ErrorBox({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.red50,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.red200),
+      ),
+      child: Column(
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.red700),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+}

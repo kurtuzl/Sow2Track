@@ -45,15 +45,28 @@ abstract final class AppColors {
   static const Color orange50 = Color(0xFFFFF7ED);
   static const Color orange600 = Color(0xFFEA580C);
 
-  // Blue — informational (notes, farrowed action, demo hint)
+  // Blue — informational (notes, farrowed action, demo hint) + "Feeding" tasks
   static const Color blue50 = Color(0xFFEFF6FF);
   static const Color blue200 = Color(0xFFBFDBFE);
+  static const Color blue500 = Color(0xFF3B82F6);
   static const Color blue600 = Color(0xFF2563EB);
   static const Color blue700 = Color(0xFF1D4ED8);
   static const Color blue800 = Color(0xFF1E40AF);
   static const Color blue900 = Color(0xFF1E3A8A);
 
-  // Pink — farrowed cards
+  // Purple — "Cleaning" task category
+  static const Color purple50 = Color(0xFFFAF5FF);
+  static const Color purple500 = Color(0xFFA855F7);
+  static const Color purple600 = Color(0xFF9333EA);
+  static const Color purple700 = Color(0xFF7E22CE);
+
+  // Teal — "Assisted Farrowing" task category
+  static const Color teal50 = Color(0xFFF0FDFA);
+  static const Color teal500 = Color(0xFF14B8A6);
+  static const Color teal600 = Color(0xFF0D9488);
+  static const Color teal700 = Color(0xFF0F766E);
+
+  // Pink — farrowed cards + related-sow chips on tasks
   static const Color pink50 = Color(0xFFFDF2F8);
   static const Color pink100 = Color(0xFFFCE7F3);
   static const Color pink700 = Color(0xFFBE185D);

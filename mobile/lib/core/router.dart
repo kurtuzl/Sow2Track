@@ -3,19 +3,21 @@ import 'package:go_router/go_router.dart';
 import '../auth/forgot_password_screen.dart';
 import '../auth/login_screen.dart';
 import '../auth/signup_screen.dart';
+import '../calendar/calendar_screen.dart';
 import '../home/home_screen.dart';
 import '../models/sow.dart';
 import '../sow/sow_details_screen.dart';
 import '../sow/sow_management_screen.dart';
 import '../state/auth_controller.dart';
+import '../tasks/tasks_screen.dart';
 
 const _authRoutes = {'/login', '/signup', '/forgot-password'};
 
 /// Central route table. Redirects are driven by [AuthController.status]; the
 /// splash for `AuthStatus.unknown` is handled one level up in `app.dart`.
 ///
-/// Content screens live behind the drawer. Home and Sow Management are wired;
-/// Calendar, Tasks, Sow Condition, Caretaker and Settings appear in the drawer
+/// Content screens live behind the drawer. Home, Sow Management, Calendar and
+/// Tasks are wired; Sow Condition, Caretaker and Settings appear in the drawer
 /// but stay disabled until their phases land, so they have no routes yet.
 GoRouter createRouter(AuthController auth) {
   return GoRouter(
@@ -54,6 +56,8 @@ GoRouter createRouter(AuthController auth) {
           initialSow: state.extra is Sow ? state.extra as Sow : null,
         ),
       ),
+      GoRoute(path: '/calendar', builder: (_, _) => const CalendarScreen()),
+      GoRoute(path: '/tasks', builder: (_, _) => const TasksScreen()),
     ],
   );
 }

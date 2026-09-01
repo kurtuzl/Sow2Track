@@ -1,0 +1,602 @@
+import 'package:flutter/material.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/task_categories.dart';
+import '../../models/sow.dart';
+import '../../models/task.dart';
+
+/// `text-sm font-medium text-neutral-700` form label, with an optional
+/// "(Optional)" hint — matches the Sow form labels.
+class TaskFormLabel extends StatelessWidget {
+  const TaskFormLabel(this.text, {super.key, this.optional = false});
+
+  final String text;
+  final bool optional;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context)
+        .textTheme
+        .bodyMedium
+        ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500);
+    if (!optional) return Text(text, style: style);
+    return RichText(
+      text: TextSpan(
+        style: style,
+        children: [
+          TextSpan(text: '$text '),
+          const TextSpan(
+            text: '(Optional)',
+            style: TextStyle(
+              fontWeight: FontWeight.w400,
+              color: AppColors.neutral500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Category `<select>` — the six [TaskCategory] values in Figma's order.
+class TaskCategoryDropdown extends StatelessWidget {
+  const TaskCategoryDropdown({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  final TaskCategory value;
+  final ValueChanged<TaskCategory> onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return DropdownButtonFormField<TaskCategory>(
+      initialValue: value,
+      isExpanded: true,
+      items: [
+        for (final category in taskCategoryOrder)
+          DropdownMenuItem(
+            value: category,
+            child: Text(categoryConfig(category).label),
+          ),
+      ],
+      onChanged: enabled ? (v) => onChanged(v ?? value) : null,
+    );
+  }
+}
+
+/// Single "Related Sow" dropdown for the Edit form (`EditTaskModal`).
+class SowSingleSelect extends StatelessWidget {
+  const SowSingleSelect({
+    super.key,
+    required this.sows,
+    required this.value,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  final List<Sow> sows;
+
+  /// Selected sow id, or null for "No specific sow".
+  final String? value;
+  final ValueChanged<String?> onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    // Guard against a stale id that is no longer in the active list.
+    final ids = sows.map((s) => s.id).toSet();
+    final safeValue = value != null && ids.contains(value) ? value : null;
+
+    return DropdownButtonFormField<String?>(
+      initialValue: safeValue,
+      isExpanded: true,
+      items: [
+        const DropdownMenuItem<String?>(
+          value: null,
+          child: Text('No specific sow'),
+        ),
+        for (final sow in sows)
+          DropdownMenuItem<String?>(
+            value: sow.id,
+            child: Text('${sow.tagId} — ${sow.breed.isEmpty ? '—' : sow.breed}'),
+          ),
+      ],
+      onChanged: enabled ? onChanged : null,
+    );
+  }
+}
+
+/// Multi-select "Related Sows" field for the Create form (`CreateTaskModal`):
+/// a tap target that opens a searchable checkbox sheet, plus removable chips
+/// for the current selection. Creating the task then fans out to one
+/// `POST /api/tasks` per selected sow.
+class SowMultiSelect extends StatelessWidget {
+  const SowMultiSelect({
+    super.key,
+    required this.sows,
+    required this.selectedIds,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  final List<Sow> sows;
+  final List<String> selectedIds;
+  final ValueChanged<List<String>> onChanged;
+  final bool enabled;
+
+  Future<void> _openPicker(BuildContext context) async {
+    final result = await showModalBottomSheet<List<String>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.white,
+      barrierColor: Colors.black.withValues(alpha: 0.5),
+      clipBehavior: Clip.antiAlias,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _SowPickerSheet(sows: sows, initial: selectedIds),
+    );
+    if (result != null) onChanged(result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedSows =
+        sows.where((s) => selectedIds.contains(s.id)).toList();
+    final labelText = selectedIds.isEmpty
+        ? 'Select sows'
+        : '${selectedIds.length} sow${selectedIds.length == 1 ? '' : 's'} selected';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: enabled ? () => _openPicker(context) : null,
+          child: InputDecorator(
+            decoration: const InputDecoration(),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    labelText,
+                    style: TextStyle(
+                      color: selectedIds.isEmpty
+                          ? AppColors.neutral400
+                          : AppColors.neutral900,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.expand_more, color: AppColors.neutral400),
+              ],
+            ),
+          ),
+        ),
+        if (selectedSows.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final sow in selectedSows)
+                Container(
+                  padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.emerald50,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.emerald200),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        sow.tagId,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.emerald700,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: enabled
+                            ? () => onChanged(
+                                  selectedIds
+                                      .where((id) => id != sow.id)
+                                      .toList(),
+                                )
+                            : null,
+                        child: const Icon(Icons.close,
+                            size: 14, color: AppColors.emerald700),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// "Select Sows" bottom sheet — Figma Make `CreateTaskModal` sow picker.
+/// A bottom-anchored sheet over a 50% black scrim: fixed header (title + close),
+/// fixed search field, a fixed "N of M selected / Select All | Clear All" row,
+/// a scrollable sow list, and a pinned "Done" button. Selection is returned to
+/// the caller when the sheet is dismissed via the close button or Done.
+class _SowPickerSheet extends StatefulWidget {
+  const _SowPickerSheet({required this.sows, required this.initial});
+
+  final List<Sow> sows;
+  final List<String> initial;
+
+  @override
+  State<_SowPickerSheet> createState() => _SowPickerSheetState();
+}
+
+class _SowPickerSheetState extends State<_SowPickerSheet> {
+  late final Set<String> _selected = {...widget.initial};
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<Sow> get _filtered {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return widget.sows;
+    return widget.sows
+        .where((s) =>
+            s.tagId.toLowerCase().contains(q) ||
+            s.breed.toLowerCase().contains(q))
+        .toList();
+  }
+
+  void _close() => Navigator.of(context).pop(_selected.toList());
+
+  void _toggle(String id) => setState(() {
+        if (!_selected.remove(id)) _selected.add(id);
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final filtered = _filtered;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: media.size.height * 0.75),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _header(),
+            _searchField(),
+            _controlsRow(),
+            Flexible(
+              child: filtered.isEmpty
+                  ? const _PickerEmptyState()
+                  : ListView.builder(
+                      padding: EdgeInsets.zero,
+                      shrinkWrap: true,
+                      itemCount: filtered.length,
+                      itemBuilder: (context, i) => _SowPickerRow(
+                        sow: filtered[i],
+                        checked: _selected.contains(filtered[i].id),
+                        isLast: i == filtered.length - 1,
+                        onTap: () => _toggle(filtered[i].id),
+                      ),
+                    ),
+            ),
+            _doneBar(media),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Header — "Select Sows" + close X, with a bottom hairline.
+  Widget _header() => Container(
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
+        child: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Select Sows',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral900,
+                ),
+              ),
+            ),
+            IconButton(
+              onPressed: _close,
+              visualDensity: VisualDensity.compact,
+              splashRadius: 22,
+              icon: const Icon(Icons.close,
+                  size: 20, color: AppColors.neutral600),
+            ),
+          ],
+        ),
+      );
+
+  // Search — neutral-50 pill with a leading magnifier and a trailing clear X.
+  Widget _searchField() => Container(
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: AppColors.neutral100)),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Container(
+          decoration: BoxDecoration(
+            color: AppColors.neutral50,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.neutral200),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              const Icon(Icons.search, size: 16, color: AppColors.neutral400),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (v) => setState(() => _query = v),
+                  cursorColor: AppColors.emerald600,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: AppColors.neutral700,
+                  ),
+                  decoration: const InputDecoration(
+                    isCollapsed: true,
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
+                    hintText: 'Search sows...',
+                    hintStyle: TextStyle(
+                      fontSize: 14,
+                      color: AppColors.neutral400,
+                    ),
+                  ),
+                ),
+              ),
+              if (_query.isNotEmpty)
+                GestureDetector(
+                  onTap: () {
+                    _searchController.clear();
+                    setState(() => _query = '');
+                  },
+                  child: const Padding(
+                    padding: EdgeInsets.only(left: 4),
+                    child: Icon(Icons.close,
+                        size: 16, color: AppColors.neutral400),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+
+  // "N of M selected" on the left, Select All | Clear All on the right.
+  Widget _controlsRow() => Container(
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: AppColors.neutral100)),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${_selected.length} of ${widget.sows.length} selected',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.neutral500,
+                ),
+              ),
+            ),
+            _linkButton(
+              'Select All',
+              AppColors.emerald600,
+              () => setState(
+                () => _selected.addAll(_filtered.map((s) => s.id)),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: Text('|', style: TextStyle(color: AppColors.neutral300)),
+            ),
+            _linkButton(
+              'Clear All',
+              AppColors.neutral500,
+              () => setState(_selected.clear),
+            ),
+          ],
+        ),
+      );
+
+  Widget _linkButton(String label, Color color, VoidCallback onTap) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: color,
+            ),
+          ),
+        ),
+      );
+
+  // Pinned "Done" button — stays visible while the sow list scrolls.
+  Widget _doneBar(MediaQueryData media) => Container(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.neutral200)),
+        ),
+        padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + media.padding.bottom),
+        child: SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: _close,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.emerald600,
+              foregroundColor: AppColors.white,
+              elevation: 0,
+              minimumSize: const Size.fromHeight(0),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              textStyle: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: Text(
+              _selected.isEmpty
+                  ? 'Done'
+                  : 'Done · ${_selected.length} selected',
+            ),
+          ),
+        ),
+      );
+}
+
+/// One sow row in the picker: `size-5` checkbox, "TAG · breed" on one line,
+/// and a plain coloured status label (emerald / blue / neutral) on the right.
+class _SowPickerRow extends StatelessWidget {
+  const _SowPickerRow({
+    required this.sow,
+    required this.checked,
+    required this.isLast,
+    required this.onTap,
+  });
+
+  final Sow sow;
+  final bool checked;
+  final bool isLast;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColor = switch (sow.status) {
+      Sow.statusInGestation => AppColors.emerald600,
+      Sow.statusOpen => AppColors.blue500,
+      _ => AppColors.neutral400,
+    };
+
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        decoration: BoxDecoration(
+          color: checked ? AppColors.emerald50 : null,
+          border: isLast
+              ? null
+              : const Border(
+                  bottom: BorderSide(color: AppColors.neutral50),
+                ),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        child: Row(
+          children: [
+            _PickerCheckbox(checked: checked),
+            const SizedBox(width: 16),
+            Expanded(
+              child: RichText(
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                text: TextSpan(
+                  style: const TextStyle(fontSize: 14),
+                  children: [
+                    TextSpan(
+                      text: sow.tagId,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.neutral900,
+                      ),
+                    ),
+                    const TextSpan(
+                      text: '  ·  ',
+                      style: TextStyle(color: AppColors.neutral400),
+                    ),
+                    TextSpan(
+                      text: sow.breed.isEmpty ? '—' : sow.breed,
+                      style: const TextStyle(color: AppColors.neutral600),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              sow.status,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: statusColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// `size-5 rounded-md border-2` checkbox — emerald fill + white tick when on.
+class _PickerCheckbox extends StatelessWidget {
+  const _PickerCheckbox({required this.checked});
+
+  final bool checked;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 20,
+      height: 20,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: checked ? AppColors.emerald600 : AppColors.white,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: checked ? AppColors.emerald600 : AppColors.neutral300,
+          width: 2,
+        ),
+      ),
+      child: checked
+          ? const Icon(Icons.check, size: 14, color: AppColors.white)
+          : null,
+    );
+  }
+}
+
+class _PickerEmptyState extends StatelessWidget {
+  const _PickerEmptyState();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+        padding: EdgeInsets.symmetric(vertical: 40),
+        child: Center(
+          child: Text(
+            'No sows match your search',
+            style: TextStyle(fontSize: 14, color: AppColors.neutral400),
+          ),
+        ),
+      );
+}

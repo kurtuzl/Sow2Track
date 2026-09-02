@@ -13,6 +13,7 @@ class CategoryConfig {
     required this.foreground,
     required this.background,
     required this.dot,
+    required this.activeColor,
   });
 
   final String label;
@@ -24,8 +25,12 @@ class CategoryConfig {
   /// Background for chips, sidebar rows, and the detail header.
   final Color background;
 
-  /// Legend / filter-dot colour.
+  /// Legend / calendar-day-dot colour.
   final Color dot;
+
+  /// Fill for an *active* Calendar filter chip (Figma `Calendar.tsx`
+  /// `chipActive`). Chip text is white when active.
+  final Color activeColor;
 }
 
 const Map<TaskCategory, CategoryConfig> _config = {
@@ -35,6 +40,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     foreground: AppColors.emerald700,
     background: AppColors.emerald50,
     dot: AppColors.emerald500,
+    activeColor: AppColors.emerald600,
   ),
   TaskCategory.feeding: CategoryConfig(
     label: 'Feeding',
@@ -42,6 +48,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     foreground: AppColors.blue700,
     background: AppColors.blue50,
     dot: AppColors.blue500,
+    activeColor: AppColors.blue600,
   ),
   TaskCategory.cleaning: CategoryConfig(
     label: 'Cleaning',
@@ -49,6 +56,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     foreground: AppColors.purple700,
     background: AppColors.purple50,
     dot: AppColors.purple500,
+    activeColor: AppColors.purple600,
   ),
   TaskCategory.healthMonitoring: CategoryConfig(
     label: 'Health Monitoring',
@@ -56,6 +64,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     foreground: AppColors.amber700,
     background: AppColors.amber50,
     dot: AppColors.amber500,
+    activeColor: AppColors.amber500,
   ),
   TaskCategory.assistedFarrowing: CategoryConfig(
     label: 'Assisted Farrowing',
@@ -63,6 +72,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     foreground: AppColors.teal700,
     background: AppColors.teal50,
     dot: AppColors.teal500,
+    activeColor: AppColors.teal600,
   ),
   TaskCategory.general: CategoryConfig(
     label: 'General',
@@ -70,6 +80,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     foreground: AppColors.neutral600,
     background: AppColors.neutral100,
     dot: AppColors.neutral400,
+    activeColor: AppColors.neutral600,
   ),
 };
 
@@ -77,8 +88,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
 CategoryConfig categoryConfig(TaskCategory category) =>
     _config[category] ?? _config[TaskCategory.general]!;
 
-/// Dropdown / filter-tab order used by the Web forms and Calendar
-/// ("General" first).
+/// Category dropdown order for the Create / Edit Task forms ("General" first).
 const List<TaskCategory> taskCategoryOrder = [
   TaskCategory.general,
   TaskCategory.feeding,
@@ -86,14 +96,4 @@ const List<TaskCategory> taskCategoryOrder = [
   TaskCategory.healthMonitoring,
   TaskCategory.farrowing,
   TaskCategory.assistedFarrowing,
-];
-
-/// Calendar legend, in Figma's order (`CALENDAR_LEGEND` on Web).
-const List<({String label, Color dot})> calendarLegend = [
-  (label: 'Farrowing (Due)', dot: AppColors.emerald500),
-  (label: 'Feeding', dot: AppColors.blue500),
-  (label: 'Cleaning', dot: AppColors.purple500),
-  (label: 'Health Monitoring', dot: AppColors.amber500),
-  (label: 'Assisted Farrowing', dot: AppColors.teal500),
-  (label: 'General', dot: AppColors.neutral400),
 ];

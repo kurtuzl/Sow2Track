@@ -33,6 +33,7 @@ Task _task({
   String category = 'general',
   String? sowId,
   required String dueDate,
+  String dueTime = '09:00',
   bool completed = false,
 }) =>
     Task.fromJson({
@@ -42,7 +43,7 @@ Task _task({
       'category': category,
       'sowId': sowId,
       'dueDate': dueDate,
-      'dueTime': '09:00',
+      'dueTime': dueTime,
       'completed': completed,
       'completedAt': null,
       'ownerId': 'owner-1',
@@ -77,13 +78,15 @@ void main() {
       final e = events.single;
       expect(e.type, CalEventType.farrowing);
       expect(e.date, '2026-09-20');
-      expect(e.primary, 'SW-001');
-      expect(e.secondary, 'Farrowing Due');
+      expect(e.title, 'SW-001 — Expected Farrowing');
+      expect(e.sowNumber, 'SW-001');
       expect(e.category, TaskCategory.farrowing);
+      expect(e.id, 'breeding-1');
       expect(e.sourceId, '1');
+      expect(e.time, isNull);
     });
 
-    test('task event uses the related sow tag as the primary line', () {
+    test('task event carries title, related-sow tag, time and category', () {
       final events = buildCalendarEvents(
         breedings: const [],
         tasks: [
@@ -92,6 +95,7 @@ void main() {
               title: 'Vaccinate',
               category: 'health-monitoring',
               sowId: 'sow-7',
+              dueTime: '14:30',
               dueDate: '2026-09-10'),
         ],
         sows: [_sow('sow-7', 'SW-007')],
@@ -100,13 +104,15 @@ void main() {
       final e = events.single;
       expect(e.type, CalEventType.task);
       expect(e.date, '2026-09-10');
-      expect(e.primary, 'SW-007'); // related sow tag
-      expect(e.secondary, 'Vaccinate'); // task title
+      expect(e.title, 'Vaccinate');
+      expect(e.sowNumber, 'SW-007'); // related sow tag pill
+      expect(e.time, '14:30');
       expect(e.category, TaskCategory.healthMonitoring);
+      expect(e.id, 'task-t1');
       expect(e.sowId, 'sow-7');
     });
 
-    test('task event with no sow uses title + category label', () {
+    test('task event with no sow has a null sowNumber', () {
       final events = buildCalendarEvents(
         breedings: const [],
         tasks: [
@@ -120,8 +126,9 @@ void main() {
       );
 
       final e = events.single;
-      expect(e.primary, 'Order feed');
-      expect(e.secondary, 'Feeding');
+      expect(e.title, 'Order feed');
+      expect(e.sowNumber, isNull);
+      expect(e.category, TaskCategory.feeding);
     });
 
     test('completed tasks are excluded', () {
@@ -134,6 +141,19 @@ void main() {
         sows: const [],
       );
       expect(events.map((e) => e.sourceId), ['t4']);
+    });
+
+    test('events are sorted by date ascending', () {
+      final events = buildCalendarEvents(
+        breedings: [_breeding(id: '1', sowNumber: 'SW-1', efd: '2026-12-01')],
+        tasks: [
+          _task(id: 'a', dueDate: '2026-09-15'),
+          _task(id: 'b', dueDate: '2026-07-04'),
+        ],
+        sows: const [],
+      );
+      expect(events.map((e) => e.date),
+          ['2026-07-04', '2026-09-15', '2026-12-01']);
     });
   });
 
@@ -155,27 +175,31 @@ void main() {
   });
 
   group('buildMonthGrid', () {
-    test('September 2026 starts on Tuesday and pads to whole weeks', () {
+    test('September 2026: two leading blanks then 1..30, no adjacent months', () {
       final cells = buildMonthGrid(2026, 9);
 
-      // Sept 1 2026 is a Tuesday -> two leading (Sun, Mon) cells from August.
-      expect(cells.length % 7, 0);
-      expect(cells.first.inMonth, isFalse);
-      expect(cells[2].inMonth, isTrue);
-      expect(cells[2].date, DateTime(2026, 9, 1));
-
-      final inMonth = cells.where((c) => c.inMonth).toList();
-      expect(inMonth.length, 30);
-      expect(inMonth.last.date, DateTime(2026, 9, 30));
+      // Sept 1 2026 is a Tuesday → Sun, Mon are blank.
+      expect(cells[0], isNull);
+      expect(cells[1], isNull);
+      expect(cells[2], 1);
+      expect(cells.whereType<int>().toList(),
+          List<int>.generate(30, (i) => i + 1));
+      expect(cells.last, 30);
+      expect(cells.length, 32); // 2 blanks + 30 days, no trailing padding
     });
 
-    test('handles a December -> January year rollover', () {
-      final cells = buildMonthGrid(2026, 12);
-      final inMonth = cells.where((c) => c.inMonth).toList();
-      expect(inMonth.length, 31);
-      expect(inMonth.last.date, DateTime(2026, 12, 31));
-      // Trailing cells belong to January 2027.
-      expect(cells.last.date.year, anyOf(2026, 2027));
+    test('leading blank count equals the 1st-of-month weekday offset', () {
+      // Nov 2026: Nov 1 2026 is a Sunday → zero leading blanks.
+      final nov = buildMonthGrid(2026, 11);
+      expect(nov.first, 1);
+      expect(nov.whereType<int>().length, 30);
+    });
+
+    test('handles a December → January boundary (no Jan cells added)', () {
+      final dec = buildMonthGrid(2026, 12);
+      expect(dec.whereType<int>().toList(),
+          List<int>.generate(31, (i) => i + 1));
+      expect(dec.last, 31);
     });
   });
 }

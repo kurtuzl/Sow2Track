@@ -1,137 +1,68 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/task_categories.dart';
 import '../calendar_event.dart';
 
-/// "Upcoming Events" list — Figma Make `Calendar.tsx` sidebar. Events are
-/// grouped by date; the first five dates show by default with a "View All
-/// Events" toggle, matching the Web behaviour.
-class UpcomingEvents extends StatefulWidget {
-  const UpcomingEvents({
+/// The Calendar event list — Figma `Calendar.tsx`: a section heading
+/// (`All Events` / `{Category} Events`), then a flat list of tappable event
+/// cards, or an empty-state card when there are none.
+class CalendarEventList extends StatelessWidget {
+  const CalendarEventList({
     super.key,
+    required this.heading,
     required this.events,
-    required this.onEventTap,
+    required this.onTap,
   });
+
+  final String heading;
 
   /// Already filtered by the active category and sorted by date ascending.
   final List<CalEvent> events;
-  final ValueChanged<CalEvent> onEventTap;
-
-  @override
-  State<UpcomingEvents> createState() => _UpcomingEventsState();
-}
-
-class _UpcomingEventsState extends State<UpcomingEvents> {
-  bool _showAll = false;
+  final ValueChanged<CalEvent> onTap;
 
   @override
   Widget build(BuildContext context) {
-    final grouped = <String, List<CalEvent>>{};
-    for (final event in widget.events) {
-      grouped.putIfAbsent(event.date, () => []).add(event);
-    }
-    final dates = grouped.keys.toList()..sort();
-    final visible = _showAll ? dates : dates.take(5).toList();
-
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.neutral200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, 12),
-            child: Text(
-              'Upcoming Events',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: AppColors.neutral900,
-              ),
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          heading,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: AppColors.neutral900,
           ),
-          const Divider(height: 1, color: AppColors.neutral100),
-          if (dates.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
-              child: Column(
-                children: [
-                  Text(
-                    'No events to show',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.neutral500,
-                    ),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    'Try changing the filter.',
-                    style: TextStyle(fontSize: 12, color: AppColors.neutral400),
-                  ),
-                ],
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final date in visible) ...[
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8, top: 4),
-                      child: Text(
-                        _formatHeader(date),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.neutral900,
-                        ),
-                      ),
-                    ),
-                    for (final event in grouped[date]!) ...[
-                      _EventRow(
-                        event: event,
-                        onTap: () => widget.onEventTap(event),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                  ],
-                  if (dates.length > 5)
-                    OutlinedButton(
-                      onPressed: () => setState(() => _showAll = !_showAll),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.emerald600,
-                        side: const BorderSide(color: AppColors.emerald500),
-                        minimumSize: const Size.fromHeight(44),
-                      ),
-                      child: Text(_showAll ? 'Show Less' : 'View All Events'),
-                    ),
-                ],
+        ),
+        const SizedBox(height: 12),
+        if (events.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 48),
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.neutral100),
+            ),
+            child: const Center(
+              child: Text(
+                'No upcoming events',
+                style: TextStyle(fontSize: 14, color: AppColors.neutral500),
               ),
             ),
-        ],
-      ),
+          )
+        else
+          for (var i = 0; i < events.length; i++) ...[
+            if (i > 0) const SizedBox(height: 12),
+            _EventCard(event: events[i], onTap: () => onTap(events[i])),
+          ],
+      ],
     );
-  }
-
-  String _formatHeader(String iso) {
-    final date = parseDate(iso);
-    if (date == null) return iso;
-    return DateFormat('EEE, MMMM d, yyyy').format(date);
   }
 }
 
-class _EventRow extends StatelessWidget {
-  const _EventRow({required this.event, required this.onTap});
+class _EventCard extends StatelessWidget {
+  const _EventCard({required this.event, required this.onTap});
 
   final CalEvent event;
   final VoidCallback onTap;
@@ -139,60 +70,123 @@ class _EventRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cfg = categoryConfig(event.category);
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: cfg.background,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppColors.white.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(8),
+    final time = event.time;
+    final dateLine = time != null && time.isNotEmpty
+        ? '${formatDate(event.date)} · $time'
+        : formatDate(event.date);
+
+    return Material(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.neutral100),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0D000000),
+                blurRadius: 2,
+                offset: Offset(0, 1),
               ),
-              child: Icon(cfg.icon, size: 16, color: cfg.foreground),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            ],
+          ),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                event.title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  height: 1.3,
+                  color: AppColors.neutral900,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Text(
-                    event.primary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.neutral900,
-                    ),
+                  _Pill(
+                    label: cfg.label,
+                    background: cfg.background,
+                    foreground: cfg.foreground,
                   ),
-                  Text(
-                    event.secondary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.neutral500,
-                    ),
-                  ),
+                  if (event.sowNumber != null) _SowPill(label: event.sowNumber!),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            const Text(
-              'All Day',
-              style: TextStyle(fontSize: 11, color: AppColors.neutral400),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                dateLine,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.neutral400,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.label,
+    required this.background,
+    required this.foreground,
+  });
+
+  final String label;
+  final Color background;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: foreground,
+        ),
+      ),
+    );
+  }
+}
+
+/// The pink "sow number" pill — Figma inline style `#fdf2f8 / #EC4899 / #f9a8d4`.
+class _SowPill extends StatelessWidget {
+  const _SowPill({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDF2F8),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: const Color(0xFFF9A8D4)),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFFEC4899),
         ),
       ),
     );

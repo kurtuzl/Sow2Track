@@ -7,10 +7,14 @@ import '../../models/breeding.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
+import '../../shared/widgets/primary_button.dart';
 import '../calendar_event.dart';
 
-/// Event detail — Figma Make `Calendar.tsx` detail modal. Farrowing events show
-/// the gestation snapshot; task events show the task fields.
+/// Event detail — opened when a Calendar event card is tapped. Task events offer
+/// "Mark as Done" + "Edit"; farrowing events show the gestation snapshot and
+/// offer "Record Farrowing" + "Edit" + "Delete". All actions run against the
+/// same backend the Tasks / Home screens use — the callbacks are wired by the
+/// caller.
 Future<void> openEventDetailSheet(
   BuildContext context, {
   required CalEvent event,
@@ -20,10 +24,15 @@ Future<void> openEventDetailSheet(
   int gestationDay = 0,
   int gestationTotal = 114,
   int gestationPercent = 0,
+  VoidCallback? onMarkDone,
+  VoidCallback? onEditTask,
+  VoidCallback? onFarrow,
+  VoidCallback? onEditBreeding,
+  VoidCallback? onDeleteBreeding,
 }) {
   return showAppBottomSheet<void>(
     context,
-    title: event.primary,
+    title: event.title,
     child: _EventDetail(
       event: event,
       breeding: breeding,
@@ -32,6 +41,11 @@ Future<void> openEventDetailSheet(
       gestationDay: gestationDay,
       gestationTotal: gestationTotal,
       gestationPercent: gestationPercent,
+      onMarkDone: onMarkDone,
+      onEditTask: onEditTask,
+      onFarrow: onFarrow,
+      onEditBreeding: onEditBreeding,
+      onDeleteBreeding: onDeleteBreeding,
     ),
   );
 }
@@ -45,6 +59,11 @@ class _EventDetail extends StatelessWidget {
     required this.gestationDay,
     required this.gestationTotal,
     required this.gestationPercent,
+    required this.onMarkDone,
+    required this.onEditTask,
+    required this.onFarrow,
+    required this.onEditBreeding,
+    required this.onDeleteBreeding,
   });
 
   final CalEvent event;
@@ -54,6 +73,11 @@ class _EventDetail extends StatelessWidget {
   final int gestationDay;
   final int gestationTotal;
   final int gestationPercent;
+  final VoidCallback? onMarkDone;
+  final VoidCallback? onEditTask;
+  final VoidCallback? onFarrow;
+  final VoidCallback? onEditBreeding;
+  final VoidCallback? onDeleteBreeding;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +101,7 @@ class _EventDetail extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                event.secondary,
+                cfg.label,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
@@ -88,17 +112,72 @@ class _EventDetail extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        if (event.type == CalEventType.farrowing && breeding != null)
-          ..._farrowing(breeding!)
-        else if (event.type == CalEventType.task && task != null)
-          ..._task(task!)
-        else
+        if (event.type == CalEventType.farrowing && breeding != null) ...[
+          ..._farrowing(breeding!),
+          ..._farrowingActions(),
+        ] else if (event.type == CalEventType.task && task != null) ...[
+          ..._task(task!),
+          ..._taskActions(),
+        ] else
           const Text(
             'Details are no longer available for this event.',
             style: TextStyle(color: AppColors.neutral500),
           ),
       ],
     );
+  }
+
+  List<Widget> _taskActions() {
+    if (onMarkDone == null && onEditTask == null) return const [];
+    return [
+      const SizedBox(height: 20),
+      if (onMarkDone != null)
+        PrimaryButton(label: 'Mark as Done', onPressed: onMarkDone),
+      if (onMarkDone != null && onEditTask != null) const SizedBox(height: 8),
+      if (onEditTask != null)
+        _OutlineAction(
+          icon: Icons.edit_outlined,
+          label: 'Edit',
+          onPressed: onEditTask!,
+        ),
+    ];
+  }
+
+  List<Widget> _farrowingActions() {
+    if (onFarrow == null && onEditBreeding == null && onDeleteBreeding == null) {
+      return const [];
+    }
+    final hasSecondary = onEditBreeding != null || onDeleteBreeding != null;
+    return [
+      const SizedBox(height: 20),
+      if (onFarrow != null)
+        PrimaryButton(label: 'Record Farrowing', onPressed: onFarrow),
+      if (onFarrow != null && hasSecondary) const SizedBox(height: 8),
+      if (hasSecondary)
+        Row(
+          children: [
+            if (onEditBreeding != null)
+              Expanded(
+                child: _OutlineAction(
+                  icon: Icons.edit_outlined,
+                  label: 'Edit',
+                  onPressed: onEditBreeding!,
+                ),
+              ),
+            if (onEditBreeding != null && onDeleteBreeding != null)
+              const SizedBox(width: 12),
+            if (onDeleteBreeding != null)
+              Expanded(
+                child: _OutlineAction(
+                  icon: Icons.delete_outline,
+                  label: 'Delete',
+                  onPressed: onDeleteBreeding!,
+                  danger: true,
+                ),
+              ),
+          ],
+        ),
+    ];
   }
 
   List<Widget> _farrowing(Breeding b) => [
@@ -279,6 +358,36 @@ class _EventDetail extends StatelessWidget {
         ],
       ),
     ];
+  }
+}
+
+class _OutlineAction extends StatelessWidget {
+  const _OutlineAction({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.danger = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: danger ? AppColors.red600 : AppColors.neutral700,
+        side: BorderSide(
+          color: danger ? AppColors.red200 : AppColors.neutral300,
+        ),
+        minimumSize: const Size.fromHeight(48),
+      ),
+    );
   }
 }
 

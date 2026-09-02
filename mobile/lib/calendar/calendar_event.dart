@@ -1,47 +1,56 @@
-import '../core/task_categories.dart';
 import '../models/breeding.dart';
 import '../models/sow.dart';
 import '../models/task.dart';
 
 enum CalEventType { farrowing, task }
 
-/// One entry on the calendar — a farrowing-due date derived from a breeding, or
-/// a task due date. Mirrors the Web `CalEvent` shape in
-/// `web/src/pages/calendar/CalendarPage.tsx`.
+/// One entry on the Calendar — a farrowing-due date derived from a breeding, or
+/// a task due date. Shape mirrors the Figma Make `pages/Calendar.tsx` `CalEvent`
+/// (`title`, `sowNumber`, `date`, optional `time`, `isTask`).
 class CalEvent {
   const CalEvent({
     required this.id,
     required this.type,
-    required this.date,
-    required this.primary,
-    required this.secondary,
     required this.category,
+    required this.title,
+    required this.sowNumber,
+    required this.date,
     required this.sourceId,
+    this.time,
     this.sowId,
   });
 
   final String id;
   final CalEventType type;
+  final TaskCategory category;
+
+  /// Card title. Farrowing: `"<sow> — Expected Farrowing"`. Task: the task title.
+  final String title;
+
+  /// Sow tag shown as the pink pill, or null.
+  final String? sowNumber;
 
   /// `yyyy-MM-dd`.
   final String date;
-  final String primary;
-  final String secondary;
-  final TaskCategory category;
 
   /// Id of the breeding (farrowing) or task this event came from.
   final String sourceId;
+
+  /// `HH:mm` — tasks only.
+  final String? time;
+
   final String? sowId;
+
+  bool get isTask => type == CalEventType.task;
 }
 
-/// Builds the merged event list exactly as the Web Calendar does:
+/// Builds the merged event list exactly as the Figma `Calendar.tsx` does:
 ///  - one `farrowing` event per **non-completed** breeding, on its
-///    `expectedFarrowingDate`;
-///  - one `task` event per **non-completed** task, on its `dueDate`, whose
-///    primary line is the related sow's tag (if any) else the task title.
+///    `expectedFarrowingDate`, titled `"<sowNumber> — Expected Farrowing"`;
+///  - one `task` event per **non-completed** task, on its `dueDate`.
 ///
-/// No separate calendar-events collection — the calendar is a pure projection
-/// of the live `/api/breedings` and `/api/tasks` data.
+/// No separate calendar-events collection — a pure projection of the live
+/// `/api/breedings` and `/api/tasks` data. Sorted by date ascending.
 List<CalEvent> buildCalendarEvents({
   required List<Breeding> breedings,
   required List<Task> tasks,
@@ -52,12 +61,12 @@ List<CalEvent> buildCalendarEvents({
   for (final b in breedings) {
     if (b.completed) continue;
     events.add(CalEvent(
-      id: 'f-${b.id}',
+      id: 'breeding-${b.id}',
       type: CalEventType.farrowing,
-      date: b.expectedFarrowingDate,
-      primary: b.sowNumber,
-      secondary: 'Farrowing Due',
       category: TaskCategory.farrowing,
+      title: '${b.sowNumber} — Expected Farrowing',
+      sowNumber: b.sowNumber,
+      date: b.expectedFarrowingDate,
       sourceId: b.id,
     ));
   }
@@ -72,21 +81,21 @@ List<CalEvent> buildCalendarEvents({
 
   for (final t in tasks) {
     if (t.completed) continue;
-    final relatedSow = sowById(t.sowId);
+    final sow = sowById(t.sowId);
     events.add(CalEvent(
-      id: 't-${t.id}',
+      id: 'task-${t.id}',
       type: CalEventType.task,
-      date: t.dueDate,
-      primary: relatedSow != null ? relatedSow.tagId : t.title,
-      secondary: relatedSow != null
-          ? t.title
-          : categoryConfig(t.category).label,
       category: t.category,
+      title: t.title,
+      sowNumber: sow?.tagId,
+      date: t.dueDate,
+      time: t.dueTime,
       sourceId: t.id,
       sowId: t.sowId,
     ));
   }
 
+  events.sort((a, b) => a.date.compareTo(b.date));
   return events;
 }
 

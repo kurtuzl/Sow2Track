@@ -2,16 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../breeding/sheets/edit_breeding_sheet.dart';
-import '../breeding/sheets/farrowing_result_sheet.dart';
 import '../core/app_colors.dart';
 import '../core/date_utils.dart';
 import '../core/errors.dart';
-import '../core/task_categories.dart';
+import '../home/widgets/gestation_card.dart';
 import '../models/breeding.dart';
 import '../models/task.dart';
+import '../shared/widgets/app_bottom_sheet.dart';
 import '../shared/widgets/app_scaffold.dart';
-import '../shared/widgets/confirm_dialog.dart';
+import '../shared/widgets/filter_dropdown.dart';
 import '../shared/widgets/snack.dart';
 import '../state/breeding_controller.dart';
 import '../state/task_controller.dart';
@@ -23,7 +22,7 @@ import 'widgets/upcoming_events.dart';
 
 /// Calendar — Figma Make `pages/Calendar.tsx`. A month grid (day dots) over a
 /// filterable list of upcoming events, both projected from the live
-/// `/api/breedings` (farrowing-due) and `/api/tasks` (due dates) data. No
+/// `/api/breedings` (Expected Farrowing) and `/api/tasks` (due dates) data. No
 /// separate calendar collection.
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -35,8 +34,8 @@ class CalendarScreen extends StatefulWidget {
 class _CalendarScreenState extends State<CalendarScreen> {
   DateTime _current = nowInManila();
 
-  /// `null` == the "All" filter.
-  TaskCategory? _filter;
+  /// `null` == "All Events".
+  CalCategory? _filter;
 
   @override
   void initState() {
@@ -59,6 +58,17 @@ class _CalendarScreenState extends State<CalendarScreen> {
   void _navigateMonth(int delta) {
     setState(() => _current = DateTime(_current.year, _current.month + delta, 1));
   }
+
+  static const List<({String label, CalCategory? value})> _filterOptions = [
+    (label: 'All Events', value: null),
+    (label: 'Expected Farrowing', value: CalCategory.expectedFarrowing),
+    (label: 'General', value: CalCategory.general),
+    (label: 'Feeding', value: CalCategory.feeding),
+    (label: 'Cleaning', value: CalCategory.cleaning),
+    (label: 'Health Monitoring', value: CalCategory.healthMonitoring),
+    (label: 'Farrowing', value: CalCategory.farrowing),
+    (label: 'Assisted Farrowing', value: CalCategory.assistedFarrowing),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -89,16 +99,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
     List<Color> dotsForDay(int day) {
       final iso = dateString(DateTime(_current.year, _current.month, day));
-      final cats = <TaskCategory>[];
+      final cats = <CalCategory>[];
       for (final e in allEvents) {
         if (e.date == iso && !cats.contains(e.category)) cats.add(e.category);
       }
-      return [for (final c in cats.take(2)) categoryConfig(c).dot];
+      return [for (final c in cats.take(2)) calCategoryConfig(c).dot];
     }
 
-    final heading = _filter == null
-        ? 'All Events'
-        : '${categoryConfig(_filter!).label} Events';
+    final heading = switch (_filter) {
+      null => 'All Events',
+      CalCategory.expectedFarrowing => 'Expected Farrowing',
+      final f => '${calCategoryConfig(f).label} Events',
+    };
 
     return AppScaffold(
       currentRoute: '/calendar',
@@ -116,9 +128,20 @@ class _CalendarScreenState extends State<CalendarScreen> {
               onPrev: () => _navigateMonth(-1),
               onNext: () => _navigateMonth(1),
             ),
-            _FilterBar(
-              active: _filter,
-              onChanged: (f) => setState(() => _filter = f),
+            Container(
+              decoration: const BoxDecoration(
+                color: AppColors.white,
+                border:
+                    Border(bottom: BorderSide(color: AppColors.neutral200)),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: FilterDropdown<CalCategory?>(
+                value: _filter,
+                items: _filterOptions
+                    .map((o) => (value: o.value, label: o.label))
+                    .toList(),
+                onChanged: (v) => setState(() => _filter = v),
+              ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
@@ -146,77 +169,34 @@ class _CalendarScreenState extends State<CalendarScreen> {
     BreedingController breedingC,
     CalEvent event,
   ) {
-    Breeding? breeding;
-    var day = 0;
-    var percent = 0;
-    var total = 114;
     if (event.type == CalEventType.farrowing) {
-      for (final b in breedingC.breedings) {
-        if (b.id == event.sourceId) {
-          breeding = b;
-          break;
-        }
-      }
-      if (breeding != null) {
-        day = breedingC.gestationDay(breeding);
-        percent = breedingC.progressPercent(breeding);
-        total = breeding.gestationDays;
-      }
+      showAppBottomSheet<void>(
+        context,
+        title: 'Expected Farrowing',
+        child: _ExpectedFarrowingSheet(breedingId: event.sourceId),
+      );
+      return;
     }
 
     Task? task;
-    if (event.type == CalEventType.task) {
-      for (final t in taskC.tasks) {
-        if (t.id == event.sourceId) {
-          task = t;
-          break;
-        }
+    for (final t in taskC.tasks) {
+      if (t.id == event.sourceId) {
+        task = t;
+        break;
       }
     }
+    if (task == null) return;
+    final t = task;
 
-    // Actions close the detail sheet first, then run the same flow the Tasks /
-    // Home screens use — no new endpoints, no data mutation of their own.
-    VoidCallback? onMarkDone;
-    VoidCallback? onEditTask;
-    if (task != null) {
-      final t = task;
-      onMarkDone = () => _markTaskDone(taskC, t);
-      onEditTask = () {
+    openTaskDetailSheet(
+      context,
+      task: t,
+      relatedSow: taskC.sowById(t.sowId),
+      onEdit: () {
         Navigator.of(context).pop();
         openEditTaskSheet(context, t);
-      };
-    }
-
-    VoidCallback? onFarrow;
-    VoidCallback? onEditBreeding;
-    VoidCallback? onDeleteBreeding;
-    if (breeding != null) {
-      final b = breeding;
-      onFarrow = () {
-        Navigator.of(context).pop();
-        openFarrowingResultSheet(context, b);
-      };
-      onEditBreeding = () {
-        Navigator.of(context).pop();
-        openEditBreedingSheet(context, b);
-      };
-      onDeleteBreeding = () => _deleteBreeding(breedingC, b);
-    }
-
-    openEventDetailSheet(
-      context,
-      event: event,
-      breeding: breeding,
-      task: task,
-      relatedSow: taskC.sowById(task?.sowId ?? event.sowId),
-      gestationDay: day,
-      gestationTotal: total,
-      gestationPercent: percent,
-      onMarkDone: onMarkDone,
-      onEditTask: onEditTask,
-      onFarrow: onFarrow,
-      onEditBreeding: onEditBreeding,
-      onDeleteBreeding: onDeleteBreeding,
+      },
+      onMarkDone: () => _markTaskDone(taskC, t),
     );
   }
 
@@ -224,35 +204,42 @@ class _CalendarScreenState extends State<CalendarScreen> {
     Navigator.of(context).pop();
     try {
       await taskC.toggleCompletion(task);
-      if (mounted) showSnack(context, 'Task completed');
+      if (mounted) showSnack(context, 'Task marked as done');
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     }
   }
+}
 
-  Future<void> _deleteBreeding(
-    BreedingController breedingC,
-    Breeding breeding,
-  ) async {
-    Navigator.of(context).pop();
-    final ok = await showConfirmDialog(
-      context,
-      icon: Icons.delete_outline,
-      iconColor: AppColors.red600,
-      iconBackground: AppColors.red100,
-      title: 'Delete this breeding record?',
-      message: 'This breeding record and all its associated data will be '
-          'permanently removed.',
-      confirmLabel: 'Delete',
-      confirmColor: AppColors.red600,
-    );
-    if (!ok || !mounted) return;
-    try {
-      await breedingC.deleteBreeding(breeding.id);
-      if (mounted) showSnack(context, 'Breeding record deleted');
-    } catch (error) {
-      if (mounted) showSnack(context, describeError(error), isError: true);
+/// The "Expected Farrowing" bottom-sheet body — Figma `Calendar.tsx` embeds the
+/// shared `SowGestationCard`. This mirrors it with the app's [GestationCard]
+/// (edit / delete / "Farrowed" all handled inside that widget). Closes itself
+/// when the breeding is deleted or farrowed and drops off the active list.
+class _ExpectedFarrowingSheet extends StatelessWidget {
+  const _ExpectedFarrowingSheet({required this.breedingId});
+
+  final String breedingId;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<BreedingController>();
+    Breeding? breeding;
+    for (final b in c.breedings) {
+      if (b.id == breedingId && !b.completed) {
+        breeding = b;
+        break;
+      }
     }
+
+    if (breeding == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final nav = Navigator.of(context);
+        if (nav.canPop()) nav.pop();
+      });
+      return const SizedBox.shrink();
+    }
+
+    return GestationCard(breeding: breeding);
   }
 }
 
@@ -340,95 +327,6 @@ class _NavButton extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Icon(icon, size: 20, color: AppColors.neutral700),
-      ),
-    );
-  }
-}
-
-/// White block with the horizontally-scrolling category filter chips — Figma
-/// `Calendar.tsx` (`bg-white border-b px-4 py-3`). Active chip fills with the
-/// category's own colour.
-class _FilterBar extends StatelessWidget {
-  const _FilterBar({required this.active, required this.onChanged});
-
-  final TaskCategory? active;
-  final ValueChanged<TaskCategory?> onChanged;
-
-  static const List<({String label, TaskCategory? value})> _options = [
-    (label: 'All', value: null),
-    (label: 'Farrowing', value: TaskCategory.farrowing),
-    (label: 'Feeding', value: TaskCategory.feeding),
-    (label: 'Cleaning', value: TaskCategory.cleaning),
-    (label: 'Health Monitoring', value: TaskCategory.healthMonitoring),
-    (label: 'Assisted Farrowing', value: TaskCategory.assistedFarrowing),
-    (label: 'General', value: TaskCategory.general),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.white,
-        border: Border(bottom: BorderSide(color: AppColors.neutral200)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (var i = 0; i < _options.length; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
-              _Chip(
-                label: _options[i].label,
-                active: active == _options[i].value,
-                activeColor: _options[i].value == null
-                    ? AppColors.emerald600
-                    : categoryConfig(_options[i].value!).activeColor,
-                onTap: () => onChanged(_options[i].value),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({
-    required this.label,
-    required this.active,
-    required this.activeColor,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool active;
-  final Color activeColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: active ? activeColor : AppColors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: active ? activeColor : AppColors.neutral200,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: active ? AppColors.white : AppColors.neutral600,
-          ),
-        ),
       ),
     );
   }

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
-import '../../core/task_categories.dart';
 import '../calendar_event.dart';
 
 /// The Calendar event list — Figma `Calendar.tsx`: a section heading
@@ -69,7 +68,7 @@ class _EventCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cfg = categoryConfig(event.category);
+    final cfg = calCategoryConfig(event.category);
     final time = event.time;
     final dateLine = time != null && time.isNotEmpty
         ? '${formatDate(event.date)} · $time'
@@ -113,8 +112,8 @@ class _EventCard extends StatelessWidget {
                 children: [
                   _Pill(
                     label: cfg.label,
-                    background: cfg.background,
-                    foreground: cfg.foreground,
+                    background: cfg.pillBackground,
+                    foreground: cfg.pillForeground,
                   ),
                   if (event.sowNumber != null) _SowPill(label: event.sowNumber!),
                 ],

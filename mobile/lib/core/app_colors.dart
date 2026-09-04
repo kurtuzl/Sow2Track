@@ -45,6 +45,14 @@ abstract final class AppColors {
   static const Color orange50 = Color(0xFFFFF7ED);
   static const Color orange600 = Color(0xFFEA580C);
 
+  // Green — Calendar "Farrowing" task category (distinct from the emerald
+  // "Expected Farrowing" breeding events)
+  static const Color green50 = Color(0xFFF0FDF4);
+  static const Color green100 = Color(0xFFDCFCE7);
+  static const Color green500 = Color(0xFF22C55E);
+  static const Color green600 = Color(0xFF16A34A);
+  static const Color green700 = Color(0xFF15803D);
+
   // Blue — informational (notes, farrowed action, demo hint) + "Feeding" tasks
   static const Color blue50 = Color(0xFFEFF6FF);
   static const Color blue200 = Color(0xFFBFDBFE);
@@ -56,12 +64,14 @@ abstract final class AppColors {
 
   // Purple — "Cleaning" task category
   static const Color purple50 = Color(0xFFFAF5FF);
+  static const Color purple200 = Color(0xFFE9D5FF);
   static const Color purple500 = Color(0xFFA855F7);
   static const Color purple600 = Color(0xFF9333EA);
   static const Color purple700 = Color(0xFF7E22CE);
 
   // Teal — "Assisted Farrowing" task category
   static const Color teal50 = Color(0xFFF0FDFA);
+  static const Color teal200 = Color(0xFF99F6E4);
   static const Color teal500 = Color(0xFF14B8A6);
   static const Color teal600 = Color(0xFF0D9488);
   static const Color teal700 = Color(0xFF0F766E);

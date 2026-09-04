@@ -12,6 +12,7 @@ class CategoryConfig {
     required this.icon,
     required this.foreground,
     required this.background,
+    required this.border,
     required this.dot,
     required this.activeColor,
   });
@@ -24,6 +25,9 @@ class CategoryConfig {
 
   /// Background for chips, sidebar rows, and the detail header.
   final Color background;
+
+  /// Chip border colour (Figma `categoryUtils.ts` `border-*-200`).
+  final Color border;
 
   /// Legend / calendar-day-dot colour.
   final Color dot;
@@ -39,6 +43,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     icon: Icons.savings_outlined,
     foreground: AppColors.emerald700,
     background: AppColors.emerald50,
+    border: AppColors.emerald200,
     dot: AppColors.emerald500,
     activeColor: AppColors.emerald600,
   ),
@@ -47,6 +52,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     icon: Icons.restaurant_outlined,
     foreground: AppColors.blue700,
     background: AppColors.blue50,
+    border: AppColors.blue200,
     dot: AppColors.blue500,
     activeColor: AppColors.blue600,
   ),
@@ -55,6 +61,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     icon: Icons.water_drop_outlined,
     foreground: AppColors.purple700,
     background: AppColors.purple50,
+    border: AppColors.purple200,
     dot: AppColors.purple500,
     activeColor: AppColors.purple600,
   ),
@@ -63,6 +70,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     icon: Icons.thermostat,
     foreground: AppColors.amber700,
     background: AppColors.amber50,
+    border: AppColors.amber200,
     dot: AppColors.amber500,
     activeColor: AppColors.amber500,
   ),
@@ -71,6 +79,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     icon: Icons.medical_services_outlined,
     foreground: AppColors.teal700,
     background: AppColors.teal50,
+    border: AppColors.teal200,
     dot: AppColors.teal500,
     activeColor: AppColors.teal600,
   ),
@@ -79,6 +88,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     icon: Icons.circle_outlined,
     foreground: AppColors.neutral600,
     background: AppColors.neutral100,
+    border: AppColors.neutral200,
     dot: AppColors.neutral400,
     activeColor: AppColors.neutral600,
   ),

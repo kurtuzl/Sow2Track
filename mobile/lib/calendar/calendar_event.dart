@@ -1,12 +1,98 @@
+import 'package:flutter/widgets.dart';
+
+import '../core/app_colors.dart';
 import '../models/breeding.dart';
 import '../models/sow.dart';
 import '../models/task.dart';
 
 enum CalEventType { farrowing, task }
 
-/// One entry on the Calendar — a farrowing-due date derived from a breeding, or
-/// a task due date. Shape mirrors the Figma Make `pages/Calendar.tsx` `CalEvent`
-/// (`title`, `sowNumber`, `date`, optional `time`, `isTask`).
+/// Calendar-only category set — Figma `Calendar.tsx` `CAT_CONFIG`. Distinct from
+/// [TaskCategory]: breeding-derived events are `expectedFarrowing` (emerald),
+/// while the `farrowing` **task** category is green.
+enum CalCategory {
+  expectedFarrowing,
+  farrowing,
+  feeding,
+  cleaning,
+  healthMonitoring,
+  assistedFarrowing,
+  general,
+}
+
+/// Pill / dot styling for a [CalCategory] — mirrors `Calendar.tsx` `CAT_CONFIG`.
+class CalCategoryConfig {
+  const CalCategoryConfig({
+    required this.label,
+    required this.pillBackground,
+    required this.pillForeground,
+    required this.dot,
+  });
+
+  final String label;
+  final Color pillBackground;
+  final Color pillForeground;
+  final Color dot;
+}
+
+const Map<CalCategory, CalCategoryConfig> _calConfig = {
+  CalCategory.expectedFarrowing: CalCategoryConfig(
+    label: 'Expected Farrowing',
+    pillBackground: AppColors.emerald50,
+    pillForeground: AppColors.emerald700,
+    dot: AppColors.emerald500,
+  ),
+  CalCategory.farrowing: CalCategoryConfig(
+    label: 'Farrowing',
+    pillBackground: AppColors.green50,
+    pillForeground: AppColors.green700,
+    dot: AppColors.green500,
+  ),
+  CalCategory.feeding: CalCategoryConfig(
+    label: 'Feeding',
+    pillBackground: AppColors.blue50,
+    pillForeground: AppColors.blue700,
+    dot: AppColors.blue500,
+  ),
+  CalCategory.cleaning: CalCategoryConfig(
+    label: 'Cleaning',
+    pillBackground: AppColors.purple50,
+    pillForeground: AppColors.purple700,
+    dot: AppColors.purple500,
+  ),
+  CalCategory.healthMonitoring: CalCategoryConfig(
+    label: 'Health Monitoring',
+    pillBackground: AppColors.amber50,
+    pillForeground: AppColors.amber700,
+    dot: AppColors.amber500,
+  ),
+  CalCategory.assistedFarrowing: CalCategoryConfig(
+    label: 'Assisted Farrowing',
+    pillBackground: AppColors.teal50,
+    pillForeground: AppColors.teal700,
+    dot: AppColors.teal500,
+  ),
+  CalCategory.general: CalCategoryConfig(
+    label: 'General',
+    pillBackground: AppColors.neutral100,
+    pillForeground: AppColors.neutral600,
+    dot: AppColors.neutral400,
+  ),
+};
+
+CalCategoryConfig calCategoryConfig(CalCategory category) =>
+    _calConfig[category]!;
+
+CalCategory calCategoryFromTask(TaskCategory category) => switch (category) {
+      TaskCategory.farrowing => CalCategory.farrowing,
+      TaskCategory.feeding => CalCategory.feeding,
+      TaskCategory.cleaning => CalCategory.cleaning,
+      TaskCategory.healthMonitoring => CalCategory.healthMonitoring,
+      TaskCategory.assistedFarrowing => CalCategory.assistedFarrowing,
+      TaskCategory.general => CalCategory.general,
+    };
+
+/// One entry on the Calendar. Shape mirrors Figma `Calendar.tsx` `CalEvent`.
 class CalEvent {
   const CalEvent({
     required this.id,
@@ -22,7 +108,7 @@ class CalEvent {
 
   final String id;
   final CalEventType type;
-  final TaskCategory category;
+  final CalCategory category;
 
   /// Card title. Farrowing: `"<sow> — Expected Farrowing"`. Task: the task title.
   final String title;
@@ -44,10 +130,10 @@ class CalEvent {
   bool get isTask => type == CalEventType.task;
 }
 
-/// Builds the merged event list exactly as the Figma `Calendar.tsx` does:
-///  - one `farrowing` event per **non-completed** breeding, on its
+/// Builds the merged event list exactly as Figma `Calendar.tsx` does:
+///  - one `expected-farrowing` event per **non-completed** breeding, on its
 ///    `expectedFarrowingDate`, titled `"<sowNumber> — Expected Farrowing"`;
-///  - one `task` event per **non-completed** task, on its `dueDate`.
+///  - one task event per **non-completed** task, on its `dueDate`.
 ///
 /// No separate calendar-events collection — a pure projection of the live
 /// `/api/breedings` and `/api/tasks` data. Sorted by date ascending.
@@ -63,7 +149,7 @@ List<CalEvent> buildCalendarEvents({
     events.add(CalEvent(
       id: 'breeding-${b.id}',
       type: CalEventType.farrowing,
-      category: TaskCategory.farrowing,
+      category: CalCategory.expectedFarrowing,
       title: '${b.sowNumber} — Expected Farrowing',
       sowNumber: b.sowNumber,
       date: b.expectedFarrowingDate,
@@ -85,7 +171,7 @@ List<CalEvent> buildCalendarEvents({
     events.add(CalEvent(
       id: 'task-${t.id}',
       type: CalEventType.task,
-      category: t.category,
+      category: calCategoryFromTask(t.category),
       title: t.title,
       sowNumber: sow?.tagId,
       date: t.dueDate,
@@ -99,6 +185,6 @@ List<CalEvent> buildCalendarEvents({
   return events;
 }
 
-/// Whether [event] passes the active category filter (`null` = "All").
-bool eventMatchesFilter(CalEvent event, TaskCategory? filter) =>
+/// Whether [event] passes the active category filter (`null` = "All Events").
+bool eventMatchesFilter(CalEvent event, CalCategory? filter) =>
     filter == null || event.category == filter;

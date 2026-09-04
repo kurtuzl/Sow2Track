@@ -102,17 +102,18 @@ class TaskCard extends StatelessWidget {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (task.category != TaskCategory.general)
-                      _Chip(
-                        label: cfg.label,
-                        foreground: cfg.foreground,
-                        background: cfg.background,
-                      ),
+                    _Chip(
+                      label: cfg.label,
+                      foreground: cfg.foreground,
+                      background: cfg.background,
+                      border: cfg.border,
+                    ),
                     if (sow != null)
                       _Chip(
                         label: sow!.tagId,
-                        foreground: AppColors.pink700,
-                        background: AppColors.pink50,
+                        foreground: const Color(0xFFEC4899),
+                        background: const Color(0xFFFDF2F8),
+                        border: const Color(0xFFF9A8D4),
                       ),
                     Text(
                       meta.toString(),
@@ -167,24 +168,27 @@ class _Chip extends StatelessWidget {
     required this.label,
     required this.foreground,
     required this.background,
+    required this.border,
   });
 
   final String label;
   final Color foreground;
   final Color background;
+  final Color border;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: border),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: FontWeight.w500,
           color: foreground,
         ),

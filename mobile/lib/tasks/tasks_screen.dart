@@ -6,6 +6,7 @@ import '../core/errors.dart';
 import '../models/task.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
+import '../shared/widgets/filter_dropdown.dart';
 import '../shared/widgets/snack.dart';
 import '../state/task_controller.dart';
 import 'sheets/create_task_sheet.dart';
@@ -13,6 +14,17 @@ import 'sheets/edit_task_sheet.dart';
 import 'widgets/task_card.dart';
 
 enum _Filter { all, missing, completed }
+
+/// Category dropdown options — Figma `Tasks.tsx` (`All Categories` first).
+const List<({String label, TaskCategory? value})> _categoryOptions = [
+  (label: 'All Categories', value: null),
+  (label: 'General', value: TaskCategory.general),
+  (label: 'Feeding', value: TaskCategory.feeding),
+  (label: 'Cleaning', value: TaskCategory.cleaning),
+  (label: 'Health Monitoring', value: TaskCategory.healthMonitoring),
+  (label: 'Farrowing', value: TaskCategory.farrowing),
+  (label: 'Assisted Farrowing', value: TaskCategory.assistedFarrowing),
+];
 
 /// Tasks — Figma Make `pages/Tasks.tsx`. Real data via `GET /api/tasks` and the
 /// `/:id/{complete,reopen}` + `PATCH` + `DELETE` actions (Owner-only backend).
@@ -25,6 +37,9 @@ class TasksScreen extends StatefulWidget {
 
 class _TasksScreenState extends State<TasksScreen> {
   _Filter _filter = _Filter.all;
+
+  /// `null` == "All Categories".
+  TaskCategory? _categoryFilter;
   final Set<String> _busy = {};
 
   @override
@@ -77,11 +92,18 @@ class _TasksScreenState extends State<TasksScreen> {
     }
   }
 
-  List<Task> _visible(TaskController c) => switch (_filter) {
-        _Filter.all => c.activeTasks,
-        _Filter.missing => c.missingTasks,
-        _Filter.completed => c.completedTasks,
-      };
+  List<Task> _visible(TaskController c) {
+    final byStatus = switch (_filter) {
+      _Filter.all => c.activeTasks,
+      _Filter.missing => c.missingTasks,
+      _Filter.completed => c.completedTasks,
+    };
+    if (_categoryFilter == null) return byStatus;
+    return [
+      for (final t in byStatus)
+        if (t.category == _categoryFilter) t,
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +116,13 @@ class _TasksScreenState extends State<TasksScreen> {
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            _Header(controller: c, filter: _filter, onFilter: _setFilter),
+            _Header(
+              controller: c,
+              filter: _filter,
+              onFilter: _setFilter,
+              categoryFilter: _categoryFilter,
+              onCategory: (v) => setState(() => _categoryFilter = v),
+            ),
             _body(c),
           ],
         ),
@@ -152,11 +180,15 @@ class _Header extends StatelessWidget {
     required this.controller,
     required this.filter,
     required this.onFilter,
+    required this.categoryFilter,
+    required this.onCategory,
   });
 
   final TaskController controller;
   final _Filter filter;
   final ValueChanged<_Filter> onFilter;
+  final TaskCategory? categoryFilter;
+  final ValueChanged<TaskCategory?> onCategory;
 
   @override
   Widget build(BuildContext context) {
@@ -235,6 +267,14 @@ class _Header extends StatelessWidget {
                 const SizedBox(width: 8),
               ],
             ],
+          ),
+          const SizedBox(height: 12),
+          FilterDropdown<TaskCategory?>(
+            value: categoryFilter,
+            items: _categoryOptions
+                .map((o) => (value: o.value, label: o.label))
+                .toList(),
+            onChanged: onCategory,
           ),
         ],
       ),

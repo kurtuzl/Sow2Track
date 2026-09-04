@@ -63,7 +63,8 @@ Sow _sow(String id, String tag) => Sow.fromJson({
 
 void main() {
   group('buildCalendarEvents', () {
-    test('emits a farrowing-due event per non-completed breeding on its EFD', () {
+    test('breeding events are categorised as expectedFarrowing (not farrowing)',
+        () {
       final events = buildCalendarEvents(
         breedings: [
           _breeding(id: '1', sowNumber: 'SW-001', efd: '2026-09-20'),
@@ -77,13 +78,29 @@ void main() {
       expect(events, hasLength(1));
       final e = events.single;
       expect(e.type, CalEventType.farrowing);
+      expect(e.category, CalCategory.expectedFarrowing);
       expect(e.date, '2026-09-20');
       expect(e.title, 'SW-001 — Expected Farrowing');
       expect(e.sowNumber, 'SW-001');
-      expect(e.category, TaskCategory.farrowing);
       expect(e.id, 'breeding-1');
       expect(e.sourceId, '1');
       expect(e.time, isNull);
+    });
+
+    test('a task with category "farrowing" maps to CalCategory.farrowing', () {
+      final events = buildCalendarEvents(
+        breedings: const [],
+        tasks: [
+          _task(
+              id: 't1',
+              title: 'Prep farrowing pen',
+              category: 'farrowing',
+              dueDate: '2026-09-10'),
+        ],
+        sows: const [],
+      );
+      expect(events.single.category, CalCategory.farrowing);
+      expect(events.single.type, CalEventType.task);
     });
 
     test('task event carries title, related-sow tag, time and category', () {
@@ -102,12 +119,10 @@ void main() {
       );
 
       final e = events.single;
-      expect(e.type, CalEventType.task);
-      expect(e.date, '2026-09-10');
+      expect(e.category, CalCategory.healthMonitoring);
       expect(e.title, 'Vaccinate');
-      expect(e.sowNumber, 'SW-007'); // related sow tag pill
+      expect(e.sowNumber, 'SW-007');
       expect(e.time, '14:30');
-      expect(e.category, TaskCategory.healthMonitoring);
       expect(e.id, 'task-t1');
       expect(e.sowId, 'sow-7');
     });
@@ -124,11 +139,9 @@ void main() {
         ],
         sows: const [],
       );
-
-      final e = events.single;
-      expect(e.title, 'Order feed');
-      expect(e.sowNumber, isNull);
-      expect(e.category, TaskCategory.feeding);
+      expect(events.single.title, 'Order feed');
+      expect(events.single.sowNumber, isNull);
+      expect(events.single.category, CalCategory.feeding);
     });
 
     test('completed tasks are excluded', () {
@@ -157,39 +170,55 @@ void main() {
     });
   });
 
+  group('calCategoryFromTask', () {
+    test('maps every TaskCategory to a CalCategory', () {
+      expect(calCategoryFromTask(TaskCategory.farrowing), CalCategory.farrowing);
+      expect(calCategoryFromTask(TaskCategory.feeding), CalCategory.feeding);
+      expect(calCategoryFromTask(TaskCategory.cleaning), CalCategory.cleaning);
+      expect(calCategoryFromTask(TaskCategory.healthMonitoring),
+          CalCategory.healthMonitoring);
+      expect(calCategoryFromTask(TaskCategory.assistedFarrowing),
+          CalCategory.assistedFarrowing);
+      expect(calCategoryFromTask(TaskCategory.general), CalCategory.general);
+    });
+  });
+
   group('eventMatchesFilter', () {
-    final farrowing = buildCalendarEvents(
+    final expectedFarrowing = buildCalendarEvents(
       breedings: [_breeding(id: '1', sowNumber: 'SW-001', efd: '2026-09-20')],
       tasks: const [],
       sows: const [],
     ).single;
 
-    test('null filter ("All") matches everything', () {
-      expect(eventMatchesFilter(farrowing, null), isTrue);
+    test('null filter ("All Events") matches everything', () {
+      expect(eventMatchesFilter(expectedFarrowing, null), isTrue);
     });
 
     test('category filter matches only its own category', () {
-      expect(eventMatchesFilter(farrowing, TaskCategory.farrowing), isTrue);
-      expect(eventMatchesFilter(farrowing, TaskCategory.feeding), isFalse);
+      expect(
+        eventMatchesFilter(expectedFarrowing, CalCategory.expectedFarrowing),
+        isTrue,
+      );
+      expect(
+        eventMatchesFilter(expectedFarrowing, CalCategory.farrowing),
+        isFalse,
+      );
     });
   });
 
   group('buildMonthGrid', () {
     test('September 2026: two leading blanks then 1..30, no adjacent months', () {
       final cells = buildMonthGrid(2026, 9);
-
-      // Sept 1 2026 is a Tuesday → Sun, Mon are blank.
       expect(cells[0], isNull);
       expect(cells[1], isNull);
       expect(cells[2], 1);
       expect(cells.whereType<int>().toList(),
           List<int>.generate(30, (i) => i + 1));
       expect(cells.last, 30);
-      expect(cells.length, 32); // 2 blanks + 30 days, no trailing padding
+      expect(cells.length, 32);
     });
 
     test('leading blank count equals the 1st-of-month weekday offset', () {
-      // Nov 2026: Nov 1 2026 is a Sunday → zero leading blanks.
       final nov = buildMonthGrid(2026, 11);
       expect(nov.first, 1);
       expect(nov.whereType<int>().length, 30);

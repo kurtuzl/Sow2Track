@@ -28,13 +28,28 @@ export interface CategoryConfig {
   badgeClass: string
 }
 
+/**
+ * Breeding-derived calendar events use this pseudo-category — distinct from
+ * the task category "farrowing" — so the calendar can filter/color/label an
+ * "Expected Farrowing" (gestation due-date) event separately from a
+ * farrowing-category task. Not a `TaskCategory`: tasks never carry it.
+ */
+const EXPECTED_FARROWING_CONFIG: CategoryConfig = {
+  label: 'Expected Farrowing',
+  Icon: PiggyBank,
+  textClass: 'text-emerald-700',
+  bgClass: 'bg-emerald-50',
+  dotClass: 'bg-emerald-500',
+  badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+}
+
 const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
   farrowing: {
     label: 'Farrowing',
     Icon: PiggyBank,
     textClass: 'text-emerald-600',
     bgClass: 'bg-emerald-50',
-    dotClass: 'bg-emerald-500',
+    dotClass: 'bg-emerald-400',
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
   feeding: {
@@ -81,6 +96,7 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
 
 /** Looks up a category's display config, falling back to "general". */
 export function categoryConfig(category: string | undefined | null): CategoryConfig {
+  if (category === 'expected-farrowing') return EXPECTED_FARROWING_CONFIG
   return CATEGORY_CONFIG[category as TaskCategory] ?? CATEGORY_CONFIG.general
 }
 
@@ -94,11 +110,16 @@ export const TASK_CATEGORY_OPTIONS: { value: TaskCategory; label: string }[] = [
   { value: 'assisted-farrowing', label: 'Assisted Farrowing' },
 ]
 
-export type CalendarFilterKey = 'all' | TaskCategory
+/**
+ * Calendar-only filter key: adds "expected-farrowing" (breeding due-date
+ * events) as its own tab, distinct from the task category "farrowing".
+ */
+export type CalendarFilterKey = 'all' | 'expected-farrowing' | TaskCategory
 
-/** Calendar page filter tabs, in Figma's order ("All" first). */
+/** Calendar page filter tabs, in Figma's order ("All", "Expected Farrowing", then task categories). */
 export const CALENDAR_FILTER_TABS: { key: CalendarFilterKey; label: string }[] = [
   { key: 'all', label: 'All' },
+  { key: 'expected-farrowing', label: 'Expected Farrowing' },
   ...TASK_CATEGORY_OPTIONS.map((option) => ({ key: option.value, label: option.label })),
 ]
 
@@ -107,7 +128,7 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
   if (active) {
     switch (key) {
       case 'all':
-      case 'farrowing':
+      case 'expected-farrowing':
         return 'bg-emerald-600 text-white border-emerald-600'
       case 'feeding':
         return 'bg-blue-600 text-white border-blue-600'
@@ -115,6 +136,8 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
         return 'bg-purple-600 text-white border-purple-600'
       case 'health-monitoring':
         return 'bg-amber-500 text-white border-amber-500'
+      case 'farrowing':
+        return 'bg-emerald-500 text-white border-emerald-500'
       case 'assisted-farrowing':
         return 'bg-teal-600 text-white border-teal-600'
       default:
@@ -122,6 +145,8 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
     }
   }
   switch (key) {
+    case 'expected-farrowing':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
     case 'feeding':
       return 'bg-blue-50 text-blue-600 border-blue-200 hover:bg-blue-100'
     case 'cleaning':
@@ -139,10 +164,10 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
 
 /** Calendar page legend (top-right of the header), in Figma's order. */
 export const CALENDAR_LEGEND: { label: string; dotClass: string }[] = [
-  { label: 'Farrowing (Due)', dotClass: 'bg-emerald-500' },
+  { label: 'Expected Farrowing', dotClass: 'bg-emerald-500' },
   { label: 'Feeding', dotClass: 'bg-blue-500' },
   { label: 'Cleaning', dotClass: 'bg-purple-500' },
   { label: 'Health Monitoring', dotClass: 'bg-amber-400' },
+  { label: 'Farrowing (Task)', dotClass: 'bg-emerald-400' },
   { label: 'Assisted Farrowing', dotClass: 'bg-teal-500' },
-  { label: 'General', dotClass: 'bg-neutral-400' },
 ]

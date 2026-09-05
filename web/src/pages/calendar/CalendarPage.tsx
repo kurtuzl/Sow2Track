@@ -1,11 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Filter, Lightbulb, PiggyBank, X } from 'lucide-react'
+import {
+  Baby,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Edit,
+  Filter,
+  Lightbulb,
+  PiggyBank,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
+import { EditTaskModal } from '../../components/tasks/EditTaskModal'
+import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { sowApi } from '../../lib/api/sows'
 import { breedingApi } from '../../lib/api/breedings'
 import { taskApi } from '../../lib/api/tasks'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
-import { formatDate, getManilaNow, toISODate } from '../../lib/dates'
+import { formatDate, getManilaNow, getManilaToday, parseISODate, toISODate } from '../../lib/dates'
 import {
   CALENDAR_FILTER_TABS,
   CALENDAR_LEGEND,
@@ -14,6 +29,10 @@ import {
   type CalendarFilterKey,
 } from '../../lib/taskCategories'
 import type { Breeding, Sow, Task } from '../../lib/types'
+
+function isDateOverdue(dateStr: string): boolean {
+  return parseISODate(dateStr).getTime() < getManilaToday().getTime()
+}
 
 interface CalEvent {
   id: string
@@ -62,6 +81,10 @@ export function CalendarPage() {
   const [selectedEvent, setSelectedEvent] = useState<CalEvent | null>(null)
   const [showAllSidebar, setShowAllSidebar] = useState(false)
   const [showSidebarFilter, setShowSidebarFilter] = useState(false)
+  const [editingCalTaskId, setEditingCalTaskId] = useState<string | null>(null)
+  const [farrowingFor, setFarrowingFor] = useState<Breeding | null>(null)
+  const [deletingBreedingId, setDeletingBreedingId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const filterRef = useRef<HTMLDivElement>(null)
 
   const loadData = useCallback(async () => {
@@ -120,8 +143,8 @@ export function CalendarPage() {
       type: 'farrowing',
       date: b.expectedFarrowingDate,
       primary: b.sowNumber,
-      secondary: 'Farrowing Due',
-      category: 'farrowing',
+      secondary: 'Expected Farrowing',
+      category: 'expected-farrowing',
       sourceId: b.id,
     }),
     [],
@@ -144,8 +167,16 @@ export function CalendarPage() {
     [sows],
   )
 
+  // "expected-farrowing" shows only breeding events; any task-category tab
+  // shows only tasks (breeding events don't match a task-category tab); "all"
+  // shows everything.
   const matchesFilter = useCallback(
-    (event: CalEvent) => activeFilter === 'all' || event.category === activeFilter,
+    (event: CalEvent) => {
+      if (activeFilter === 'all') return true
+      if (activeFilter === 'expected-farrowing') return event.type === 'farrowing'
+      if (event.type === 'farrowing') return false
+      return event.category === activeFilter
+    },
     [activeFilter],
   )
 
@@ -203,6 +234,51 @@ export function CalendarPage() {
   const selTask =
     selectedEvent?.type === 'task' ? (tasks.find((t) => t.id === selectedEvent.sourceId) ?? null) : null
   const selSow = selTask?.sowId ? (sows.find((s) => s.id === selTask.sowId) ?? null) : null
+  const selBreedingSow = selBreeding ? (sows.find((s) => s.id === selBreeding.sowId) ?? null) : null
+  const editingCalTask = editingCalTaskId ? (tasks.find((t) => t.id === editingCalTaskId) ?? null) : null
+
+  async function handleMarkTaskDone() {
+    if (!selTask) return
+    setBusy(true)
+    try {
+      const updated = await taskApi.complete(selTask.id)
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
+      toast.success('Task marked as done')
+      setSelectedEvent(null)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not update the task.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function handleTaskUpdated(updated: Task) {
+    setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
+    setEditingCalTaskId(null)
+  }
+
+  function handleFarrowingSaved(updated: Breeding) {
+    setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
+    setFarrowingFor(null)
+    setSelectedEvent(null)
+  }
+
+  async function handleDeleteBreeding() {
+    if (!deletingBreedingId) return
+    const id = deletingBreedingId
+    setBusy(true)
+    try {
+      await breedingApi.remove(id)
+      setBreedings((prev) => prev.filter((b) => b.id !== id))
+      toast.success('Breeding record deleted')
+      setDeletingBreedingId(null)
+      setSelectedEvent(null)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not delete the breeding record.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div className="min-h-full bg-neutral-50">
@@ -488,7 +564,9 @@ export function CalendarPage() {
 
             <div className="mt-3 flex items-center gap-2">
               <Lightbulb className="size-4 flex-shrink-0 text-neutral-400" />
-              <p className="text-sm text-neutral-400">Tip: Click any event to view details.</p>
+              <p className="text-sm text-neutral-400">
+                Tip: Click any event on the calendar or in Upcoming Events to view details.
+              </p>
             </div>
           </>
         )}
@@ -496,10 +574,11 @@ export function CalendarPage() {
 
       {selectedEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-2xl">
             {(() => {
               const cfg = categoryConfig(selectedEvent.category)
               const Icon = cfg.Icon
+              const taskOverdue = selTask ? !selTask.completed && isDateOverdue(selTask.dueDate) : false
               return (
                 <>
                   <div className="flex items-center justify-between border-b border-neutral-100 px-6 py-4">
@@ -509,9 +588,11 @@ export function CalendarPage() {
                       </div>
                       <div>
                         <h3 className="text-base font-semibold text-neutral-900">
-                          {selectedEvent.primary}
+                          {selectedEvent.type === 'farrowing' ? 'Expected Farrowing' : 'Task Details'}
                         </h3>
-                        <p className={`text-xs font-medium ${cfg.textClass}`}>{selectedEvent.secondary}</p>
+                        <p className={`text-xs font-medium ${cfg.textClass}`}>
+                          {selectedEvent.type === 'farrowing' ? 'Sow in Gestation' : cfg.label}
+                        </p>
                       </div>
                     </div>
                     <button
@@ -523,21 +604,41 @@ export function CalendarPage() {
                     </button>
                   </div>
 
-                  <div className="space-y-4 px-6 py-5">
+                  <div className="space-y-3 px-6 py-5">
                     {selectedEvent.type === 'farrowing' && selBreeding && (
                       <>
-                        <div className={`flex items-center gap-4 rounded-xl p-4 ${cfg.bgClass}`}>
-                          <div className="flex size-12 items-center justify-center rounded-full bg-emerald-100">
+                        <div className="flex items-center gap-4 rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+                          <div className="flex size-12 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100">
                             <PiggyBank className="size-6 text-emerald-600" />
                           </div>
-                          <div>
+                          <div className="min-w-0 flex-1">
                             <p className="text-lg font-bold text-neutral-900">{selBreeding.sowNumber}</p>
                             <p className="text-sm text-neutral-600">{selBreeding.breed}</p>
+                            {selBreedingSow && (
+                              <p className="mt-0.5 text-xs text-neutral-400">{selBreedingSow.status}</p>
+                            )}
                           </div>
+                          {selBreeding.pregnancyStatus && (
+                            <span
+                              className={`flex-shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                selBreeding.pregnancyStatus === 'confirmed'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : selBreeding.pregnancyStatus === 'unsuccessful'
+                                    ? 'bg-red-100 text-red-700'
+                                    : 'bg-amber-100 text-amber-700'
+                              }`}
+                            >
+                              {selBreeding.pregnancyStatus === 'confirmed'
+                                ? 'Confirmed'
+                                : selBreeding.pregnancyStatus === 'unsuccessful'
+                                  ? 'Unsuccessful'
+                                  : 'Pending'}
+                            </span>
+                          )}
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">Expected Date</p>
+                            <p className="mb-1 text-xs text-neutral-500">Expected Farrowing</p>
                             <p className="text-sm font-semibold text-neutral-900">
                               {formatDate(selBreeding.expectedFarrowingDate)}
                             </p>
@@ -560,9 +661,9 @@ export function CalendarPage() {
                                 %
                               </span>
                             </div>
-                            <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-200">
+                            <div className="h-2.5 w-full overflow-hidden rounded-full bg-neutral-200">
                               <div
-                                className="h-full rounded-full bg-emerald-500"
+                                className="h-full rounded-full bg-emerald-500 transition-all"
                                 style={{
                                   width: `${gestationProgress(
                                     gestationDay(selBreeding.breedingDate),
@@ -573,6 +674,38 @@ export function CalendarPage() {
                             </div>
                           </div>
                         </div>
+
+                        {selBreeding.notes && (
+                          <div className="rounded-xl bg-neutral-50 p-3.5">
+                            <p className="mb-1 text-xs text-neutral-500">Notes</p>
+                            <p className="text-sm italic text-neutral-700">&quot;{selBreeding.notes}&quot;</p>
+                          </div>
+                        )}
+
+                        {selBreedingSow && (
+                          <div className="rounded-xl bg-neutral-50 p-3.5">
+                            <p className="mb-1.5 text-xs text-neutral-500">Sow Condition</p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-medium text-neutral-700">
+                                {selBreedingSow.breed || '—'}
+                              </span>
+                              <span className="text-neutral-300">·</span>
+                              <span className="text-xs font-medium text-neutral-700">
+                                {selBreedingSow.weight || '—'} kg
+                              </span>
+                              <span className="text-neutral-300">·</span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                  selBreedingSow.status === 'In Gestation'
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : 'bg-blue-50 text-blue-700'
+                                }`}
+                              >
+                                {selBreedingSow.status}
+                              </span>
+                            </div>
+                          </div>
+                        )}
                       </>
                     )}
 
@@ -587,7 +720,10 @@ export function CalendarPage() {
                         <div className="grid grid-cols-2 gap-3">
                           <div className="rounded-xl bg-neutral-50 p-3.5">
                             <p className="mb-1 text-xs text-neutral-500">Due Date</p>
-                            <p className="text-sm font-semibold text-neutral-900">
+                            <p
+                              className={`text-sm font-semibold ${taskOverdue ? 'text-red-600' : 'text-neutral-900'}`}
+                            >
+                              {taskOverdue ? 'Overdue · ' : ''}
                               {formatDate(selTask.dueDate)}
                             </p>
                           </div>
@@ -602,7 +738,7 @@ export function CalendarPage() {
                             </div>
                           )}
                           {selSow && (
-                            <div className="rounded-xl bg-neutral-50 p-3.5">
+                            <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
                               <p className="mb-1 text-xs text-neutral-500">Related Sow</p>
                               <p className="text-sm font-semibold text-neutral-900">
                                 {selSow.tagId} · {selSow.breed}
@@ -614,18 +750,130 @@ export function CalendarPage() {
                     )}
                   </div>
 
-                  <div className="px-6 pb-5">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEvent(null)}
-                      className="w-full rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-                    >
-                      Close
-                    </button>
-                  </div>
+                  {selectedEvent.type === 'farrowing' && selBreeding ? (
+                    <div className="space-y-2 px-6 pb-5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFarrowingFor(selBreeding)
+                          setSelectedEvent(null)
+                        }}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                      >
+                        <Baby className="size-4" />
+                        Farrowed
+                      </button>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEvent(null)}
+                          className="flex-1 rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                        >
+                          Close
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingBreedingId(selBreeding.id)}
+                          className="flex items-center gap-1.5 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50"
+                        >
+                          <Trash2 className="size-4" /> Delete
+                        </button>
+                      </div>
+                    </div>
+                  ) : selectedEvent.type === 'task' && selTask ? (
+                    <div className="flex gap-3 px-6 pb-5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEvent(null)}
+                        className="flex-1 rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                      >
+                        Close
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCalTaskId(selTask.id)
+                          setSelectedEvent(null)
+                        }}
+                        className="flex items-center gap-1.5 rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                      >
+                        <Edit className="size-4" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleMarkTaskDone}
+                        disabled={busy}
+                        className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="size-4" /> Mark Done
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="px-6 pb-5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEvent(null)}
+                        className="w-full rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  )}
                 </>
               )
             })()}
+          </div>
+        </div>
+      )}
+
+      {editingCalTask && (
+        <EditTaskModal
+          task={editingCalTask}
+          sows={sows}
+          onClose={() => setEditingCalTaskId(null)}
+          onUpdated={handleTaskUpdated}
+        />
+      )}
+
+      {farrowingFor && (
+        <FarrowingResultModal
+          breeding={farrowingFor}
+          onClose={() => setFarrowingFor(null)}
+          onSaved={handleFarrowingSaved}
+        />
+      )}
+
+      {deletingBreedingId && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-5 flex items-start gap-3">
+              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
+                <Trash2 className="size-5 text-red-600" />
+              </div>
+              <div>
+                <h3 className="mb-1 font-semibold text-neutral-900">Delete breeding record?</h3>
+                <p className="text-sm leading-relaxed text-neutral-500">
+                  This will permanently remove this gestation record and all its data.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setDeletingBreedingId(null)}
+                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteBreeding}
+                disabled={busy}
+                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Delete
+              </button>
+            </div>
           </div>
         </div>
       )}

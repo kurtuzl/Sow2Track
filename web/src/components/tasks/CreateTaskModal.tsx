@@ -32,6 +32,7 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
   const [sowSearch, setSowSearch] = useState('')
   const [showSowDropdown, setShowSowDropdown] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [errors, setErrors] = useState<{ title?: string; dueDate?: string }>({})
   const dropdownRef = useRef<HTMLDivElement>(null)
 
   const filteredSows = activeSows.filter(
@@ -62,10 +63,14 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!title.trim()) {
-      toast.error('Enter a task title.')
+    const nextErrors: { title?: string; dueDate?: string } = {}
+    if (!title.trim()) nextErrors.title = 'Task title is required.'
+    if (!dueDate) nextErrors.dueDate = 'Due date is required.'
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors)
       return
     }
+    setErrors({})
 
     const base = {
       title: title.trim(),
@@ -99,10 +104,18 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
     <Modal open onClose={onClose} title="Create Task">
       <form onSubmit={handleSubmit} className="space-y-5 p-6" noValidate>
         <TextField
-          label="Task Title"
+          label={
+            <>
+              Task Title <span className="text-red-500">*</span>
+            </>
+          }
           required
+          error={errors.title}
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => {
+            setTitle(e.target.value)
+            setErrors((p) => ({ ...p, title: undefined }))
+          }}
           placeholder="Enter task title"
         />
 
@@ -262,7 +275,16 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
         />
 
         <div className="grid grid-cols-2 gap-4">
-          <DateField label="Due Date" required value={dueDate} onChange={setDueDate} />
+          <DateField
+            label="Due Date *"
+            required
+            error={errors.dueDate}
+            value={dueDate}
+            onChange={(value) => {
+              setDueDate(value)
+              setErrors((p) => ({ ...p, dueDate: undefined }))
+            }}
+          />
           <div>
             <label
               htmlFor="task-due-time"

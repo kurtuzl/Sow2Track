@@ -6,9 +6,9 @@ import { CreateTaskModal } from '../../components/tasks/CreateTaskModal'
 import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { taskApi } from '../../lib/api/tasks'
 import { sowApi } from '../../lib/api/sows'
-import { categoryConfig } from '../../lib/taskCategories'
+import { categoryConfig, TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { formatDate, getManilaToday, parseISODate } from '../../lib/dates'
-import type { Sow, Task } from '../../lib/types'
+import type { Sow, Task, TaskCategory } from '../../lib/types'
 
 type Filter = 'all' | 'missing' | 'completed'
 
@@ -30,6 +30,7 @@ export function TasksPage() {
   const [errorMessage, setErrorMessage] = useState('')
 
   const [filter, setFilter] = useState<Filter>('all')
+  const [categoryFilter, setCategoryFilter] = useState<TaskCategory | 'all'>('all')
   const [showCreate, setShowCreate] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -61,10 +62,15 @@ export function TasksPage() {
   const completedTasks = useMemo(() => tasks.filter((t) => t.completed), [tasks])
 
   const filteredTasks = useMemo(() => {
-    if (filter === 'completed') return completedTasks
-    if (filter === 'missing') return activeTasks.filter((t) => isOverdue(t))
-    return activeTasks
-  }, [filter, activeTasks, completedTasks])
+    const byStatus =
+      filter === 'completed'
+        ? completedTasks
+        : filter === 'missing'
+          ? activeTasks.filter((t) => isOverdue(t))
+          : activeTasks
+    if (categoryFilter === 'all') return byStatus
+    return byStatus.filter((t) => t.category === categoryFilter)
+  }, [filter, categoryFilter, activeTasks, completedTasks])
 
   function handleCreated(created: Task[]) {
     setTasks((prev) => sortByDeadline([...prev, ...created]))
@@ -123,27 +129,41 @@ export function TasksPage() {
           </Button>
         </div>
 
-        <div className="flex gap-2 overflow-x-auto">
-          {(
-            [
-              { value: 'all', label: 'All' },
-              { value: 'missing', label: 'Missing' },
-              { value: 'completed', label: 'Completed' },
-            ] as { value: Filter; label: string }[]
-          ).map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => setFilter(option.value)}
-              className={`flex-shrink-0 whitespace-nowrap rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${
-                filter === option.value
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex gap-2">
+            {(
+              [
+                { value: 'all', label: 'All' },
+                { value: 'missing', label: 'Missing' },
+                { value: 'completed', label: 'Completed' },
+              ] as { value: Filter; label: string }[]
+            ).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setFilter(option.value)}
+                className={`flex-shrink-0 whitespace-nowrap rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${
+                  filter === option.value
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value as TaskCategory | 'all')}
+            className="cursor-pointer rounded-xl border border-neutral-200 bg-white px-4 py-2 text-sm text-neutral-700 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            <option value="all">All Categories</option>
+            {TASK_CATEGORY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 

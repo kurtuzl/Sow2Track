@@ -18,6 +18,8 @@ interface DateFieldProps {
   id?: string
   required?: boolean
   className?: string
+  /** Validation message — shows the field in the same error state as `TextField`. */
+  error?: string
 }
 
 // Masked MM/DD/YYYY text entry + calendar popover — mirrors the Figma Make
@@ -29,6 +31,7 @@ export function DateField({
   id,
   required,
   className = '',
+  error,
 }: DateFieldProps) {
   const generatedId = useId()
   const inputId = id ?? generatedId
@@ -100,8 +103,13 @@ export function DateField({
           value={text}
           onChange={handleTextChange}
           required={required}
+          aria-invalid={error ? true : undefined}
           placeholder="MM/DD/YYYY"
-          className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 pr-12 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className={`block w-full rounded-xl border bg-white px-4 py-3 pr-12 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:outline-none focus:ring-2 ${
+            error
+              ? 'border-red-400 focus:border-transparent focus:ring-red-300'
+              : 'border-neutral-300 focus:border-transparent focus:ring-emerald-500'
+          }`}
         />
         <button
           type="button"
@@ -127,6 +135,7 @@ export function DateField({
           </div>
         )}
       </div>
+      {error && <p className="mt-1.5 text-sm text-red-600">{error}</p>}
     </div>
   )
 }

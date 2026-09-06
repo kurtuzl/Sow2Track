@@ -1,0 +1,494 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import {
+  Activity,
+  ArrowLeft,
+  ClipboardCheck,
+  Eye,
+  History,
+  RefreshCw,
+} from 'lucide-react'
+import { Button } from '../../components/ui/Button'
+import { HealthAssessmentModal } from '../../components/sowCondition/HealthAssessmentModal'
+import { AssessmentHistoryModal } from '../../components/sowCondition/AssessmentHistoryModal'
+import { AssessmentViewModal } from '../../components/sowCondition/AssessmentViewModal'
+import { RISK_STYLES } from '../../components/sowCondition/riskStyles'
+import { breedingApi } from '../../lib/api/breedings'
+import { sowApi } from '../../lib/api/sows'
+import { healthAssessmentApi } from '../../lib/api/healthAssessments'
+import { formatDate, getTodayString } from '../../lib/dates'
+import { gestationDay as gestationDayOf, gestationProgress } from '../../lib/gestation'
+import type { Breeding, HealthAssessment, RiskLevel, Sow } from '../../lib/types'
+
+type RiskFilter = 'all' | RiskLevel | 'none'
+
+const FILTER_CHIPS: { value: RiskFilter; label: string }[] = [
+  { value: 'all', label: 'All Sows' },
+  { value: 'high', label: 'Needs Attention' },
+  { value: 'medium', label: 'Needs Monitoring' },
+  { value: 'low', label: 'Normal' },
+  { value: 'none', label: 'Not Assessed' },
+]
+
+// Figma Make `SowCondition.tsx` — daily health-risk monitoring for every active
+// (confirmed, not completed) gestation. Events come from the real
+// `/api/health-assessments`, `/api/breedings` and `/api/sows` endpoints.
+export function SowConditionPage() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const focusedSowId = (location.state as { sowId?: string } | null)?.sowId
+
+  const [sows, setSows] = useState<Sow[]>([])
+  const [breedings, setBreedings] = useState<Breeding[]>([])
+  const [assessments, setAssessments] = useState<HealthAssessment[]>([])
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [errorMessage, setErrorMessage] = useState('')
+
+  const [filter, setFilter] = useState<RiskFilter>('all')
+  const [assessingBreedingId, setAssessingBreedingId] = useState<string | null>(
+    null,
+  )
+  const [historyFor, setHistoryFor] = useState<{
+    sowId: string
+    sowNumber: string
+  } | null>(null)
+  const [viewing, setViewing] = useState<HealthAssessment | null>(null)
+
+  const loadData = useCallback(async () => {
+    try {
+      const [sowList, breedingList, assessmentList] = await Promise.all([
+        sowApi.list(),
+        breedingApi.list(),
+        healthAssessmentApi.list(),
+      ])
+      setSows(sowList)
+      setBreedings(breedingList)
+      setAssessments(assessmentList)
+      setStatus('ready')
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not load health assessment data.',
+      )
+      setStatus('error')
+    }
+  }, [])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadData()
+  }, [loadData])
+
+  const visibleBreedings = useMemo(
+    () =>
+      breedings.filter((b) => {
+        if (b.completed) return false
+        if (b.pregnancyStatus !== 'confirmed') return false
+        if (focusedSowId) return b.sowId === focusedSowId
+        return true
+      }),
+    [breedings, focusedSowId],
+  )
+
+  const sowData = useMemo(() => {
+    const rank: Record<RiskLevel, number> = { high: 0, medium: 1, low: 2 }
+    return visibleBreedings
+      .map((breeding) => {
+        const sow = sows.find((s) => s.id === breeding.sowId)
+        const forBreeding = assessments
+          .filter((a) => a.breedingId === breeding.id)
+          .sort((a, b) => b.assessmentDate.localeCompare(a.assessmentDate))
+        const latestAssessment = forBreeding[0] ?? null
+        return {
+          breeding,
+          sow,
+          latestAssessment,
+          hasAssessmentToday: forBreeding.some(
+            (a) => a.assessmentDate === getTodayString(),
+          ),
+          assessmentCount: forBreeding.length,
+        }
+      })
+      .sort((a, b) => {
+        const ra = a.latestAssessment ? rank[a.latestAssessment.riskLevel] : 3
+        const rb = b.latestAssessment ? rank[b.latestAssessment.riskLevel] : 3
+        return ra - rb
+      })
+  }, [visibleBreedings, sows, assessments])
+
+  const counts = useMemo(() => {
+    const c = { low: 0, medium: 0, high: 0, none: 0 }
+    for (const { latestAssessment } of sowData) {
+      if (!latestAssessment) c.none++
+      else c[latestAssessment.riskLevel]++
+    }
+    return c
+  }, [sowData])
+
+  const filteredData = useMemo(() => {
+    if (filter === 'all') return sowData
+    if (filter === 'none') return sowData.filter((d) => !d.latestAssessment)
+    return sowData.filter((d) => d.latestAssessment?.riskLevel === filter)
+  }, [sowData, filter])
+
+  const assessingBreeding = assessingBreedingId
+    ? (breedings.find((b) => b.id === assessingBreedingId) ?? null)
+    : null
+
+  function handleSaved(assessment: HealthAssessment) {
+    setAssessments((prev) => [
+      assessment,
+      ...prev.filter((a) => a.id !== assessment.id),
+    ])
+  }
+
+  function handleChanged(assessment: HealthAssessment) {
+    setAssessments((prev) =>
+      prev.map((a) => (a.id === assessment.id ? assessment : a)),
+    )
+  }
+
+  function handleDeleted(id: string) {
+    setAssessments((prev) => prev.filter((a) => a.id !== id))
+  }
+
+  function retry() {
+    setStatus('loading')
+    void loadData()
+  }
+
+  const historyAssessments = historyFor
+    ? assessments.filter((a) => a.sowId === historyFor.sowId)
+    : []
+
+  return (
+    <div className="min-h-full bg-neutral-50">
+      {/* Page header */}
+      <div className="border-b border-neutral-200 bg-white px-8 pb-5 pt-6">
+        {focusedSowId && (
+          <button
+            type="button"
+            onClick={() => navigate('/sow-condition', { replace: true, state: {} })}
+            className="mb-4 flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+          >
+            <ArrowLeft className="size-4" />
+            View All Sows
+          </button>
+        )}
+
+        <h1 className="mb-1 text-2xl font-bold text-neutral-900">
+          {focusedSowId
+            ? `Health Assessment: ${sowData[0]?.breeding.sowNumber ?? 'Sow'}`
+            : 'Health Risk Assessment'}
+        </h1>
+        <p className="text-sm text-neutral-500">
+          Daily condition monitoring and risk evaluation
+        </p>
+
+        {!focusedSowId && (
+          <>
+            {/* Today's condition stats */}
+            <div className="mt-5 grid grid-cols-3 gap-3">
+              {(['low', 'medium', 'high'] as const).map((level) => {
+                const cfg = RISK_STYLES[level]
+                const isActive = filter === level
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    onClick={() => setFilter(isActive ? 'all' : level)}
+                    className={`rounded-xl border-2 p-3 text-left transition-all ${cfg.bg} ${
+                      isActive
+                        ? `${cfg.activeBorder} ring-2 ${cfg.ring}`
+                        : cfg.border
+                    }`}
+                  >
+                    <div className={`text-2xl font-bold ${cfg.text}`}>
+                      {counts[level]}
+                    </div>
+                    <div
+                      className={`mt-1 text-xs font-medium ${cfg.text} opacity-80`}
+                    >
+                      {cfg.shortLabel}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Filter chips */}
+            <div
+              className="mt-4 flex gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden"
+              style={{ scrollbarWidth: 'none' }}
+            >
+              {FILTER_CHIPS.map((chip) => (
+                <button
+                  key={chip.value}
+                  type="button"
+                  onClick={() => setFilter(chip.value)}
+                  className={`min-w-[9rem] flex-shrink-0 whitespace-nowrap rounded-xl border px-4 py-2 text-center text-sm font-medium transition-colors ${
+                    filter === chip.value
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Body */}
+      <div className="px-8 py-6">
+        {status === 'loading' && (
+          <div className="flex items-center justify-center gap-3 py-12 text-sm text-neutral-500">
+            <span
+              aria-hidden="true"
+              className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
+            />
+            Loading health assessments…
+          </div>
+        )}
+
+        {status === 'error' && (
+          <div className="py-12 text-center">
+            <p className="text-sm text-neutral-600">{errorMessage}</p>
+            <Button variant="outline" size="sm" className="mt-4" onClick={retry}>
+              Try again
+            </Button>
+          </div>
+        )}
+
+        {status === 'ready' && (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+            {filteredData.length === 0 ? (
+              <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center">
+                <Activity className="mx-auto mb-4 size-16 text-neutral-300" />
+                <p className="mb-2 font-semibold text-neutral-900">
+                  No Sows Found
+                </p>
+                <p className="text-sm text-neutral-500">
+                  No sows match the current filter.
+                </p>
+              </div>
+            ) : (
+              filteredData.map(
+                ({
+                  breeding,
+                  sow,
+                  latestAssessment,
+                  hasAssessmentToday,
+                  assessmentCount,
+                }) => {
+                  const cfg = latestAssessment
+                    ? RISK_STYLES[latestAssessment.riskLevel]
+                    : null
+                  const day = gestationDayOf(breeding.breedingDate)
+                  const progress = gestationProgress(day, breeding.gestationDays)
+
+                  return (
+                    <div
+                      key={breeding.id}
+                      className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${
+                        cfg ? cfg.border : 'border-neutral-100'
+                      }`}
+                    >
+                      {/* Sow info */}
+                      <div className="px-4 py-4">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-base font-semibold text-neutral-900">
+                              {breeding.sowNumber}
+                            </div>
+                            <div className="text-sm text-neutral-500">
+                              {sow?.breed || '—'} · Gestation Day {day}
+                            </div>
+                            <div className="mt-0.5 text-xs text-neutral-400">
+                              Expected Farrowing:{' '}
+                              {formatDate(breeding.expectedFarrowingDate)}
+                            </div>
+                          </div>
+
+                          {cfg && latestAssessment ? (
+                            <div
+                              className={`flex flex-shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 ${cfg.bg} ${cfg.border}`}
+                            >
+                              <span
+                                className={`size-2 rounded-full ${cfg.dot}`}
+                              />
+                              <span
+                                className={`text-xs font-semibold ${cfg.text}`}
+                              >
+                                {cfg.shortLabel}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="flex flex-shrink-0 items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-100 px-3 py-1.5">
+                              <span className="size-2 rounded-full bg-neutral-400" />
+                              <span className="text-xs font-semibold text-neutral-500">
+                                Not Assessed
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Gestation progress */}
+                        <div className="mt-3">
+                          <div className="mb-1 flex justify-between text-xs text-neutral-500">
+                            <span>Gestation Progress</span>
+                            <span className="font-semibold text-emerald-600">
+                              {progress}%
+                            </span>
+                          </div>
+                          <div className="h-2 overflow-hidden rounded-full bg-neutral-100">
+                            <div
+                              className="h-full rounded-full bg-emerald-500"
+                              style={{ width: `${progress}%` }}
+                            />
+                          </div>
+                          <div className="mt-1 text-xs text-neutral-400">
+                            {day} of {breeding.gestationDays} days
+                          </div>
+                        </div>
+
+                        {latestAssessment && (
+                          <div className="mt-2 text-xs text-neutral-500">
+                            Last assessed:{' '}
+                            {formatDate(latestAssessment.assessmentDate)}
+                            {hasAssessmentToday && (
+                              <span className="ml-2 font-medium text-emerald-600">
+                                ✓ Done today
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Risk indicators strip */}
+                      {latestAssessment &&
+                        latestAssessment.riskIndicators.length > 0 &&
+                        cfg && (
+                          <div
+                            className={`border-t px-4 py-2.5 ${cfg.bg} ${cfg.border}`}
+                          >
+                            <div className="flex items-start gap-1.5">
+                              <cfg.Icon
+                                className={`mt-0.5 size-4 flex-shrink-0 ${cfg.text}`}
+                              />
+                              <p
+                                className={`text-xs leading-relaxed ${cfg.text}`}
+                              >
+                                {latestAssessment.riskIndicators.join(' · ')}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+
+                      {/* Actions */}
+                      <div className="space-y-2 border-t border-neutral-100 px-4 py-3">
+                        {latestAssessment && (
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setViewing(latestAssessment)}
+                              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-neutral-100 py-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-200"
+                            >
+                              <Eye className="size-3.5" />
+                              View Assessment
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setHistoryFor({
+                                  sowId: breeding.sowId,
+                                  sowNumber: breeding.sowNumber,
+                                })
+                              }
+                              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-neutral-100 py-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-200"
+                            >
+                              <History className="size-3.5" />
+                              History
+                            </button>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setAssessingBreedingId(breeding.id)}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                        >
+                          {latestAssessment ? (
+                            <>
+                              <RefreshCw className="size-4" />
+                              Reassess
+                            </>
+                          ) : (
+                            <>
+                              <ClipboardCheck className="size-4" />
+                              Start Assessment
+                            </>
+                          )}
+                        </button>
+                        {!latestAssessment && assessmentCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setHistoryFor({
+                                sowId: breeding.sowId,
+                                sowNumber: breeding.sowNumber,
+                              })
+                            }
+                            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-neutral-100 py-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-200"
+                          >
+                            <History className="size-3.5" />
+                            History
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                },
+              )
+            )}
+          </div>
+        )}
+      </div>
+
+      {assessingBreeding && (
+        <HealthAssessmentModal
+          breeding={assessingBreeding}
+          sow={sows.find((s) => s.id === assessingBreeding.sowId)}
+          onClose={() => setAssessingBreedingId(null)}
+          onSaved={handleSaved}
+          onViewHistory={() => {
+            setHistoryFor({
+              sowId: assessingBreeding.sowId,
+              sowNumber: assessingBreeding.sowNumber,
+            })
+            setAssessingBreedingId(null)
+          }}
+        />
+      )}
+
+      {historyFor && (
+        <AssessmentHistoryModal
+          sowId={historyFor.sowId}
+          sowNumber={historyFor.sowNumber}
+          assessments={historyAssessments}
+          onClose={() => setHistoryFor(null)}
+          onChanged={handleChanged}
+          onDeleted={handleDeleted}
+        />
+      )}
+
+      {viewing && (
+        <AssessmentViewModal
+          assessment={viewing}
+          onClose={() => setViewing(null)}
+        />
+      )}
+    </div>
+  )
+}

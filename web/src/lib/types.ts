@@ -152,3 +152,70 @@ export interface TaskUpdateInput {
   dueDate?: string
   dueTime?: string
 }
+
+// ── Slice 4: Sow Condition / Health Assessment ─────────────────────────────
+
+/** The six daily-condition checklist answers (Figma `assessmentUtils.ts`). */
+export type AppetiteValue = 'normal' | 'reduced' | 'no-appetite'
+export type ActivityLevelValue = 'normal' | 'less-active' | 'very-inactive'
+export type MovementValue = 'normal' | 'difficulty-walking'
+export type PhysicalConditionValue = 'no-concern' | 'swelling' | 'wound-or-injury'
+export type BehaviorValue = 'normal' | 'unusual'
+export type OtherSignsValue = 'none' | 'unusual-discharge' | 'other-concern'
+
+/** Overall risk band derived from the checklist answers. */
+export type RiskLevel = 'low' | 'medium' | 'high'
+
+/**
+ * A daily health / condition assessment recorded against an active (confirmed,
+ * not completed) gestation. `sowId`, `sowNumber`, `gestationDay`,
+ * `assessmentDate`, and the risk result are all derived by the backend.
+ */
+export interface HealthAssessment {
+  id: string
+  breedingId: string
+  sowId: string
+  sowNumber: string
+  assessmentDate: string
+  gestationDay: number
+  appetite: AppetiteValue
+  activityLevel: ActivityLevelValue
+  movement: MovementValue
+  physicalCondition: PhysicalConditionValue
+  behavior: BehaviorValue
+  otherSigns: OtherSignsValue
+  notes: string
+  /** Base64 image data URLs, at most 5. */
+  photos: string[]
+  riskLevel: RiskLevel
+  riskIndicators: string[]
+  recommendation: string
+  submittedBy: string
+  submittedByName: string
+  createdAt: string
+}
+
+/** Fields sent when recording a new assessment. */
+export interface HealthAssessmentInput {
+  breedingId: string
+  appetite: AppetiteValue
+  activityLevel: ActivityLevelValue
+  movement: MovementValue
+  physicalCondition: PhysicalConditionValue
+  behavior: BehaviorValue
+  otherSigns: OtherSignsValue
+  notes?: string
+  photos?: string[]
+}
+
+/** Partial assessment edit — used by the Condition History modal. */
+export interface HealthAssessmentUpdateInput {
+  appetite?: AppetiteValue
+  activityLevel?: ActivityLevelValue
+  movement?: MovementValue
+  physicalCondition?: PhysicalConditionValue
+  behavior?: BehaviorValue
+  otherSigns?: OtherSignsValue
+  notes?: string
+  photos?: string[]
+}

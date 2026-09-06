@@ -1,0 +1,448 @@
+import { useMemo, useState } from 'react'
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
+  Pencil,
+  Save,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  ASSESSMENT_QUESTIONS,
+  isAssessmentComplete,
+  type AssessmentForm,
+} from '../../lib/assessment'
+import { healthAssessmentApi } from '../../lib/api/healthAssessments'
+import { formatDate } from '../../lib/dates'
+import type { HealthAssessment } from '../../lib/types'
+import { RISK_STYLES } from './riskStyles'
+
+interface Props {
+  sowId: string
+  sowNumber: string
+  assessments: HealthAssessment[]
+  onClose: () => void
+  onChanged: (assessment: HealthAssessment) => void
+  onDeleted: (id: string) => void
+}
+
+function toForm(a: HealthAssessment): AssessmentForm {
+  return {
+    appetite: a.appetite,
+    activityLevel: a.activityLevel,
+    movement: a.movement,
+    physicalCondition: a.physicalCondition,
+    behavior: a.behavior,
+    otherSigns: a.otherSigns,
+    notes: a.notes ?? '',
+  }
+}
+
+function EditOption({
+  selected,
+  label,
+  onChange,
+}: {
+  selected: boolean
+  label: string
+  onChange: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onChange}
+      className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+        selected
+          ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+          : 'border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300'
+      }`}
+    >
+      <span
+        className={`flex size-4 flex-shrink-0 items-center justify-center rounded-full border-2 ${
+          selected ? 'border-emerald-600 bg-emerald-600' : 'border-neutral-300'
+        }`}
+      >
+        {selected && <span className="size-1.5 rounded-full bg-white" />}
+      </span>
+      {label}
+    </button>
+  )
+}
+
+// Figma Make `AssessmentHistoryModal`: expandable list of a sow's assessments
+// with inline edit + delete. Edits persist through `/api/health-assessments`;
+// the backend recomputes the risk band from the merged answers.
+export function AssessmentHistoryModal({
+  sowId,
+  sowNumber,
+  assessments,
+  onClose,
+  onChanged,
+  onDeleted,
+}: Props) {
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editForm, setEditForm] = useState<AssessmentForm | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const rows = useMemo(
+    () =>
+      assessments
+        .filter((a) => a.sowId === sowId)
+        .sort((a, b) => b.assessmentDate.localeCompare(a.assessmentDate)),
+    [assessments, sowId],
+  )
+
+  function startEdit(assessment: HealthAssessment) {
+    setEditingId(assessment.id)
+    setEditForm(toForm(assessment))
+    setExpandedId(assessment.id)
+  }
+
+  function cancelEdit() {
+    setEditingId(null)
+    setEditForm(null)
+  }
+
+  async function saveEdit(assessment: HealthAssessment) {
+    if (!editForm || busy) return
+    setBusy(true)
+    try {
+      const updated = await healthAssessmentApi.update(assessment.id, {
+        appetite: editForm.appetite as HealthAssessment['appetite'],
+        activityLevel: editForm.activityLevel as HealthAssessment['activityLevel'],
+        movement: editForm.movement as HealthAssessment['movement'],
+        physicalCondition:
+          editForm.physicalCondition as HealthAssessment['physicalCondition'],
+        behavior: editForm.behavior as HealthAssessment['behavior'],
+        otherSigns: editForm.otherSigns as HealthAssessment['otherSigns'],
+        notes: editForm.notes.trim(),
+      })
+      onChanged(updated)
+      toast.success('Assessment updated')
+      setEditingId(null)
+      setEditForm(null)
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Could not update the assessment.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function confirmDelete(id: string) {
+    if (busy) return
+    setBusy(true)
+    try {
+      await healthAssessmentApi.remove(id)
+      onDeleted(id)
+      toast.success('Assessment deleted')
+      setDeletingId(null)
+      if (expandedId === id) setExpandedId(null)
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Could not delete the assessment.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const editComplete = editForm ? isAssessmentComplete(editForm) : false
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-neutral-200 bg-white px-6 py-4">
+          <div>
+            <h2 className="text-lg font-semibold text-neutral-900">
+              Condition History
+            </h2>
+            <p className="text-xs text-neutral-500">{sowNumber}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-full p-2 hover:bg-neutral-100"
+          >
+            <X className="size-5" />
+          </button>
+        </div>
+
+        <div className="p-6">
+          {rows.length === 0 ? (
+            <div className="py-12 text-center">
+              <ClipboardList className="mx-auto mb-3 size-12 text-neutral-300" />
+              <p className="mb-1 font-medium text-neutral-600">
+                No Assessments Yet
+              </p>
+              <p className="text-sm text-neutral-400">
+                No health assessments have been recorded for this sow.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {rows.map((assessment) => {
+                const cfg = RISK_STYLES[assessment.riskLevel]
+                const isExpanded = expandedId === assessment.id
+                const isEditing = editingId === assessment.id
+                const mainConcern =
+                  assessment.riskIndicators.length > 0
+                    ? assessment.riskIndicators[0]
+                    : 'No concerns reported'
+
+                return (
+                  <div
+                    key={assessment.id}
+                    className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!isEditing)
+                          setExpandedId(isExpanded ? null : assessment.id)
+                      }}
+                      className="flex w-full items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-neutral-50"
+                    >
+                      <span
+                        className={`size-3 flex-shrink-0 rounded-full ${cfg.dot}`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-neutral-900">
+                            {formatDate(assessment.assessmentDate)}
+                          </span>
+                          <span
+                            className={`flex-shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium ${cfg.bg} ${cfg.text} ${cfg.border}`}
+                          >
+                            {cfg.label}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-neutral-500">
+                          {mainConcern}
+                        </div>
+                      </div>
+                      {isExpanded ? (
+                        <ChevronUp className="size-4 flex-shrink-0 text-neutral-400" />
+                      ) : (
+                        <ChevronDown className="size-4 flex-shrink-0 text-neutral-400" />
+                      )}
+                    </button>
+
+                    {/* Expanded — details */}
+                    {isExpanded && !isEditing && (
+                      <div className="space-y-3 border-t border-neutral-100 px-4 pb-4 pt-3">
+                        <div className="text-xs text-neutral-500">
+                          Gestation Day {assessment.gestationDay}
+                          {assessment.submittedByName
+                            ? ` · Submitted by ${assessment.submittedByName}`
+                            : ''}
+                        </div>
+
+                        {assessment.riskIndicators.length > 0 ? (
+                          <div>
+                            <div className="mb-1.5 text-xs font-semibold text-neutral-700">
+                              Risk Indicators
+                            </div>
+                            <div className="space-y-1.5">
+                              {assessment.riskIndicators.map((ind) => (
+                                <div
+                                  key={ind}
+                                  className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${cfg.bg} ${cfg.text} ${cfg.border}`}
+                                >
+                                  <cfg.Icon className={`size-3.5 ${cfg.text}`} />
+                                  {ind}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                            <CheckCircle2 className="size-3.5 text-emerald-600" />
+                            No risk indicators observed
+                          </div>
+                        )}
+
+                        <div>
+                          <div className="mb-1.5 text-xs font-semibold text-neutral-700">
+                            Recommendation
+                          </div>
+                          <p className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs italic leading-relaxed text-blue-900">
+                            &ldquo;{assessment.recommendation}&rdquo;
+                          </p>
+                        </div>
+
+                        {assessment.photos.length > 0 && (
+                          <div>
+                            <div className="mb-1.5 text-xs font-semibold text-neutral-700">
+                              Photos ({assessment.photos.length})
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {assessment.photos.map((photo, i) => (
+                                <div
+                                  key={i}
+                                  className="aspect-square overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100"
+                                >
+                                  <img
+                                    src={photo}
+                                    alt={`Assessment ${i + 1}`}
+                                    className="h-full w-full object-cover"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {assessment.notes && (
+                          <div>
+                            <div className="mb-1 text-xs font-semibold text-neutral-700">
+                              Notes
+                            </div>
+                            <p className="rounded-lg bg-neutral-50 p-2.5 text-xs text-neutral-600">
+                              {assessment.notes}
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(assessment)}
+                            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-neutral-300 py-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                          >
+                            <Pencil className="size-3.5" />
+                            Edit Assessment
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingId(assessment.id)}
+                            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-red-200 py-2 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50"
+                          >
+                            <Trash2 className="size-3.5" />
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Expanded — inline edit form */}
+                    {isExpanded && isEditing && editForm && (
+                      <div className="space-y-4 border-t border-neutral-100 px-4 pb-4 pt-3">
+                        <div className="text-xs font-semibold text-neutral-700">
+                          Edit Assessment — {formatDate(assessment.assessmentDate)}
+                        </div>
+
+                        {ASSESSMENT_QUESTIONS.map((q) => (
+                          <div key={q.key}>
+                            <div className="mb-2 text-xs font-medium text-neutral-700">
+                              {q.label}
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {q.options.map((opt) => (
+                                <EditOption
+                                  key={opt.value}
+                                  selected={editForm[q.key] === opt.value}
+                                  label={opt.label}
+                                  onChange={() =>
+                                    setEditForm({
+                                      ...editForm,
+                                      [q.key]: opt.value,
+                                    })
+                                  }
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+
+                        <div>
+                          <div className="mb-1.5 text-xs font-medium text-neutral-700">
+                            Notes (Optional)
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={editForm.notes}
+                            onChange={(e) =>
+                              setEditForm({ ...editForm, notes: e.target.value })
+                            }
+                            className="w-full resize-none rounded-xl border border-neutral-300 px-3 py-2 text-xs transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            placeholder="Any additional observations…"
+                          />
+                        </div>
+
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={!editComplete || busy}
+                            onClick={() => saveEdit(assessment)}
+                            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
+                          >
+                            <Save className="size-3.5" />
+                            Save Changes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={cancelEdit}
+                            className="flex-1 rounded-xl border border-neutral-300 py-2.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Delete confirmation overlay */}
+      {deletingId && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-start gap-3">
+              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
+                <Trash2 className="size-5 text-red-600" />
+              </div>
+              <div>
+                <h3 className="mb-1 font-semibold text-neutral-900">
+                  Delete this assessment?
+                </h3>
+                <p className="text-sm leading-relaxed text-neutral-500">
+                  This assessment and its recorded details will be permanently
+                  removed.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setDeletingId(null)}
+                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => confirmDelete(deletingId)}
+                disabled={busy}
+                className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -35,7 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/sows', label: 'Sow Management', icon: Archive, enabled: true },
   { to: '/calendar', label: 'Calendar', icon: Calendar, enabled: true },
   { to: '/tasks', label: 'Tasks', icon: CheckSquare, enabled: true },
-  { to: '/sow-condition', label: 'Sow Condition', icon: Activity, enabled: false },
+  { to: '/sow-condition', label: 'Sow Condition', icon: Activity, enabled: true },
   { to: '/caretaker', label: 'Caretaker', icon: Users, enabled: false },
   { to: '/settings', label: 'Settings', icon: Settings, enabled: false },
 ]

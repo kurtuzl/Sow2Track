@@ -1,0 +1,516 @@
+import { useRef, useState } from 'react'
+import {
+  Camera,
+  CheckCircle2,
+  ChevronLeft,
+  History,
+  ImagePlus,
+  X,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  ASSESSMENT_QUESTIONS,
+  EMPTY_ASSESSMENT_FORM,
+  calculateAssessmentRisk,
+  isAssessmentComplete,
+  type AssessmentForm,
+} from '../../lib/assessment'
+import { healthAssessmentApi } from '../../lib/api/healthAssessments'
+import { formatDate, getTodayString } from '../../lib/dates'
+import { gestationDay as gestationDayOf } from '../../lib/gestation'
+import { useAuth } from '../../hooks/useAuth'
+import type { Breeding, HealthAssessment, Sow } from '../../lib/types'
+import { RISK_STYLES } from './riskStyles'
+
+interface Props {
+  breeding: Breeding
+  sow?: Sow
+  onClose: () => void
+  onSaved: (assessment: HealthAssessment) => void
+  onViewHistory: () => void
+}
+
+type Step = 'checklist' | 'result'
+
+// Compress a picked image to a <=900px JPEG data URL — ported verbatim from the
+// Figma Make `HealthAssessmentModal`.
+async function compressImage(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    const url = URL.createObjectURL(file)
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      const MAX = 900
+      let { width, height } = img
+      if (width > MAX || height > MAX) {
+        if (width > height) {
+          height = Math.round((height * MAX) / width)
+          width = MAX
+        } else {
+          width = Math.round((width * MAX) / height)
+          height = MAX
+        }
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      canvas.getContext('2d')!.drawImage(img, 0, 0, width, height)
+      resolve(canvas.toDataURL('image/jpeg', 0.72))
+    }
+    img.src = url
+  })
+}
+
+function RadioOption({
+  selected,
+  label,
+  onChange,
+}: {
+  selected: boolean
+  label: string
+  onChange: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onChange}
+      className={`flex w-full items-center gap-3 rounded-xl border-2 px-4 py-3 text-sm font-medium transition-colors ${
+        selected
+          ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+          : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300'
+      }`}
+    >
+      <span
+        className={`flex size-5 flex-shrink-0 items-center justify-center rounded-full border-2 ${
+          selected ? 'border-emerald-600 bg-emerald-600' : 'border-neutral-300'
+        }`}
+      >
+        {selected && <span className="size-2 rounded-full bg-white" />}
+      </span>
+      {label}
+    </button>
+  )
+}
+
+function Question({
+  number,
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  number: number
+  label: string
+  value: string
+  options: ReadonlyArray<{ value: string; label: string }>
+  onChange: (v: string) => void
+}) {
+  return (
+    <div>
+      <div className="mb-3 flex items-center gap-2">
+        <span className="flex size-6 flex-shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">
+          {number}
+        </span>
+        <span className="font-semibold text-neutral-800">{label}</span>
+      </div>
+      <div className="space-y-2">
+        {options.map((opt) => (
+          <RadioOption
+            key={opt.value}
+            selected={value === opt.value}
+            label={opt.label}
+            onChange={() => onChange(opt.value)}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// Figma Make `HealthAssessmentModal`: a six-question daily checklist + optional
+// notes/photos, then an "Assessment Result" screen with the derived risk band,
+// indicators and recommendation. Persists through the real
+// `/api/health-assessments` endpoint.
+export function HealthAssessmentModal({
+  breeding,
+  sow,
+  onClose,
+  onSaved,
+  onViewHistory,
+}: Props) {
+  const { user } = useAuth()
+  const [step, setStep] = useState<Step>('checklist')
+  const [form, setForm] = useState<AssessmentForm>(EMPTY_ASSESSMENT_FORM)
+  const [saved, setSaved] = useState<HealthAssessment | null>(null)
+  const [photos, setPhotos] = useState<string[]>([])
+  const [photoLoading, setPhotoLoading] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const day = gestationDayOf(breeding.breedingDate)
+  const preview = calculateAssessmentRisk(form)
+  const complete = isAssessmentComplete(form)
+
+  async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? [])
+    if (!files.length) return
+    const remaining = 5 - photos.length
+    const toProcess = files.slice(0, remaining)
+    setPhotoLoading(true)
+    try {
+      const compressed = await Promise.all(toProcess.map(compressImage))
+      setPhotos((prev) => [...prev, ...compressed])
+    } finally {
+      setPhotoLoading(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  function removePhoto(index: number) {
+    setPhotos((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  function setField(key: keyof AssessmentForm, value: string) {
+    setForm((prev) => ({ ...prev, [key]: value }))
+  }
+
+  async function handleSubmit() {
+    if (!complete || submitting) return
+    setSubmitting(true)
+    try {
+      const assessment = await healthAssessmentApi.create({
+        breedingId: breeding.id,
+        appetite: form.appetite as Exclude<AssessmentForm['appetite'], ''>,
+        activityLevel: form.activityLevel as Exclude<
+          AssessmentForm['activityLevel'],
+          ''
+        >,
+        movement: form.movement as Exclude<AssessmentForm['movement'], ''>,
+        physicalCondition: form.physicalCondition as Exclude<
+          AssessmentForm['physicalCondition'],
+          ''
+        >,
+        behavior: form.behavior as Exclude<AssessmentForm['behavior'], ''>,
+        otherSigns: form.otherSigns as Exclude<AssessmentForm['otherSigns'], ''>,
+        notes: form.notes.trim() || undefined,
+        photos: photos.length > 0 ? photos : undefined,
+      })
+      setSaved(assessment)
+      onSaved(assessment)
+      toast.success('Assessment saved to condition history')
+      setStep('result')
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Could not save the assessment.',
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const cfg = saved ? RISK_STYLES[saved.riskLevel] : null
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+        {/* Header */}
+        <div className="z-10 flex items-center justify-between border-b border-neutral-200 bg-white px-6 py-4">
+          <div className="flex items-center gap-2">
+            {step === 'result' && (
+              <button
+                type="button"
+                onClick={() => setStep('checklist')}
+                className="-ml-2 rounded-full p-2 hover:bg-neutral-100"
+                aria-label="Back to checklist"
+              >
+                <ChevronLeft className="size-5" />
+              </button>
+            )}
+            <div>
+              <h2 className="text-lg font-semibold text-neutral-900">
+                {step === 'checklist' ? 'Health Assessment' : 'Assessment Result'}
+              </h2>
+              <p className="text-xs text-neutral-500">
+                {breeding.sowNumber} · Gestation Day {day}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-full p-2 hover:bg-neutral-100"
+          >
+            <X className="size-5" />
+          </button>
+        </div>
+
+        {/* Checklist step */}
+        {step === 'checklist' && (
+          <div className="space-y-6 p-6">
+            {/* Sow info summary */}
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+              <div className="flex items-start justify-between">
+                <div>
+                  <div className="font-semibold text-emerald-900">
+                    {breeding.sowNumber}
+                    {sow?.breed ? ` — ${sow.breed}` : ''}
+                  </div>
+                  <div className="mt-1 text-sm text-emerald-700">
+                    Gestation Day {day}
+                  </div>
+                  <div className="text-sm text-emerald-700">
+                    Expected Farrowing:{' '}
+                    {formatDate(breeding.expectedFarrowingDate)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-xs text-emerald-600">Assessment Date</div>
+                  <div className="text-sm font-semibold text-emerald-900">
+                    {formatDate(getTodayString())}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Questions */}
+            {ASSESSMENT_QUESTIONS.map((q, i) => (
+              <Question
+                key={q.key}
+                number={i + 1}
+                label={q.label}
+                value={form[q.key]}
+                options={q.options}
+                onChange={(v) => setField(q.key, v)}
+              />
+            ))}
+
+            {/* Notes */}
+            <div>
+              <label
+                htmlFor="assessment-notes"
+                className="mb-2 block text-sm font-medium text-neutral-700"
+              >
+                Additional Notes{' '}
+                <span className="font-normal text-neutral-400">(Optional)</span>
+              </label>
+              <textarea
+                id="assessment-notes"
+                rows={3}
+                value={form.notes}
+                onChange={(e) => setField('notes', e.target.value)}
+                className="w-full resize-none rounded-xl border border-neutral-300 px-4 py-3 text-sm transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                placeholder="Any additional observations..."
+              />
+            </div>
+
+            {/* Photos */}
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm font-medium text-neutral-700">
+                  Photos{' '}
+                  <span className="font-normal text-neutral-400">(Optional)</span>
+                </span>
+                <span className="text-xs font-medium text-neutral-500">
+                  {photos.length}/5 photos
+                </span>
+              </div>
+
+              {photos.length > 0 && (
+                <div className="mb-3 grid grid-cols-3 gap-2">
+                  {photos.map((photo, index) => (
+                    <div
+                      key={index}
+                      className="relative aspect-square overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100"
+                    >
+                      <img
+                        src={photo}
+                        alt={`Assessment ${index + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removePhoto(index)}
+                        aria-label={`Remove photo ${index + 1}`}
+                        className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-black/60 transition-colors hover:bg-black/80"
+                      >
+                        <X className="size-3.5 text-white" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {photos.length < 5 && (
+                <label
+                  className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed py-3 text-sm font-medium transition-colors ${
+                    photoLoading
+                      ? 'cursor-wait border-neutral-200 text-neutral-400'
+                      : 'border-neutral-300 text-neutral-600 hover:border-emerald-400 hover:text-emerald-600'
+                  }`}
+                >
+                  {photoLoading ? (
+                    <>
+                      <Camera className="size-4 animate-pulse" />
+                      Processing…
+                    </>
+                  ) : (
+                    <>
+                      <ImagePlus className="size-4" />
+                      {photos.length === 0 ? 'Add Photo' : 'Add Another Photo'}
+                    </>
+                  )}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    disabled={photoLoading}
+                    onChange={handlePhotoUpload}
+                  />
+                </label>
+              )}
+
+              {photos.length === 5 && (
+                <p className="mt-1 text-center text-xs text-neutral-400">
+                  Maximum of 5 photos reached
+                </p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={!complete || submitting}
+              onClick={handleSubmit}
+              className="w-full rounded-xl bg-emerald-600 py-4 font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
+            >
+              {submitting ? 'Saving…' : 'Submit Assessment'}
+            </button>
+
+            {!complete && (
+              <p className="-mt-3 text-center text-xs text-neutral-400">
+                Answer all six questions to continue.
+              </p>
+            )}
+            {complete && (
+              <p className="-mt-3 text-center text-xs text-neutral-400">
+                Preview: {RISK_STYLES[preview.riskLevel].label}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Result step */}
+        {step === 'result' && saved && cfg && (
+          <div className="space-y-5 p-6">
+            <div
+              className={`flex items-center gap-4 rounded-2xl border ${cfg.bg} ${cfg.border} p-5`}
+            >
+              <cfg.Icon className={`size-8 ${cfg.text}`} />
+              <div>
+                <div className="mb-0.5 text-xs font-medium text-neutral-500">
+                  Overall Status
+                </div>
+                <div className={`text-2xl font-bold ${cfg.text}`}>
+                  {cfg.label}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 rounded-xl bg-neutral-50 p-4 text-sm">
+              <div>
+                <div className="mb-0.5 text-xs text-neutral-500">Sow</div>
+                <div className="font-semibold text-neutral-900">
+                  {saved.sowNumber}
+                </div>
+              </div>
+              <div>
+                <div className="mb-0.5 text-xs text-neutral-500">
+                  Gestation Day
+                </div>
+                <div className="font-semibold text-neutral-900">
+                  {saved.gestationDay}
+                </div>
+              </div>
+              <div>
+                <div className="mb-0.5 text-xs text-neutral-500">
+                  Assessment Date
+                </div>
+                <div className="font-semibold text-neutral-900">
+                  {formatDate(saved.assessmentDate)}
+                </div>
+              </div>
+              <div>
+                <div className="mb-0.5 text-xs text-neutral-500">
+                  Submitted By
+                </div>
+                <div className="font-semibold text-neutral-900">
+                  {saved.submittedByName ||
+                    user?.displayName ||
+                    user?.email ||
+                    '—'}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-2 text-sm font-semibold text-neutral-800">
+                Risk Indicators
+              </div>
+              {saved.riskIndicators.length > 0 ? (
+                <div className="space-y-2">
+                  {saved.riskIndicators.map((indicator) => (
+                    <div
+                      key={indicator}
+                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 ${cfg.bg} ${cfg.border}`}
+                    >
+                      <cfg.Icon className={`size-4 flex-shrink-0 ${cfg.text}`} />
+                      <span className={`text-sm ${cfg.text}`}>{indicator}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
+                  <CheckCircle2 className="size-4 flex-shrink-0 text-emerald-600" />
+                  <span className="text-sm text-emerald-700">
+                    No risk indicators observed
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="mb-2 text-sm font-semibold text-neutral-800">
+                Smart Recommendation
+              </div>
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                <p className="text-sm italic leading-relaxed text-blue-900">
+                  &ldquo;{saved.recommendation}&rdquo;
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2">
+              <button
+                type="button"
+                onClick={onViewHistory}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-emerald-600 py-3.5 font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
+              >
+                <History className="size-4" />
+                View History
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full rounded-xl bg-emerald-600 py-3.5 font-semibold text-white transition-colors hover:bg-emerald-700"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

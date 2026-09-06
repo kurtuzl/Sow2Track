@@ -10,6 +10,7 @@ import { SowDetailsPage } from './pages/sows/SowDetailsPage'
 import { SowManagementPage } from './pages/sows/SowManagementPage'
 import { CalendarPage } from './pages/calendar/CalendarPage'
 import { TasksPage } from './pages/tasks/TasksPage'
+import { SowConditionPage } from './pages/sowCondition/SowConditionPage'
 
 export default function App() {
   return (
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="/gestation" element={<GestationPage />} />
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/tasks" element={<TasksPage />} />
+        <Route path="/sow-condition" element={<SowConditionPage />} />
       </Route>
 
       <Route path="/" element={<Navigate to="/sows" replace />} />

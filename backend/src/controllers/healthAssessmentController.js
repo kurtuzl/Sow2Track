@@ -1,0 +1,307 @@
+const { db } = require("../config/firebase");
+const {
+  ASSESSMENT_FIELDS,
+  calculateAssessmentRisk,
+} = require("../utils/assessment");
+
+const assessmentsCollection = () => db.collection("healthAssessments");
+const breedingsCollection = () => db.collection("breedings");
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const FIELD_KEYS = Object.keys(ASSESSMENT_FIELDS);
+const MAX_PHOTOS = 5;
+// Firestore caps a document at ~1 MiB. Photos are base64 data URLs stored inline
+// (the prototype does the same); keep well under the limit with headroom for the
+// rest of the document.
+const MAX_PHOTOS_BYTES = 900_000;
+const MS_PER_DAY = 86_400_000;
+
+const toISO = (value) =>
+  value && typeof value.toDate === "function"
+    ? value.toDate().toISOString()
+    : value ?? null;
+
+// Philippine-time calendar day (UTC+8), as a "YYYY-MM-DD" string and as the
+// midnight epoch used for the gestation-day calculation. Mirrors the web
+// client's Manila helpers in web/src/lib/dates.ts.
+const manilaToday = () => {
+  const shifted = new Date(Date.now() + 8 * 3_600_000);
+  const y = shifted.getUTCFullYear();
+  const m = shifted.getUTCMonth();
+  const d = shifted.getUTCDate();
+  return {
+    string: `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
+    midnightMs: Date.UTC(y, m, d),
+  };
+};
+
+// Whole days elapsed since the breeding date, clamped to >= 0 — same formula as
+// web/src/lib/gestation.ts `gestationDay`.
+const gestationDayFor = (breedingDate, midnightMs) => {
+  const start = Date.parse(`${breedingDate}T00:00:00Z`);
+  if (Number.isNaN(start)) return 0;
+  return Math.max(0, Math.floor((midnightMs - start) / MS_PER_DAY));
+};
+
+// Shape returned to clients — matches the HealthAssessment type in
+// web/src/lib/types.ts.
+const serializeAssessment = (doc) => {
+  const data = doc.data();
+  return {
+    id: doc.id,
+    breedingId: data.breedingId,
+    sowId: data.sowId,
+    sowNumber: data.sowNumber || "",
+    assessmentDate: data.assessmentDate,
+    gestationDay: data.gestationDay ?? 0,
+    appetite: data.appetite,
+    activityLevel: data.activityLevel,
+    movement: data.movement,
+    physicalCondition: data.physicalCondition,
+    behavior: data.behavior,
+    otherSigns: data.otherSigns,
+    notes: data.notes ?? "",
+    photos: Array.isArray(data.photos) ? data.photos : [],
+    riskLevel: data.riskLevel,
+    riskIndicators: Array.isArray(data.riskIndicators) ? data.riskIndicators : [],
+    recommendation: data.recommendation || "",
+    submittedBy: data.submittedBy,
+    submittedByName: data.submittedByName || "",
+    ownerId: data.ownerId,
+    createdAt: toISO(data.createdAt),
+  };
+};
+
+// Validate one checklist answer against its allowed set.
+const validField = (key, value) =>
+  typeof value === "string" && ASSESSMENT_FIELDS[key].includes(value);
+
+// Validate the optional photos payload. Returns { error } or { value }.
+const parsePhotos = (raw) => {
+  if (raw === undefined || raw === null) return { value: [] };
+  if (!Array.isArray(raw)) {
+    return { error: "photos must be an array of image data URLs." };
+  }
+  if (raw.length > MAX_PHOTOS) {
+    return { error: `A maximum of ${MAX_PHOTOS} photos is allowed.` };
+  }
+  for (const item of raw) {
+    if (typeof item !== "string" || !item.startsWith("data:image/")) {
+      return { error: "Each photo must be an image data URL." };
+    }
+  }
+  const bytes = Buffer.byteLength(JSON.stringify(raw), "utf8");
+  if (bytes > MAX_PHOTOS_BYTES) {
+    return {
+      error:
+        "The attached photos are too large. Remove one or use smaller images.",
+    };
+  }
+  return { value: raw };
+};
+
+// Fetch a health assessment and confirm it belongs to the caller.
+const getOwned = async (id, uid) => {
+  const ref = assessmentsCollection().doc(id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().ownerId !== uid) return null;
+  return { ref, data: snap.data() };
+};
+
+// GET /api/health-assessments — every assessment for the signed-in owner, newest
+// first. A single equality filter needs no composite Firestore index (matches
+// the sows/breedings/tasks pattern).
+const listAssessments = async (req, res) => {
+  try {
+    const snapshot = await assessmentsCollection()
+      .where("ownerId", "==", req.user.uid)
+      .get();
+
+    const assessments = snapshot.docs.map(serializeAssessment).sort((a, b) => {
+      const byDate = String(b.assessmentDate).localeCompare(
+        String(a.assessmentDate)
+      );
+      if (byDate !== 0) return byDate;
+      return String(b.createdAt).localeCompare(String(a.createdAt));
+    });
+
+    res.json({ success: true, assessments });
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to load health assessments." });
+  }
+};
+
+// POST /api/health-assessments — record a new assessment against an active
+// (confirmed, not completed) breeding owned by the caller. sowId, sowNumber,
+// gestationDay, assessmentDate and the risk result are all derived server-side.
+const createAssessment = async (req, res) => {
+  try {
+    const body = req.body || {};
+
+    if (!body.breedingId || typeof body.breedingId !== "string") {
+      return res
+        .status(400)
+        .json({ success: false, message: "breedingId is required." });
+    }
+
+    const breedingSnap = await breedingsCollection().doc(body.breedingId).get();
+    if (!breedingSnap.exists || breedingSnap.data().ownerId !== req.user.uid) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Breeding not found." });
+    }
+    const breeding = breedingSnap.data();
+    if (breeding.completed) {
+      return res.status(409).json({
+        success: false,
+        message: "This gestation is already completed.",
+      });
+    }
+    if (breeding.pregnancyStatus !== "confirmed") {
+      return res.status(409).json({
+        success: false,
+        message: "Health assessments are only for confirmed gestations.",
+      });
+    }
+
+    const form = {};
+    for (const key of FIELD_KEYS) {
+      if (!validField(key, body[key])) {
+        return res.status(400).json({
+          success: false,
+          message: `${key} must be one of: ${ASSESSMENT_FIELDS[key].join(", ")}.`,
+        });
+      }
+      form[key] = body[key];
+    }
+
+    const photos = parsePhotos(body.photos);
+    if (photos.error) {
+      return res.status(400).json({ success: false, message: photos.error });
+    }
+
+    const today = manilaToday();
+    const risk = calculateAssessmentRisk(form);
+    const now = new Date();
+
+    const docRef = await assessmentsCollection().add({
+      breedingId: body.breedingId,
+      sowId: breeding.sowId,
+      sowNumber: breeding.sowNumber || "",
+      assessmentDate: today.string,
+      gestationDay: gestationDayFor(breeding.breedingDate, today.midnightMs),
+      ...form,
+      notes: typeof body.notes === "string" ? body.notes.trim() : "",
+      photos: photos.value,
+      riskLevel: risk.riskLevel,
+      riskIndicators: risk.riskIndicators,
+      recommendation: risk.recommendation,
+      submittedBy: req.user.uid,
+      submittedByName: req.user.name || req.user.email || "Owner",
+      ownerId: req.user.uid,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const saved = await docRef.get();
+    res
+      .status(201)
+      .json({ success: true, assessment: serializeAssessment(saved) });
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to save health assessment." });
+  }
+};
+
+// PATCH /api/health-assessments/:id — edit the checklist answers / notes /
+// photos of an existing assessment. The risk result is always recomputed from
+// the merged answers. Owner-scoped.
+const updateAssessment = async (req, res) => {
+  try {
+    const owned = await getOwned(req.params.id, req.user.uid);
+    if (!owned) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Health assessment not found." });
+    }
+
+    const body = req.body || {};
+    const updates = { updatedAt: new Date() };
+    const mergedForm = {};
+
+    for (const key of FIELD_KEYS) {
+      if (body[key] !== undefined) {
+        if (!validField(key, body[key])) {
+          return res.status(400).json({
+            success: false,
+            message: `${key} must be one of: ${ASSESSMENT_FIELDS[key].join(
+              ", "
+            )}.`,
+          });
+        }
+        updates[key] = body[key];
+        mergedForm[key] = body[key];
+      } else {
+        mergedForm[key] = owned.data[key];
+      }
+    }
+
+    if (body.notes !== undefined) {
+      updates.notes = typeof body.notes === "string" ? body.notes.trim() : "";
+    }
+
+    if (body.photos !== undefined) {
+      const photos = parsePhotos(body.photos);
+      if (photos.error) {
+        return res.status(400).json({ success: false, message: photos.error });
+      }
+      updates.photos = photos.value;
+    }
+
+    const risk = calculateAssessmentRisk(mergedForm);
+    updates.riskLevel = risk.riskLevel;
+    updates.riskIndicators = risk.riskIndicators;
+    updates.recommendation = risk.recommendation;
+
+    await owned.ref.update(updates);
+    const saved = await owned.ref.get();
+    res.json({ success: true, assessment: serializeAssessment(saved) });
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to update health assessment." });
+  }
+};
+
+// DELETE /api/health-assessments/:id — hard delete. Owner-scoped.
+const deleteAssessment = async (req, res) => {
+  try {
+    const owned = await getOwned(req.params.id, req.user.uid);
+    if (!owned) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Health assessment not found." });
+    }
+
+    await owned.ref.delete();
+    res.json({ success: true, message: "Health assessment deleted." });
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to delete health assessment." });
+  }
+};
+
+module.exports = {
+  listAssessments,
+  createAssessment,
+  updateAssessment,
+  deleteAssessment,
+};

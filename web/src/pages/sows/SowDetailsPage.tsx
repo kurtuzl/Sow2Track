@@ -5,6 +5,7 @@ import {
   Archive,
   ArrowLeft,
   CheckCircle2,
+  ClipboardList,
   Clock,
   MoreVertical,
   Pencil,
@@ -13,11 +14,13 @@ import {
   XCircle,
 } from 'lucide-react'
 import { EditSowModal } from '../../components/sows/EditSowModal'
+import { GestationAssessmentsModal } from '../../components/sowCondition/GestationAssessmentsModal'
 import { breedingApi } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
+import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate } from '../../lib/dates'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
-import type { Breeding, Sow } from '../../lib/types'
+import type { Breeding, HealthAssessment, Sow } from '../../lib/types'
 
 // Parse a date string to a comparable epoch; unparseable / missing values sort
 // as the oldest possible (epoch 0), matching the mobile client.
@@ -57,10 +60,14 @@ export function SowDetailsPage() {
 
   const [sow, setSow] = useState<Sow | null>(null)
   const [breedings, setBreedings] = useState<Breeding[]>([])
+  const [assessments, setAssessments] = useState<HealthAssessment[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
   const [showEdit, setShowEdit] = useState(false)
+  const [viewAssessmentsFor, setViewAssessmentsFor] = useState<Breeding | null>(
+    null,
+  )
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [showMoreMenu, setShowMoreMenu] = useState(false)
@@ -69,12 +76,14 @@ export function SowDetailsPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [sowData, breedingList] = await Promise.all([
+      const [sowData, breedingList, assessmentList] = await Promise.all([
         sowApi.get(id),
         breedingApi.list(),
+        healthAssessmentApi.list(),
       ])
       setSow(sowData)
       setBreedings(breedingList.filter((b) => b.sowId === id))
+      setAssessments(assessmentList.filter((a) => a.sowId === id))
       setStatus('ready')
     } catch (error) {
       setErrorMessage(
@@ -485,6 +494,18 @@ export function SowDetailsPage() {
                         </div>
                       </div>
                     )}
+
+                    {/* View Health Assessments — links to this specific cycle */}
+                    <div className="mt-1 border-t border-neutral-100 pt-3">
+                      <button
+                        type="button"
+                        onClick={() => setViewAssessmentsFor(breeding)}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:bg-neutral-50"
+                      >
+                        <ClipboardList className="size-3.5 flex-shrink-0 text-neutral-500" />
+                        View Health Assessments
+                      </button>
+                    </div>
                   </div>
                 )
               })}
@@ -498,6 +519,19 @@ export function SowDetailsPage() {
           sow={sow}
           onClose={() => setShowEdit(false)}
           onUpdated={handleUpdated}
+        />
+      )}
+
+      {viewAssessmentsFor && (
+        <GestationAssessmentsModal
+          breeding={viewAssessmentsFor}
+          cycleNumber={
+            reproductiveHistory.find(
+              (entry) => entry.breeding.id === viewAssessmentsFor.id,
+            )?.cycleNumber ?? 0
+          }
+          assessments={assessments}
+          onClose={() => setViewAssessmentsFor(null)}
         />
       )}
 

@@ -116,43 +116,6 @@ class AuthBackBar extends StatelessWidget {
   }
 }
 
-/// The Figma's blue "Demo Mode" hint box (`bg-blue-50 border-blue-200`,
-/// `rounded-xl p-3`, `text-xs`).
-///
-/// NOTE: the prototype text ("no credentials needed" / "fields are optional")
-/// describes the mock's demo behaviour and is not accurate for the real
-/// Firebase auth wired here — kept verbatim only for Figma fidelity.
-class DemoModeHint extends StatelessWidget {
-  const DemoModeHint({super.key, required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.blue50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.blue200),
-      ),
-      child: Text.rich(
-        TextSpan(
-          style: const TextStyle(fontSize: 12, color: AppColors.blue800),
-          children: [
-            const TextSpan(
-              text: 'Demo Mode: ',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            TextSpan(text: text),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Centered "< Back to Sign In" link used on the Reset Password screens.
 class BackToSignInLink extends StatelessWidget {
   const BackToSignInLink({super.key, required this.onTap});

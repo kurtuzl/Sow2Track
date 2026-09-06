@@ -166,11 +166,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   : null,
             ),
             const SizedBox(height: 16),
-            const DemoModeHint(
-              text: 'Just select your role and click Create Account '
-                  '(fields are optional)',
-            ),
-            const SizedBox(height: 16),
             PrimaryButton(
               label: 'Create Account',
               loading: _loading,

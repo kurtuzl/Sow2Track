@@ -148,11 +148,6 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            const DemoModeHint(
-              text: 'Just select your role and click Sign In '
-                  '(no credentials needed)',
-            ),
-            const SizedBox(height: 16),
             PrimaryButton(
               label: 'Sign In',
               loading: busy,

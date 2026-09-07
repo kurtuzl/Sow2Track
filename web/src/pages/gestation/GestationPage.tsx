@@ -75,7 +75,11 @@ export function GestationPage() {
   }, [confirmed])
 
   const availableSows = useMemo(
-    () => sows.filter((s) => !activeBreedings.some((b) => b.sowId === s.id)),
+    () =>
+      sows.filter(
+        (s) =>
+          !s.archived && !activeBreedings.some((b) => b.sowId === s.id),
+      ),
     [sows, activeBreedings],
   )
 

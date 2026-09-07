@@ -12,17 +12,24 @@ import '../../models/breeding.dart';
 /// never affects the number or the order.
 /// [dayOf] / [progressOf] are the client-side gestation-day / progress
 /// computations from `SowController`.
+///
+/// [onViewAssessments] opens the read-only per-cycle Health Assessments sheet
+/// (Figma `SowDetails` → "View Health Assessments"), scoped to that one
+/// gestation cycle — it never mixes another cycle's assessments in, and keeps
+/// working after the cycle is completed / farrowed.
 class ReproductiveHistory extends StatelessWidget {
   const ReproductiveHistory({
     super.key,
     required this.breedings,
     required this.dayOf,
     required this.progressOf,
+    required this.onViewAssessments,
   });
 
   final List<Breeding> breedings;
   final int Function(Breeding) dayOf;
   final int Function(Breeding) progressOf;
+  final void Function(Breeding breeding, int cycleNumber) onViewAssessments;
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +77,7 @@ class ReproductiveHistory extends StatelessWidget {
                 cycleNumber: cycleNumbers[ordered[i].id] ?? (ordered.length - i),
                 dayOf: dayOf,
                 progressOf: progressOf,
+                onViewAssessments: onViewAssessments,
               ),
               if (i != ordered.length - 1) const SizedBox(height: 12),
             ],
@@ -85,12 +93,14 @@ class _CycleBlock extends StatelessWidget {
     required this.cycleNumber,
     required this.dayOf,
     required this.progressOf,
+    required this.onViewAssessments,
   });
 
   final Breeding breeding;
   final int cycleNumber;
   final int Function(Breeding) dayOf;
   final int Function(Breeding) progressOf;
+  final void Function(Breeding breeding, int cycleNumber) onViewAssessments;
 
   @override
   Widget build(BuildContext context) {
@@ -195,6 +205,14 @@ class _CycleBlock extends StatelessWidget {
               style: const TextStyle(fontSize: 14, color: AppColors.neutral700),
             ),
           ],
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: AppColors.neutral100),
+          const SizedBox(height: 12),
+          // "View Health Assessments" — the read-only per-cycle history
+          // (Figma `SowDetails`). Scoped to this exact gestation cycle.
+          _ViewAssessmentsButton(
+            onTap: () => onViewAssessments(b, cycleNumber),
+          ),
         ],
       ),
     );
@@ -232,6 +250,49 @@ class _Badge {
   final String label;
   final Color foreground;
   final Color background;
+}
+
+/// Full-width `bg-emerald-50 border-emerald-200 text-emerald-700` button —
+/// Figma `SowDetails` per-cycle "View Health Assessments".
+class _ViewAssessmentsButton extends StatelessWidget {
+  const _ViewAssessmentsButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.emerald50,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.emerald200),
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.monitor_heart_outlined,
+                  size: 16, color: AppColors.emerald700),
+              SizedBox(width: 8),
+              Text(
+                'View Health Assessments',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.emerald700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _CellGrid extends StatelessWidget {

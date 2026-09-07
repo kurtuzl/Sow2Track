@@ -9,7 +9,9 @@ import '../models/breeding.dart';
 import '../models/sow.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
+import '../sow_condition/sheets/gestation_assessments_sheet.dart';
 import '../state/auth_controller.dart';
+import '../state/health_assessment_controller.dart';
 import '../state/sow_controller.dart';
 import 'sheets/edit_sow_sheet.dart';
 import 'widgets/reproductive_history.dart';
@@ -37,7 +39,11 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
 
   Future<List<Breeding>> _load() async {
     final c = context.read<SowController>();
+    final assessments = context.read<HealthAssessmentController>();
     await c.ensureLoaded();
+    // The per-cycle "View Health Assessments" sheet reads from this controller;
+    // load it here so the assessments are ready when a cycle card is tapped.
+    await assessments.ensureLoaded();
     return c.loadSowBreedings(widget.sowId);
   }
 
@@ -182,6 +188,12 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                           breedings: history,
                           dayOf: c.gestationDay,
                           progressOf: c.progressPercent,
+                          onViewAssessments: (breeding, cycleNumber) =>
+                              openGestationAssessmentsSheet(
+                            context,
+                            breeding: breeding,
+                            cycleNumber: cycleNumber,
+                          ),
                         ),
                       ],
                     ),

@@ -1,0 +1,315 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/date_utils.dart';
+import '../../models/breeding.dart';
+import '../../models/health_assessment.dart';
+import '../../state/health_assessment_controller.dart';
+import '../widgets/assessment_common.dart';
+
+/// Figma Make `SowDetails` → Reproductive History → "View Health Assessments":
+/// a read-only list of every health assessment recorded against ONE gestation
+/// cycle ([breeding]). Filtered strictly by `breedingId`, so a completed /
+/// farrowed cycle still shows its own history and never another cycle's.
+Future<void> openGestationAssessmentsSheet(
+  BuildContext context, {
+  required Breeding breeding,
+  required int cycleNumber,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.white,
+    barrierColor: Colors.black.withValues(alpha: 0.6),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (_) => _GestationAssessmentsSheet(
+      breeding: breeding,
+      cycleNumber: cycleNumber,
+    ),
+  );
+}
+
+class _GestationAssessmentsSheet extends StatelessWidget {
+  const _GestationAssessmentsSheet({
+    required this.breeding,
+    required this.cycleNumber,
+  });
+
+  final Breeding breeding;
+  final int cycleNumber;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final rows = context
+        .watch<HealthAssessmentController>()
+        .assessmentsForBreeding(breeding.id);
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: media.size.height * 0.9),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+            ),
+            padding: const EdgeInsets.fromLTRB(20, 12, 8, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Health Assessments',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.neutral900,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${breeding.sowNumber} · Cycle #$cycleNumber',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.neutral500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close,
+                      size: 20, color: AppColors.neutral600),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: rows.isEmpty
+                ? const _Empty()
+                : ListView.separated(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: rows.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (context, i) => _CycleCard(assessment: rows[i]),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 56, horizontal: 24),
+      child: Column(
+        children: [
+          Icon(Icons.favorite_border, size: 48, color: AppColors.neutral300),
+          SizedBox(height: 12),
+          Text(
+            'No Health Assessments',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral700,
+            ),
+          ),
+          SizedBox(height: 4),
+          Text(
+            'No assessments recorded for this gestation cycle.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, color: AppColors.neutral500),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CycleCard extends StatelessWidget {
+  const _CycleCard({required this.assessment});
+
+  final HealthAssessment assessment;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = assessment;
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.neutral200),
+        boxShadow: const [
+          BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Header
+          Container(
+            decoration: const BoxDecoration(
+              border:
+                  Border(bottom: BorderSide(color: AppColors.neutral100)),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        formatDate(a.assessmentDate),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.neutral900,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Day ${a.gestationDay} of gestation',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.neutral500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                RiskBadge(riskLevel: a.riskLevel),
+              ],
+            ),
+          ),
+          // Body
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ObservationGrid(assessment: a),
+                if (a.riskIndicators.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Risk Indicators',
+                    style:
+                        TextStyle(fontSize: 12, color: AppColors.neutral500),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final ind in a.riskIndicators)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.red50,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AppColors.red200),
+                          ),
+                          child: Text(
+                            ind,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.red700,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                if (a.recommendation.trim().isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Recommendation',
+                    style:
+                        TextStyle(fontSize: 12, color: AppColors.neutral500),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    a.recommendation,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      height: 1.5,
+                      color: AppColors.neutral800,
+                    ),
+                  ),
+                ],
+                if (a.notes.trim().isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        top: BorderSide(color: AppColors.neutral100),
+                      ),
+                    ),
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Notes',
+                          style: TextStyle(
+                              fontSize: 12, color: AppColors.neutral500),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          a.notes.trim(),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            height: 1.5,
+                            color: AppColors.neutral800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (a.photos.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        top: BorderSide(color: AppColors.neutral100),
+                      ),
+                    ),
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Photos (${a.photos.length})',
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.neutral500),
+                        ),
+                        const SizedBox(height: 8),
+                        AssessmentPhotoGrid(photos: a.photos),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

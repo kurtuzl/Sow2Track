@@ -11,9 +11,9 @@ import 'app_logo.dart';
 /// (hamburger · centred logo + "Sow2Track" · bell + badge) and a left drawer
 /// with an emerald-gradient header and the role-gated nav list.
 ///
-/// Home, Sow Management, Calendar and Tasks are navigable. The remaining items
-/// are shown per the Figma at reduced opacity and disabled until their phases
-/// land.
+/// Home, Sow Management, Calendar, Tasks and Sow Condition are navigable. The
+/// remaining items are shown per the Figma at reduced opacity and disabled
+/// until their phases land.
 class AppScaffold extends StatelessWidget {
   const AppScaffold({
     super.key,
@@ -168,6 +168,7 @@ class _AppDrawer extends StatelessWidget {
       label: 'Sow Condition',
       route: '/sow-condition',
       subtitle: 'Health monitoring',
+      enabled: true,
     ),
     _NavDestination(
       icon: Icons.group_outlined,

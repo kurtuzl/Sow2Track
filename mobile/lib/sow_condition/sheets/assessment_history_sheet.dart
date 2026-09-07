@@ -1,0 +1,636 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/assessment.dart';
+import '../../core/date_utils.dart';
+import '../../core/errors.dart';
+import '../../models/health_assessment.dart';
+import '../../shared/widgets/confirm_dialog.dart';
+import '../../shared/widgets/snack.dart';
+import '../../state/health_assessment_controller.dart';
+import '../widgets/assessment_common.dart';
+
+/// Figma Make `AssessmentHistoryModal`: an expandable list of one sow's
+/// assessments (every cycle), with inline edit + delete. Edits persist through
+/// `PATCH /api/health-assessments/:id`; the backend recomputes the risk band
+/// from the merged answers.
+Future<void> openAssessmentHistorySheet(
+  BuildContext context, {
+  required String sowId,
+  required String sowNumber,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.white,
+    barrierColor: Colors.black.withValues(alpha: 0.5),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (_) => _AssessmentHistorySheet(sowId: sowId, sowNumber: sowNumber),
+  );
+}
+
+class _AssessmentHistorySheet extends StatefulWidget {
+  const _AssessmentHistorySheet({required this.sowId, required this.sowNumber});
+
+  final String sowId;
+  final String sowNumber;
+
+  @override
+  State<_AssessmentHistorySheet> createState() =>
+      _AssessmentHistorySheetState();
+}
+
+class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
+  String? _expandedId;
+  String? _editingId;
+  AssessmentForm? _editForm;
+  final TextEditingController _editNotes = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _editNotes.dispose();
+    super.dispose();
+  }
+
+  void _startEdit(HealthAssessment a) {
+    setState(() {
+      _editingId = a.id;
+      _expandedId = a.id;
+      _editForm = AssessmentForm(
+        appetite: a.appetite,
+        activityLevel: a.activityLevel,
+        movement: a.movement,
+        physicalCondition: a.physicalCondition,
+        behavior: a.behavior,
+        otherSigns: a.otherSigns,
+        notes: a.notes,
+      );
+      _editNotes.text = a.notes;
+    });
+  }
+
+  void _cancelEdit() {
+    setState(() {
+      _editingId = null;
+      _editForm = null;
+    });
+  }
+
+  Future<void> _saveEdit(HealthAssessment a) async {
+    final form = _editForm;
+    if (form == null || !form.isComplete || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await context.read<HealthAssessmentController>().updateAssessment(
+            a.id,
+            appetite: form.appetite,
+            activityLevel: form.activityLevel,
+            movement: form.movement,
+            physicalCondition: form.physicalCondition,
+            behavior: form.behavior,
+            otherSigns: form.otherSigns,
+            notes: _editNotes.text,
+          );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _editingId = null;
+        _editForm = null;
+      });
+      showSnack(context, 'Assessment updated');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  Future<void> _delete(HealthAssessment a) async {
+    final ok = await showConfirmDialog(
+      context,
+      icon: Icons.delete_outline,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: 'Delete this assessment?',
+      message:
+          'This assessment and its recorded details will be permanently removed.',
+      confirmLabel: 'Delete',
+      confirmColor: AppColors.red600,
+    );
+    if (!ok || !mounted || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await context.read<HealthAssessmentController>().deleteAssessment(a.id);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        if (_expandedId == a.id) _expandedId = null;
+        if (_editingId == a.id) {
+          _editingId = null;
+          _editForm = null;
+        }
+      });
+      showSnack(context, 'Assessment deleted');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final rows = context
+        .watch<HealthAssessmentController>()
+        .assessmentsForSow(widget.sowId);
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: media.size.height * 0.9),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+            ),
+            padding: const EdgeInsets.fromLTRB(20, 12, 8, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Condition History',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.neutral900,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.sowNumber,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.neutral500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close,
+                      size: 20, color: AppColors.neutral600),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: rows.isEmpty
+                ? const _EmptyHistory()
+                : ListView.separated(
+                    padding: const EdgeInsets.all(24),
+                    itemCount: rows.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (context, i) => _HistoryCard(
+                      assessment: rows[i],
+                      expanded: _expandedId == rows[i].id,
+                      editing: _editingId == rows[i].id,
+                      editForm: _editingId == rows[i].id ? _editForm : null,
+                      editNotes: _editNotes,
+                      busy: _busy,
+                      onToggle: () => setState(() {
+                        _expandedId =
+                            _expandedId == rows[i].id ? null : rows[i].id;
+                      }),
+                      onStartEdit: () => _startEdit(rows[i]),
+                      onCancelEdit: _cancelEdit,
+                      onSaveEdit: () => _saveEdit(rows[i]),
+                      onDelete: () => _delete(rows[i]),
+                      onEditChanged: () => setState(() {}),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyHistory extends StatelessWidget {
+  const _EmptyHistory();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+      child: Column(
+        children: [
+          Icon(Icons.assignment_outlined, size: 48, color: AppColors.neutral300),
+          SizedBox(height: 12),
+          Text(
+            'No Assessments Yet',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+              color: AppColors.neutral600,
+            ),
+          ),
+          SizedBox(height: 4),
+          Text(
+            'No health assessments have been recorded for this sow.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, color: AppColors.neutral400),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({
+    required this.assessment,
+    required this.expanded,
+    required this.editing,
+    required this.editForm,
+    required this.editNotes,
+    required this.busy,
+    required this.onToggle,
+    required this.onStartEdit,
+    required this.onCancelEdit,
+    required this.onSaveEdit,
+    required this.onDelete,
+    required this.onEditChanged,
+  });
+
+  final HealthAssessment assessment;
+  final bool expanded;
+  final bool editing;
+  final AssessmentForm? editForm;
+  final TextEditingController editNotes;
+  final bool busy;
+  final VoidCallback onToggle;
+  final VoidCallback onStartEdit;
+  final VoidCallback onCancelEdit;
+  final VoidCallback onSaveEdit;
+  final VoidCallback onDelete;
+  final VoidCallback onEditChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = assessment;
+    final cfg = riskStyle(a.riskLevel);
+    final mainConcern = a.riskIndicators.isNotEmpty
+        ? a.riskIndicators.first
+        : 'No concerns reported';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.neutral200),
+        boxShadow: const [
+          BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: editing ? null : onToggle,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Container(
+                    width: 12,
+                    height: 12,
+                    decoration:
+                        BoxDecoration(color: cfg.dot, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                formatDate(a.assessmentDate),
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.neutral900,
+                                ),
+                              ),
+                            ),
+                            RiskBadge(riskLevel: a.riskLevel),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          mainConcern,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.neutral500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                    color: AppColors.neutral400,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (expanded && !editing) _details(context),
+          if (expanded && editing && editForm != null) _editor(context),
+        ],
+      ),
+    );
+  }
+
+  Widget _details(BuildContext context) {
+    final a = assessment;
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.neutral100)),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Gestation Day ${a.gestationDay}'
+            '${a.submittedByName.isNotEmpty ? ' · Submitted by ${a.submittedByName}' : ''}',
+            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+          ),
+          const SizedBox(height: 12),
+          RiskIndicators(riskLevel: a.riskLevel, indicators: a.riskIndicators),
+          const SizedBox(height: 12),
+          const AssessmentSectionLabel('Recommendation'),
+          const SizedBox(height: 6),
+          RecommendationCard(text: a.recommendation),
+          if (a.photos.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            AssessmentSectionLabel('Photos (${a.photos.length})'),
+            const SizedBox(height: 6),
+            AssessmentPhotoGrid(photos: a.photos),
+          ],
+          if (a.notes.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const AssessmentSectionLabel('Notes'),
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.neutral50,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                a.notes.trim(),
+                style:
+                    const TextStyle(fontSize: 12, color: AppColors.neutral600),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: busy ? null : onStartEdit,
+                  icon: const Icon(Icons.edit_outlined, size: 14),
+                  label: const Text('Edit Assessment'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.neutral700,
+                    side: const BorderSide(color: AppColors.neutral300),
+                    minimumSize: const Size.fromHeight(40),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: busy ? null : onDelete,
+                  icon: const Icon(Icons.delete_outline, size: 14),
+                  label: const Text('Delete'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.red600,
+                    side: const BorderSide(color: AppColors.red200),
+                    minimumSize: const Size.fromHeight(40),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _editor(BuildContext context) {
+    final form = editForm!;
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.neutral100)),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Edit Assessment — ${formatDate(assessment.assessmentDate)}',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral700,
+            ),
+          ),
+          for (final q in assessmentQuestions) ...[
+            const SizedBox(height: 16),
+            Text(
+              q.label,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: AppColors.neutral700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final opt in q.options)
+                  _EditOption(
+                    label: opt.label,
+                    selected: form.valueOf(q.key) == opt.value,
+                    onTap: () {
+                      form.setValue(q.key, opt.value);
+                      onEditChanged();
+                    },
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 16),
+          const Text(
+            'Notes (Optional)',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppColors.neutral700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            controller: editNotes,
+            enabled: !busy,
+            maxLines: 2,
+            style: const TextStyle(fontSize: 13),
+            decoration: const InputDecoration(
+              hintText: 'Any additional observations…',
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed:
+                      form.isComplete && !busy ? onSaveEdit : null,
+                  icon: const Icon(Icons.save_outlined, size: 14),
+                  label: const Text('Save Changes'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.emerald600,
+                    foregroundColor: AppColors.white,
+                    disabledBackgroundColor: AppColors.neutral300,
+                    disabledForegroundColor: AppColors.white,
+                    elevation: 0,
+                    minimumSize: const Size.fromHeight(42),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: busy ? null : onCancelEdit,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.neutral700,
+                    side: const BorderSide(color: AppColors.neutral300),
+                    minimumSize: const Size.fromHeight(42),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  child: const Text('Cancel'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditOption extends StatelessWidget {
+  const _EditOption({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.emerald50 : AppColors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? AppColors.emerald600 : AppColors.neutral200,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 16,
+              height: 16,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected ? AppColors.emerald600 : AppColors.white,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color:
+                      selected ? AppColors.emerald600 : AppColors.neutral300,
+                  width: 2,
+                ),
+              ),
+              child: selected
+                  ? const DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppColors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: SizedBox(width: 6, height: 6),
+                    )
+                  : null,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color:
+                    selected ? AppColors.emerald700 : AppColors.neutral600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

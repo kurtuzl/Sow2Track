@@ -1,0 +1,15 @@
+Sow Management ✅
+      ↓
+Sow in Gestation ✅
+      ↓
+Calendar + Tasks ✅
+      ↓
+Sow Condition / Health Assessment ✅
+      ↓
+Settings
+      ↓
+Notifications
+      ↓
+Caretaker
+      ↓
+Admin

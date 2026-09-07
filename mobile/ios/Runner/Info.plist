@@ -4,6 +4,10 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Sow2Track uses the camera so you can attach a photo to a Health Assessment.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Sow2Track needs photo library access so you can attach an existing photo to a Health Assessment.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

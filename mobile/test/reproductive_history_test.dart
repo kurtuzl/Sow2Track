@@ -26,7 +26,11 @@ Breeding _breeding({
       'createdAt': ?createdAt,
     });
 
-Future<void> _pump(WidgetTester tester, List<Breeding> breedings) {
+Future<void> _pump(
+  WidgetTester tester,
+  List<Breeding> breedings, {
+  void Function(Breeding breeding, int cycleNumber)? onViewAssessments,
+}) {
   return tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -35,6 +39,7 @@ Future<void> _pump(WidgetTester tester, List<Breeding> breedings) {
             breedings: breedings,
             dayOf: (_) => 0,
             progressOf: (_) => 0,
+            onViewAssessments: onViewAssessments ?? (_, _) {},
           ),
         ),
       ),
@@ -159,5 +164,37 @@ void main() {
       (tester) async {
     await _pump(tester, const []);
     expect(find.text('No reproductive history recorded'), findsOneWidget);
+  });
+
+  testWidgets(
+      'every cycle offers "View Health Assessments" and reports its own '
+      'breeding + cycle number', (tester) async {
+    final breedings = [
+      _breeding(
+          id: 'older',
+          breedingDate: '2026-01-01',
+          createdAt: '2026-01-02T00:00:00.000Z'), // -> Cycle #1
+      _breeding(
+          id: 'newer',
+          breedingDate: '2026-06-01',
+          createdAt: '2026-06-02T00:00:00.000Z'), // -> Cycle #2
+    ];
+
+    final calls = <(String, int)>[];
+    await _pump(
+      tester,
+      breedings,
+      onViewAssessments: (b, n) => calls.add((b.id, n)),
+    );
+
+    final buttons = find.text('View Health Assessments');
+    expect(buttons, findsNWidgets(2));
+
+    // Top card is Cycle #2 ("newer"); bottom is Cycle #1 ("older").
+    await tester.ensureVisible(buttons.first);
+    await tester.tap(buttons.first);
+    await tester.ensureVisible(buttons.last);
+    await tester.tap(buttons.last);
+    expect(calls, [('newer', 2), ('older', 1)]);
   });
 }

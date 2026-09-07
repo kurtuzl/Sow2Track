@@ -7,12 +7,14 @@ import 'core/router.dart';
 import 'core/theme.dart';
 import 'services/auth_service.dart';
 import 'services/breeding_api.dart';
+import 'services/health_assessment_api.dart';
 import 'services/sow_api.dart';
 import 'services/task_api.dart';
 import 'services/user_api.dart';
 import 'shared/widgets/loading_screen.dart';
 import 'state/auth_controller.dart';
 import 'state/breeding_controller.dart';
+import 'state/health_assessment_controller.dart';
 import 'state/sow_controller.dart';
 import 'state/task_controller.dart';
 
@@ -31,9 +33,11 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final SowApi _sowApi;
   late final BreedingApi _breedingApi;
   late final TaskApi _taskApi;
+  late final HealthAssessmentApi _healthAssessmentApi;
   late final BreedingController _breedingController;
   late final SowController _sowController;
   late final TaskController _taskController;
+  late final HealthAssessmentController _healthAssessmentController;
   GoRouter? _router;
 
   /// UID of the account the data controllers currently hold data for. Tracked so
@@ -56,11 +60,17 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _sowApi = SowApi(_apiClient);
     _breedingApi = BreedingApi(_apiClient);
     _taskApi = TaskApi(_apiClient);
+    _healthAssessmentApi = HealthAssessmentApi(_apiClient);
     _breedingController =
         BreedingController(sowApi: _sowApi, breedingApi: _breedingApi);
     _sowController =
         SowController(sowApi: _sowApi, breedingApi: _breedingApi);
     _taskController = TaskController(taskApi: _taskApi, sowApi: _sowApi);
+    _healthAssessmentController = HealthAssessmentController(
+      assessmentApi: _healthAssessmentApi,
+      breedingApi: _breedingApi,
+      sowApi: _sowApi,
+    );
 
     // When the authenticated Firebase account changes (or signs out), drop the
     // herd / breeding data cached for the previous account so Mobile can never
@@ -76,6 +86,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _sowController.reset();
     _breedingController.reset();
     _taskController.reset();
+    _healthAssessmentController.reset();
   }
 
   @override
@@ -84,6 +95,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _sowController.dispose();
     _breedingController.dispose();
     _taskController.dispose();
+    _healthAssessmentController.dispose();
     _authController.dispose();
     _apiClient.close();
     super.dispose();
@@ -101,10 +113,14 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ),
         ChangeNotifierProvider<SowController>.value(value: _sowController),
         ChangeNotifierProvider<TaskController>.value(value: _taskController),
+        ChangeNotifierProvider<HealthAssessmentController>.value(
+          value: _healthAssessmentController,
+        ),
         Provider<AuthService>.value(value: _authService),
         Provider<SowApi>.value(value: _sowApi),
         Provider<BreedingApi>.value(value: _breedingApi),
         Provider<TaskApi>.value(value: _taskApi),
+        Provider<HealthAssessmentApi>.value(value: _healthAssessmentApi),
       ],
       child: Consumer<AuthController>(
         builder: (context, auth, _) {

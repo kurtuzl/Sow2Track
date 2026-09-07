@@ -40,6 +40,11 @@ dependencies:
   provider: ^6.1.5+1
   http: ^1.6.0
   intl: ^0.20.3
+  # Camera + gallery capture for the Health Assessment photo field
+  # (Figma `HealthAssessmentModal` Photos section). Resizing / JPEG
+  # re-encoding is done by the plugin so photos stay within the backend's
+  # inline-base64 size limit.
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_test:

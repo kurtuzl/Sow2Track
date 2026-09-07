@@ -22,6 +22,7 @@ abstract final class AppColors {
   static const Color neutral500 = Color(0xFF737373);
   static const Color neutral600 = Color(0xFF525252);
   static const Color neutral700 = Color(0xFF404040);
+  static const Color neutral800 = Color(0xFF262626);
   static const Color neutral900 = Color(0xFF171717);
 
   // Red — destructive / error / overdue

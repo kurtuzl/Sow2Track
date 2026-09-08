@@ -6,7 +6,7 @@ Calendar + Tasks                  ✅
         ↓
 Sow Condition / Health Assessment ✅
         ↓
-Boar Registration                 🔨
+Boar Registration                 ✅
         ↓
 Multiple Farms                    🔨
         ↓

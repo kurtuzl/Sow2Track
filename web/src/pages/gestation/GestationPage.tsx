@@ -9,11 +9,13 @@ import { PendingBreedingCard } from '../../components/gestation/PendingBreedingC
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { breedingApi, type RebreedInput } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
+import { boarApi } from '../../lib/api/boars'
 import { daysUntilFarrowing } from '../../lib/gestation'
-import type { Breeding, Sow } from '../../lib/types'
+import type { Boar, Breeding, Sow } from '../../lib/types'
 
 export function GestationPage() {
   const [sows, setSows] = useState<Sow[]>([])
+  const [boars, setBoars] = useState<Boar[]>([])
   const [breedings, setBreedings] = useState<Breeding[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
@@ -26,11 +28,13 @@ export function GestationPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [sowList, breedingList] = await Promise.all([
+      const [sowList, boarList, breedingList] = await Promise.all([
         sowApi.list(),
+        boarApi.list(),
         breedingApi.list(),
       ])
       setSows(sowList)
+      setBoars(boarList)
       setBreedings(breedingList)
       setStatus('ready')
     } catch (error) {
@@ -81,6 +85,11 @@ export function GestationPage() {
           !s.archived && !activeBreedings.some((b) => b.sowId === s.id),
       ),
     [sows, activeBreedings],
+  )
+
+  const availableBoars = useMemo(
+    () => boars.filter((b) => !b.archived),
+    [boars],
   )
 
   function retry() {
@@ -242,6 +251,7 @@ export function GestationPage() {
                       onRebreed={(input) => handleRebreed(breeding.id, input)}
                       onEdit={() => setEditing(breeding)}
                       onDelete={() => setDeletingId(breeding.id)}
+                      availableBoars={availableBoars}
                     />
                   ))}
                 </div>
@@ -286,12 +296,14 @@ export function GestationPage() {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         availableSows={availableSows}
+        availableBoars={availableBoars}
         onCreated={handleCreated}
       />
 
       {editing && (
         <EditBreedingModal
           breeding={editing}
+          boars={boars}
           onClose={() => setEditing(null)}
           onUpdated={handleUpdated}
         />

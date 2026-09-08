@@ -5,11 +5,13 @@ import '../../breeding/sheets/edit_breeding_sheet.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../models/boar.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/card_icon_button.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/snack.dart';
+import '../../state/boar_controller.dart';
 import '../../state/breeding_controller.dart';
 
 /// Figma `Home.tsx` "Awaiting Confirmation" card: pending → Confirm Pregnant /
@@ -25,15 +27,18 @@ class AwaitingConfirmationCard extends StatefulWidget {
 }
 
 class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
-  final _boarId = TextEditingController();
+  String? _selectedBoarId;
   String _rebreedDate = todayString();
   bool _rebreeding = false;
   bool _busy = false;
 
   @override
-  void dispose() {
-    _boarId.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    // Boars power the Rebreed picker.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<BoarController>().ensureLoaded();
+    });
   }
 
   Breeding get b => widget.breeding;
@@ -193,7 +198,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                 if (b.boarId.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
-                    'Boar: ${b.boarId}',
+                    'Boar: ${context.watch<BoarController>().labelFor(b.boarId)}',
                     style: const TextStyle(
                       fontSize: 14,
                       color: AppColors.neutral500,
@@ -205,18 +210,17 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
           ),
           if (_isUnsuccessful && _rebreeding)
             _RebreedForm(
-              boarId: _boarId,
+              boars: context.watch<BoarController>().activeBoars,
+              selectedBoarId: _selectedBoarId,
               date: _rebreedDate,
               busy: _busy,
-              placeholder: b.boarId.isEmpty ? 'Same as before' : b.boarId,
+              onBoar: (v) => setState(() => _selectedBoarId = v),
               onDate: (v) => setState(() => _rebreedDate = v),
               onConfirm: () => _run(
                 () => c.rebreed(
                   b.id,
                   breedingDate: _rebreedDate,
-                  boarId: _boarId.text.trim().isEmpty
-                      ? null
-                      : _boarId.text.trim(),
+                  boarId: _selectedBoarId,
                 ),
                 'Rebreeding recorded — awaiting confirmation',
               ),
@@ -234,7 +238,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                           : () => setState(() {
                                 _rebreeding = true;
                                 _rebreedDate = todayString();
-                                _boarId.clear();
+                                _selectedBoarId = null;
                               }),
                     )
                   : Row(
@@ -318,19 +322,21 @@ class _FullButton extends StatelessWidget {
 
 class _RebreedForm extends StatelessWidget {
   const _RebreedForm({
-    required this.boarId,
+    required this.boars,
+    required this.selectedBoarId,
     required this.date,
     required this.busy,
-    required this.placeholder,
+    required this.onBoar,
     required this.onDate,
     required this.onConfirm,
     required this.onCancel,
   });
 
-  final TextEditingController boarId;
+  final List<Boar> boars;
+  final String? selectedBoarId;
   final String date;
   final bool busy;
-  final String placeholder;
+  final ValueChanged<String?> onBoar;
   final ValueChanged<String> onDate;
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
@@ -361,7 +367,7 @@ class _RebreedForm extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           const Text(
-            'Boar ID (optional)',
+            'Boar (optional)',
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w500,
@@ -369,10 +375,25 @@ class _RebreedForm extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          TextField(
-            controller: boarId,
-            enabled: !busy,
-            decoration: InputDecoration(hintText: placeholder),
+          DropdownButtonFormField<String?>(
+            initialValue: selectedBoarId,
+            isExpanded: true,
+            decoration: const InputDecoration(hintText: 'Same as before'),
+            items: [
+              const DropdownMenuItem<String?>(
+                value: null,
+                child: Text('Same as before'),
+              ),
+              for (final b in boars)
+                DropdownMenuItem<String?>(
+                  value: b.id,
+                  child: Text(
+                    '${b.boarNumber} — ${b.breed}',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: busy ? null : onBoar,
           ),
           const SizedBox(height: 12),
           Row(

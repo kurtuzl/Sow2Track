@@ -4,12 +4,14 @@ import { Topbar } from './Topbar'
 
 const SECTION_TITLES: Record<string, string> = {
   '/gestation': 'Sow in Gestation',
-  '/sows': 'Sow Management',
+  '/sows': 'Sow & Boar Management',
+  '/boars': 'Boar Details',
 }
 
 function resolveTitle(pathname: string): string {
   // A specific sow (`/sows/:id`) shows "Sow Details", matching the Figma prototype.
   if (/^\/sows\/.+/.test(pathname)) return 'Sow Details'
+  if (/^\/boars\/.+/.test(pathname)) return 'Boar Details'
   return (
     Object.entries(SECTION_TITLES).find(([path]) => pathname.startsWith(path))?.[1] ??
     'Sow2Track'

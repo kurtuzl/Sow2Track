@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import {
   AlertCircle,
   Calendar,
@@ -8,15 +8,16 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react'
-import { TextField } from '../ui/TextField'
 import { DateField } from '../ui/DateField'
 import { formatDate, getTodayString } from '../../lib/dates'
-import type { Breeding } from '../../lib/types'
+import type { Boar, Breeding } from '../../lib/types'
 import type { RebreedInput } from '../../lib/api/breedings'
 
 interface PendingBreedingCardProps {
   breeding: Breeding
   busy: boolean
+  /** Non-archived registered boars for the inline Rebreed picker. */
+  availableBoars: Boar[]
   onConfirm: () => void
   onUnsuccessful: () => void
   onRebreed: (input: RebreedInput) => void
@@ -29,6 +30,7 @@ interface PendingBreedingCardProps {
 export function PendingBreedingCard({
   breeding,
   busy,
+  availableBoars,
   onConfirm,
   onUnsuccessful,
   onRebreed,
@@ -37,14 +39,20 @@ export function PendingBreedingCard({
 }: PendingBreedingCardProps) {
   const isUnsuccessful = breeding.pregnancyStatus === 'unsuccessful'
   const attempts = breeding.breedingAttempts.length
+  const boarSelectId = useId()
 
   const [rebreeding, setRebreeding] = useState(false)
   const [rebreedDate, setRebreedDate] = useState(getTodayString())
   const [rebreedBoar, setRebreedBoar] = useState('')
 
+  // Resolve the stored boarId (a boar document id) to its number for display.
+  const currentBoarLabel =
+    availableBoars.find((b) => b.id === breeding.boarId)?.boarNumber ??
+    breeding.boarId
+
   function submitRebreed() {
     if (!rebreedDate) return
-    onRebreed({ breedingDate: rebreedDate, boarId: rebreedBoar.trim() || undefined })
+    onRebreed({ breedingDate: rebreedDate, boarId: rebreedBoar || undefined })
     setRebreeding(false)
     setRebreedDate(getTodayString())
     setRebreedBoar('')
@@ -112,7 +120,7 @@ export function PendingBreedingCard({
             <span>Bred on: {formatDate(breeding.breedingDate)}</span>
           </div>
           {breeding.boarId && (
-            <div className="text-sm text-neutral-500">Boar: {breeding.boarId}</div>
+            <div className="text-sm text-neutral-500">Boar: {currentBoarLabel}</div>
           )}
         </div>
       </div>
@@ -130,12 +138,27 @@ export function PendingBreedingCard({
               value={rebreedDate}
               onChange={setRebreedDate}
             />
-            <TextField
-              label="Boar ID (optional)"
-              value={rebreedBoar}
-              onChange={(e) => setRebreedBoar(e.target.value)}
-              placeholder={breeding.boarId || 'Same as before'}
-            />
+            <div>
+              <label
+                htmlFor={boarSelectId}
+                className="mb-1.5 block text-sm font-medium text-neutral-700"
+              >
+                Boar (optional)
+              </label>
+              <select
+                id={boarSelectId}
+                value={rebreedBoar}
+                onChange={(e) => setRebreedBoar(e.target.value)}
+                className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                <option value="">Same as before</option>
+                {availableBoars.map((boar) => (
+                  <option key={boar.id} value={boar.id}>
+                    {boar.boarNumber} — {boar.breed || 'Unknown breed'}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="flex gap-2">
               <button
                 type="button"

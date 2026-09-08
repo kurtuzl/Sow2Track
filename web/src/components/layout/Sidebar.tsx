@@ -32,7 +32,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, enabled: false },
   { to: '/gestation', label: 'Sow in Gestation', icon: PiggyBank, enabled: true },
-  { to: '/sows', label: 'Sow Management', icon: Archive, enabled: true },
+  { to: '/sows', label: 'Sow & Boar Management', icon: Archive, enabled: true },
   { to: '/calendar', label: 'Calendar', icon: Calendar, enabled: true },
   { to: '/tasks', label: 'Tasks', icon: CheckSquare, enabled: true },
   { to: '/sow-condition', label: 'Sow Condition', icon: Activity, enabled: true },

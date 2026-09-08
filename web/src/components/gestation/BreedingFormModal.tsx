@@ -2,7 +2,6 @@ import { useId, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { TextField } from '../ui/TextField'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
@@ -12,7 +11,7 @@ import {
   GESTATION_DAY_OPTIONS,
   expectedFarrowingDate,
 } from '../../lib/gestation'
-import type { Breeding, Sow } from '../../lib/types'
+import type { Boar, Breeding, Sow } from '../../lib/types'
 
 const SELECT_CLASS =
   'block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
@@ -22,6 +21,8 @@ interface BreedingFormModalProps {
   onClose: () => void
   /** Sows with no active breeding — the only ones that can start a new cycle. */
   availableSows: Sow[]
+  /** Non-archived registered boars — the breeding links to the selected boar's id. */
+  availableBoars: Boar[]
   onCreated: (breeding: Breeding) => void
 }
 
@@ -29,9 +30,11 @@ export function BreedingFormModal({
   open,
   onClose,
   availableSows,
+  availableBoars,
   onCreated,
 }: BreedingFormModalProps) {
   const sowSelectId = useId()
+  const boarSelectId = useId()
   const gestationSelectId = useId()
 
   const [sowId, setSowId] = useState('')
@@ -42,6 +45,7 @@ export function BreedingFormModal({
   const [submitting, setSubmitting] = useState(false)
 
   const noSows = availableSows.length === 0
+  const noBoars = availableBoars.length === 0
   const efdPreview =
     breedingDate && /^\d{4}-\d{2}-\d{2}$/.test(breedingDate)
       ? expectedFarrowingDate(breedingDate, gestationDays)
@@ -67,8 +71,8 @@ export function BreedingFormModal({
       toast.error('Select a sow.')
       return
     }
-    if (!boarId.trim()) {
-      toast.error('Boar ID is required.')
+    if (!boarId) {
+      toast.error('Select a boar.')
       return
     }
 
@@ -155,13 +159,39 @@ export function BreedingFormModal({
           </select>
         </div>
 
-        <TextField
-          label="Boar ID"
-          required
-          value={boarId}
-          onChange={(e) => setBoarId(e.target.value)}
-          placeholder="BOAR-001"
-        />
+        <div>
+          <label
+            htmlFor={boarSelectId}
+            className="mb-1.5 block text-sm font-medium text-neutral-700"
+          >
+            Select Boar
+          </label>
+          {noBoars ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              No boars registered. Go to{' '}
+              <span className="font-semibold">
+                Sow &amp; Boar Management → Boars
+              </span>{' '}
+              to register a boar first.
+            </div>
+          ) : (
+            <select
+              id={boarSelectId}
+              required
+              value={boarId}
+              onChange={(e) => setBoarId(e.target.value)}
+              className={SELECT_CLASS}
+            >
+              <option value="">Choose a boar</option>
+              {availableBoars.map((boar) => (
+                <option key={boar.id} value={boar.id}>
+                  {boar.boarNumber} — {boar.breed || 'Unknown breed'}
+                  {boar.weight ? ` (${boar.weight} kg)` : ''}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
 
         <TextArea
           label="Notes (Optional)"
@@ -187,7 +217,7 @@ export function BreedingFormModal({
           fullWidth
           size="lg"
           loading={submitting}
-          disabled={noSows}
+          disabled={noSows || noBoars}
         >
           Create Breeding
         </Button>

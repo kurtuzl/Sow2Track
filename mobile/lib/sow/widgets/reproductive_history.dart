@@ -24,12 +24,17 @@ class ReproductiveHistory extends StatelessWidget {
     required this.dayOf,
     required this.progressOf,
     required this.onViewAssessments,
+    this.boarLabel,
   });
 
   final List<Breeding> breedings;
   final int Function(Breeding) dayOf;
   final int Function(Breeding) progressOf;
   final void Function(Breeding breeding, int cycleNumber) onViewAssessments;
+
+  /// Resolves a stored boarId (the boar's document id) to its number for the
+  /// per-attempt line. Falls back to the raw value when null / unresolved.
+  final String Function(String? boarId)? boarLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +83,7 @@ class ReproductiveHistory extends StatelessWidget {
                 dayOf: dayOf,
                 progressOf: progressOf,
                 onViewAssessments: onViewAssessments,
+                boarLabel: boarLabel,
               ),
               if (i != ordered.length - 1) const SizedBox(height: 12),
             ],
@@ -94,6 +100,7 @@ class _CycleBlock extends StatelessWidget {
     required this.dayOf,
     required this.progressOf,
     required this.onViewAssessments,
+    this.boarLabel,
   });
 
   final Breeding breeding;
@@ -101,6 +108,7 @@ class _CycleBlock extends StatelessWidget {
   final int Function(Breeding) dayOf;
   final int Function(Breeding) progressOf;
   final void Function(Breeding breeding, int cycleNumber) onViewAssessments;
+  final String Function(String? boarId)? boarLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -189,7 +197,7 @@ class _CycleBlock extends StatelessWidget {
           ],
           if (isActive && b.breedingAttempts.length > 1) ...[
             const SizedBox(height: 12),
-            _Attempts(attempts: b.breedingAttempts),
+            _Attempts(attempts: b.breedingAttempts, boarLabel: boarLabel),
           ],
           if (notes.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -415,9 +423,10 @@ class _Progress extends StatelessWidget {
 }
 
 class _Attempts extends StatelessWidget {
-  const _Attempts({required this.attempts});
+  const _Attempts({required this.attempts, this.boarLabel});
 
   final List<BreedingAttempt> attempts;
+  final String Function(String? boarId)? boarLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -442,7 +451,11 @@ class _Attempts extends StatelessWidget {
           const SizedBox(height: 8),
           for (var i = 0; i < attempts.length; i++) ...[
             if (i != 0) const SizedBox(height: 6),
-            _AttemptRow(index: i + 1, attempt: attempts[i]),
+            _AttemptRow(
+              index: i + 1,
+              attempt: attempts[i],
+              boarLabel: boarLabel,
+            ),
           ],
         ],
       ),
@@ -451,10 +464,15 @@ class _Attempts extends StatelessWidget {
 }
 
 class _AttemptRow extends StatelessWidget {
-  const _AttemptRow({required this.index, required this.attempt});
+  const _AttemptRow({
+    required this.index,
+    required this.attempt,
+    this.boarLabel,
+  });
 
   final int index;
   final BreedingAttempt attempt;
+  final String Function(String? boarId)? boarLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -472,7 +490,9 @@ class _AttemptRow extends StatelessWidget {
         color = AppColors.amber500;
     }
 
-    final boar = (attempt.boarId ?? '').trim();
+    final rawBoar = (attempt.boarId ?? '').trim();
+    final boar =
+        boarLabel != null ? boarLabel!(attempt.boarId).trim() : rawBoar;
     final label = 'Attempt $index: ${formatDate(attempt.date)}'
         '${boar.isEmpty ? '' : ' — $boar'}';
     final result = attempt.result.isEmpty

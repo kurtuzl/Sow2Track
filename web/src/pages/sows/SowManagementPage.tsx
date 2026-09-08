@@ -1,64 +1,98 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Archive, Circle, PiggyBank, Plus, Search } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { SowCard } from '../../components/sows/SowCard'
 import { SowStatCard } from '../../components/sows/SowStatCard'
+import { BoarCard } from '../../components/boars/BoarCard'
 import { isUsingMockSowApi, sowApi } from '../../lib/api/sows'
+import { boarApi } from '../../lib/api/boars'
+import { breedingApi } from '../../lib/api/breedings'
 import { formatDate } from '../../lib/dates'
-import type { Sow } from '../../lib/types'
+import type { Boar, Breeding, Sow } from '../../lib/types'
 import { SowRegistrationForm } from './SowRegistrationForm'
+import { BoarRegistrationForm } from './BoarRegistrationForm'
+
+type Tab = 'sows' | 'boars'
 
 export function SowManagementPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab: Tab = searchParams.get('tab') === 'boars' ? 'boars' : 'sows'
+
   const [sows, setSows] = useState<Sow[]>([])
+  const [boars, setBoars] = useState<Boar[]>([])
+  const [breedings, setBreedings] = useState<Breeding[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
-  const [modalOpen, setModalOpen] = useState(false)
+  const [sowModalOpen, setSowModalOpen] = useState(false)
+  const [boarModalOpen, setBoarModalOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
+  const [showArchivedBoars, setShowArchivedBoars] = useState(false)
 
-  const loadSows = useCallback(async () => {
+  const setTab = useCallback(
+    (tab: Tab) => {
+      setSearchQuery('')
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          if (tab === 'boars') next.set('tab', 'boars')
+          else next.delete('tab')
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setSearchParams],
+  )
+
+  const loadData = useCallback(async () => {
     try {
-      const data = await sowApi.list()
-      // Keep the full herd in state. Archived sows (see Sow Details → Archive)
-      // are split out below into their own "Archived Sows" section.
-      setSows(data)
+      const [sowList, boarList, breedingList] = await Promise.all([
+        sowApi.list(),
+        boarApi.list(),
+        breedingApi.list(),
+      ])
+      setSows(sowList)
+      setBoars(boarList)
+      setBreedings(breedingList)
       setStatus('ready')
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : 'Could not load sows.',
+        error instanceof Error ? error.message : 'Could not load records.',
       )
       setStatus('error')
     }
   }, [])
 
   useEffect(() => {
-    // Fetch the herd once on mount. loadSows only calls setState after an
-    // awaited request resolves, so this does not cause cascading renders.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadSows()
-  }, [loadSows])
+    void loadData()
+  }, [loadData])
 
   function retry() {
     setStatus('loading')
-    void loadSows()
+    void loadData()
   }
 
-  function handleCreated(sow: Sow) {
-    // Show the new sow immediately, then refresh from GET /api/sows so the list
-    // reflects the server's authoritative state.
+  function handleSowCreated(sow: Sow) {
     setSows((prev) => [sow, ...prev])
-    setModalOpen(false)
-    void loadSows()
+    setSowModalOpen(false)
+    void loadData()
   }
 
-  // Active vs archived. Stats, the header count and search all operate on the
-  // active herd; archived sows get their own section at the bottom.
+  function handleBoarCreated(boar: Boar) {
+    setBoars((prev) => [boar, ...prev])
+    setBoarModalOpen(false)
+    void loadData()
+  }
+
+  // ── Sow data ──────────────────────────────────────────────────────────────
   const activeSows = useMemo(() => sows.filter((sow) => !sow.archived), [sows])
   const archivedSows = useMemo(() => sows.filter((sow) => sow.archived), [sows])
 
-  const counts = useMemo(() => {
+  const sowCounts = useMemo(() => {
     const c = { inGestation: 0, open: 0 }
     for (const sow of activeSows) {
       if (sow.status === 'In Gestation') c.inGestation++
@@ -67,77 +101,178 @@ export function SowManagementPage() {
     return c
   }, [activeSows])
 
-  const matchesQuery = useCallback(
-    (sow: Sow) => {
-      const q = searchQuery.trim().toLowerCase()
-      if (!q) return true
-      return (
-        sow.tagId.toLowerCase().includes(q) || sow.breed.toLowerCase().includes(q)
-      )
-    },
-    [searchQuery],
+  // ── Boar data ─────────────────────────────────────────────────────────────
+  const activeBoars = useMemo(() => boars.filter((b) => !b.archived), [boars])
+  const archivedBoars = useMemo(() => boars.filter((b) => b.archived), [boars])
+
+  // Total breeding attempts recorded against each boar (by boar document id).
+  const boarAttemptCounts = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const br of breedings) {
+      const attempts = br.breedingAttempts ?? []
+      if (attempts.length > 0) {
+        for (const a of attempts) {
+          if (a.boarId) map.set(a.boarId, (map.get(a.boarId) ?? 0) + 1)
+        }
+      } else if (br.boarId) {
+        map.set(br.boarId, (map.get(br.boarId) ?? 0) + 1)
+      }
+    }
+    return map
+  }, [breedings])
+
+  const totalBreedingAttempts = useMemo(
+    () => [...boarAttemptCounts.values()].reduce((a, b) => a + b, 0),
+    [boarAttemptCounts],
+  )
+
+  const q = searchQuery.trim().toLowerCase()
+
+  const matchesSow = useCallback(
+    (sow: Sow) =>
+      !q ||
+      sow.tagId.toLowerCase().includes(q) ||
+      sow.breed.toLowerCase().includes(q),
+    [q],
+  )
+  const matchesBoar = useCallback(
+    (boar: Boar) =>
+      !q ||
+      boar.boarNumber.toLowerCase().includes(q) ||
+      boar.breed.toLowerCase().includes(q),
+    [q],
   )
 
   const filteredSows = useMemo(
-    () => activeSows.filter(matchesQuery),
-    [activeSows, matchesQuery],
+    () => activeSows.filter(matchesSow),
+    [activeSows, matchesSow],
   )
-  const filteredArchived = useMemo(
-    () => archivedSows.filter(matchesQuery),
-    [archivedSows, matchesQuery],
+  const filteredArchivedSows = useMemo(
+    () => archivedSows.filter(matchesSow),
+    [archivedSows, matchesSow],
+  )
+  const filteredBoars = useMemo(
+    () => activeBoars.filter(matchesBoar),
+    [activeBoars, matchesBoar],
+  )
+  const filteredArchivedBoars = useMemo(
+    () => archivedBoars.filter(matchesBoar),
+    [archivedBoars, matchesBoar],
   )
 
   return (
     <div className="min-h-full bg-neutral-50">
       {/* Header band */}
-      <div className="border-b border-neutral-200 bg-white px-6 pb-6 pt-6">
-        <div className="mb-6 flex items-center justify-between">
+      <div className="border-b border-neutral-200 bg-white px-6 pt-6">
+        <div className="mb-5 flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-neutral-900">Sow Management</h1>
+            <h1 className="text-2xl font-bold text-neutral-900">
+              Sow and Boar Management
+            </h1>
             <p className="mt-1 text-sm text-neutral-600">
-              {activeSows.length} {activeSows.length === 1 ? 'sow' : 'sows'} active
+              {activeTab === 'sows'
+                ? `${activeSows.length} ${activeSows.length === 1 ? 'sow' : 'sows'} active`
+                : `${activeBoars.length} ${activeBoars.length === 1 ? 'boar' : 'boars'} registered`}
             </p>
           </div>
-          <Button size="sm" onClick={() => setModalOpen(true)}>
-            <Plus className="size-4" />
-            Add Sow
-          </Button>
+          {activeTab === 'sows' ? (
+            <Button size="sm" onClick={() => setSowModalOpen(true)}>
+              <Plus className="size-4" />
+              Register Sow
+            </Button>
+          ) : (
+            <Button size="sm" onClick={() => setBoarModalOpen(true)}>
+              <Plus className="size-4" />
+              Register Boar
+            </Button>
+          )}
         </div>
 
-        {/* Statistics cards */}
-        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
-          <SowStatCard
-            icon={PiggyBank}
-            label="In Gestation"
-            value={counts.inGestation}
-            caption="Active pregnancies"
-            tone="emerald"
-          />
-          <SowStatCard
-            icon={Circle}
-            label="Open"
-            value={counts.open}
-            caption="Ready for breeding"
-            tone="blue"
-          />
-          <SowStatCard
-            icon={PiggyBank}
-            label="Total Active"
-            value={activeSows.length}
-            caption="All active sows"
-            tone="neutral"
-            className="hidden lg:block"
-          />
+        {/* Tabs */}
+        <div className="-mb-px flex gap-0">
+          <button
+            type="button"
+            onClick={() => setTab('sows')}
+            className={`border-b-2 px-6 py-2.5 text-sm font-medium transition-colors ${
+              activeTab === 'sows'
+                ? 'border-emerald-600 text-emerald-700'
+                : 'border-transparent text-neutral-500 hover:text-neutral-700'
+            }`}
+          >
+            Sows
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('boars')}
+            className={`border-b-2 px-6 py-2.5 text-sm font-medium transition-colors ${
+              activeTab === 'boars'
+                ? 'border-emerald-600 text-emerald-700'
+                : 'border-transparent text-neutral-500 hover:text-neutral-700'
+            }`}
+          >
+            Boars
+          </button>
         </div>
+      </div>
 
-        {/* Search bar */}
+      {/* Summary cards + search */}
+      <div className="border-b border-neutral-200 bg-white px-6 pb-5 pt-5">
+        {activeTab === 'sows' ? (
+          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
+            <SowStatCard
+              icon={PiggyBank}
+              label="In Gestation"
+              value={sowCounts.inGestation}
+              caption="Active pregnancies"
+              tone="emerald"
+            />
+            <SowStatCard
+              icon={Circle}
+              label="Open"
+              value={sowCounts.open}
+              caption="Ready for breeding"
+              tone="blue"
+            />
+            <SowStatCard
+              icon={PiggyBank}
+              label="Total Active"
+              value={activeSows.length}
+              caption="All active sows"
+              tone="neutral"
+              className="hidden lg:block"
+            />
+          </div>
+        ) : (
+          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
+            <SowStatCard
+              icon={PiggyBank}
+              label="Total Boars"
+              value={activeBoars.length}
+              caption="All active boars"
+              tone="teal"
+            />
+            <SowStatCard
+              icon={PiggyBank}
+              label="Total Breeding Attempts"
+              value={totalBreedingAttempts}
+              caption="Across all boars"
+              tone="blue"
+              className="hidden lg:block"
+            />
+          </div>
+        )}
+
         <div className="relative">
           <Search className="absolute left-4 top-1/2 size-5 -translate-y-1/2 text-neutral-400" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by sow number or breed..."
+            placeholder={
+              activeTab === 'sows'
+                ? 'Search by sow number or breed...'
+                : 'Search by boar ID or breed...'
+            }
             className="w-full rounded-xl border border-neutral-300 py-3 pl-12 pr-4 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
         </div>
@@ -159,7 +294,7 @@ export function SowManagementPage() {
               aria-hidden="true"
               className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
             />
-            Loading sows…
+            Loading…
           </div>
         )}
 
@@ -172,81 +307,197 @@ export function SowManagementPage() {
           </div>
         )}
 
-        {status === 'ready' && sows.length === 0 && (
-          <div className="py-12 text-center">
-            <p className="text-sm font-medium text-neutral-900">No sows registered yet</p>
-            <p className="mt-1 text-sm text-neutral-500">
-              Register your first sow to start tracking your herd.
-            </p>
-            <Button size="sm" className="mt-4" onClick={() => setModalOpen(true)}>
-              <Plus className="size-4" />
-              Add Sow
-            </Button>
-          </div>
-        )}
-
-        {status === 'ready' && activeSows.length > 0 && (
+        {/* ── SOWS TAB ── */}
+        {status === 'ready' && activeTab === 'sows' && (
           <>
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-              {filteredSows.map((sow) => (
-                <SowCard key={sow.id} sow={sow} />
-              ))}
-            </div>
-            {filteredSows.length === 0 && (
+            {sows.length === 0 ? (
               <div className="py-12 text-center">
-                <p className="text-neutral-500">No sows found matching your search</p>
+                <p className="text-sm font-medium text-neutral-900">
+                  No sows registered yet
+                </p>
+                <p className="mt-1 text-sm text-neutral-500">
+                  Register your first sow to start tracking your herd.
+                </p>
+                <Button
+                  size="sm"
+                  className="mt-4"
+                  onClick={() => setSowModalOpen(true)}
+                >
+                  <Plus className="size-4" />
+                  Register Sow
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                  {filteredSows.map((sow) => (
+                    <SowCard key={sow.id} sow={sow} />
+                  ))}
+                </div>
+                {filteredSows.length === 0 && (
+                  <div className="py-12 text-center">
+                    <p className="text-neutral-500">
+                      No sows found matching your search
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+
+            {archivedSows.length > 0 && (
+              <div className="pt-4">
+                <button
+                  type="button"
+                  onClick={() => setShowArchived((v) => !v)}
+                  className="flex w-full items-center gap-2 py-2 text-sm font-medium text-neutral-500 transition-colors hover:text-neutral-700"
+                >
+                  <Archive className="size-4" />
+                  Archived Sows ({archivedSows.length})
+                  <span className="ml-auto text-xs">
+                    {showArchived ? 'Hide' : 'Show'}
+                  </span>
+                </button>
+
+                {showArchived && (
+                  <div className="mt-2 grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                    {filteredArchivedSows.map((sow) => (
+                      <Link
+                        key={sow.id}
+                        to={`/sows/${sow.id}`}
+                        className="block rounded-2xl border border-neutral-100 bg-white p-4 opacity-60 shadow-sm transition-opacity hover:opacity-80"
+                      >
+                        <div className="mb-2 flex items-start justify-between">
+                          <div>
+                            <h3 className="text-lg font-semibold text-neutral-700">
+                              {sow.tagId}
+                            </h3>
+                            <p className="text-sm text-neutral-500">
+                              {sow.breed || '—'}
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-500">
+                            Archived
+                          </span>
+                        </div>
+                        {sow.archivedAt && (
+                          <p className="text-xs text-neutral-400">
+                            Archived {formatDate(sow.archivedAt)}
+                          </p>
+                        )}
+                      </Link>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </>
         )}
 
-        {/* Archived Sows — collapsed by default, toggled with the Hide/Show control */}
-        {status === 'ready' && archivedSows.length > 0 && (
-          <div className="pt-4">
-            <button
-              type="button"
-              onClick={() => setShowArchived((v) => !v)}
-              className="flex w-full items-center gap-2 py-2 text-sm font-medium text-neutral-500 transition-colors hover:text-neutral-700"
-            >
-              <Archive className="size-4" />
-              Archived Sows ({archivedSows.length})
-              <span className="ml-auto text-xs">{showArchived ? 'Hide' : 'Show'}</span>
-            </button>
+        {/* ── BOARS TAB ── */}
+        {status === 'ready' && activeTab === 'boars' && (
+          <>
+            {boars.length === 0 ? (
+              <div className="py-12 text-center">
+                <p className="text-sm font-medium text-neutral-900">
+                  No boars registered yet
+                </p>
+                <p className="mt-1 text-sm text-neutral-500">
+                  Register a boar so it can be selected when recording a breeding.
+                </p>
+                <Button
+                  size="sm"
+                  className="mt-4"
+                  onClick={() => setBoarModalOpen(true)}
+                >
+                  <Plus className="size-4" />
+                  Register Boar
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                  {filteredBoars.map((boar) => (
+                    <BoarCard
+                      key={boar.id}
+                      boar={boar}
+                      attemptCount={boarAttemptCounts.get(boar.id) ?? 0}
+                    />
+                  ))}
+                </div>
+                {filteredBoars.length === 0 && (
+                  <div className="py-12 text-center">
+                    <p className="text-neutral-500">
+                      No boars found matching your search
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
 
-            {showArchived && (
-              <div className="mt-2 grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                {filteredArchived.map((sow) => (
-                  <Link
-                    key={sow.id}
-                    to={`/sows/${sow.id}`}
-                    className="block rounded-2xl border border-neutral-100 bg-white p-4 opacity-60 shadow-sm transition-opacity hover:opacity-80"
-                  >
-                    <div className="mb-2 flex items-start justify-between">
-                      <div>
-                        <h3 className="text-lg font-semibold text-neutral-700">
-                          {sow.tagId}
-                        </h3>
-                        <p className="text-sm text-neutral-500">{sow.breed || '—'}</p>
-                      </div>
-                      <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-500">
-                        Archived
-                      </span>
-                    </div>
-                    {sow.archivedAt && (
-                      <p className="text-xs text-neutral-400">
-                        Archived {formatDate(sow.archivedAt)}
-                      </p>
-                    )}
-                  </Link>
-                ))}
+            {archivedBoars.length > 0 && (
+              <div className="pt-4">
+                <button
+                  type="button"
+                  onClick={() => setShowArchivedBoars((v) => !v)}
+                  className="flex w-full items-center gap-2 py-2 text-sm font-medium text-neutral-500 transition-colors hover:text-neutral-700"
+                >
+                  <Archive className="size-4" />
+                  Archived Boars ({archivedBoars.length})
+                  <span className="ml-auto text-xs">
+                    {showArchivedBoars ? 'Hide' : 'Show'}
+                  </span>
+                </button>
+
+                {showArchivedBoars && (
+                  <div className="mt-2 grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                    {filteredArchivedBoars.map((boar) => (
+                      <Link
+                        key={boar.id}
+                        to={`/boars/${boar.id}`}
+                        className="block rounded-2xl border border-neutral-100 bg-white p-4 opacity-60 shadow-sm transition-opacity hover:opacity-80"
+                      >
+                        <div className="mb-2 flex items-start justify-between">
+                          <div>
+                            <h3 className="text-lg font-semibold text-neutral-700">
+                              {boar.boarNumber}
+                            </h3>
+                            <p className="text-sm text-neutral-500">
+                              {boar.breed || '—'}
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-500">
+                            Archived
+                          </span>
+                        </div>
+                        {boar.archivedAt && (
+                          <p className="text-xs text-neutral-400">
+                            Archived {formatDate(boar.archivedAt)}
+                          </p>
+                        )}
+                      </Link>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
-          </div>
+          </>
         )}
       </div>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add Sow">
-        <SowRegistrationForm onCreated={handleCreated} />
+      <Modal
+        open={sowModalOpen}
+        onClose={() => setSowModalOpen(false)}
+        title="Add Sow"
+      >
+        <SowRegistrationForm onCreated={handleSowCreated} />
+      </Modal>
+
+      <Modal
+        open={boarModalOpen}
+        onClose={() => setBoarModalOpen(false)}
+        title="Register Boar"
+      >
+        <BoarRegistrationForm onCreated={handleBoarCreated} />
       </Modal>
     </div>
   )

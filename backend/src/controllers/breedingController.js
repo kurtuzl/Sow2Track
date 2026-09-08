@@ -9,7 +9,26 @@ const {
 
 const COLLECTION = "breedings";
 const SOWS = "sows";
+const BOARS = "boars";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Confirm a boarId points at a registered boar owned by the caller that is not
+// archived. Returns null on success, or { status, message } describing the
+// failure. Only new writes / explicit boar changes are validated — existing
+// breeding records keep whatever boarId string they were saved with.
+const checkBoar = async (boarId, uid) => {
+  const snap = await db.collection(BOARS).doc(String(boarId)).get();
+  if (!snap.exists || snap.data().ownerId !== uid) {
+    return { status: 404, message: "Selected boar not found." };
+  }
+  if (snap.data().archived) {
+    return {
+      status: 409,
+      message: "That boar is archived. Restore it or choose another boar.",
+    };
+  }
+  return null;
+};
 
 const toISO = (value) =>
   value && typeof value.toDate === "function"
@@ -160,6 +179,14 @@ const createBreeding = async (req, res) => {
     }
 
     const cleanBoar = String(boarId).trim();
+
+    // boarId must reference a registered, non-archived boar owned by the caller.
+    const boarError = await checkBoar(cleanBoar, req.user.uid);
+    if (boarError) {
+      return res
+        .status(boarError.status)
+        .json({ success: false, message: boarError.message });
+    }
     const now = new Date();
     const doc = {
       sowId,
@@ -222,7 +249,16 @@ const updateBreeding = async (req, res) => {
       }
       updates.gestationDays = days;
     }
-    if (body.boarId !== undefined) updates.boarId = String(body.boarId).trim();
+    if (body.boarId !== undefined) {
+      const cleanBoar = String(body.boarId).trim();
+      const boarError = await checkBoar(cleanBoar, req.user.uid);
+      if (boarError) {
+        return res
+          .status(boarError.status)
+          .json({ success: false, message: boarError.message });
+      }
+      updates.boarId = cleanBoar;
+    }
     if (typeof body.notes === "string" && body.farrowingDate === undefined) {
       updates.notes = body.notes.trim();
     }
@@ -305,6 +341,18 @@ const rebreed = async (req, res) => {
     }
 
     const boarId = (body.boarId ? String(body.boarId) : owned.data.boarId || "").trim();
+
+    // Validate only an explicitly-chosen new boar; a carried-over boarId from the
+    // previous attempt is left as-is even if that boar was since archived.
+    if (body.boarId) {
+      const boarError = await checkBoar(boarId, req.user.uid);
+      if (boarError) {
+        return res
+          .status(boarError.status)
+          .json({ success: false, message: boarError.message });
+      }
+    }
+
     const attempts = Array.isArray(owned.data.breedingAttempts)
       ? [...owned.data.breedingAttempts]
       : [];

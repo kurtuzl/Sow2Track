@@ -4,11 +4,13 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../models/boar.dart';
 import '../../models/sow.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
+import '../../state/boar_controller.dart';
 import '../../state/breeding_controller.dart';
 
 /// Figma `modals/CreateBreedingModal.tsx` → `POST /api/breedings`.
@@ -29,27 +31,39 @@ class _CreateBreedingForm extends StatefulWidget {
 
 class _CreateBreedingFormState extends State<_CreateBreedingForm> {
   final _formKey = GlobalKey<FormState>();
-  final _boarId = TextEditingController();
   final _notes = TextEditingController();
 
   String? _sowId;
+  String? _boarId;
   String _breedingDate = todayString();
   int _gestationDays = 114;
   bool _saving = false;
 
   @override
+  void initState() {
+    super.initState();
+    // Boars power the required "Boar ID" picker.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<BoarController>().ensureLoaded();
+    });
+  }
+
+  @override
   void dispose() {
-    _boarId.dispose();
     _notes.dispose();
     super.dispose();
   }
 
-  Future<void> _submit(List<Sow> available) async {
-    if (!_formKey.currentState!.validate() || _sowId == null) {
-      if (_sowId == null) showSnack(context, 'Choose a sow', isError: true);
+  Future<void> _submit(List<Sow> availableSows) async {
+    if (!_formKey.currentState!.validate() || _sowId == null || _boarId == null) {
+      if (_sowId == null) {
+        showSnack(context, 'Choose a sow', isError: true);
+      } else if (_boarId == null) {
+        showSnack(context, 'Choose a boar', isError: true);
+      }
       return;
     }
-    final sow = available.firstWhere((s) => s.id == _sowId);
+    final sow = availableSows.firstWhere((s) => s.id == _sowId);
     setState(() => _saving = true);
     try {
       await context.read<BreedingController>().createBreeding(
@@ -57,7 +71,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
             sowNumber: sow.tagId,
             breed: sow.breed,
             breedingDate: _breedingDate,
-            boarId: _boarId.text.trim(),
+            boarId: _boarId!,
             gestationDays: _gestationDays,
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
           );
@@ -75,6 +89,9 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
   Widget build(BuildContext context) {
     final available = context.select<BreedingController, List<Sow>>(
       (c) => c.sowsWithoutActiveBreeding,
+    );
+    final boars = context.select<BoarController, List<Boar>>(
+      (c) => c.activeBoars,
     );
 
     return Form(
@@ -129,13 +146,28 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
           const SizedBox(height: 16),
           _Label('Boar ID'),
           const SizedBox(height: 6),
-          TextFormField(
-            controller: _boarId,
-            enabled: !_saving,
-            decoration: const InputDecoration(hintText: 'BOAR-001'),
-            validator: (v) =>
-                (v == null || v.trim().isEmpty) ? 'Enter the boar ID' : null,
-          ),
+          if (boars.isEmpty)
+            _MutedBox(
+              'No boars registered. Please register a boar first.',
+              tone: _BoxTone.error,
+            )
+          else
+            DropdownButtonFormField<String>(
+              initialValue: _boarId,
+              isExpanded: true,
+              decoration: const InputDecoration(hintText: 'Choose a boar'),
+              items: [
+                for (final b in boars)
+                  DropdownMenuItem(
+                    value: b.id,
+                    child: Text(
+                      '${b.boarNumber} — ${b.breed}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: _saving ? null : (v) => setState(() => _boarId = v),
+            ),
           const SizedBox(height: 16),
           _Label('Notes (Optional)'),
           const SizedBox(height: 6),
@@ -150,7 +182,9 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
           PrimaryButton(
             label: 'Create Breeding',
             loading: _saving,
-            onPressed: available.isEmpty ? null : () => _submit(available),
+            onPressed: available.isEmpty || boars.isEmpty
+                ? null
+                : () => _submit(available),
           ),
         ],
       ),
@@ -174,21 +208,32 @@ class _Label extends StatelessWidget {
       );
 }
 
+enum _BoxTone { neutral, error }
+
 class _MutedBox extends StatelessWidget {
-  const _MutedBox(this.text);
+  const _MutedBox(this.text, {this.tone = _BoxTone.neutral});
   final String text;
+  final _BoxTone tone;
   @override
-  Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.neutral50,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.neutral300),
+  Widget build(BuildContext context) {
+    final isError = tone == _BoxTone.error;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isError ? AppColors.red50 : AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isError ? AppColors.red200 : AppColors.neutral300,
         ),
-        child: Text(
-          text,
-          style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 13,
+          color: isError ? AppColors.red600 : AppColors.neutral500,
         ),
-      );
+      ),
+    );
+  }
 }

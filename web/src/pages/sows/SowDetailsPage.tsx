@@ -16,11 +16,12 @@ import {
 import { EditSowModal } from '../../components/sows/EditSowModal'
 import { GestationAssessmentsModal } from '../../components/sowCondition/GestationAssessmentsModal'
 import { breedingApi } from '../../lib/api/breedings'
+import { boarApi } from '../../lib/api/boars'
 import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate } from '../../lib/dates'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
-import type { Breeding, HealthAssessment, Sow } from '../../lib/types'
+import type { Boar, Breeding, HealthAssessment, Sow } from '../../lib/types'
 
 // Parse a date string to a comparable epoch; unparseable / missing values sort
 // as the oldest possible (epoch 0), matching the mobile client.
@@ -60,6 +61,7 @@ export function SowDetailsPage() {
 
   const [sow, setSow] = useState<Sow | null>(null)
   const [breedings, setBreedings] = useState<Breeding[]>([])
+  const [boars, setBoars] = useState<Boar[]>([])
   const [assessments, setAssessments] = useState<HealthAssessment[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
@@ -76,14 +78,16 @@ export function SowDetailsPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [sowData, breedingList, assessmentList] = await Promise.all([
+      const [sowData, breedingList, assessmentList, boarList] = await Promise.all([
         sowApi.get(id),
         breedingApi.list(),
         healthAssessmentApi.list(),
+        boarApi.list(),
       ])
       setSow(sowData)
       setBreedings(breedingList.filter((b) => b.sowId === id))
       setAssessments(assessmentList.filter((a) => a.sowId === id))
+      setBoars(boarList)
       setStatus('ready')
     } catch (error) {
       setErrorMessage(
@@ -132,6 +136,13 @@ export function SowDetailsPage() {
   const derivedStatus =
     activeBreeding?.pregnancyStatus === 'confirmed' ? 'In Gestation' : 'Open'
   const totalFarrowings = breedings.filter((b) => b.completed).length
+
+  // Resolve a stored boarId (the boar's document id) to its human-readable
+  // number; fall back to the raw value for legacy free-text records.
+  const boarLabel = useCallback(
+    (boarId: string) => boars.find((b) => b.id === boarId)?.boarNumber ?? boarId,
+    [boars],
+  )
 
   function fail(error: unknown, fallback: string) {
     toast.error(error instanceof Error ? error.message : fallback)
@@ -467,7 +478,9 @@ export function SowDetailsPage() {
                               )}
                               <span className="text-neutral-700">
                                 Attempt {i + 1}: {formatDate(attempt.date)}
-                                {attempt.boarId ? ` — ${attempt.boarId}` : ''}
+                                {attempt.boarId
+                                  ? ` — ${boarLabel(attempt.boarId)}`
+                                  : ''}
                               </span>
                               <span
                                 className={`ml-auto font-medium capitalize ${

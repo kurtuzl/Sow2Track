@@ -146,7 +146,7 @@ class _AppDrawer extends StatelessWidget {
     ),
     _NavDestination(
       icon: Icons.savings_outlined,
-      label: 'Sow Management',
+      label: 'Sow and Boar Management',
       route: '/sow',
       enabled: true,
     ),

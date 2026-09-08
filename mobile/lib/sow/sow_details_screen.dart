@@ -11,6 +11,7 @@ import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
 import '../sow_condition/sheets/gestation_assessments_sheet.dart';
 import '../state/auth_controller.dart';
+import '../state/boar_controller.dart';
 import '../state/health_assessment_controller.dart';
 import '../state/sow_controller.dart';
 import 'sheets/edit_sow_sheet.dart';
@@ -40,10 +41,13 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
   Future<List<Breeding>> _load() async {
     final c = context.read<SowController>();
     final assessments = context.read<HealthAssessmentController>();
+    final boars = context.read<BoarController>();
     await c.ensureLoaded();
     // The per-cycle "View Health Assessments" sheet reads from this controller;
     // load it here so the assessments are ready when a cycle card is tapped.
     await assessments.ensureLoaded();
+    // Boars power the boarId -> boar number resolution in the attempt rows.
+    await boars.ensureLoaded();
     return c.loadSowBreedings(widget.sowId);
   }
 
@@ -188,6 +192,8 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                           breedings: history,
                           dayOf: c.gestationDay,
                           progressOf: c.progressPercent,
+                          boarLabel:
+                              context.watch<BoarController>().labelFor,
                           onViewAssessments: (breeding, cycleNumber) =>
                               openGestationAssessmentsSheet(
                             context,

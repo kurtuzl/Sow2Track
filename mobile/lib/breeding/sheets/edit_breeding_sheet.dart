@@ -8,6 +8,7 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
+import '../../state/boar_controller.dart';
 import '../../state/breeding_controller.dart';
 
 /// Figma `modals/EditBreedingModal.tsx` → `PATCH /api/breedings/:id`.
@@ -30,30 +31,41 @@ class _EditBreedingForm extends StatefulWidget {
 
 class _EditBreedingFormState extends State<_EditBreedingForm> {
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _boarId =
-      TextEditingController(text: widget.breeding.boarId);
   late final TextEditingController _notes =
       TextEditingController(text: widget.breeding.notes);
   late String _breedingDate = widget.breeding.breedingDate;
   late int _gestationDays = widget.breeding.gestationDays;
+  late String? _boarId =
+      widget.breeding.boarId.isEmpty ? null : widget.breeding.boarId;
   bool _saving = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<BoarController>().ensureLoaded();
+    });
+  }
+
+  @override
   void dispose() {
-    _boarId.dispose();
     _notes.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_boarId == null) {
+      showSnack(context, 'Choose a boar', isError: true);
+      return;
+    }
     setState(() => _saving = true);
     try {
       await context.read<BreedingController>().updateBreeding(
             widget.breeding.id,
             breedingDate: _breedingDate,
             gestationDays: _gestationDays,
-            boarId: _boarId.text.trim(),
+            boarId: _boarId,
             notes: _notes.text.trim(),
           );
       if (!mounted) return;
@@ -68,6 +80,26 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
 
   @override
   Widget build(BuildContext context) {
+    final boarCtrl = context.watch<BoarController>();
+    // Non-archived boars, plus the breeding's current boar even if since
+    // archived, plus a legacy free-text boarId so an edit never blanks it.
+    final options = <_BoarOption>[
+      for (final b in boarCtrl.activeBoars)
+        _BoarOption(b.id, '${b.boarNumber} — ${b.breed}'),
+    ];
+    final current = _boarId;
+    if (current != null && !options.any((o) => o.value == current)) {
+      final boar = boarCtrl.boarById(current);
+      options.add(
+        _BoarOption(
+          current,
+          boar != null
+              ? '${boar.boarNumber} — ${boar.breed} (archived)'
+              : current,
+        ),
+      );
+    }
+
     return Form(
       key: _formKey,
       child: Column(
@@ -115,13 +147,34 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
           const SizedBox(height: 16),
           _Label('Boar ID'),
           const SizedBox(height: 6),
-          TextFormField(
-            controller: _boarId,
-            enabled: !_saving,
-            decoration: const InputDecoration(hintText: 'BOAR-001'),
-            validator: (v) =>
-                (v == null || v.trim().isEmpty) ? 'Enter the boar ID' : null,
-          ),
+          if (options.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.neutral50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.neutral300),
+              ),
+              child: const Text(
+                'No boars registered yet.',
+                style: TextStyle(fontSize: 13, color: AppColors.neutral500),
+              ),
+            )
+          else
+            DropdownButtonFormField<String>(
+              initialValue: _boarId,
+              isExpanded: true,
+              decoration: const InputDecoration(hintText: 'Choose a boar'),
+              items: [
+                for (final o in options)
+                  DropdownMenuItem(
+                    value: o.value,
+                    child: Text(o.label, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: _saving ? null : (v) => setState(() => _boarId = v),
+            ),
           const SizedBox(height: 16),
           _Label('Notes'),
           const SizedBox(height: 6),
@@ -136,12 +189,18 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
           PrimaryButton(
             label: 'Update Breeding',
             loading: _saving,
-            onPressed: _submit,
+            onPressed: options.isEmpty ? null : _submit,
           ),
         ],
       ),
     );
   }
+}
+
+class _BoarOption {
+  const _BoarOption(this.value, this.label);
+  final String value;
+  final String label;
 }
 
 class _Label extends StatelessWidget {

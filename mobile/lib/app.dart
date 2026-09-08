@@ -6,6 +6,7 @@ import 'core/api_client.dart';
 import 'core/router.dart';
 import 'core/theme.dart';
 import 'services/auth_service.dart';
+import 'services/boar_api.dart';
 import 'services/breeding_api.dart';
 import 'services/health_assessment_api.dart';
 import 'services/sow_api.dart';
@@ -13,6 +14,7 @@ import 'services/task_api.dart';
 import 'services/user_api.dart';
 import 'shared/widgets/loading_screen.dart';
 import 'state/auth_controller.dart';
+import 'state/boar_controller.dart';
 import 'state/breeding_controller.dart';
 import 'state/health_assessment_controller.dart';
 import 'state/sow_controller.dart';
@@ -31,11 +33,13 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final AuthService _authService;
   late final AuthController _authController;
   late final SowApi _sowApi;
+  late final BoarApi _boarApi;
   late final BreedingApi _breedingApi;
   late final TaskApi _taskApi;
   late final HealthAssessmentApi _healthAssessmentApi;
   late final BreedingController _breedingController;
   late final SowController _sowController;
+  late final BoarController _boarController;
   late final TaskController _taskController;
   late final HealthAssessmentController _healthAssessmentController;
   GoRouter? _router;
@@ -58,6 +62,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _authService = authServiceRef;
     _authController = AuthController(_authService, userApi);
     _sowApi = SowApi(_apiClient);
+    _boarApi = BoarApi(_apiClient);
     _breedingApi = BreedingApi(_apiClient);
     _taskApi = TaskApi(_apiClient);
     _healthAssessmentApi = HealthAssessmentApi(_apiClient);
@@ -65,6 +70,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         BreedingController(sowApi: _sowApi, breedingApi: _breedingApi);
     _sowController =
         SowController(sowApi: _sowApi, breedingApi: _breedingApi);
+    _boarController =
+        BoarController(boarApi: _boarApi, breedingApi: _breedingApi);
     _taskController = TaskController(taskApi: _taskApi, sowApi: _sowApi);
     _healthAssessmentController = HealthAssessmentController(
       assessmentApi: _healthAssessmentApi,
@@ -84,6 +91,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     if (uid == _dataOwnerUid) return;
     _dataOwnerUid = uid;
     _sowController.reset();
+    _boarController.reset();
     _breedingController.reset();
     _taskController.reset();
     _healthAssessmentController.reset();
@@ -93,6 +101,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   void dispose() {
     _authController.removeListener(_handleAuthChange);
     _sowController.dispose();
+    _boarController.dispose();
     _breedingController.dispose();
     _taskController.dispose();
     _healthAssessmentController.dispose();
@@ -112,12 +121,14 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
           value: _breedingController,
         ),
         ChangeNotifierProvider<SowController>.value(value: _sowController),
+        ChangeNotifierProvider<BoarController>.value(value: _boarController),
         ChangeNotifierProvider<TaskController>.value(value: _taskController),
         ChangeNotifierProvider<HealthAssessmentController>.value(
           value: _healthAssessmentController,
         ),
         Provider<AuthService>.value(value: _authService),
         Provider<SowApi>.value(value: _sowApi),
+        Provider<BoarApi>.value(value: _boarApi),
         Provider<BreedingApi>.value(value: _breedingApi),
         Provider<TaskApi>.value(value: _taskApi),
         Provider<HealthAssessmentApi>.value(value: _healthAssessmentApi),

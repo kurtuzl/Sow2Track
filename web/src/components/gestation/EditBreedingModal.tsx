@@ -1,8 +1,7 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { TextField } from '../ui/TextField'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
@@ -12,28 +11,48 @@ import {
   GESTATION_DAY_OPTIONS,
   expectedFarrowingDate,
 } from '../../lib/gestation'
-import type { Breeding } from '../../lib/types'
+import type { Boar, Breeding } from '../../lib/types'
 
 const SELECT_CLASS =
   'block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
 
 interface EditBreedingModalProps {
   breeding: Breeding
+  /** All of the owner's boars — the picker lists non-archived ones plus the
+   *  breeding's current boar (even if since archived). */
+  boars: Boar[]
   onClose: () => void
   onUpdated: (breeding: Breeding) => void
 }
 
 export function EditBreedingModal({
   breeding,
+  boars,
   onClose,
   onUpdated,
 }: EditBreedingModalProps) {
   const gestationSelectId = useId()
+  const boarSelectId = useId()
   const [breedingDate, setBreedingDate] = useState(breeding.breedingDate)
   const [gestationDays, setGestationDays] = useState(breeding.gestationDays)
   const [boarId, setBoarId] = useState(breeding.boarId)
   const [notes, setNotes] = useState(breeding.notes)
   const [submitting, setSubmitting] = useState(false)
+
+  // Non-archived boars, plus the current boar if it isn't already in that set.
+  const boarOptions = useMemo(() => {
+    const options = boars.filter((b) => !b.archived)
+    const current = boars.find((b) => b.id === breeding.boarId)
+    if (current && current.archived) options.push(current)
+    return options
+  }, [boars, breeding.boarId])
+
+  // A legacy free-text boarId that matches no boar record — keep it selectable so
+  // an unrelated edit doesn't blank it.
+  const unknownBoar =
+    breeding.boarId && !boars.some((b) => b.id === breeding.boarId)
+      ? breeding.boarId
+      : ''
 
   const efdPreview =
     breedingDate && /^\d{4}-\d{2}-\d{2}$/.test(breedingDate)
@@ -42,8 +61,8 @@ export function EditBreedingModal({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!boarId.trim()) {
-      toast.error('Boar ID is required.')
+    if (!boarId) {
+      toast.error('Select a boar.')
       return
     }
 
@@ -106,13 +125,32 @@ export function EditBreedingModal({
           </select>
         </div>
 
-        <TextField
-          label="Boar ID"
-          required
-          value={boarId}
-          onChange={(e) => setBoarId(e.target.value)}
-          placeholder="BOAR-001"
-        />
+        <div>
+          <label
+            htmlFor={boarSelectId}
+            className="mb-1.5 block text-sm font-medium text-neutral-700"
+          >
+            Select Boar
+          </label>
+          <select
+            id={boarSelectId}
+            required
+            value={boarId}
+            onChange={(e) => setBoarId(e.target.value)}
+            className={SELECT_CLASS}
+          >
+            <option value="">Choose a boar</option>
+            {boarOptions.map((boar) => (
+              <option key={boar.id} value={boar.id}>
+                {boar.boarNumber} — {boar.breed || 'Unknown breed'}
+                {boar.archived ? ' (archived)' : ''}
+              </option>
+            ))}
+            {unknownBoar && (
+              <option value={unknownBoar}>{unknownBoar}</option>
+            )}
+          </select>
+        </div>
 
         <TextArea
           label="Notes (Optional)"

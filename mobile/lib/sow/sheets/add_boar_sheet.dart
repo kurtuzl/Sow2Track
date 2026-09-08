@@ -1,0 +1,426 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/errors.dart';
+import '../../shared/widgets/app_bottom_sheet.dart';
+import '../../shared/widgets/primary_button.dart';
+import '../../shared/widgets/snack.dart';
+import '../../state/boar_controller.dart';
+
+/// Figma `pages/SowProfile.tsx` → `AddBoarSheet` → `POST /api/boars`. Register
+/// Single or Register Multiple (Save & Add Another / Done, with a session chip
+/// list). Mirrors `openAddSowSheet`.
+Future<void> openAddBoarSheet(BuildContext context) {
+  return showAppBottomSheet<void>(
+    context,
+    title: 'Add Boar',
+    child: const _AddBoarForm(),
+  );
+}
+
+enum _Mode { single, multiple }
+
+const _breeds = [
+  'Large White',
+  'Landrace',
+  'Duroc',
+  'Hampshire',
+  'Berkshire',
+  'Yorkshire',
+  'Pietrain',
+];
+
+class _AddBoarForm extends StatefulWidget {
+  const _AddBoarForm();
+
+  @override
+  State<_AddBoarForm> createState() => _AddBoarFormState();
+}
+
+class _AddBoarFormState extends State<_AddBoarForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _boarId = TextEditingController();
+  final _weight = TextEditingController();
+  final _notes = TextEditingController();
+
+  _Mode _mode = _Mode.single;
+  String _breed = _breeds.first;
+  bool _saving = false;
+  final List<String> _added = [];
+
+  @override
+  void dispose() {
+    _boarId.dispose();
+    _weight.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  void _resetFields() {
+    _boarId.clear();
+    _weight.clear();
+    _notes.clear();
+    setState(() => _breed = _breeds.first);
+  }
+
+  /// Creates one boar. Returns the trimmed Boar ID on success, `null` on failure.
+  Future<String?> _create() async {
+    if (!_formKey.currentState!.validate()) return null;
+    final boarNumber = _boarId.text.trim();
+
+    // Instant check against IDs added earlier this session (the backend also
+    // rejects duplicates with a 409 + the same message).
+    if (_added.any((n) => n.toLowerCase() == boarNumber.toLowerCase())) {
+      showSnack(
+        context,
+        'This Boar ID already exists. Please use a different ID.',
+        isError: true,
+      );
+      return null;
+    }
+
+    setState(() => _saving = true);
+    try {
+      await context.read<BoarController>().createBoar(
+            boarNumber: boarNumber,
+            breed: _breed,
+            weight: _weight.text.trim().isEmpty ? null : _weight.text.trim(),
+            notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+          );
+      return boarNumber;
+    } catch (error) {
+      if (mounted) {
+        setState(() => _saving = false);
+        showSnack(context, describeError(error), isError: true);
+      }
+      return null;
+    }
+  }
+
+  Future<void> _submitSingle() async {
+    final id = await _create();
+    if (id == null || !mounted) return;
+    Navigator.of(context).pop();
+    showSnack(context, 'Boar registered successfully');
+  }
+
+  Future<void> _saveAndAddAnother() async {
+    final id = await _create();
+    if (id == null || !mounted) return;
+    setState(() {
+      _added.add(id);
+      _saving = false;
+    });
+    _resetFields();
+    showSnack(context, '$id registered! Add the next boar.');
+  }
+
+  void _done() {
+    if (_added.isNotEmpty) {
+      showSnack(
+        context,
+        '${_added.length} boar${_added.length > 1 ? 's' : ''} '
+        'registered successfully',
+      );
+    }
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _ModeToggle(
+            mode: _mode,
+            enabled: !_saving,
+            onChanged: (m) => setState(() {
+              _mode = m;
+              if (m == _Mode.single) _added.clear();
+            }),
+          ),
+          const SizedBox(height: 20),
+          if (_mode == _Mode.multiple && _added.isNotEmpty) ...[
+            _SessionList(added: _added),
+            const SizedBox(height: 16),
+          ],
+          BoarFormFields(
+            boarId: _boarId,
+            weight: _weight,
+            notes: _notes,
+            breed: _breed,
+            enabled: !_saving,
+            onBreedChanged: (v) => setState(() => _breed = v),
+          ),
+          const SizedBox(height: 24),
+          if (_mode == _Mode.single)
+            PrimaryButton(
+              label: 'Add Boar',
+              loading: _saving,
+              onPressed: _submitSingle,
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: PrimaryButton(
+                    label: 'Save & Add Another',
+                    loading: _saving,
+                    onPressed: _saveAndAddAnother,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _saving ? null : _done,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.emerald700,
+                      side: const BorderSide(
+                        color: AppColors.emerald600,
+                        width: 1.5,
+                      ),
+                    ),
+                    child: const Text('Done'),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeToggle extends StatelessWidget {
+  const _ModeToggle({
+    required this.mode,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final _Mode mode;
+  final bool enabled;
+  final ValueChanged<_Mode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget seg(String label, _Mode value) {
+      final active = mode == value;
+      return Expanded(
+        child: GestureDetector(
+          onTap: enabled && !active ? () => onChanged(value) : null,
+          child: Container(
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            color: active ? AppColors.emerald600 : AppColors.white,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: active ? AppColors.white : AppColors.neutral600,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral200),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: [
+          seg('Register Single', _Mode.single),
+          seg('Register Multiple', _Mode.multiple),
+        ],
+      ),
+    );
+  }
+}
+
+class _SessionList extends StatelessWidget {
+  const _SessionList({required this.added});
+
+  final List<String> added;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.emerald50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.emerald200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Registered this session (${added.length})',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.emerald700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final name in added)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.emerald200),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.check_circle,
+                          size: 12, color: AppColors.emerald600),
+                      const SizedBox(width: 4),
+                      Text(
+                        name,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.emerald700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The four shared fields — used by Add Boar (both modes) and Edit Boar.
+class BoarFormFields extends StatelessWidget {
+  const BoarFormFields({
+    super.key,
+    required this.boarId,
+    required this.weight,
+    required this.notes,
+    required this.breed,
+    required this.enabled,
+    required this.onBreedChanged,
+    this.breedOptions = _breeds,
+  });
+
+  final TextEditingController boarId;
+  final TextEditingController weight;
+  final TextEditingController notes;
+  final String breed;
+  final bool enabled;
+  final ValueChanged<String> onBreedChanged;
+  final List<String> breedOptions;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _Label('Boar ID'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: boarId,
+          enabled: enabled,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(hintText: 'BR-001'),
+          validator: (v) =>
+              (v == null || v.trim().isEmpty) ? 'Boar ID is required.' : null,
+        ),
+        const SizedBox(height: 16),
+        const _Label('Breed'),
+        const SizedBox(height: 6),
+        DropdownButtonFormField<String>(
+          initialValue: breed,
+          isExpanded: true,
+          items: [
+            for (final b in breedOptions)
+              DropdownMenuItem(value: b, child: Text(b)),
+          ],
+          onChanged: enabled ? (v) => onBreedChanged(v ?? breed) : null,
+        ),
+        const SizedBox(height: 16),
+        const _Label.optional('Weight (kg)'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: weight,
+          enabled: enabled,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+          ],
+          decoration: const InputDecoration(hintText: '200'),
+        ),
+        const SizedBox(height: 16),
+        const _Label.optional('Notes'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: notes,
+          enabled: enabled,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            hintText: 'Any additional information...',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Label extends StatelessWidget {
+  const _Label(this.text) : optionalHint = false;
+  const _Label.optional(this.text) : optionalHint = true;
+
+  final String text;
+  final bool optionalHint;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context)
+        .textTheme
+        .bodyMedium
+        ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: optionalHint
+          ? RichText(
+              text: TextSpan(
+                style: style,
+                children: [
+                  TextSpan(text: '$text '),
+                  const TextSpan(
+                    text: '(Optional)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w400,
+                      color: AppColors.neutral500,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Text(text, style: style),
+    );
+  }
+}
+
+/// Default breed options, exported for Edit Boar.
+List<String> get boarBreedOptions => List.unmodifiable(_breeds);

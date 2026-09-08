@@ -52,6 +52,45 @@ export interface SowUpdateInput {
   archived?: boolean
 }
 
+/**
+ * A registered boar (Figma `AddBoarModal` / `BoarDetails`). Owner-scoped, stored
+ * in Firestore `boars`. A breeding links to a boar through `Breeding.boarId`
+ * (the boar's document id).
+ */
+export interface Boar {
+  id: string
+  boarNumber: string
+  breed: string
+  /** Weight in kg, entered as free text. May be empty. */
+  weight: string
+  notes: string
+  /** YYYY-MM-DD. Defaults to today at registration; editable. */
+  registrationDate: string
+  createdAt: string
+  /** Archived boars are hidden from active management but keep their records. */
+  archived?: boolean
+  archivedAt?: string | null
+}
+
+/** Fields captured by the Add Boar form (Figma `AddBoarModal`, single mode). */
+export interface BoarRegistrationInput {
+  boarNumber: string
+  breed: string
+  weight: string
+  notes: string
+  registrationDate: string
+}
+
+/** Partial boar edit — used by the Edit Boar modal and Archive/Restore actions. */
+export interface BoarUpdateInput {
+  boarNumber?: string
+  breed?: string
+  weight?: string
+  notes?: string
+  registrationDate?: string
+  archived?: boolean
+}
+
 // ── Slice 2: Gestation Tracking ────────────────────────────────────────────
 
 /**

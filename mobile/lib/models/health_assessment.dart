@@ -29,6 +29,7 @@ class HealthAssessment {
     required this.submittedBy,
     required this.submittedByName,
     required this.ownerId,
+    this.farmId = '',
     this.createdAt,
   });
 
@@ -67,6 +68,9 @@ class HealthAssessment {
   final String submittedBy;
   final String submittedByName;
   final String ownerId;
+
+  /// The farm this record belongs to (Multiple Farms).
+  final String farmId;
   final DateTime? createdAt;
 
   static const String riskLow = 'low';
@@ -99,6 +103,7 @@ class HealthAssessment {
         submittedBy: json['submittedBy'] as String? ?? '',
         submittedByName: json['submittedByName'] as String? ?? '',
         ownerId: json['ownerId'] as String? ?? '',
+        farmId: json['farmId'] as String? ?? '',
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)
             : null,

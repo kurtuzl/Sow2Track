@@ -38,6 +38,7 @@ class Task {
     required this.completed,
     required this.completedAt,
     required this.ownerId,
+    this.farmId = '',
     this.createdAt,
   });
 
@@ -58,6 +59,9 @@ class Task {
   final String? completedAt;
 
   final String ownerId;
+
+  /// The farm this record belongs to (Multiple Farms).
+  final String farmId;
   final DateTime? createdAt;
 
   factory Task.fromJson(Map<String, dynamic> json) => Task(
@@ -74,6 +78,7 @@ class Task {
         completed: json['completed'] as bool? ?? false,
         completedAt: json['completedAt'] as String?,
         ownerId: json['ownerId'] as String? ?? '',
+        farmId: json['farmId'] as String? ?? '',
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)
             : null,

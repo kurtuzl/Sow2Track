@@ -10,6 +10,7 @@ class Boar {
     required this.notes,
     required this.archived,
     required this.ownerId,
+    this.farmId = '',
     this.registrationDate,
     this.archivedAt,
     this.createdAt,
@@ -22,6 +23,9 @@ class Boar {
   final String notes;
   final bool archived;
   final String ownerId;
+
+  /// The farm this record belongs to (Multiple Farms).
+  final String farmId;
 
   /// yyyy-MM-dd. Defaults to today at registration; editable.
   final String? registrationDate;
@@ -36,6 +40,7 @@ class Boar {
         notes: json['notes'] as String? ?? '',
         archived: json['archived'] as bool? ?? false,
         ownerId: json['ownerId'] as String? ?? '',
+        farmId: json['farmId'] as String? ?? '',
         registrationDate: json['registrationDate'] as String?,
         archivedAt: _parseDate(json['archivedAt']),
         createdAt: _parseDate(json['createdAt']),

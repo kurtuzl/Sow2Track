@@ -12,6 +12,7 @@ import '../shared/widgets/snack.dart';
 import '../sow_condition/sheets/gestation_assessments_sheet.dart';
 import '../state/auth_controller.dart';
 import '../state/boar_controller.dart';
+import '../state/farm_controller.dart';
 import '../state/health_assessment_controller.dart';
 import '../state/sow_controller.dart';
 import 'sheets/edit_sow_sheet.dart';
@@ -31,10 +32,12 @@ class SowDetailsScreen extends StatefulWidget {
 
 class _SowDetailsScreenState extends State<SowDetailsScreen> {
   late Future<List<Breeding>> _future;
+  String? _farmId;
 
   @override
   void initState() {
     super.initState();
+    _farmId = context.read<FarmController>().currentFarmId;
     _future = _load();
   }
 
@@ -125,6 +128,18 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<SowController>();
+
+    // If the Owner switches farms while viewing a sow that belongs to the
+    // previous farm, this screen can no longer support the selection — go back
+    // to the (already farm-scoped) list.
+    final farmId = context.select<FarmController, String?>(
+      (fc) => fc.currentFarmId,
+    );
+    if (_farmId != null && farmId != null && farmId != _farmId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && context.canPop()) context.pop();
+      });
+    }
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,

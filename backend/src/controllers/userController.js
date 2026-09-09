@@ -83,7 +83,58 @@ const getMyProfile = async (req, res) => {
   }
 };
 
+// PATCH /api/users/me — the caller updates their own selectable settings.
+// Currently only `farmId` (the Owner's currently-selected farm). The target
+// farm must exist, belong to the caller, and be active.
+const updateMyProfile = async (req, res) => {
+  try {
+    const uid = req.user.uid;
+    const { farmId } = req.body || {};
+
+    if (typeof farmId !== "string" || !farmId.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "farmId is required."
+      });
+    }
+
+    const farmSnap = await db.collection("farms").doc(farmId).get();
+
+    if (!farmSnap.exists || farmSnap.data().ownerId !== uid) {
+      return res.status(404).json({
+        success: false,
+        message: "Farm not found."
+      });
+    }
+
+    if (farmSnap.data().status === "archived") {
+      return res.status(409).json({
+        success: false,
+        message: "This farm has been archived. Select another farm."
+      });
+    }
+
+    await db.collection("users").doc(uid).set(
+      { farmId, updatedAt: new Date() },
+      { merge: true }
+    );
+
+    res.json({
+      success: true,
+      farmId
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to update user profile."
+    });
+  }
+};
+
 module.exports = {
   createUserProfile,
-  getMyProfile
+  getMyProfile,
+  updateMyProfile
 };

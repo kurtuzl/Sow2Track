@@ -21,6 +21,10 @@ const toISO = (value) =>
     ? value.toDate().toISOString()
     : value ?? null;
 
+// A document belongs to the request's active farm.
+const inFarm = (data, req) =>
+  data && data.farmId === req.farmId && data.ownerId === req.user.uid;
+
 // Philippine-time calendar day (UTC+8), as a "YYYY-MM-DD" string and as the
 // midnight epoch used for the gestation-day calculation. Mirrors the web
 // client's Manila helpers in web/src/lib/dates.ts.
@@ -67,6 +71,7 @@ const serializeAssessment = (doc) => {
     recommendation: data.recommendation || "",
     submittedBy: data.submittedBy,
     submittedByName: data.submittedByName || "",
+    farmId: data.farmId ?? null,
     ownerId: data.ownerId,
     createdAt: toISO(data.createdAt),
   };
@@ -100,21 +105,20 @@ const parsePhotos = (raw) => {
   return { value: raw };
 };
 
-// Fetch a health assessment and confirm it belongs to the caller.
-const getOwned = async (id, uid) => {
+// Fetch a health assessment and confirm it belongs to the request's active farm.
+const getOwned = async (id, req) => {
   const ref = assessmentsCollection().doc(id);
   const snap = await ref.get();
-  if (!snap.exists || snap.data().ownerId !== uid) return null;
+  if (!snap.exists || !inFarm(snap.data(), req)) return null;
   return { ref, data: snap.data() };
 };
 
-// GET /api/health-assessments — every assessment for the signed-in owner, newest
-// first. A single equality filter needs no composite Firestore index (matches
-// the sows/breedings/tasks pattern).
+// GET /api/health-assessments — every assessment in the request's active farm,
+// newest first. A single equality filter needs no composite Firestore index.
 const listAssessments = async (req, res) => {
   try {
     const snapshot = await assessmentsCollection()
-      .where("ownerId", "==", req.user.uid)
+      .where("farmId", "==", req.farmId)
       .get();
 
     const assessments = snapshot.docs.map(serializeAssessment).sort((a, b) => {
@@ -148,7 +152,7 @@ const createAssessment = async (req, res) => {
     }
 
     const breedingSnap = await breedingsCollection().doc(body.breedingId).get();
-    if (!breedingSnap.exists || breedingSnap.data().ownerId !== req.user.uid) {
+    if (!breedingSnap.exists || !inFarm(breedingSnap.data(), req)) {
       return res
         .status(404)
         .json({ success: false, message: "Breeding not found." });
@@ -201,6 +205,9 @@ const createAssessment = async (req, res) => {
       recommendation: risk.recommendation,
       submittedBy: req.user.uid,
       submittedByName: req.user.name || req.user.email || "Owner",
+      // Derived from the breeding so an assessment is always linked to the same
+      // farm as its breeding + sow.
+      farmId: breeding.farmId ?? req.farmId,
       ownerId: req.user.uid,
       createdAt: now,
       updatedAt: now,
@@ -223,7 +230,7 @@ const createAssessment = async (req, res) => {
 // the merged answers. Owner-scoped.
 const updateAssessment = async (req, res) => {
   try {
-    const owned = await getOwned(req.params.id, req.user.uid);
+    const owned = await getOwned(req.params.id, req);
     if (!owned) {
       return res
         .status(404)
@@ -282,7 +289,7 @@ const updateAssessment = async (req, res) => {
 // DELETE /api/health-assessments/:id — hard delete. Owner-scoped.
 const deleteAssessment = async (req, res) => {
   try {
-    const owned = await getOwned(req.params.id, req.user.uid);
+    const owned = await getOwned(req.params.id, req);
     if (!owned) {
       return res
         .status(404)

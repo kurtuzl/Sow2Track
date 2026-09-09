@@ -7,8 +7,14 @@ const toISO = (value) =>
     ? value.toDate().toISOString()
     : value ?? null;
 
+// A document belongs to the request's active farm. `farmId` is the scoping
+// mechanism; the `ownerId` check is defense-in-depth (resolveFarm already
+// proved req.farmId is an active farm owned by the caller).
+const inFarm = (data, req) =>
+  data && data.farmId === req.farmId && data.ownerId === req.user.uid;
+
 // Shape returned to clients — matches the Sow type used by the Sow2Track Web UI
-// (web/src/lib/types.ts): id, tagId, breed, weight, status, notes, createdAt.
+// (web/src/lib/types.ts).
 const serializeSow = (doc) => {
   const data = doc.data();
   return {
@@ -20,6 +26,7 @@ const serializeSow = (doc) => {
     notes: data.notes || "",
     archived: data.archived ?? false,
     archivedAt: toISO(data.archivedAt),
+    farmId: data.farmId ?? null,
     ownerId: data.ownerId,
     createdAt:
       data.createdAt && typeof data.createdAt.toDate === "function"
@@ -28,11 +35,12 @@ const serializeSow = (doc) => {
   };
 };
 
-// GET /api/sows — list every sow that belongs to the signed-in owner.
+// GET /api/sows — every sow in the request's active farm. A single equality
+// filter needs no composite Firestore index.
 const getSows = async (req, res) => {
   try {
     const snapshot = await sowsCollection()
-      .where("ownerId", "==", req.user.uid)
+      .where("farmId", "==", req.farmId)
       .get();
 
     const sows = snapshot.docs
@@ -53,12 +61,12 @@ const getSows = async (req, res) => {
   }
 };
 
-// GET /api/sows/:id — one sow, only if it belongs to the signed-in owner.
+// GET /api/sows/:id — one sow, only if it belongs to the active farm.
 const getSowById = async (req, res) => {
   try {
     const doc = await sowsCollection().doc(req.params.id).get();
 
-    if (!doc.exists || doc.data().ownerId !== req.user.uid) {
+    if (!doc.exists || !inFarm(doc.data(), req)) {
       return res.status(404).json({
         success: false,
         message: "Sow not found."
@@ -79,7 +87,7 @@ const getSowById = async (req, res) => {
   }
 };
 
-// POST /api/sows — register a new sow for the signed-in owner.
+// POST /api/sows — register a new sow in the active farm.
 const createSow = async (req, res) => {
   try {
     const body = req.body || {};
@@ -95,9 +103,9 @@ const createSow = async (req, res) => {
       });
     }
 
-    // Reject a Sow ID that already exists in this owner's herd (case-insensitive).
+    // Reject a Sow ID that already exists in this farm (case-insensitive).
     const existing = await sowsCollection()
-      .where("ownerId", "==", req.user.uid)
+      .where("farmId", "==", req.farmId)
       .get();
 
     const duplicate = existing.docs.some(
@@ -119,6 +127,7 @@ const createSow = async (req, res) => {
       weight,
       status: "Open",
       notes,
+      farmId: req.farmId,
       ownerId: req.user.uid,
       createdAt: now,
       updatedAt: now
@@ -140,13 +149,13 @@ const createSow = async (req, res) => {
   }
 };
 
-// PATCH /api/sows/:id - edit fields and/or archive/restore. Owner-scoped.
+// PATCH /api/sows/:id - edit fields and/or archive/restore. Farm-scoped.
 const updateSow = async (req, res) => {
   try {
     const ref = sowsCollection().doc(req.params.id);
     const snap = await ref.get();
 
-    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+    if (!snap.exists || !inFarm(snap.data(), req)) {
       return res.status(404).json({
         success: false,
         message: "Sow not found."
@@ -167,7 +176,7 @@ const updateSow = async (req, res) => {
       }
 
       const owned = await sowsCollection()
-        .where("ownerId", "==", req.user.uid)
+        .where("farmId", "==", req.farmId)
         .get();
 
       const clash = owned.docs.some(
@@ -221,13 +230,13 @@ const updateSow = async (req, res) => {
   }
 };
 
-// DELETE /api/sows/:id - hard delete. Owner-scoped.
+// DELETE /api/sows/:id - hard delete. Farm-scoped.
 const deleteSow = async (req, res) => {
   try {
     const ref = sowsCollection().doc(req.params.id);
     const snap = await ref.get();
 
-    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+    if (!snap.exists || !inFarm(snap.data(), req)) {
       return res.status(404).json({
         success: false,
         message: "Sow not found."

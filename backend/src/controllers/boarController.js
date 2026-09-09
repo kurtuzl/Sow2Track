@@ -9,6 +9,11 @@ const toISO = (value) =>
     ? value.toDate().toISOString()
     : value ?? null;
 
+// A document belongs to the request's active farm. farmId is the scoping
+// mechanism; the ownerId check is defense-in-depth.
+const inFarm = (data, req) =>
+  data && data.farmId === req.farmId && data.ownerId === req.user.uid;
+
 // Philippine-time calendar day (UTC+8) as "YYYY-MM-DD" — the default
 // registration date, matching the web/mobile "today" helpers.
 const manilaToday = () => {
@@ -32,16 +37,17 @@ const serializeBoar = (doc) => {
     registrationDate: data.registrationDate || null,
     archived: data.archived ?? false,
     archivedAt: toISO(data.archivedAt),
+    farmId: data.farmId ?? null,
     ownerId: data.ownerId,
     createdAt: toISO(data.createdAt),
   };
 };
 
-// GET /api/boars — list every boar that belongs to the signed-in owner.
+// GET /api/boars — every boar in the request's active farm.
 const getBoars = async (req, res) => {
   try {
     const snapshot = await boarsCollection()
-      .where("ownerId", "==", req.user.uid)
+      .where("farmId", "==", req.farmId)
       .get();
 
     const boars = snapshot.docs
@@ -55,12 +61,12 @@ const getBoars = async (req, res) => {
   }
 };
 
-// GET /api/boars/:id — one boar, only if it belongs to the signed-in owner.
+// GET /api/boars/:id — one boar, only if it belongs to the active farm.
 const getBoarById = async (req, res) => {
   try {
     const doc = await boarsCollection().doc(req.params.id).get();
 
-    if (!doc.exists || doc.data().ownerId !== req.user.uid) {
+    if (!doc.exists || !inFarm(doc.data(), req)) {
       return res.status(404).json({ success: false, message: "Boar not found." });
     }
 
@@ -71,7 +77,7 @@ const getBoarById = async (req, res) => {
   }
 };
 
-// POST /api/boars — register a new boar for the signed-in owner.
+// POST /api/boars — register a new boar in the active farm.
 const createBoar = async (req, res) => {
   try {
     const body = req.body || {};
@@ -101,9 +107,9 @@ const createBoar = async (req, res) => {
       registrationDate = body.registrationDate;
     }
 
-    // Reject a Boar ID that already exists in this owner's herd (case-insensitive).
+    // Reject a Boar ID that already exists in this farm (case-insensitive).
     const existing = await boarsCollection()
-      .where("ownerId", "==", req.user.uid)
+      .where("farmId", "==", req.farmId)
       .get();
 
     const duplicate = existing.docs.some(
@@ -127,6 +133,7 @@ const createBoar = async (req, res) => {
       registrationDate,
       archived: false,
       archivedAt: null,
+      farmId: req.farmId,
       ownerId: req.user.uid,
       createdAt: now,
       updatedAt: now,
@@ -140,13 +147,13 @@ const createBoar = async (req, res) => {
   }
 };
 
-// PATCH /api/boars/:id — edit fields and/or archive/restore. Owner-scoped.
+// PATCH /api/boars/:id — edit fields and/or archive/restore. Farm-scoped.
 const updateBoar = async (req, res) => {
   try {
     const ref = boarsCollection().doc(req.params.id);
     const snap = await ref.get();
 
-    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+    if (!snap.exists || !inFarm(snap.data(), req)) {
       return res.status(404).json({ success: false, message: "Boar not found." });
     }
 
@@ -162,7 +169,7 @@ const updateBoar = async (req, res) => {
       }
 
       const owned = await boarsCollection()
-        .where("ownerId", "==", req.user.uid)
+        .where("farmId", "==", req.farmId)
         .get();
 
       const clash = owned.docs.some(
@@ -212,14 +219,14 @@ const updateBoar = async (req, res) => {
   }
 };
 
-// DELETE /api/boars/:id — hard delete. Owner-scoped. Existing breeding records
+// DELETE /api/boars/:id — hard delete. Farm-scoped. Existing breeding records
 // keep their stored boarId string (they are not rewritten).
 const deleteBoar = async (req, res) => {
   try {
     const ref = boarsCollection().doc(req.params.id);
     const snap = await ref.get();
 
-    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+    if (!snap.exists || !inFarm(snap.data(), req)) {
       return res.status(404).json({ success: false, message: "Boar not found." });
     }
 

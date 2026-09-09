@@ -12,11 +12,12 @@ const {
 } = require("../controllers/breedingController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
+const { resolveFarm } = require("../middleware/farmMiddleware");
 
 const router = express.Router();
 
 // Every breeding route requires a valid ID token and the Owner role.
-router.use(verifyToken, requireRole(["Owner"]));
+router.use(verifyToken, requireRole(["Owner"]), resolveFarm);
 
 router.get("/", listBreedings);
 router.post("/", createBreeding);

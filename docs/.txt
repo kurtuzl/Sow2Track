@@ -2,9 +2,9 @@ Sow Management                    ✅
         ↓
 Sow in Gestation                  ✅
         ↓
-Calendar + Tasks                  ✅
+Calendar + Tasks                  ✅ 🔨: Update when Caretaker feature done
         ↓
-Sow Condition / Health Assessment ✅
+Sow Condition / Health Assessment ✅ 🔨: Action Taken
         ↓
 Boar Registration                 ✅
         ↓

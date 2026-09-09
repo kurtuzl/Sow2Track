@@ -9,18 +9,25 @@ import 'env.dart';
 /// Supplies the current Firebase ID token, or `null` when signed out.
 typedef TokenProvider = Future<String?> Function();
 
+/// Supplies the Owner's currently-selected farm id, or `null` before farms have
+/// loaded. Sent as `X-Farm-Id` so the backend scopes data to that farm; when
+/// absent the backend falls back to the owner's selected/default farm.
+typedef FarmIdProvider = String? Function();
+
 /// Thin wrapper over `http` for the Sow2Track backend. Centralises ID-token
 /// handling so every request stays compatible with the backend's `verifyToken`
 /// middleware (`Authorization: Bearer <idToken>`).
 class ApiClient {
   ApiClient({
     required this.tokenProvider,
+    this.farmIdProvider,
     http.Client? httpClient,
     String? baseUrl,
   })  : _http = httpClient ?? http.Client(),
         baseUrl = (baseUrl ?? Env.apiBaseUrl).replaceAll(RegExp(r'/+$'), '');
 
   final TokenProvider tokenProvider;
+  final FarmIdProvider? farmIdProvider;
   final http.Client _http;
   final String baseUrl;
 
@@ -54,6 +61,11 @@ class ApiClient {
         throw ApiException('You must be signed in to do that.', statusCode: 401);
       }
       headers['Authorization'] = 'Bearer $token';
+
+      final farmId = farmIdProvider?.call();
+      if (farmId != null && farmId.isNotEmpty) {
+        headers['X-Farm-Id'] = farmId;
+      }
     }
 
     final request = http.Request(method, Uri.parse('$baseUrl$path'))

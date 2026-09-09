@@ -40,6 +40,7 @@ class Breeding {
     required this.breedingAttempts,
     required this.completed,
     required this.ownerId,
+    this.farmId = '',
     this.farrowingDate,
     this.totalBorn,
     this.bornAlive,
@@ -64,6 +65,9 @@ class Breeding {
   final List<BreedingAttempt> breedingAttempts;
   final bool completed;
   final String ownerId;
+
+  /// The farm this record belongs to (Multiple Farms).
+  final String farmId;
 
   // Farrowing result — populated after POST /api/breedings/:id/farrow.
   final String? farrowingDate;
@@ -122,6 +126,7 @@ class Breeding {
             .toList(),
         completed: json['completed'] as bool? ?? false,
         ownerId: json['ownerId'] as String? ?? '',
+        farmId: json['farmId'] as String? ?? '',
         farrowingDate: json['farrowingDate'] as String?,
         totalBorn: (json['totalBorn'] as num?)?.toInt(),
         bornAlive: (json['bornAlive'] as num?)?.toInt(),

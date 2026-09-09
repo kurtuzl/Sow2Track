@@ -3,6 +3,7 @@ const cors = require("cors");
 const { db } = require("./src/config/firebase");
 const userRoutes = require("./src/routes/userRoutes");
 const authRoutes = require("./src/routes/authRoutes");
+const farmRoutes = require("./src/routes/farmRoutes");
 const sowRoutes = require("./src/routes/sowRoutes");
 const boarRoutes = require("./src/routes/boarRoutes");
 const breedingRoutes = require("./src/routes/breedingRoutes");
@@ -29,6 +30,7 @@ app.use(express.json());
 
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/farms", farmRoutes);
 app.use("/api/sows", sowRoutes);
 app.use("/api/boars", boarRoutes);
 app.use("/api/breedings", breedingRoutes);

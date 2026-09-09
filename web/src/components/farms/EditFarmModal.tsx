@@ -1,0 +1,165 @@
+import { useState, type FormEvent } from 'react'
+import { Building2, FileText, MapPin, Phone, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { useFarm } from '../../hooks/useFarm'
+import type { Farm } from '../../lib/types'
+
+interface Props {
+  farm: Farm
+  onClose: () => void
+}
+
+const FIELD =
+  'w-full rounded-xl border border-neutral-300 py-3 pl-10 pr-4 text-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
+
+// Figma Make `modals/EditFarmModal.tsx` → `PATCH /api/farms/:id`.
+export function EditFarmModal({ farm, onClose }: Props) {
+  const { updateFarm } = useFarm()
+  const [form, setForm] = useState({
+    name: farm.name,
+    location: farm.location,
+    contactNumber: farm.contactNumber,
+    description: farm.description,
+  })
+  const [submitting, setSubmitting] = useState(false)
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    const name = form.name.trim()
+    if (!name) {
+      toast.error('Farm name is required.')
+      return
+    }
+    setSubmitting(true)
+    try {
+      await updateFarm(farm.id, {
+        name,
+        location: form.location.trim(),
+        contactNumber: form.contactNumber.trim(),
+        description: form.description.trim(),
+      })
+      toast.success('Farm updated successfully')
+      onClose()
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Could not update the farm.',
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-neutral-200 bg-white px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex size-9 items-center justify-center rounded-xl bg-emerald-50">
+              <Building2 className="size-5 text-emerald-600" />
+            </div>
+            <h2 className="text-xl font-semibold text-neutral-900">Edit Farm</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-full p-2 transition-colors hover:bg-neutral-100"
+          >
+            <X className="size-5 text-neutral-500" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-neutral-700">
+              Farm Name <span className="text-red-500">*</span>
+            </label>
+            <div className="relative">
+              <Building2 className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
+              <input
+                type="text"
+                required
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                className={FIELD}
+                placeholder="e.g. Main Farm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-neutral-700">
+              Location{' '}
+              <span className="font-normal text-neutral-400">(Optional)</span>
+            </label>
+            <div className="relative">
+              <MapPin className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
+              <input
+                type="text"
+                value={form.location}
+                onChange={(e) => setForm({ ...form, location: e.target.value })}
+                className={FIELD}
+                placeholder="e.g. Laguna, Philippines"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-neutral-700">
+              Contact Number{' '}
+              <span className="font-normal text-neutral-400">(Optional)</span>
+            </label>
+            <div className="relative">
+              <Phone className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
+              <input
+                type="text"
+                value={form.contactNumber}
+                onChange={(e) =>
+                  setForm({ ...form, contactNumber: e.target.value })
+                }
+                className={FIELD}
+                placeholder="+63 912 345 6789"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-neutral-700">
+              Description{' '}
+              <span className="font-normal text-neutral-400">(Optional)</span>
+            </label>
+            <div className="relative">
+              <FileText className="absolute left-3 top-3.5 size-4 text-neutral-400" />
+              <textarea
+                rows={3}
+                value={form.description}
+                onChange={(e) =>
+                  setForm({ ...form, description: e.target.value })
+                }
+                className={`${FIELD} resize-none`}
+                placeholder="Brief description of this farm..."
+              />
+            </div>
+          </div>
+
+          <div className="flex gap-3 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-xl border border-neutral-300 py-3.5 font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="flex-1 rounded-xl bg-emerald-600 py-3.5 font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              Save Changes
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}

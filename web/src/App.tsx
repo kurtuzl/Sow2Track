@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { PublicOnlyRoute } from './components/PublicOnlyRoute'
+import { FarmProvider } from './context/FarmProvider'
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { SignUpPage } from './pages/auth/SignUpPage'
@@ -12,6 +13,7 @@ import { BoarDetailsPage } from './pages/boars/BoarDetailsPage'
 import { CalendarPage } from './pages/calendar/CalendarPage'
 import { TasksPage } from './pages/tasks/TasksPage'
 import { SowConditionPage } from './pages/sowCondition/SowConditionPage'
+import { SettingsPage } from './pages/settings/SettingsPage'
 
 export default function App() {
   return (
@@ -37,7 +39,9 @@ export default function App() {
       <Route
         element={
           <ProtectedRoute>
-            <AppLayout />
+            <FarmProvider>
+              <AppLayout />
+            </FarmProvider>
           </ProtectedRoute>
         }
       >
@@ -48,6 +52,7 @@ export default function App() {
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/tasks" element={<TasksPage />} />
         <Route path="/sow-condition" element={<SowConditionPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
       </Route>
 
       <Route path="/" element={<Navigate to="/sows" replace />} />

@@ -9,6 +9,40 @@ export interface UserProfile {
   role: UserRole
 }
 
+// ── Multiple Farms ────────────────────────────────────────────────────────
+/**
+ * A farm owned by the signed-in Owner. Storage uses the approved Firestore
+ * schema (`farmName`/`address`/`phone`); the API maps those to
+ * `name`/`location`/`contactNumber` for the UI. Farms are archived, never
+ * deleted. Every farm-owned record carries the owning `farmId`.
+ */
+export interface Farm {
+  id: string
+  name: string
+  location: string
+  contactNumber: string
+  description: string
+  status: 'active' | 'archived'
+  /** Derived: `status === 'archived'`. */
+  archived: boolean
+  ownerId: string
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+/** Fields captured by the Add / Edit Farm forms. */
+export interface FarmInput {
+  name: string
+  location?: string
+  contactNumber?: string
+  description?: string
+}
+
+/** Partial farm edit — also carries `status` for archive/restore. */
+export interface FarmUpdateInput extends Partial<FarmInput> {
+  status?: 'active' | 'archived'
+}
+
 /**
  * Lifecycle status shown as a badge on each sow card in the Figma prototype.
  * Slice 1 treats it as a label only — there is no gestation logic behind it and
@@ -30,6 +64,8 @@ export interface Sow {
   status: SowStatus
   notes: string
   createdAt: string
+  /** The farm this sow belongs to. */
+  farmId?: string
   /** Archived sows are hidden from active Sow Management but keep their records. */
   archived?: boolean
   archivedAt?: string | null
@@ -67,6 +103,8 @@ export interface Boar {
   /** YYYY-MM-DD. Defaults to today at registration; editable. */
   registrationDate: string
   createdAt: string
+  /** The farm this boar belongs to. */
+  farmId?: string
   /** Archived boars are hidden from active management but keep their records. */
   archived?: boolean
   archivedAt?: string | null
@@ -134,6 +172,8 @@ export interface Breeding {
   mummified?: number | null
   farrowingNotes?: string
   createdAt: string
+  /** The farm this breeding belongs to. */
+  farmId?: string
 }
 
 /** Fields captured by the "Create Breeding" form. */
@@ -170,6 +210,8 @@ export interface Task {
   completed: boolean
   completedAt: string | null
   createdAt: string
+  /** The farm this task belongs to. */
+  farmId?: string
 }
 
 /** Fields captured by the "Create Task" form. */
@@ -232,6 +274,8 @@ export interface HealthAssessment {
   submittedBy: string
   submittedByName: string
   createdAt: string
+  /** The farm this assessment belongs to (always equal to its breeding's farm). */
+  farmId?: string
 }
 
 /** Fields sent when recording a new assessment. */

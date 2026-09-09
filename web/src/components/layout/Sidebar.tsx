@@ -4,18 +4,23 @@ import { toast } from 'sonner'
 import {
   Activity,
   Archive,
+  Building2,
   Calendar,
+  Check,
   CheckSquare,
   ChevronDown,
   LayoutDashboard,
   LogOut,
+  MapPin,
   PiggyBank,
+  Plus,
   Settings,
   Users,
   type LucideIcon,
 } from 'lucide-react'
 import { BrandMark } from '../BrandMark'
 import { useAuth } from '../../hooks/useAuth'
+import { useFarm } from '../../hooks/useFarm'
 import { friendlyAuthError } from '../../lib/authErrors'
 
 interface NavItem {
@@ -26,9 +31,7 @@ interface NavItem {
   enabled: boolean
 }
 
-// Mirrors the Figma Make sidebar (`src/app/components/Layout.tsx`). Every module is
-// shown for visual parity; built modules (Sow Management, Sow in Gestation) are
-// interactive, the rest are disabled until their slice lands.
+// Mirrors the Figma Make sidebar (`src/app/components/Layout.tsx`).
 const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, enabled: false },
   { to: '/gestation', label: 'Sow in Gestation', icon: PiggyBank, enabled: true },
@@ -37,8 +40,116 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/tasks', label: 'Tasks', icon: CheckSquare, enabled: true },
   { to: '/sow-condition', label: 'Sow Condition', icon: Activity, enabled: true },
   { to: '/caretaker', label: 'Caretaker', icon: Users, enabled: false },
-  { to: '/settings', label: 'Settings', icon: Settings, enabled: false },
+  { to: '/settings', label: 'Settings', icon: Settings, enabled: true },
 ]
+
+// Farm switcher — Figma Make `Layout.tsx` (owner-only). Lists active farms, the
+// current one marked; links to Settings → Farm Management for add / manage.
+function FarmSwitcher() {
+  const navigate = useNavigate()
+  const { activeFarms, currentFarm, currentFarmId, switchFarm } = useFarm()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function onClick(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onClick)
+    return () => document.removeEventListener('mousedown', onClick)
+  }, [open])
+
+  async function choose(id: string) {
+    setOpen(false)
+    if (id === currentFarmId) return
+    try {
+      await switchFarm(id)
+      toast.success('Farm switched.')
+    } catch {
+      toast.error('Could not switch farms.')
+    }
+  }
+
+  return (
+    <div className="relative border-b border-neutral-100 px-2.5 py-2" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 transition-colors hover:bg-neutral-50"
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        <MapPin className="size-3.5 flex-shrink-0 text-emerald-600" />
+        <span className="flex-1 truncate text-left text-xs font-semibold text-neutral-700">
+          {currentFarm?.name ?? 'Select Farm'}
+        </span>
+        <ChevronDown
+          className={`size-3.5 flex-shrink-0 text-neutral-400 transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className="absolute left-2.5 right-2.5 top-full z-20 mt-1 overflow-hidden rounded-xl border border-neutral-200 bg-white py-1 shadow-lg"
+        >
+          <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+            Switch Farm
+          </div>
+          {activeFarms.map((farm) => (
+            <button
+              key={farm.id}
+              type="button"
+              role="menuitem"
+              onClick={() => void choose(farm.id)}
+              className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors ${
+                farm.id === currentFarmId
+                  ? 'bg-emerald-50/60 font-semibold text-emerald-700'
+                  : 'text-neutral-700 hover:bg-neutral-50'
+              }`}
+            >
+              {farm.id === currentFarmId ? (
+                <Check className="size-3.5 flex-shrink-0 text-emerald-600" />
+              ) : (
+                <span className="size-3.5 flex-shrink-0" />
+              )}
+              <span className="truncate">{farm.name}</span>
+            </button>
+          ))}
+          <div className="mt-1 border-t border-neutral-100 pt-1">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false)
+                navigate('/settings?tab=farms')
+              }}
+              className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-emerald-600 transition-colors hover:bg-emerald-50"
+            >
+              <Plus className="size-3.5 flex-shrink-0" />
+              <span>Add New Farm</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false)
+                navigate('/settings?tab=farms')
+              }}
+              className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-neutral-600 transition-colors hover:bg-neutral-50"
+            >
+              <Building2 className="size-3.5 flex-shrink-0 text-neutral-400" />
+              <span>Manage Farms</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 export function Sidebar() {
   const { user, signOutUser } = useAuth()
@@ -77,6 +188,9 @@ export function Sidebar() {
       <div className="flex items-center gap-3 border-b border-neutral-100 px-5 py-4">
         <BrandMark size={36} rounded="xl" subtitle="Owner Portal" />
       </div>
+
+      {/* Farm switcher */}
+      <FarmSwitcher />
 
       {/* Navigation */}
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3">

@@ -12,13 +12,18 @@ const SOWS = "sows";
 const BOARS = "boars";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// Confirm a boarId points at a registered boar owned by the caller that is not
-// archived. Returns null on success, or { status, message } describing the
-// failure. Only new writes / explicit boar changes are validated — existing
-// breeding records keep whatever boarId string they were saved with.
-const checkBoar = async (boarId, uid) => {
+// A document belongs to the request's active farm. farmId is the scoping
+// mechanism; the ownerId check is defense-in-depth.
+const inFarm = (data, req) =>
+  data && data.farmId === req.farmId && data.ownerId === req.user.uid;
+
+// Confirm a boarId points at a registered boar in the request's active farm
+// that is not archived. Returns null on success, or { status, message }.
+// Only new writes / explicit boar changes are validated — existing breeding
+// records keep whatever boarId string they were saved with.
+const checkBoar = async (boarId, req) => {
   const snap = await db.collection(BOARS).doc(String(boarId)).get();
-  if (!snap.exists || snap.data().ownerId !== uid) {
+  if (!snap.exists || !inFarm(snap.data(), req)) {
     return { status: 404, message: "Selected boar not found." };
   }
   if (snap.data().archived) {
@@ -28,6 +33,12 @@ const checkBoar = async (boarId, uid) => {
     };
   }
   return null;
+};
+
+// Confirm a sowId points at a sow in the request's active farm.
+const checkSow = async (sowId, req) => {
+  const snap = await db.collection(SOWS).doc(String(sowId)).get();
+  return snap.exists && inFarm(snap.data(), req);
 };
 
 const toISO = (value) =>
@@ -58,6 +69,7 @@ const serializeBreeding = (doc) => {
     stillborn: data.stillborn ?? null,
     mummified: data.mummified ?? null,
     farrowingNotes: data.farrowingNotes ?? "",
+    farmId: data.farmId ?? null,
     ownerId: data.ownerId,
     createdAt: toISO(data.createdAt),
   };
@@ -93,24 +105,29 @@ const parseFarrowingResult = (body) => {
   return { value };
 };
 
-// Fetch a breeding and confirm it belongs to the caller.
-const getOwned = async (id, uid) => {
+// Fetch a breeding and confirm it belongs to the request's active farm.
+const getOwned = async (id, req) => {
   const ref = db.collection(COLLECTION).doc(id);
   const snap = await ref.get();
-  if (!snap.exists || snap.data().ownerId !== uid) return null;
+  if (!snap.exists || !inFarm(snap.data(), req)) return null;
   return { ref, data: snap.data() };
 };
 
-// Best-effort sync of the denormalised sow.status. Only touches a sow that
-// exists and belongs to the same owner.
-const setSowStatus = async (sowId, uid, status) => {
+// Best-effort sync of the denormalised sow.status. Only touches a sow that is
+// in the same farm.
+const setSowStatus = async (sowId, req, status) => {
   if (!sowId) return;
   const ref = db.collection(SOWS).doc(sowId);
   const snap = await ref.get();
-  if (snap.exists && snap.data().ownerId === uid) {
+  if (snap.exists && inFarm(snap.data(), req)) {
     await ref.update({ status, updatedAt: new Date() });
   }
 };
+
+// All breeding records for one sow (sow ids are globally unique, so a single
+// equality filter needs no composite index).
+const sowBreedingsOf = async (sowId) =>
+  db.collection(COLLECTION).where("sowId", "==", sowId).get();
 
 const respond = async (res, ref) => {
   const saved = await ref.get();
@@ -121,11 +138,14 @@ const listBreedings = async (req, res) => {
   try {
     const snap = await db
       .collection(COLLECTION)
-      .where("ownerId", "==", req.user.uid)
-      .orderBy("createdAt", "desc")
+      .where("farmId", "==", req.farmId)
       .get();
 
-    res.json({ success: true, breedings: snap.docs.map(serializeBreeding) });
+    const breedings = snap.docs
+      .map(serializeBreeding)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+    res.json({ success: true, breedings });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to load breedings." });
@@ -150,6 +170,11 @@ const createBreeding = async (req, res) => {
       });
     }
 
+    // The sow must belong to the active farm.
+    if (!(await checkSow(sowId, req))) {
+      return res.status(404).json({ success: false, message: "Sow not found." });
+    }
+
     const gestationDays =
       body.gestationDays === undefined
         ? DEFAULT_GESTATION_DAYS
@@ -166,12 +191,12 @@ const createBreeding = async (req, res) => {
     }
 
     // One active breeding per sow.
-    const sowBreedings = await db
-      .collection(COLLECTION)
-      .where("ownerId", "==", req.user.uid)
-      .where("sowId", "==", sowId)
-      .get();
-    if (sowBreedings.docs.some((d) => !d.data().completed)) {
+    const sowBreedings = await sowBreedingsOf(sowId);
+    if (
+      sowBreedings.docs.some(
+        (d) => inFarm(d.data(), req) && !d.data().completed
+      )
+    ) {
       return res.status(409).json({
         success: false,
         message: `${sowNumber} already has an active breeding. Complete the current gestation before adding a new one.`,
@@ -180,8 +205,8 @@ const createBreeding = async (req, res) => {
 
     const cleanBoar = String(boarId).trim();
 
-    // boarId must reference a registered, non-archived boar owned by the caller.
-    const boarError = await checkBoar(cleanBoar, req.user.uid);
+    // boarId must reference a registered, non-archived boar in the active farm.
+    const boarError = await checkBoar(cleanBoar, req);
     if (boarError) {
       return res
         .status(boarError.status)
@@ -202,6 +227,7 @@ const createBreeding = async (req, res) => {
         { date: breedingDate, boarId: cleanBoar, result: "pending" },
       ],
       completed: false,
+      farmId: req.farmId,
       ownerId: req.user.uid,
       createdAt: now,
       updatedAt: now,
@@ -218,7 +244,7 @@ const createBreeding = async (req, res) => {
 
 const updateBreeding = async (req, res) => {
   try {
-    const owned = await getOwned(req.params.id, req.user.uid);
+    const owned = await getOwned(req.params.id, req);
     if (!owned) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
@@ -251,7 +277,7 @@ const updateBreeding = async (req, res) => {
     }
     if (body.boarId !== undefined) {
       const cleanBoar = String(body.boarId).trim();
-      const boarError = await checkBoar(cleanBoar, req.user.uid);
+      const boarError = await checkBoar(cleanBoar, req);
       if (boarError) {
         return res
           .status(boarError.status)
@@ -289,7 +315,7 @@ const updateBreeding = async (req, res) => {
 
 const confirmPregnancy = async (req, res) => {
   try {
-    const owned = await getOwned(req.params.id, req.user.uid);
+    const owned = await getOwned(req.params.id, req);
     if (!owned) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
@@ -298,7 +324,7 @@ const confirmPregnancy = async (req, res) => {
       breedingAttempts: withLastAttempt(owned.data.breedingAttempts, "confirmed"),
       updatedAt: new Date(),
     });
-    await setSowStatus(owned.data.sowId, req.user.uid, "In Gestation");
+    await setSowStatus(owned.data.sowId, req, "In Gestation");
     await respond(res, owned.ref);
   } catch (error) {
     console.error(error);
@@ -308,7 +334,7 @@ const confirmPregnancy = async (req, res) => {
 
 const markUnsuccessful = async (req, res) => {
   try {
-    const owned = await getOwned(req.params.id, req.user.uid);
+    const owned = await getOwned(req.params.id, req);
     if (!owned) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
@@ -317,7 +343,7 @@ const markUnsuccessful = async (req, res) => {
       breedingAttempts: withLastAttempt(owned.data.breedingAttempts, "unsuccessful"),
       updatedAt: new Date(),
     });
-    await setSowStatus(owned.data.sowId, req.user.uid, "Open");
+    await setSowStatus(owned.data.sowId, req, "Open");
     await respond(res, owned.ref);
   } catch (error) {
     console.error(error);
@@ -327,7 +353,7 @@ const markUnsuccessful = async (req, res) => {
 
 const rebreed = async (req, res) => {
   try {
-    const owned = await getOwned(req.params.id, req.user.uid);
+    const owned = await getOwned(req.params.id, req);
     if (!owned) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
@@ -345,7 +371,7 @@ const rebreed = async (req, res) => {
     // Validate only an explicitly-chosen new boar; a carried-over boarId from the
     // previous attempt is left as-is even if that boar was since archived.
     if (body.boarId) {
-      const boarError = await checkBoar(boarId, req.user.uid);
+      const boarError = await checkBoar(boarId, req);
       if (boarError) {
         return res
           .status(boarError.status)
@@ -378,24 +404,20 @@ const rebreed = async (req, res) => {
 
 const deleteBreeding = async (req, res) => {
   try {
-    const owned = await getOwned(req.params.id, req.user.uid);
+    const owned = await getOwned(req.params.id, req);
     if (!owned) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
 
     // If this was the sow's only active breeding, put the sow back to "Open".
-    const sowBreedings = await db
-      .collection(COLLECTION)
-      .where("ownerId", "==", req.user.uid)
-      .where("sowId", "==", owned.data.sowId)
-      .get();
+    const sowBreedings = await sowBreedingsOf(owned.data.sowId);
     const otherActive = sowBreedings.docs.some(
-      (d) => d.id !== req.params.id && !d.data().completed
+      (d) => d.id !== req.params.id && inFarm(d.data(), req) && !d.data().completed
     );
 
     await owned.ref.delete();
     if (!otherActive) {
-      await setSowStatus(owned.data.sowId, req.user.uid, "Open");
+      await setSowStatus(owned.data.sowId, req, "Open");
     }
 
     res.json({ success: true, message: "Breeding record deleted." });
@@ -406,10 +428,10 @@ const deleteBreeding = async (req, res) => {
 };
 
 // POST /api/breedings/:id/farrow — record the farrowing result and complete the
-// gestation. Owner-scoped.
+// gestation. Farm-scoped.
 const farrowBreeding = async (req, res) => {
   try {
-    const owned = await getOwned(req.params.id, req.user.uid);
+    const owned = await getOwned(req.params.id, req);
     if (!owned) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
@@ -432,16 +454,12 @@ const farrowBreeding = async (req, res) => {
     });
 
     // The gestation is over — free the sow unless it has another active breeding.
-    const sowBreedings = await db
-      .collection(COLLECTION)
-      .where("ownerId", "==", req.user.uid)
-      .where("sowId", "==", owned.data.sowId)
-      .get();
+    const sowBreedings = await sowBreedingsOf(owned.data.sowId);
     const otherActive = sowBreedings.docs.some(
-      (d) => d.id !== req.params.id && !d.data().completed
+      (d) => d.id !== req.params.id && inFarm(d.data(), req) && !d.data().completed
     );
     if (!otherActive) {
-      await setSowStatus(owned.data.sowId, req.user.uid, "Open");
+      await setSowStatus(owned.data.sowId, req, "Open");
     }
 
     await respond(res, owned.ref);
@@ -452,10 +470,10 @@ const farrowBreeding = async (req, res) => {
 };
 
 // DELETE /api/breedings/:id/farrow — remove the farrowing record and reopen the
-// gestation. Owner-scoped.
+// gestation. Farm-scoped.
 const deleteFarrowingRecord = async (req, res) => {
   try {
-    const owned = await getOwned(req.params.id, req.user.uid);
+    const owned = await getOwned(req.params.id, req);
     if (!owned) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
@@ -479,7 +497,7 @@ const deleteFarrowingRecord = async (req, res) => {
 
     // The pregnancy was previously confirmed — put the sow back in gestation.
     if (owned.data.pregnancyStatus === "confirmed") {
-      await setSowStatus(owned.data.sowId, req.user.uid, "In Gestation");
+      await setSowStatus(owned.data.sowId, req, "In Gestation");
     }
 
     await respond(res, owned.ref);

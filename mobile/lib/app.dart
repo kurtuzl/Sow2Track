@@ -5,9 +5,11 @@ import 'package:provider/provider.dart';
 import 'core/api_client.dart';
 import 'core/router.dart';
 import 'core/theme.dart';
+import 'farms/farm_selection_screen.dart';
 import 'services/auth_service.dart';
 import 'services/boar_api.dart';
 import 'services/breeding_api.dart';
+import 'services/farm_api.dart';
 import 'services/health_assessment_api.dart';
 import 'services/sow_api.dart';
 import 'services/task_api.dart';
@@ -16,6 +18,7 @@ import 'shared/widgets/loading_screen.dart';
 import 'state/auth_controller.dart';
 import 'state/boar_controller.dart';
 import 'state/breeding_controller.dart';
+import 'state/farm_controller.dart';
 import 'state/health_assessment_controller.dart';
 import 'state/sow_controller.dart';
 import 'state/task_controller.dart';
@@ -37,11 +40,13 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final BreedingApi _breedingApi;
   late final TaskApi _taskApi;
   late final HealthAssessmentApi _healthAssessmentApi;
+  late final FarmApi _farmApi;
   late final BreedingController _breedingController;
   late final SowController _sowController;
   late final BoarController _boarController;
   late final TaskController _taskController;
   late final HealthAssessmentController _healthAssessmentController;
+  late final FarmController _farmController;
   GoRouter? _router;
 
   /// UID of the account the data controllers currently hold data for. Tracked so
@@ -52,10 +57,13 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   void initState() {
     super.initState();
 
-    // The ApiClient needs a token source and the AuthService needs the
-    // UserApi -> break the cycle with a late-bound reference.
+    // The ApiClient needs a token source (and a farm-id source); the AuthService
+    // needs the UserApi -> break the cycles with late-bound references.
     late final AuthService authServiceRef;
-    _apiClient = ApiClient(tokenProvider: () => authServiceRef.idToken());
+    _apiClient = ApiClient(
+      tokenProvider: () => authServiceRef.idToken(),
+      farmIdProvider: () => _farmController.currentFarmId,
+    );
     final userApi = UserApi(_apiClient);
     authServiceRef = AuthService(userApi: userApi);
 
@@ -66,6 +74,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _breedingApi = BreedingApi(_apiClient);
     _taskApi = TaskApi(_apiClient);
     _healthAssessmentApi = HealthAssessmentApi(_apiClient);
+    _farmApi = FarmApi(_apiClient);
     _breedingController =
         BreedingController(sowApi: _sowApi, breedingApi: _breedingApi);
     _sowController =
@@ -78,11 +87,16 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
       breedingApi: _breedingApi,
       sowApi: _sowApi,
     );
+    _farmController =
+        FarmController(farmApi: _farmApi, onFarmChanged: _handleFarmChanged);
 
     // When the authenticated Firebase account changes (or signs out), drop the
     // herd / breeding data cached for the previous account so Mobile can never
     // show another account's records. Screens reload fresh on their next mount.
     _dataOwnerUid = _authController.user?.uid;
+    if (_dataOwnerUid != null) {
+      _farmController.load();
+    }
     _authController.addListener(_handleAuthChange);
   }
 
@@ -90,16 +104,41 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     final uid = _authController.user?.uid;
     if (uid == _dataOwnerUid) return;
     _dataOwnerUid = uid;
+    _farmController.reset();
     _sowController.reset();
     _boarController.reset();
     _breedingController.reset();
     _taskController.reset();
     _healthAssessmentController.reset();
+    if (uid != null) {
+      _farmController.load();
+    }
+  }
+
+  // The active farm changed (initial load or a switch). Drop every farm-specific
+  // cache, then immediately reload each dataset for the newly selected farm.
+  // The reload matters because the Owner stays on the current screen after a
+  // switch (approved behaviour) — that screen's State does not remount, so its
+  // initState/`load()` never re-runs on its own. By now FarmController has
+  // already updated `currentFarmId`, so these requests carry the new X-Farm-Id.
+  void _handleFarmChanged() {
+    _sowController.reset();
+    _boarController.reset();
+    _breedingController.reset();
+    _taskController.reset();
+    _healthAssessmentController.reset();
+
+    _sowController.load();
+    _boarController.load();
+    _breedingController.load();
+    _taskController.load();
+    _healthAssessmentController.load();
   }
 
   @override
   void dispose() {
     _authController.removeListener(_handleAuthChange);
+    _farmController.dispose();
     _sowController.dispose();
     _boarController.dispose();
     _breedingController.dispose();
@@ -126,20 +165,32 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ChangeNotifierProvider<HealthAssessmentController>.value(
           value: _healthAssessmentController,
         ),
+        ChangeNotifierProvider<FarmController>.value(value: _farmController),
         Provider<AuthService>.value(value: _authService),
         Provider<SowApi>.value(value: _sowApi),
         Provider<BoarApi>.value(value: _boarApi),
         Provider<BreedingApi>.value(value: _breedingApi),
         Provider<TaskApi>.value(value: _taskApi),
         Provider<HealthAssessmentApi>.value(value: _healthAssessmentApi),
+        Provider<FarmApi>.value(value: _farmApi),
       ],
-      child: Consumer<AuthController>(
-        builder: (context, auth, _) {
+      child: Consumer2<AuthController, FarmController>(
+        builder: (context, auth, farm, _) {
           if (auth.status == AuthStatus.unknown) {
             return MaterialApp(
               debugShowCheckedModeBanner: false,
               theme: theme,
               home: const LoadingScreen(),
+            );
+          }
+
+          // Owner has multiple farms but no valid current selection — mirror the
+          // mobile Figma's FarmSelectionScreen gate.
+          if (auth.status == AuthStatus.authenticated && farm.needsSelection) {
+            return MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: theme,
+              home: const FarmSelectionScreen(),
             );
           }
 

@@ -21,6 +21,22 @@ interface RequestOptions {
 }
 
 /**
+ * The Owner's currently-selected farm. Kept in sync by <FarmProvider>; every
+ * authenticated request carries it as `X-Farm-Id` so the backend scopes data to
+ * that farm. `null` until farms have loaded (the backend then falls back to the
+ * owner's default/selected farm).
+ */
+let activeFarmId: string | null = null
+
+export function setActiveFarmId(farmId: string | null): void {
+  activeFarmId = farmId
+}
+
+export function getActiveFarmId(): string | null {
+  return activeFarmId
+}
+
+/**
  * Thin wrapper around fetch for the Sow2Track backend. Keeps the ID-token
  * handling in one place so it stays compatible with the backend's
  * `verifyToken` middleware (Authorization: Bearer <idToken>).
@@ -41,6 +57,9 @@ export async function apiRequest<T>(
       throw new ApiError('You must be signed in to do that.', 401)
     }
     headers.Authorization = `Bearer ${await user.getIdToken()}`
+    if (activeFarmId) {
+      headers['X-Farm-Id'] = activeFarmId
+    }
   }
 
   let response: Response

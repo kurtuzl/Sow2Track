@@ -19,6 +19,10 @@ const toISO = (value) =>
     ? value.toDate().toISOString()
     : value ?? null;
 
+// A document belongs to the request's active farm.
+const inFarm = (data, req) =>
+  data && data.farmId === req.farmId && data.ownerId === req.user.uid;
+
 // Shape returned to clients — matches the Task type used by the Sow2Track Web
 // UI (web/src/lib/types.ts).
 const serializeTask = (doc) => {
@@ -33,27 +37,24 @@ const serializeTask = (doc) => {
     dueTime: data.dueTime || "09:00",
     completed: Boolean(data.completed),
     completedAt: data.completedAt ?? null,
+    farmId: data.farmId ?? null,
     ownerId: data.ownerId,
     createdAt: toISO(data.createdAt),
   };
 };
 
-// Confirm a sowId belongs to the same owner before attaching it to a task.
-const assertOwnedSow = async (sowId, uid) => {
+// Confirm a sowId belongs to the same farm before attaching it to a task.
+const assertSowInFarm = async (sowId, req) => {
   const snap = await sowsCollection().doc(sowId).get();
-  if (!snap.exists || snap.data().ownerId !== uid) {
-    return false;
-  }
-  return true;
+  return snap.exists && inFarm(snap.data(), req);
 };
 
-// GET /api/tasks — every task that belongs to the signed-in owner, sorted by
-// due date/time (nearest first). A single equality filter needs no composite
-// Firestore index (matches the sows/breedings pattern).
+// GET /api/tasks — every task in the request's active farm, sorted by due
+// date/time (nearest first). A single equality filter needs no composite index.
 const listTasks = async (req, res) => {
   try {
     const snapshot = await tasksCollection()
-      .where("ownerId", "==", req.user.uid)
+      .where("farmId", "==", req.farmId)
       .get();
 
     const tasks = snapshot.docs
@@ -69,7 +70,7 @@ const listTasks = async (req, res) => {
   }
 };
 
-// POST /api/tasks — create a task for the signed-in owner.
+// POST /api/tasks — create a task in the active farm.
 const createTask = async (req, res) => {
   try {
     const body = req.body || {};
@@ -98,7 +99,7 @@ const createTask = async (req, res) => {
 
     let sowId = null;
     if (body.sowId) {
-      const owned = await assertOwnedSow(body.sowId, req.user.uid);
+      const owned = await assertSowInFarm(body.sowId, req);
       if (!owned) {
         return res.status(400).json({ success: false, message: "Sow not found." });
       }
@@ -115,6 +116,7 @@ const createTask = async (req, res) => {
       dueTime,
       completed: false,
       completedAt: null,
+      farmId: req.farmId,
       ownerId: req.user.uid,
       createdAt: now,
       updatedAt: now,
@@ -128,12 +130,12 @@ const createTask = async (req, res) => {
   }
 };
 
-// PATCH /api/tasks/:id — edit fields. Owner-scoped.
+// PATCH /api/tasks/:id — edit fields. Farm-scoped.
 const updateTask = async (req, res) => {
   try {
     const ref = tasksCollection().doc(req.params.id);
     const snap = await ref.get();
-    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+    if (!snap.exists || !inFarm(snap.data(), req)) {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
 
@@ -178,7 +180,7 @@ const updateTask = async (req, res) => {
       if (body.sowId === null || body.sowId === "") {
         updates.sowId = null;
       } else {
-        const owned = await assertOwnedSow(body.sowId, req.user.uid);
+        const owned = await assertSowInFarm(body.sowId, req);
         if (!owned) {
           return res.status(400).json({ success: false, message: "Sow not found." });
         }
@@ -195,12 +197,12 @@ const updateTask = async (req, res) => {
   }
 };
 
-// POST /api/tasks/:id/complete — mark a task done. Owner-scoped.
+// POST /api/tasks/:id/complete — mark a task done. Farm-scoped.
 const completeTask = async (req, res) => {
   try {
     const ref = tasksCollection().doc(req.params.id);
     const snap = await ref.get();
-    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+    if (!snap.exists || !inFarm(snap.data(), req)) {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
 
@@ -218,12 +220,12 @@ const completeTask = async (req, res) => {
   }
 };
 
-// POST /api/tasks/:id/reopen — mark a completed task incomplete again. Owner-scoped.
+// POST /api/tasks/:id/reopen — mark a completed task incomplete again. Farm-scoped.
 const reopenTask = async (req, res) => {
   try {
     const ref = tasksCollection().doc(req.params.id);
     const snap = await ref.get();
-    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+    if (!snap.exists || !inFarm(snap.data(), req)) {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
 
@@ -241,12 +243,12 @@ const reopenTask = async (req, res) => {
   }
 };
 
-// DELETE /api/tasks/:id — hard delete. Owner-scoped.
+// DELETE /api/tasks/:id — hard delete. Farm-scoped.
 const deleteTask = async (req, res) => {
   try {
     const ref = tasksCollection().doc(req.params.id);
     const snap = await ref.get();
-    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+    if (!snap.exists || !inFarm(snap.data(), req)) {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
 

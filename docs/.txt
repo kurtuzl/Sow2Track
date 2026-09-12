@@ -1,16 +1,17 @@
 Sow Management                    ✅ 
         ↓
-Sow in Gestation                  ✅ 🔨: Gestation Days
+Sow in Gestation                  ✅ 🔨: Gestation Day standard, Will based on previous Gestation days when creating breeding again, 
+button of if sow already have their record or gestation days, they can input it what gestation days of that sow
         ↓
 Calendar + Tasks                  ✅ 🔨: Update when Caretaker feature done
         ↓
-Sow Condition / Health Assessment ✅ 🔨: Action Taken
+Sow Condition / Health Assessment ✅ 🔨: Action Taken (FIGMA)
         ↓
 Boar Registration                 ✅
         ↓
 Multiple Farms                    ✅
         ↓
-Action Taken                      🔨
+Action Taken                      🔨 (FIGMA)
         ↓
 Settings                          🔨
         ↓
@@ -20,6 +21,6 @@ Caretaker                         🔨
         ↓
 Admin                             🔨
         ↓
-Dashboard and Analytics           🔨
+Dashboard and Analytics           🔨 (FIGMA)
         ↓
 Final Testing                     🎯

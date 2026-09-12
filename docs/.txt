@@ -1,6 +1,6 @@
-Sow Management                    ✅
+Sow Management                    ✅ 
         ↓
-Sow in Gestation                  ✅
+Sow in Gestation                  ✅ 🔨: Gestation Days
         ↓
 Calendar + Tasks                  ✅ 🔨: Update when Caretaker feature done
         ↓

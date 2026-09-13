@@ -4,12 +4,35 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/errors.dart';
 import '../../models/breeding.dart';
+import '../../models/sow.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
 import '../../state/breeding_controller.dart';
+import '../../state/sow_controller.dart';
+
+const _standardGestationDays = 114;
+
+/// Always 114 (Standard) + this sow's own previous record if she has one —
+/// plus, unconditionally, the breeding's existing value so an already-saved
+/// custom gestationDays is never dropped from the menu or silently changed.
+List<int> _gestationOptionsFor(Sow? sow, int currentGestationDays) {
+  final options = <int>{_standardGestationDays, currentGestationDays};
+  final previous = sow?.previousGestationDays;
+  if (previous != null) options.add(previous);
+  return options.toList()..sort();
+}
+
+String _gestationOptionLabel(int day, Sow? sow, int currentGestationDays) {
+  if (sow?.previousGestationDays == day && day != _standardGestationDays) {
+    return ' (Previous Record)';
+  }
+  if (day == _standardGestationDays) return ' (Standard)';
+  if (day == currentGestationDays) return ' (Current)';
+  return '';
+}
 
 /// Figma `modals/EditBreedingModal.tsx` → `PATCH /api/breedings/:id`.
 Future<void> openEditBreedingSheet(BuildContext context, Breeding breeding) {
@@ -44,6 +67,7 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<BoarController>().ensureLoaded();
+      context.read<SowController>().ensureLoaded();
     });
   }
 
@@ -81,6 +105,16 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
   @override
   Widget build(BuildContext context) {
     final boarCtrl = context.watch<BoarController>();
+    final sows = context.watch<SowController>().sows;
+    Sow? sow;
+    for (final s in sows) {
+      if (s.id == widget.breeding.sowId) {
+        sow = s;
+        break;
+      }
+    }
+    final gestationOptions =
+        _gestationOptionsFor(sow, widget.breeding.gestationDays);
     // Non-archived boars, plus the breeding's current boar even if since
     // archived, plus a legacy free-text boarId so an edit never blanks it.
     final options = <_BoarOption>[
@@ -134,10 +168,13 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
             initialValue: _gestationDays,
             isExpanded: true,
             items: [
-              for (var d = 105; d <= 125; d++)
+              for (final d in gestationOptions)
                 DropdownMenuItem(
                   value: d,
-                  child: Text('$d days${d == 114 ? ' (default)' : ''}'),
+                  child: Text(
+                    '$d days'
+                    '${_gestationOptionLabel(d, sow, widget.breeding.gestationDays)}',
+                  ),
                 ),
             ],
             onChanged: _saving

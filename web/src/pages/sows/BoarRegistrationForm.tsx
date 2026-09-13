@@ -25,15 +25,23 @@ const EMPTY: BoarRegistrationInput = {
   registrationDate: '',
 }
 
+type Mode = 'single' | 'multiple'
+
 interface BoarRegistrationFormProps {
-  onCreated: (boar: Boar) => void
+  /** Called after every successful registration (single mode, or each save
+   *  in multiple mode) so the caller can keep its own boar list in sync. */
+  onSaved: (boar: Boar) => void
+  /** Called once the flow is finished — single mode's submit, or clicking
+   *  "Done" in multiple mode — signaling the caller to close the form. */
+  onDone: () => void
 }
 
-// Mirrors `SowRegistrationForm` — the Figma Make `AddBoarModal`, single mode.
-// "Register Multiple" is stubbed as disabled, matching the sibling Add Sow form.
-export function BoarRegistrationForm({ onCreated }: BoarRegistrationFormProps) {
+// Mirrors `SowRegistrationForm` — the Figma Make `AddBoarModal`, both modes.
+export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormProps) {
+  const [mode, setMode] = useState<Mode>('single')
   const [form, setForm] = useState<BoarRegistrationInput>(EMPTY)
   const [submitting, setSubmitting] = useState(false)
+  const [addedThisSession, setAddedThisSession] = useState<string[]>([])
   const breedId = useId()
 
   function update<K extends keyof BoarRegistrationInput>(
@@ -43,59 +51,138 @@ export function BoarRegistrationForm({ onCreated }: BoarRegistrationFormProps) {
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    if (!form.boarNumber.trim()) {
+  function switchMode(next: Mode) {
+    setMode(next)
+    if (next === 'single') setAddedThisSession([])
+  }
+
+  function resetFields() {
+    setForm(EMPTY)
+  }
+
+  /** Validates and creates one boar. Returns it on success, `null` on failure
+   *  (a toast has already been shown). */
+  async function create(): Promise<Boar | null> {
+    const boarNumber = form.boarNumber.trim()
+    if (!boarNumber) {
       toast.error('Boar ID is required.')
-      return
+      return null
     }
     if (form.weight !== '' && Number(form.weight) <= 0) {
       toast.error('Weight must be a positive number.')
-      return
+      return null
+    }
+
+    // Instant check against IDs added earlier this session (the backend also
+    // rejects duplicates with a 409 + the same message).
+    if (
+      addedThisSession.some((n) => n.toLowerCase() === boarNumber.toLowerCase())
+    ) {
+      toast.error('This Boar ID already exists. Please use a different ID.')
+      return null
     }
 
     setSubmitting(true)
     try {
       const boar = await boarApi.create({
         ...form,
+        boarNumber,
         registrationDate: form.registrationDate || getTodayString(),
       })
-      toast.success('Boar registered successfully')
-      onCreated(boar)
+      return boar
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Could not register the boar.',
       )
+      return null
     } finally {
       setSubmitting(false)
     }
   }
 
+  async function handleSingleSubmit(event: FormEvent) {
+    event.preventDefault()
+    const boar = await create()
+    if (!boar) return
+    onSaved(boar)
+    toast.success('Boar registered successfully')
+    onDone()
+  }
+
+  async function handleSaveAndAddAnother(event: FormEvent) {
+    event.preventDefault()
+    const boar = await create()
+    if (!boar) return
+    onSaved(boar)
+    setAddedThisSession((prev) => [...prev, boar.boarNumber])
+    resetFields()
+    toast.success(`${boar.boarNumber} registered! Add the next boar.`)
+  }
+
+  function handleDone() {
+    if (addedThisSession.length > 0) {
+      toast.success(
+        `${addedThisSession.length} boar${addedThisSession.length > 1 ? 's' : ''} registered successfully`,
+      )
+    }
+    onDone()
+  }
+
   return (
     <>
-      {/* Register mode toggle — "Register Multiple" is a later slice. */}
+      {/* Register mode toggle */}
       <div className="px-6 pt-5">
         <div className="flex overflow-hidden rounded-xl border border-neutral-200">
           <button
             type="button"
-            aria-pressed="true"
-            className="flex-1 bg-emerald-600 py-2.5 text-sm font-medium text-white"
+            aria-pressed={mode === 'single'}
+            onClick={() => switchMode('single')}
+            className={`flex-1 py-2.5 text-sm font-medium transition-colors ${
+              mode === 'single'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-white text-neutral-600 hover:bg-neutral-50'
+            }`}
           >
             Register Single
           </button>
           <button
             type="button"
-            disabled
-            aria-disabled="true"
-            title="Coming in a later slice"
-            className="flex-1 cursor-not-allowed bg-white py-2.5 text-sm font-medium text-neutral-600 opacity-40"
+            aria-pressed={mode === 'multiple'}
+            onClick={() => switchMode('multiple')}
+            className={`flex-1 py-2.5 text-sm font-medium transition-colors ${
+              mode === 'multiple'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-white text-neutral-600 hover:bg-neutral-50'
+            }`}
           >
             Register Multiple
           </button>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
+      <form
+        onSubmit={mode === 'single' ? handleSingleSubmit : handleSaveAndAddAnother}
+        className="space-y-4 p-6"
+        noValidate
+      >
+        {mode === 'multiple' && addedThisSession.length > 0 && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+            <p className="mb-2 text-xs font-semibold text-emerald-700">
+              Registered this session ({addedThisSession.length})
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {addedThisSession.map((name, i) => (
+                <span
+                  key={`${name}-${i}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-white px-2.5 py-1 text-xs text-emerald-700"
+                >
+                  ✓ {name}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         <TextField
           label="Boar ID"
           required
@@ -149,9 +236,27 @@ export function BoarRegistrationForm({ onCreated }: BoarRegistrationFormProps) {
           placeholder="Any additional information..."
         />
 
-        <Button type="submit" loading={submitting} fullWidth size="lg">
-          Register Boar
-        </Button>
+        {mode === 'single' ? (
+          <Button type="submit" loading={submitting} fullWidth size="lg">
+            Register Boar
+          </Button>
+        ) : (
+          <div className="flex gap-3">
+            <Button type="submit" loading={submitting} fullWidth size="lg">
+              Save &amp; Add Another
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              fullWidth
+              size="lg"
+              disabled={submitting}
+              onClick={handleDone}
+            >
+              Done
+            </Button>
+          </div>
+        )}
       </form>
     </>
   )

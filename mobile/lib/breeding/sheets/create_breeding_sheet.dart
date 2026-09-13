@@ -13,6 +13,18 @@ import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
 import '../../state/breeding_controller.dart';
 
+const _standardGestationDays = 114;
+
+/// Selectable Gestation Days for a given sow: always the 114-day standard,
+/// plus that specific sow's own previously-recorded gestation length if she
+/// has one. Never another sow's value.
+List<int> _gestationOptionsFor(Sow? sow) {
+  final options = <int>{_standardGestationDays};
+  final previous = sow?.previousGestationDays;
+  if (previous != null) options.add(previous);
+  return options.toList()..sort();
+}
+
 /// Figma `modals/CreateBreedingModal.tsx` → `POST /api/breedings`.
 Future<void> openCreateBreedingSheet(BuildContext context) {
   return showAppBottomSheet<void>(
@@ -36,7 +48,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
   String? _sowId;
   String? _boarId;
   String _breedingDate = todayString();
-  int _gestationDays = 114;
+  int _gestationDays = _standardGestationDays;
   bool _saving = false;
 
   @override
@@ -93,6 +105,14 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
     final boars = context.select<BoarController, List<Boar>>(
       (c) => c.activeBoars,
     );
+    Sow? selectedSow;
+    for (final s in available) {
+      if (s.id == _sowId) {
+        selectedSow = s;
+        break;
+      }
+    }
+    final gestationOptions = _gestationOptionsFor(selectedSow);
 
     return Form(
       key: _formKey,
@@ -117,7 +137,14 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
                     child: Text('${s.tagId} - ${s.breed}'),
                   ),
               ],
-              onChanged: (v) => setState(() => _sowId = v),
+              // A different sow may not have the previously-selected
+              // Gestation Days as an option (that belonged to another sow) —
+              // fall back to the 114-day standard rather than silently
+              // keeping a value that no longer applies.
+              onChanged: (v) => setState(() {
+                _sowId = v;
+                _gestationDays = _standardGestationDays;
+              }),
             ),
           const SizedBox(height: 16),
           DateField(
@@ -133,15 +160,20 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
             initialValue: _gestationDays,
             isExpanded: true,
             items: [
-              for (var d = 105; d <= 125; d++)
+              for (final d in gestationOptions)
                 DropdownMenuItem(
                   value: d,
-                  child: Text('$d days${d == 114 ? ' (default)' : ''}'),
+                  child: Text(
+                    '$d days'
+                    '${d == _standardGestationDays ? ' (Standard)' : ' (Previous Record)'}',
+                  ),
                 ),
             ],
             onChanged: _saving
                 ? null
-                : (v) => setState(() => _gestationDays = v ?? 114),
+                : (v) => setState(
+                      () => _gestationDays = v ?? _standardGestationDays,
+                    ),
           ),
           const SizedBox(height: 16),
           _Label('Boar ID'),

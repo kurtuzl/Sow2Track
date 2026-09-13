@@ -11,18 +11,34 @@ const EMPTY: SowRegistrationInput = {
   breed: 'Yorkshire',
   weight: '',
   notes: '',
+  previousGestationDays: null,
 }
 
 const BREEDS = ['Yorkshire', 'Landrace']
+const MIN_GESTATION_DAYS = 105
+const MAX_GESTATION_DAYS = 125
+const STANDARD_GESTATION_DAYS = 114
+
+type Mode = 'single' | 'multiple'
 
 interface SowRegistrationFormProps {
-  onCreated: (sow: Sow) => void
+  /** Called after every successful registration (single mode, or each save
+   *  in multiple mode) so the caller can keep its own sow list in sync. */
+  onSaved: (sow: Sow) => void
+  /** Called once the flow is finished — single mode's submit, or clicking
+   *  "Done" in multiple mode — signaling the caller to close the form. */
+  onDone: () => void
 }
 
-export function SowRegistrationForm({ onCreated }: SowRegistrationFormProps) {
+export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProps) {
+  const [mode, setMode] = useState<Mode>('single')
   const [form, setForm] = useState<SowRegistrationInput>(EMPTY)
+  const [hasPreviousGestation, setHasPreviousGestation] = useState(false)
+  const [previousGestationDaysText, setPreviousGestationDaysText] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [addedThisSession, setAddedThisSession] = useState<string[]>([])
   const breedId = useId()
+  const previousGestationId = useId()
 
   function update<K extends keyof SowRegistrationInput>(
     key: K,
@@ -31,52 +47,159 @@ export function SowRegistrationForm({ onCreated }: SowRegistrationFormProps) {
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    if (!form.tagId.trim()) {
+  function toggleHasPreviousGestation(checked: boolean) {
+    setHasPreviousGestation(checked)
+    if (!checked) {
+      setPreviousGestationDaysText('')
+      update('previousGestationDays', null)
+    }
+  }
+
+  function switchMode(next: Mode) {
+    setMode(next)
+    if (next === 'single') setAddedThisSession([])
+  }
+
+  function resetFields() {
+    setForm(EMPTY)
+    setHasPreviousGestation(false)
+    setPreviousGestationDaysText('')
+  }
+
+  /** Validates and creates one sow. Returns it on success, `null` on failure
+   *  (a toast has already been shown). */
+  async function create(): Promise<Sow | null> {
+    const tagId = form.tagId.trim()
+    if (!tagId) {
       toast.error('Sow ID is required.')
-      return
+      return null
+    }
+
+    // Instant check against IDs added earlier this session (the backend also
+    // rejects duplicates with a 409 + the same message).
+    if (addedThisSession.some((n) => n.toLowerCase() === tagId.toLowerCase())) {
+      toast.error('This Sow ID already exists. Please use a different ID.')
+      return null
+    }
+
+    if (hasPreviousGestation) {
+      const days = Number(previousGestationDaysText)
+      if (
+        !previousGestationDaysText.trim() ||
+        !Number.isInteger(days) ||
+        days < MIN_GESTATION_DAYS ||
+        days > MAX_GESTATION_DAYS
+      ) {
+        toast.error(
+          `Previous Gestation Days must be a whole number between ${MIN_GESTATION_DAYS} and ${MAX_GESTATION_DAYS}.`,
+        )
+        return null
+      }
     }
 
     setSubmitting(true)
     try {
-      const sow = await sowApi.create(form)
-      toast.success('Sow added successfully')
-      onCreated(sow)
+      const sow = await sowApi.create({
+        ...form,
+        tagId,
+        previousGestationDays: hasPreviousGestation
+          ? Number(previousGestationDaysText)
+          : null,
+      })
+      return sow
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Could not register the sow.',
       )
+      return null
     } finally {
       setSubmitting(false)
     }
   }
 
+  async function handleSingleSubmit(event: FormEvent) {
+    event.preventDefault()
+    const sow = await create()
+    if (!sow) return
+    onSaved(sow)
+    toast.success('Sow added successfully')
+    onDone()
+  }
+
+  async function handleSaveAndAddAnother(event: FormEvent) {
+    event.preventDefault()
+    const sow = await create()
+    if (!sow) return
+    onSaved(sow)
+    setAddedThisSession((prev) => [...prev, sow.tagId])
+    resetFields()
+    toast.success(`${sow.tagId} registered! Add the next sow.`)
+  }
+
+  function handleDone() {
+    if (addedThisSession.length > 0) {
+      toast.success(
+        `${addedThisSession.length} sow${addedThisSession.length > 1 ? 's' : ''} registered successfully`,
+      )
+    }
+    onDone()
+  }
+
   return (
     <>
-      {/* Register mode toggle — "Register Multiple" is a later slice. */}
+      {/* Register mode toggle */}
       <div className="px-6 pt-5">
         <div className="flex overflow-hidden rounded-xl border border-neutral-200">
           <button
             type="button"
-            aria-pressed="true"
-            className="flex-1 bg-emerald-600 py-2.5 text-sm font-medium text-white"
+            aria-pressed={mode === 'single'}
+            onClick={() => switchMode('single')}
+            className={`flex-1 py-2.5 text-sm font-medium transition-colors ${
+              mode === 'single'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-white text-neutral-600 hover:bg-neutral-50'
+            }`}
           >
             Register Single
           </button>
           <button
             type="button"
-            disabled
-            aria-disabled="true"
-            title="Coming in a later slice"
-            className="flex-1 cursor-not-allowed bg-white py-2.5 text-sm font-medium text-neutral-600 opacity-40"
+            aria-pressed={mode === 'multiple'}
+            onClick={() => switchMode('multiple')}
+            className={`flex-1 py-2.5 text-sm font-medium transition-colors ${
+              mode === 'multiple'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-white text-neutral-600 hover:bg-neutral-50'
+            }`}
           >
             Register Multiple
           </button>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
+      <form
+        onSubmit={mode === 'single' ? handleSingleSubmit : handleSaveAndAddAnother}
+        className="space-y-4 p-6"
+        noValidate
+      >
+        {mode === 'multiple' && addedThisSession.length > 0 && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+            <p className="mb-2 text-xs font-semibold text-emerald-700">
+              Registered this session ({addedThisSession.length})
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {addedThisSession.map((name, i) => (
+                <span
+                  key={`${name}-${i}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-white px-2.5 py-1 text-xs text-emerald-700"
+                >
+                  ✓ {name}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         <TextField
           label="Sow ID"
           required
@@ -121,6 +244,45 @@ export function SowRegistrationForm({ onCreated }: SowRegistrationFormProps) {
           placeholder="150"
         />
 
+        <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-neutral-700">
+              Standard Gestation
+            </span>
+            <span className="text-sm text-neutral-500">
+              {STANDARD_GESTATION_DAYS} days
+            </span>
+          </div>
+
+          <label className="mt-3 flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={hasPreviousGestation}
+              onChange={(e) => toggleHasPreviousGestation(e.target.checked)}
+              className="size-4 rounded border-neutral-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            <span className="text-sm font-medium text-neutral-700">
+              Has Previous Gestation Record
+            </span>
+          </label>
+
+          {hasPreviousGestation && (
+            <div className="mt-3">
+              <TextField
+                id={previousGestationId}
+                label="Previous Gestation Days"
+                type="number"
+                inputMode="numeric"
+                min={MIN_GESTATION_DAYS}
+                max={MAX_GESTATION_DAYS}
+                value={previousGestationDaysText}
+                onChange={(e) => setPreviousGestationDaysText(e.target.value)}
+                placeholder="116"
+              />
+            </div>
+          )}
+        </div>
+
         <TextArea
           label="Notes (Optional)"
           rows={3}
@@ -129,9 +291,27 @@ export function SowRegistrationForm({ onCreated }: SowRegistrationFormProps) {
           placeholder="Any additional information..."
         />
 
-        <Button type="submit" loading={submitting} fullWidth size="lg">
-          Add Sow
-        </Button>
+        {mode === 'single' ? (
+          <Button type="submit" loading={submitting} fullWidth size="lg">
+            Add Sow
+          </Button>
+        ) : (
+          <div className="flex gap-3">
+            <Button type="submit" loading={submitting} fullWidth size="lg">
+              Save &amp; Add Another
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              fullWidth
+              size="lg"
+              disabled={submitting}
+              onClick={handleDone}
+            >
+              Done
+            </Button>
+          </div>
+        )}
       </form>
     </>
   )

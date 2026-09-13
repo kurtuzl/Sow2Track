@@ -1,4 +1,8 @@
 const { db } = require("../config/firebase");
+const {
+  MIN_GESTATION_DAYS,
+  MAX_GESTATION_DAYS
+} = require("../utils/gestation");
 
 const sowsCollection = () => db.collection("sows");
 
@@ -13,6 +17,22 @@ const toISO = (value) =>
 const inFarm = (data, req) =>
   data && data.farmId === req.farmId && data.ownerId === req.user.uid;
 
+// Validates the optional "previous gestation record" field. `undefined` means
+// "leave as-is" (caller didn't send the field); `null`/`""` clears it; a valid
+// integer in the same [105, 125] range breeding.gestationDays already accepts
+// sets it. Returns { skip: true }, { value }, or { error }.
+const parsePreviousGestationDays = (raw) => {
+  if (raw === undefined) return { skip: true };
+  if (raw === null || raw === "") return { value: null };
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < MIN_GESTATION_DAYS || n > MAX_GESTATION_DAYS) {
+    return {
+      error: `previousGestationDays must be an integer between ${MIN_GESTATION_DAYS} and ${MAX_GESTATION_DAYS}.`
+    };
+  }
+  return { value: n };
+};
+
 // Shape returned to clients — matches the Sow type used by the Sow2Track Web UI
 // (web/src/lib/types.ts).
 const serializeSow = (doc) => {
@@ -24,6 +44,9 @@ const serializeSow = (doc) => {
     weight: data.weight || "",
     status: data.status || "Open",
     notes: data.notes || "",
+    // A sow's own previously-recorded gestation length, if any — offered
+    // alongside the 114-day standard when creating a breeding for this sow.
+    previousGestationDays: data.previousGestationDays ?? null,
     archived: data.archived ?? false,
     archivedAt: toISO(data.archivedAt),
     farmId: data.farmId ?? null,
@@ -103,6 +126,16 @@ const createSow = async (req, res) => {
       });
     }
 
+    const previousGestation = parsePreviousGestationDays(
+      body.previousGestationDays
+    );
+    if (previousGestation.error) {
+      return res.status(400).json({
+        success: false,
+        message: previousGestation.error
+      });
+    }
+
     // Reject a Sow ID that already exists in this farm (case-insensitive).
     const existing = await sowsCollection()
       .where("farmId", "==", req.farmId)
@@ -127,6 +160,9 @@ const createSow = async (req, res) => {
       weight,
       status: "Open",
       notes,
+      previousGestationDays: previousGestation.skip
+        ? null
+        : previousGestation.value,
       farmId: req.farmId,
       ownerId: req.user.uid,
       createdAt: now,
@@ -205,6 +241,19 @@ const updateSow = async (req, res) => {
 
     if (typeof body.notes === "string") {
       updates.notes = body.notes.trim();
+    }
+
+    const previousGestation = parsePreviousGestationDays(
+      body.previousGestationDays
+    );
+    if (previousGestation.error) {
+      return res.status(400).json({
+        success: false,
+        message: previousGestation.error
+      });
+    }
+    if (!previousGestation.skip) {
+      updates.previousGestationDays = previousGestation.value;
     }
 
     if (typeof body.archived === "boolean") {

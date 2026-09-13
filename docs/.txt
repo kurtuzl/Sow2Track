@@ -1,11 +1,10 @@
 Sow Management                    ✅ 
         ↓
-Sow in Gestation                  ✅ 🔨: Gestation Day standard, Will based on previous Gestation days when creating breeding again, 
-button of if sow already have their record or gestation days, they can input it what gestation days of that sow
+Sow in Gestation                  ✅ 🔨: • Gestation Day 114 standard •When Registring Sow, there's a button if sow already has previous gestation and then when they click it, user will input how many days the gestation days of the sow • Everytime user create breeding, The dropdwon is 114 days and their previous record, The sow information must include the user input of gestation days if the sow has already have their previous recoord
         ↓
 Calendar + Tasks                  ✅ 🔨: Update when Caretaker feature done
         ↓
-Sow Condition / Health Assessment ✅ 🔨: Action Taken (FIGMA)
+Sow Condition / Health Assessment ✅ ✅: Action Taken (FIGMA)
         ↓
 Boar Registration                 ✅
         ↓

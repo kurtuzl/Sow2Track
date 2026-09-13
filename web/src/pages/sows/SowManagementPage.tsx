@@ -76,14 +76,30 @@ export function SowManagementPage() {
     void loadData()
   }
 
-  function handleSowCreated(sow: Sow) {
-    setSows((prev) => [sow, ...prev])
+  // Called after every successful registration — single mode's one save, or
+  // each "Save & Add Another" in multiple mode — to keep the list live while
+  // the form may still be open.
+  function handleSowSaved(sow: Sow) {
+    setSows((prev) => [sow, ...prev.filter((s) => s.id !== sow.id)])
+  }
+
+  // Called once the registration flow is finished (single mode's submit, or
+  // "Done" in multiple mode) — closes the form and reconciles with the server.
+  function handleSowDone() {
     setSowModalOpen(false)
     void loadData()
   }
 
-  function handleBoarCreated(boar: Boar) {
-    setBoars((prev) => [boar, ...prev])
+  // Called after every successful registration — single mode's one save, or
+  // each "Save & Add Another" in multiple mode — to keep the list live while
+  // the form may still be open.
+  function handleBoarSaved(boar: Boar) {
+    setBoars((prev) => [boar, ...prev.filter((b) => b.id !== boar.id)])
+  }
+
+  // Called once the registration flow is finished (single mode's submit, or
+  // "Done" in multiple mode) — closes the form and reconciles with the server.
+  function handleBoarDone() {
     setBoarModalOpen(false)
     void loadData()
   }
@@ -489,7 +505,7 @@ export function SowManagementPage() {
         onClose={() => setSowModalOpen(false)}
         title="Add Sow"
       >
-        <SowRegistrationForm onCreated={handleSowCreated} />
+        <SowRegistrationForm onSaved={handleSowSaved} onDone={handleSowDone} />
       </Modal>
 
       <Modal
@@ -497,7 +513,7 @@ export function SowManagementPage() {
         onClose={() => setBoarModalOpen(false)}
         title="Register Boar"
       >
-        <BoarRegistrationForm onCreated={handleBoarCreated} />
+        <BoarRegistrationForm onSaved={handleBoarSaved} onDone={handleBoarDone} />
       </Modal>
     </div>
   )

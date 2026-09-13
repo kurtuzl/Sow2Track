@@ -154,12 +154,14 @@ class SowController extends ChangeNotifier {
     String? breed,
     String? weight,
     String? notes,
+    int? previousGestationDays,
   }) async {
     final sow = await sowApi.create(
       tagId: tagId,
       breed: breed,
       weight: weight,
       notes: notes,
+      previousGestationDays: previousGestationDays,
     );
     await load(silent: true);
     return sow;
@@ -171,6 +173,8 @@ class SowController extends ChangeNotifier {
     String? breed,
     String? weight,
     String? notes,
+    int? previousGestationDays,
+    bool clearPreviousGestationDays = false,
   }) async {
     final sow = await sowApi.update(
       id,
@@ -178,6 +182,8 @@ class SowController extends ChangeNotifier {
       breed: breed,
       weight: weight,
       notes: notes,
+      previousGestationDays: previousGestationDays,
+      clearPreviousGestationDays: clearPreviousGestationDays,
     );
     await load(silent: true);
     return sow;

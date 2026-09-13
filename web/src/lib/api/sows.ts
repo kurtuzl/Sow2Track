@@ -30,6 +30,7 @@ function toSow(input: SowRegistrationInput, id: string): Sow {
     // New registrations always start as "Open" — gestation tracking is a later slice.
     status: 'Open',
     notes: input.notes.trim(),
+    previousGestationDays: input.previousGestationDays ?? null,
     createdAt: new Date().toISOString(),
   }
 }
@@ -75,6 +76,7 @@ function createMockSowApi(): SowApi {
       weight: '220',
       status: 'In Gestation',
       notes: 'Calm temperament. First gilt selected for the herd.',
+      previousGestationDays: null,
       createdAt: '2024-01-10T02:00:00.000Z',
     },
     {
@@ -84,6 +86,7 @@ function createMockSowApi(): SowApi {
       weight: '195',
       status: 'Open',
       notes: '',
+      previousGestationDays: 116,
       createdAt: '2024-02-05T02:00:00.000Z',
     },
     {
@@ -93,6 +96,7 @@ function createMockSowApi(): SowApi {
       weight: '240',
       status: 'In Gestation',
       notes: 'Second parity.',
+      previousGestationDays: null,
       createdAt: '2024-03-01T02:00:00.000Z',
     },
   ]
@@ -137,6 +141,9 @@ function createMockSowApi(): SowApi {
       if (input.breed !== undefined) sow.breed = input.breed.trim()
       if (input.weight !== undefined) sow.weight = input.weight.trim()
       if (input.notes !== undefined) sow.notes = input.notes.trim()
+      if (input.previousGestationDays !== undefined) {
+        sow.previousGestationDays = input.previousGestationDays
+      }
       if (input.archived !== undefined) {
         sow.archived = input.archived
         sow.archivedAt = input.archived ? new Date().toISOString() : null

@@ -8,6 +8,9 @@ import { sowApi } from '../../lib/api/sows'
 import type { Sow } from '../../lib/types'
 
 const BREEDS = ['Yorkshire', 'Landrace']
+const MIN_GESTATION_DAYS = 105
+const MAX_GESTATION_DAYS = 125
+const STANDARD_GESTATION_DAYS = 114
 
 interface EditSowModalProps {
   sow: Sow
@@ -19,11 +22,23 @@ interface EditSowModalProps {
 // Register Single/Multiple toggle. Reuses the shared <Modal> shell.
 export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
   const breedId = useId()
+  const previousGestationId = useId()
   const [tagId, setTagId] = useState(sow.tagId)
   const [breed, setBreed] = useState(sow.breed || 'Yorkshire')
   const [weight, setWeight] = useState(sow.weight)
   const [notes, setNotes] = useState(sow.notes)
+  const [hasPreviousGestation, setHasPreviousGestation] = useState(
+    sow.previousGestationDays != null,
+  )
+  const [previousGestationDaysText, setPreviousGestationDaysText] = useState(
+    sow.previousGestationDays != null ? String(sow.previousGestationDays) : '',
+  )
   const [submitting, setSubmitting] = useState(false)
+
+  function toggleHasPreviousGestation(checked: boolean) {
+    setHasPreviousGestation(checked)
+    if (!checked) setPreviousGestationDaysText('')
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -32,9 +47,32 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
       return
     }
 
+    let previousGestationDays: number | null = null
+    if (hasPreviousGestation) {
+      const days = Number(previousGestationDaysText)
+      if (
+        !previousGestationDaysText.trim() ||
+        !Number.isInteger(days) ||
+        days < MIN_GESTATION_DAYS ||
+        days > MAX_GESTATION_DAYS
+      ) {
+        toast.error(
+          `Previous Gestation Days must be a whole number between ${MIN_GESTATION_DAYS} and ${MAX_GESTATION_DAYS}.`,
+        )
+        return
+      }
+      previousGestationDays = days
+    }
+
     setSubmitting(true)
     try {
-      const updated = await sowApi.update(sow.id, { tagId, breed, weight, notes })
+      const updated = await sowApi.update(sow.id, {
+        tagId,
+        breed,
+        weight,
+        notes,
+        previousGestationDays,
+      })
       toast.success('Sow updated successfully')
       onUpdated(updated)
     } catch (error) {
@@ -92,6 +130,45 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
           onChange={(e) => setWeight(e.target.value)}
           placeholder="150"
         />
+
+        <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-neutral-700">
+              Standard Gestation
+            </span>
+            <span className="text-sm text-neutral-500">
+              {STANDARD_GESTATION_DAYS} days
+            </span>
+          </div>
+
+          <label className="mt-3 flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={hasPreviousGestation}
+              onChange={(e) => toggleHasPreviousGestation(e.target.checked)}
+              className="size-4 rounded border-neutral-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            <span className="text-sm font-medium text-neutral-700">
+              Has Previous Gestation Record
+            </span>
+          </label>
+
+          {hasPreviousGestation && (
+            <div className="mt-3">
+              <TextField
+                id={previousGestationId}
+                label="Previous Gestation Days"
+                type="number"
+                inputMode="numeric"
+                min={MIN_GESTATION_DAYS}
+                max={MAX_GESTATION_DAYS}
+                value={previousGestationDaysText}
+                onChange={(e) => setPreviousGestationDaysText(e.target.value)}
+                placeholder="116"
+              />
+            </div>
+          )}
+        </div>
 
         <TextArea
           label="Notes (Optional)"

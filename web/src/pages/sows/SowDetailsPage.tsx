@@ -342,6 +342,15 @@ export function SowDetailsPage() {
               <div className="mb-1 text-sm text-neutral-500">Total Farrowings</div>
               <div className="font-medium text-neutral-900">{totalFarrowings}</div>
             </div>
+            <div>
+              <div className="mb-1 text-sm text-neutral-500">Gestation Period</div>
+              <div className="font-medium text-neutral-900">
+                {sow.previousGestationDays ?? 114} days
+              </div>
+              <div className="text-xs text-neutral-400">
+                {sow.previousGestationDays != null ? 'Previous Record' : 'Standard'}
+              </div>
+            </div>
           </div>
           {sow.notes && (
             <div className="mt-4 border-t border-neutral-100 pt-4">

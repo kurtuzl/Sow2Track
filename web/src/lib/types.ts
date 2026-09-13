@@ -63,6 +63,13 @@ export interface Sow {
   weight: string
   status: SowStatus
   notes: string
+  /**
+   * This sow's own previously-recorded gestation length in days, if any —
+   * offered as a second Gestation Days option (alongside the 114-day
+   * standard) when creating a breeding for this specific sow. `null` when the
+   * sow has no previous record, in which case only 114 days is offered.
+   */
+  previousGestationDays: number | null
   createdAt: string
   /** The farm this sow belongs to. */
   farmId?: string
@@ -77,6 +84,8 @@ export interface SowRegistrationInput {
   breed: string
   weight: string
   notes: string
+  /** Omit, or pass `null`, when the sow has no previous gestation record. */
+  previousGestationDays?: number | null
 }
 
 /** Partial sow edit — used by the Edit Sow modal and the Archive/Restore actions. */
@@ -85,6 +94,8 @@ export interface SowUpdateInput {
   breed?: string
   weight?: string
   notes?: string
+  /** Pass `null` to clear a previously-set value. */
+  previousGestationDays?: number | null
   archived?: boolean
 }
 

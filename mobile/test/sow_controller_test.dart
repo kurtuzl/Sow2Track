@@ -83,6 +83,7 @@ class _FakeSowApi extends SowApi {
     String? breed,
     String? weight,
     String? notes,
+    int? previousGestationDays,
   }) async {
     creates.add({'tagId': tagId, 'breed': breed, 'weight': weight, 'notes': notes});
     final created = _sow(
@@ -103,6 +104,8 @@ class _FakeSowApi extends SowApi {
     String? breed,
     String? weight,
     String? notes,
+    int? previousGestationDays,
+    bool clearPreviousGestationDays = false,
     bool? archived,
   }) async {
     updates.add({

@@ -10,6 +10,7 @@ class Sow {
     required this.notes,
     required this.archived,
     required this.ownerId,
+    this.previousGestationDays,
     this.farmId = '',
     this.archivedAt,
     this.createdAt,
@@ -23,6 +24,12 @@ class Sow {
   /// Backend only emits `Open` or `In Gestation`.
   final String status;
   final String notes;
+
+  /// This sow's own previously-recorded gestation length in days, if any —
+  /// offered as a second Gestation Days option (alongside the 114-day
+  /// standard) when creating a breeding for this specific sow. `null` when
+  /// the sow has no previous record.
+  final int? previousGestationDays;
   final bool archived;
   final String ownerId;
 
@@ -43,6 +50,7 @@ class Sow {
         weight: json['weight'] as String? ?? '',
         status: json['status'] as String? ?? statusOpen,
         notes: json['notes'] as String? ?? '',
+        previousGestationDays: (json['previousGestationDays'] as num?)?.toInt(),
         archived: json['archived'] as bool? ?? false,
         ownerId: json['ownerId'] as String? ?? '',
         farmId: json['farmId'] as String? ?? '',

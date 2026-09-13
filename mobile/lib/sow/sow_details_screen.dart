@@ -561,6 +561,22 @@ class _InfoCard extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _Kv(
+                  label: 'Gestation Period',
+                  value: '${sow.previousGestationDays ?? 114} days',
+                  subtitle: sow.previousGestationDays != null
+                      ? 'Previous Record'
+                      : 'Standard',
+                ),
+              ),
+              const Expanded(child: SizedBox.shrink()),
+            ],
+          ),
           if (sow.notes.trim().isNotEmpty) ...[
             const SizedBox(height: 16),
             const Divider(height: 1, color: AppColors.neutral100),
@@ -574,10 +590,11 @@ class _InfoCard extends StatelessWidget {
 }
 
 class _Kv extends StatelessWidget {
-  const _Kv({required this.label, required this.value});
+  const _Kv({required this.label, required this.value, this.subtitle});
 
   final String label;
   final String value;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -597,6 +614,13 @@ class _Kv extends StatelessWidget {
             color: AppColors.neutral900,
           ),
         ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            subtitle!,
+            style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
+          ),
+        ],
       ],
     );
   }

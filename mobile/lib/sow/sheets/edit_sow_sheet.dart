@@ -36,6 +36,10 @@ class _EditSowFormState extends State<_EditSowForm> {
       TextEditingController(text: widget.sow.weight);
   late final TextEditingController _notes =
       TextEditingController(text: widget.sow.notes);
+  late final TextEditingController _previousGestationDays =
+      TextEditingController(
+    text: widget.sow.previousGestationDays?.toString() ?? '',
+  );
 
   late final List<String> _breedOptions = {
     ...sowBreedOptions,
@@ -44,6 +48,7 @@ class _EditSowFormState extends State<_EditSowForm> {
   late String _breed = widget.sow.breed.trim().isEmpty
       ? _breedOptions.first
       : widget.sow.breed.trim();
+  late bool _hasPreviousGestation = widget.sow.previousGestationDays != null;
 
   bool _saving = false;
 
@@ -52,11 +57,30 @@ class _EditSowFormState extends State<_EditSowForm> {
     _sowId.dispose();
     _weight.dispose();
     _notes.dispose();
+    _previousGestationDays.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+
+    int? previousGestationDays;
+    if (_hasPreviousGestation) {
+      final parsed = int.tryParse(_previousGestationDays.text.trim());
+      if (parsed == null ||
+          parsed < minGestationDays ||
+          parsed > maxGestationDays) {
+        showSnack(
+          context,
+          'Previous Gestation Days must be a whole number between '
+          '$minGestationDays and $maxGestationDays.',
+          isError: true,
+        );
+        return;
+      }
+      previousGestationDays = parsed;
+    }
+
     setState(() => _saving = true);
     try {
       await context.read<SowController>().updateSow(
@@ -65,6 +89,8 @@ class _EditSowFormState extends State<_EditSowForm> {
             breed: _breed,
             weight: _weight.text.trim(),
             notes: _notes.text.trim(),
+            previousGestationDays: previousGestationDays,
+            clearPreviousGestationDays: !_hasPreviousGestation,
           );
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -91,6 +117,12 @@ class _EditSowFormState extends State<_EditSowForm> {
             enabled: !_saving,
             breedOptions: _breedOptions,
             onBreedChanged: (v) => setState(() => _breed = v),
+            hasPreviousGestation: _hasPreviousGestation,
+            onHasPreviousGestationChanged: (v) => setState(() {
+              _hasPreviousGestation = v;
+              if (!v) _previousGestationDays.clear();
+            }),
+            previousGestationDays: _previousGestationDays,
           ),
           const SizedBox(height: 24),
           PrimaryButton(

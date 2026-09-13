@@ -6,12 +6,20 @@ import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
 import { formatDate, getTodayString } from '../../lib/dates'
-import {
-  DEFAULT_GESTATION_DAYS,
-  GESTATION_DAY_OPTIONS,
-  expectedFarrowingDate,
-} from '../../lib/gestation'
+import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate } from '../../lib/gestation'
 import type { Boar, Breeding, Sow } from '../../lib/types'
+
+/**
+ * Selectable Gestation Days for a given sow: always the 114-day standard,
+ * plus that specific sow's own previously-recorded gestation length if she
+ * has one. Never another sow's value.
+ */
+function gestationOptionsFor(sow: Sow | null): number[] {
+  if (sow?.previousGestationDays == null) return [DEFAULT_GESTATION_DAYS]
+  return Array.from(
+    new Set([DEFAULT_GESTATION_DAYS, sow.previousGestationDays]),
+  ).sort((a, b) => a - b)
+}
 
 const SELECT_CLASS =
   'block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
@@ -46,10 +54,20 @@ export function BreedingFormModal({
 
   const noSows = availableSows.length === 0
   const noBoars = availableBoars.length === 0
+  const selectedSow = availableSows.find((s) => s.id === sowId) ?? null
+  const gestationOptions = gestationOptionsFor(selectedSow)
   const efdPreview =
     breedingDate && /^\d{4}-\d{2}-\d{2}$/.test(breedingDate)
       ? expectedFarrowingDate(breedingDate, gestationDays)
       : ''
+
+  // A different sow may not offer the currently-selected value (e.g. it was
+  // her previous record, not this one's) — fall back to the 114-day standard
+  // rather than silently keeping an option that no longer applies.
+  function handleSowChange(nextSowId: string) {
+    setSowId(nextSowId)
+    setGestationDays(DEFAULT_GESTATION_DAYS)
+  }
 
   function reset() {
     setSowId('')
@@ -118,7 +136,7 @@ export function BreedingFormModal({
               id={sowSelectId}
               required
               value={sowId}
-              onChange={(e) => setSowId(e.target.value)}
+              onChange={(e) => handleSowChange(e.target.value)}
               className={SELECT_CLASS}
             >
               <option value="">Choose a sow</option>
@@ -151,9 +169,12 @@ export function BreedingFormModal({
             onChange={(e) => setGestationDays(Number(e.target.value))}
             className={SELECT_CLASS}
           >
-            {GESTATION_DAY_OPTIONS.map((day) => (
+            {gestationOptions.map((day) => (
               <option key={day} value={day}>
-                {day} days{day === DEFAULT_GESTATION_DAYS ? ' (default)' : ''}
+                {day} days
+                {day === DEFAULT_GESTATION_DAYS
+                  ? ' (Standard)'
+                  : ' (Previous Record)'}
               </option>
             ))}
           </select>

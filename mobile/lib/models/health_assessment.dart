@@ -26,6 +26,8 @@ class HealthAssessment {
     required this.riskLevel,
     required this.riskIndicators,
     required this.recommendation,
+    this.actionTaken = '',
+    this.actionTakenBy = '',
     required this.submittedBy,
     required this.submittedByName,
     required this.ownerId,
@@ -65,6 +67,13 @@ class HealthAssessment {
   final List<String> riskIndicators;
   final String recommendation;
 
+  /// Optional freeform note on what was done for the sow — unrelated to
+  /// [riskLevel]/[riskIndicators]/[recommendation].
+  final String actionTaken;
+
+  /// "Name • Role" credit line, server-stamped whenever [actionTaken] is saved.
+  final String actionTakenBy;
+
   final String submittedBy;
   final String submittedByName;
   final String ownerId;
@@ -100,6 +109,8 @@ class HealthAssessment {
             .whereType<String>()
             .toList(),
         recommendation: json['recommendation'] as String? ?? '',
+        actionTaken: json['actionTaken'] as String? ?? '',
+        actionTakenBy: json['actionTakenBy'] as String? ?? '',
         submittedBy: json['submittedBy'] as String? ?? '',
         submittedByName: json['submittedByName'] as String? ?? '',
         ownerId: json['ownerId'] as String? ?? '',

@@ -271,6 +271,10 @@ export interface HealthAssessment {
   riskLevel: RiskLevel
   riskIndicators: string[]
   recommendation: string
+  /** Optional freeform note on what was done for the sow — unrelated to riskLevel. */
+  actionTaken: string
+  /** "Name • Role" credit line, server-stamped whenever actionTaken is saved. */
+  actionTakenBy: string
   submittedBy: string
   submittedByName: string
   createdAt: string
@@ -289,6 +293,7 @@ export interface HealthAssessmentInput {
   otherSigns: OtherSignsValue
   notes?: string
   photos?: string[]
+  actionTaken?: string
 }
 
 /** Partial assessment edit — used by the Condition History modal. */
@@ -301,4 +306,5 @@ export interface HealthAssessmentUpdateInput {
   otherSigns?: OtherSignsValue
   notes?: string
   photos?: string[]
+  actionTaken?: string
 }

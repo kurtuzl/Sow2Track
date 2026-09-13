@@ -25,6 +25,16 @@ const toISO = (value) =>
 const inFarm = (data, req) =>
   data && data.farmId === req.farmId && data.ownerId === req.user.uid;
 
+// "Name • Role" credit line for Action Taken — same name resolution as
+// submittedByName, plus the caller's role (roleMiddleware's req.userProfile),
+// matching the Figma prototype's format. Recomputed fresh every time
+// actionTaken is set/changed so the credit always reflects who saved it.
+const actionByLabel = (req) => {
+  const name = req.user.name || req.user.email || "Owner";
+  const role = req.userProfile?.role || "Owner";
+  return `${name} • ${role}`;
+};
+
 // Philippine-time calendar day (UTC+8), as a "YYYY-MM-DD" string and as the
 // midnight epoch used for the gestation-day calculation. Mirrors the web
 // client's Manila helpers in web/src/lib/dates.ts.
@@ -69,6 +79,8 @@ const serializeAssessment = (doc) => {
     riskLevel: data.riskLevel,
     riskIndicators: Array.isArray(data.riskIndicators) ? data.riskIndicators : [],
     recommendation: data.recommendation || "",
+    actionTaken: data.actionTaken || "",
+    actionTakenBy: data.actionTakenBy || "",
     submittedBy: data.submittedBy,
     submittedByName: data.submittedByName || "",
     farmId: data.farmId ?? null,
@@ -187,6 +199,12 @@ const createAssessment = async (req, res) => {
       return res.status(400).json({ success: false, message: photos.error });
     }
 
+    // Optional at creation time (the mobile checklist captures it inline; the
+    // web client saves it separately via a follow-up PATCH after submitting).
+    // Freeform text, like notes — no allowed-value validation.
+    const actionTaken =
+      typeof body.actionTaken === "string" ? body.actionTaken.trim() : "";
+
     const today = manilaToday();
     const risk = calculateAssessmentRisk(form);
     const now = new Date();
@@ -203,6 +221,8 @@ const createAssessment = async (req, res) => {
       riskLevel: risk.riskLevel,
       riskIndicators: risk.riskIndicators,
       recommendation: risk.recommendation,
+      actionTaken,
+      actionTakenBy: actionTaken ? actionByLabel(req) : "",
       submittedBy: req.user.uid,
       submittedByName: req.user.name || req.user.email || "Owner",
       // Derived from the breeding so an assessment is always linked to the same
@@ -268,6 +288,18 @@ const updateAssessment = async (req, res) => {
         return res.status(400).json({ success: false, message: photos.error });
       }
       updates.photos = photos.value;
+    }
+
+    // Action Taken — freeform text, additive to the assessment and unrelated
+    // to the risk calculation below. Used by: the web Result screen's
+    // post-submit Save, and the always-editable Action Taken block in both
+    // platforms' History and View screens. Re-stamps actionTakenBy to
+    // whoever saves it, matching the Figma prototype's behavior.
+    if (body.actionTaken !== undefined) {
+      const trimmed =
+        typeof body.actionTaken === "string" ? body.actionTaken.trim() : "";
+      updates.actionTaken = trimmed;
+      updates.actionTakenBy = trimmed ? actionByLabel(req) : "";
     }
 
     const risk = calculateAssessmentRisk(mergedForm);

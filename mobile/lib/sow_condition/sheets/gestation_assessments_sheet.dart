@@ -282,6 +282,72 @@ class _CycleCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                // Action Taken — read-only here.
+                if (a.actionTaken.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        top: BorderSide(color: AppColors.neutral100),
+                      ),
+                    ),
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Action Taken',
+                          style: TextStyle(
+                              fontSize: 12, color: AppColors.neutral500),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.emerald50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppColors.emerald200),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.assignment_turned_in_outlined,
+                                  size: 14, color: AppColors.emerald600),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      a.actionTaken,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        height: 1.4,
+                                        color: AppColors.emerald700,
+                                      ),
+                                    ),
+                                    if (a.actionTakenBy.isNotEmpty) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        a.actionTakenBy,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.emerald600,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (a.photos.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Container(

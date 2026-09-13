@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { CheckCircle2, ClipboardList, X } from 'lucide-react'
+import { CheckCircle2, ClipboardCheck, ClipboardList, X } from 'lucide-react'
 import { ASSESSMENT_QUESTIONS } from '../../lib/assessment'
 import { formatDate } from '../../lib/dates'
 import type { Breeding, HealthAssessment } from '../../lib/types'
@@ -246,6 +246,28 @@ export function GestationAssessmentsModal({
                           <p className="rounded-lg border border-neutral-100 bg-neutral-50 p-2.5 text-xs text-neutral-700">
                             {assessment.notes}
                           </p>
+                        </div>
+                      )}
+
+                      {/* Action Taken — read-only here */}
+                      {assessment.actionTaken && (
+                        <div>
+                          <div className="mb-1 text-xs font-semibold text-neutral-700">
+                            Action Taken
+                          </div>
+                          <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5">
+                            <ClipboardCheck className="mt-0.5 size-3.5 flex-shrink-0 text-emerald-600" />
+                            <div>
+                              <p className="text-xs text-emerald-900">
+                                {assessment.actionTaken}
+                              </p>
+                              {assessment.actionTakenBy && (
+                                <p className="mt-1 text-xs text-emerald-600">
+                                  {assessment.actionTakenBy}
+                                </p>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       )}
 

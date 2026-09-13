@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
 import '../../core/date_utils.dart';
+import '../../core/errors.dart';
 import '../../models/health_assessment.dart';
+import '../../shared/widgets/snack.dart';
+import '../../state/health_assessment_controller.dart';
 import '../widgets/assessment_common.dart';
 
-/// Figma Make `AssessmentViewModal`: a read-only hero view of a single
-/// assessment — the coloured risk header, then risk indicators, recommendation,
-/// photos and notes.
+/// Figma Make `AssessmentViewModal`: a hero view of a single assessment — the
+/// coloured risk header, then risk indicators, recommendation, photos, notes,
+/// and an always-editable Action Taken block.
 Future<void> openAssessmentViewSheet(
   BuildContext context,
   HealthAssessment assessment,
@@ -25,16 +29,66 @@ Future<void> openAssessmentViewSheet(
   );
 }
 
-class _AssessmentView extends StatelessWidget {
+class _AssessmentView extends StatefulWidget {
   const _AssessmentView({required this.assessment});
 
   final HealthAssessment assessment;
 
   @override
+  State<_AssessmentView> createState() => _AssessmentViewState();
+}
+
+class _AssessmentViewState extends State<_AssessmentView> {
+  late HealthAssessment _assessment = widget.assessment;
+  late bool _editingAction = widget.assessment.actionTaken.isEmpty;
+  late final TextEditingController _actionDraft =
+      TextEditingController(text: widget.assessment.actionTaken);
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _actionDraft.dispose();
+    super.dispose();
+  }
+
+  void _startEditAction() {
+    setState(() => _editingAction = true);
+  }
+
+  void _cancelEditAction() {
+    setState(() {
+      _actionDraft.text = _assessment.actionTaken;
+      _editingAction = false;
+    });
+  }
+
+  Future<void> _saveAction() async {
+    final text = _actionDraft.text.trim();
+    if (text.isEmpty || _saving) return;
+    setState(() => _saving = true);
+    try {
+      final updated = await context
+          .read<HealthAssessmentController>()
+          .updateAssessment(_assessment.id, actionTaken: text);
+      if (!mounted) return;
+      setState(() {
+        _assessment = updated;
+        _saving = false;
+        _editingAction = false;
+      });
+      showSnack(context, 'Action recorded');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final cfg = riskStyle(assessment.riskLevel);
-    final a = assessment;
+    final cfg = riskStyle(_assessment.riskLevel);
+    final a = _assessment;
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: media.size.height * 0.92),
@@ -186,6 +240,8 @@ class _AssessmentView extends StatelessWidget {
                           ),
                         ],
                         const SizedBox(height: 20),
+                        _actionTakenBlock(),
+                        const SizedBox(height: 20),
                         ElevatedButton(
                           onPressed: () => Navigator.of(context).pop(),
                           style: ElevatedButton.styleFrom(
@@ -210,6 +266,135 @@ class _AssessmentView extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _actionTakenBlock() {
+    final a = _assessment;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'ACTION TAKEN',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.neutral500,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+              if (!_editingAction && a.actionTaken.isNotEmpty)
+                TextButton.icon(
+                  onPressed: _startEditAction,
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    foregroundColor: AppColors.neutral500,
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 12),
+                  label: const Text('Edit', style: TextStyle(fontSize: 12)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_editingAction) ...[
+            TextField(
+              controller: _actionDraft,
+              maxLines: 3,
+              enabled: !_saving,
+              style: const TextStyle(fontSize: 14),
+              decoration: const InputDecoration(
+                hintText: 'Describe actions taken or treatments administered...',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: _saving ? null : _saveAction,
+                    icon: const Icon(Icons.save_outlined, size: 14),
+                    label: Text(_saving ? 'Saving…' : 'Save'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.emerald600,
+                      foregroundColor: AppColors.white,
+                      disabledBackgroundColor: AppColors.neutral300,
+                      elevation: 0,
+                      minimumSize: const Size.fromHeight(40),
+                      textStyle: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                if (a.actionTaken.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _saving ? null : _cancelEditAction,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.neutral700,
+                        side: const BorderSide(color: AppColors.neutral300),
+                        minimumSize: const Size.fromHeight(40),
+                        textStyle: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ] else if (a.actionTaken.isNotEmpty) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.assignment_turned_in_outlined,
+                    size: 16, color: AppColors.emerald600),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    a.actionTaken,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      height: 1.4,
+                      color: AppColors.neutral700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (a.actionTakenBy.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                a.actionTakenBy,
+                style:
+                    const TextStyle(fontSize: 12, color: AppColors.neutral500),
+              ),
+            ],
+          ] else
+            const Text(
+              'No action recorded yet',
+              style: TextStyle(fontSize: 13, color: AppColors.neutral400),
+            ),
         ],
       ),
     );

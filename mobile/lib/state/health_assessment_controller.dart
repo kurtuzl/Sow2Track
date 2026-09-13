@@ -240,8 +240,10 @@ class HealthAssessmentController extends ChangeNotifier {
     required String otherSigns,
     String? notes,
     List<String>? photos,
+    String? actionTaken,
   }) async {
     final trimmed = (notes ?? '').trim();
+    final trimmedAction = (actionTaken ?? '').trim();
     final saved = await assessmentApi.create(
       breedingId: breedingId,
       appetite: appetite,
@@ -252,20 +254,25 @@ class HealthAssessmentController extends ChangeNotifier {
       otherSigns: otherSigns,
       notes: trimmed.isEmpty ? null : trimmed,
       photos: (photos != null && photos.isNotEmpty) ? photos : null,
+      actionTaken: trimmedAction.isEmpty ? null : trimmedAction,
     );
     await load(silent: true);
     return saved;
   }
 
+  /// Updates the checklist answers/notes, or just [actionTaken] alone (used by
+  /// the always-editable Action Taken block in the History and View screens —
+  /// pass only [actionTaken] and leave the checklist fields unset).
   Future<HealthAssessment> updateAssessment(
     String id, {
-    required String appetite,
-    required String activityLevel,
-    required String movement,
-    required String physicalCondition,
-    required String behavior,
-    required String otherSigns,
+    String? appetite,
+    String? activityLevel,
+    String? movement,
+    String? physicalCondition,
+    String? behavior,
+    String? otherSigns,
     String? notes,
+    String? actionTaken,
   }) async {
     final saved = await assessmentApi.update(
       id,
@@ -275,7 +282,8 @@ class HealthAssessmentController extends ChangeNotifier {
       physicalCondition: physicalCondition,
       behavior: behavior,
       otherSigns: otherSigns,
-      notes: (notes ?? '').trim(),
+      notes: notes?.trim(),
+      actionTaken: actionTaken?.trim(),
     );
     await load(silent: true);
     return saved;

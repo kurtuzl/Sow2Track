@@ -49,7 +49,7 @@ export function SowConditionPage() {
     null,
   )
   const [historyFor, setHistoryFor] = useState<{
-    sowId: string
+    breedingId: string
     sowNumber: string
   } | null>(null)
   const [viewing, setViewing] = useState<HealthAssessment | null>(null)
@@ -158,8 +158,11 @@ export function SowConditionPage() {
     void loadData()
   }
 
+  // Scoped to the current gestation cycle only — a past/completed cycle's
+  // assessments are its own history, reachable instead from Sow Details →
+  // Reproductive History → "View Health Assessments" (GestationAssessmentsModal).
   const historyAssessments = historyFor
-    ? assessments.filter((a) => a.sowId === historyFor.sowId)
+    ? assessments.filter((a) => a.breedingId === historyFor.breedingId)
     : []
 
   return (
@@ -276,13 +279,7 @@ export function SowConditionPage() {
               </div>
             ) : (
               filteredData.map(
-                ({
-                  breeding,
-                  sow,
-                  latestAssessment,
-                  hasAssessmentToday,
-                  assessmentCount,
-                }) => {
+                ({ breeding, sow, latestAssessment, hasAssessmentToday }) => {
                   const cfg = latestAssessment
                     ? RISK_STYLES[latestAssessment.riskLevel]
                     : null
@@ -292,7 +289,7 @@ export function SowConditionPage() {
                   return (
                     <div
                       key={breeding.id}
-                      className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${
+                      className={`flex flex-col overflow-hidden rounded-2xl border bg-white shadow-sm ${
                         cfg ? cfg.border : 'border-neutral-100'
                       }`}
                     >
@@ -387,33 +384,52 @@ export function SowConditionPage() {
                           </div>
                         )}
 
-                      {/* Actions */}
-                      <div className="space-y-2 border-t border-neutral-100 px-4 py-3">
-                        {latestAssessment && (
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setViewing(latestAssessment)}
-                              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-neutral-100 py-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-200"
-                            >
-                              <Eye className="size-3.5" />
-                              View Assessment
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setHistoryFor({
-                                  sowId: breeding.sowId,
-                                  sowNumber: breeding.sowNumber,
-                                })
-                              }
-                              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-neutral-100 py-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-200"
-                            >
-                              <History className="size-3.5" />
-                              History
-                            </button>
-                          </div>
-                        )}
+                      {/* Actions — mt-auto pins this to the bottom of the
+                          card regardless of how much content sits above it
+                          (e.g. a missing risk strip or "Last assessed" line
+                          on a Not Assessed card), so every card in a row
+                          lines its buttons up at the same height. */}
+                      <div className="mt-auto space-y-2 border-t border-neutral-100 px-4 py-3">
+                        {/* View Assessment / History always render (so every
+                            card has the same layout/height) — both are
+                            disabled until there's something to view, since a
+                            Not Assessed sow has no history for this cycle. */}
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              latestAssessment && setViewing(latestAssessment)
+                            }
+                            disabled={!latestAssessment}
+                            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-colors ${
+                              latestAssessment
+                                ? 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                                : 'cursor-not-allowed bg-neutral-50 text-neutral-300'
+                            }`}
+                          >
+                            <Eye className="size-3.5" />
+                            View Assessment
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              latestAssessment &&
+                              setHistoryFor({
+                                breedingId: breeding.id,
+                                sowNumber: breeding.sowNumber,
+                              })
+                            }
+                            disabled={!latestAssessment}
+                            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-colors ${
+                              latestAssessment
+                                ? 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                                : 'cursor-not-allowed bg-neutral-50 text-neutral-300'
+                            }`}
+                          >
+                            <History className="size-3.5" />
+                            History
+                          </button>
+                        </div>
                         <button
                           type="button"
                           onClick={() => setAssessingBreedingId(breeding.id)}
@@ -431,21 +447,6 @@ export function SowConditionPage() {
                             </>
                           )}
                         </button>
-                        {!latestAssessment && assessmentCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setHistoryFor({
-                                sowId: breeding.sowId,
-                                sowNumber: breeding.sowNumber,
-                              })
-                            }
-                            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-neutral-100 py-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-200"
-                          >
-                            <History className="size-3.5" />
-                            History
-                          </button>
-                        )}
                       </div>
                     </div>
                   )
@@ -460,11 +461,15 @@ export function SowConditionPage() {
         <HealthAssessmentModal
           breeding={assessingBreeding}
           sow={sows.find((s) => s.id === assessingBreeding.sowId)}
+          previousAssessment={
+            sowData.find((d) => d.breeding.id === assessingBreeding.id)
+              ?.latestAssessment ?? undefined
+          }
           onClose={() => setAssessingBreedingId(null)}
           onSaved={handleSaved}
           onViewHistory={() => {
             setHistoryFor({
-              sowId: assessingBreeding.sowId,
+              breedingId: assessingBreeding.id,
               sowNumber: assessingBreeding.sowNumber,
             })
             setAssessingBreedingId(null)
@@ -474,7 +479,7 @@ export function SowConditionPage() {
 
       {historyFor && (
         <AssessmentHistoryModal
-          sowId={historyFor.sowId}
+          breedingId={historyFor.breedingId}
           sowNumber={historyFor.sowNumber}
           assessments={historyAssessments}
           onClose={() => setHistoryFor(null)}
@@ -487,6 +492,10 @@ export function SowConditionPage() {
         <AssessmentViewModal
           assessment={viewing}
           onClose={() => setViewing(null)}
+          onChanged={(assessment) => {
+            handleChanged(assessment)
+            setViewing(assessment)
+          }}
         />
       )}
     </div>

@@ -7,6 +7,7 @@ import {
   Pencil,
   Save,
   Trash2,
+  User,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -21,7 +22,7 @@ import type { HealthAssessment } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
 
 interface Props {
-  sowId: string
+  breedingId: string
   sowNumber: string
   assessments: HealthAssessment[]
   onClose: () => void
@@ -72,11 +73,13 @@ function EditOption({
   )
 }
 
-// Figma Make `AssessmentHistoryModal`: expandable list of a sow's assessments
-// with inline edit + delete. Edits persist through `/api/health-assessments`;
-// the backend recomputes the risk band from the merged answers.
+// Figma Make `AssessmentHistoryModal`: expandable list of the CURRENT
+// gestation cycle's assessments, with inline edit + delete. (A past/completed
+// cycle's own history lives in GestationAssessmentsModal instead.) Edits
+// persist through `/api/health-assessments`; the backend recomputes the risk
+// band from the merged answers.
 export function AssessmentHistoryModal({
-  sowId,
+  breedingId,
   sowNumber,
   assessments,
   onClose,
@@ -88,13 +91,15 @@ export function AssessmentHistoryModal({
   const [editForm, setEditForm] = useState<AssessmentForm | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [actionEditId, setActionEditId] = useState<string | null>(null)
+  const [actionDraft, setActionDraft] = useState('')
 
   const rows = useMemo(
     () =>
       assessments
-        .filter((a) => a.sowId === sowId)
+        .filter((a) => a.breedingId === breedingId)
         .sort((a, b) => b.assessmentDate.localeCompare(a.assessmentDate)),
-    [assessments, sowId],
+    [assessments, breedingId],
   )
 
   function startEdit(assessment: HealthAssessment) {
@@ -129,6 +134,36 @@ export function AssessmentHistoryModal({
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Could not update the assessment.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function startEditAction(assessment: HealthAssessment) {
+    setActionEditId(assessment.id)
+    setActionDraft(assessment.actionTaken)
+  }
+
+  function cancelEditAction() {
+    setActionEditId(null)
+    setActionDraft('')
+  }
+
+  async function saveAction(assessment: HealthAssessment) {
+    if (!actionDraft.trim() || busy) return
+    setBusy(true)
+    try {
+      const updated = await healthAssessmentApi.update(assessment.id, {
+        actionTaken: actionDraft.trim(),
+      })
+      onChanged(updated)
+      toast.success('Action recorded')
+      setActionEditId(null)
+      setActionDraft('')
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Could not save the action.',
       )
     } finally {
       setBusy(false)
@@ -310,6 +345,80 @@ export function AssessmentHistoryModal({
                             </p>
                           </div>
                         )}
+
+                        {/* Action Taken — always editable */}
+                        <div className="space-y-2 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+                          <div className="flex items-center justify-between">
+                            <div className="text-xs font-semibold text-neutral-700">
+                              Action Taken
+                            </div>
+                            {actionEditId !== assessment.id && (
+                              <button
+                                type="button"
+                                onClick={() => startEditAction(assessment)}
+                                className="flex items-center gap-1 text-xs text-neutral-500 transition-colors hover:text-neutral-700"
+                              >
+                                <Pencil className="size-3" />
+                                {assessment.actionTaken ? 'Edit' : 'Add'}
+                              </button>
+                            )}
+                          </div>
+
+                          {actionEditId === assessment.id ? (
+                            <>
+                              <textarea
+                                rows={2}
+                                value={actionDraft}
+                                onChange={(e) => setActionDraft(e.target.value)}
+                                autoFocus
+                                className="w-full resize-none rounded-lg border border-neutral-300 px-2.5 py-2 text-xs transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                placeholder="Describe what action was taken..."
+                              />
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1 text-xs text-neutral-400">
+                                  <User className="size-3" />
+                                  {assessment.submittedByName || '—'}
+                                </div>
+                                <div className="flex gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={cancelEditAction}
+                                    className="rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => saveAction(assessment)}
+                                    disabled={!actionDraft.trim() || busy}
+                                    className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
+                                  >
+                                    <Save className="size-3" />
+                                    Save
+                                  </button>
+                                </div>
+                              </div>
+                            </>
+                          ) : assessment.actionTaken ? (
+                            <div className="space-y-1.5">
+                              <p className="text-xs leading-relaxed text-neutral-700">
+                                {assessment.actionTaken}
+                              </p>
+                              {assessment.actionTakenBy && (
+                                <div className="flex items-center gap-1 border-t border-neutral-200 pt-1">
+                                  <User className="size-3 text-neutral-400" />
+                                  <span className="text-xs text-neutral-500">
+                                    {assessment.actionTakenBy}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <p className="text-xs italic text-neutral-400">
+                              No action recorded yet.
+                            </p>
+                          )}
+                        </div>
 
                         <div className="flex gap-2 pt-1">
                           <button

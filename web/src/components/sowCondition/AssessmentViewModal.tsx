@@ -1,4 +1,7 @@
-import { Calendar, CheckCircle2, User, X } from 'lucide-react'
+import { useState } from 'react'
+import { Calendar, CheckCircle2, ClipboardCheck, Pencil, Save, User, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate } from '../../lib/dates'
 import type { HealthAssessment } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
@@ -6,12 +9,43 @@ import { RISK_STYLES } from './riskStyles'
 interface Props {
   assessment: HealthAssessment
   onClose: () => void
+  /** Called after the Action Taken block saves an edit, so the caller can
+   *  keep its own assessment list/state in sync. */
+  onChanged: (assessment: HealthAssessment) => void
 }
 
-// Figma Make `AssessmentViewModal`: read-only hero view of a single assessment
-// (risk band, indicators, recommendation, photos, notes).
-export function AssessmentViewModal({ assessment, onClose }: Props) {
+// Figma Make `AssessmentViewModal`: hero view of a single assessment (risk
+// band, indicators, recommendation, photos, notes) plus an always-editable
+// Action Taken block — persists through `PATCH /api/health-assessments/:id`.
+export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
   const cfg = RISK_STYLES[assessment.riskLevel]
+  const [editingAction, setEditingAction] = useState(!assessment.actionTaken)
+  const [actionDraft, setActionDraft] = useState(assessment.actionTaken)
+  const [savingAction, setSavingAction] = useState(false)
+
+  async function saveAction() {
+    if (!actionDraft.trim() || savingAction) return
+    setSavingAction(true)
+    try {
+      const updated = await healthAssessmentApi.update(assessment.id, {
+        actionTaken: actionDraft.trim(),
+      })
+      onChanged(updated)
+      setEditingAction(false)
+      toast.success('Action recorded')
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Could not save the action.',
+      )
+    } finally {
+      setSavingAction(false)
+    }
+  }
+
+  function cancelAction() {
+    setActionDraft(assessment.actionTaken)
+    setEditingAction(false)
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -141,6 +175,81 @@ export function AssessmentViewModal({ assessment, onClose }: Props) {
               </div>
             </div>
           )}
+
+          {/* Action Taken — always present, editable */}
+          <div className="space-y-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                Action Taken
+              </div>
+              {!editingAction && assessment.actionTaken && (
+                <button
+                  type="button"
+                  onClick={() => setEditingAction(true)}
+                  className="flex items-center gap-1 text-xs text-neutral-500 transition-colors hover:text-neutral-700"
+                >
+                  <Pencil className="size-3" />
+                  Edit
+                </button>
+              )}
+            </div>
+
+            {editingAction ? (
+              <>
+                <textarea
+                  rows={3}
+                  value={actionDraft}
+                  onChange={(e) => setActionDraft(e.target.value)}
+                  autoFocus
+                  className="w-full resize-none rounded-xl border border-neutral-300 px-3 py-2.5 text-sm transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  placeholder="Describe what action was taken for this sow..."
+                />
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-1.5 text-xs text-neutral-500">
+                    <User className="size-3" />
+                    {assessment.submittedByName || '—'}
+                  </div>
+                  <div className="flex gap-2">
+                    {assessment.actionTaken && (
+                      <button
+                        type="button"
+                        onClick={cancelAction}
+                        className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-50"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={saveAction}
+                      disabled={!actionDraft.trim() || savingAction}
+                      className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
+                    >
+                      <Save className="size-3" />
+                      {savingAction ? 'Saving…' : 'Save'}
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-start gap-2.5">
+                  <ClipboardCheck className="mt-0.5 size-4 flex-shrink-0 text-emerald-600" />
+                  <p className="text-sm leading-relaxed text-neutral-700">
+                    {assessment.actionTaken}
+                  </p>
+                </div>
+                {assessment.actionTakenBy && (
+                  <div className="flex items-center gap-1.5 border-t border-neutral-200 pt-1">
+                    <User className="size-3 text-neutral-400" />
+                    <span className="text-xs text-neutral-500">
+                      {assessment.actionTakenBy}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           <button
             type="button"

@@ -9,9 +9,9 @@ Sow Condition / Health Assessment ✅ 🔨: Action Taken (FIGMA)
         ↓
 Boar Registration                 ✅
         ↓
-Multiple Farms                    ✅
+Multiple Farms                    ✅ ✅: FIX UI OF MOBILE
         ↓
-Action Taken                      🔨 (FIGMA)
+Action Taken                      ✅ (FIGMA)
         ↓
 Settings                          🔨
         ↓

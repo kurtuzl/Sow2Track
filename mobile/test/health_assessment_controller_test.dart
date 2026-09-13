@@ -126,6 +126,7 @@ class _FakeAssessmentApi extends HealthAssessmentApi {
     required String otherSigns,
     String? notes,
     List<String>? photos,
+    String? actionTaken,
   }) async {
     creates.add({
       'breedingId': breedingId,
@@ -157,6 +158,7 @@ class _FakeAssessmentApi extends HealthAssessmentApi {
     String? otherSigns,
     String? notes,
     List<String>? photos,
+    String? actionTaken,
   }) async {
     final idx = _store.indexWhere((a) => a.id == id);
     final old = _store[idx];

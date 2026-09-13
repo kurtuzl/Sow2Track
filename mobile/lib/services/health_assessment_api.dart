@@ -33,6 +33,7 @@ class HealthAssessmentApi {
     required String otherSigns,
     String? notes,
     List<String>? photos,
+    String? actionTaken,
   }) =>
       _one(_client.post('/api/health-assessments', body: {
         'breedingId': breedingId,
@@ -44,6 +45,7 @@ class HealthAssessmentApi {
         'otherSigns': otherSigns,
         'notes': ?notes,
         'photos': ?photos,
+        'actionTaken': ?actionTaken,
       }));
 
   Future<HealthAssessment> update(
@@ -56,6 +58,7 @@ class HealthAssessmentApi {
     String? otherSigns,
     String? notes,
     List<String>? photos,
+    String? actionTaken,
   }) =>
       _one(_client.patch('/api/health-assessments/$id', body: {
         'appetite': ?appetite,
@@ -66,6 +69,7 @@ class HealthAssessmentApi {
         'otherSigns': ?otherSigns,
         'notes': ?notes,
         'photos': ?photos,
+        'actionTaken': ?actionTaken,
       }));
 
   Future<void> delete(String id) =>

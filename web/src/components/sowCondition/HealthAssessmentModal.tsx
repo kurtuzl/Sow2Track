@@ -3,8 +3,10 @@ import {
   Camera,
   CheckCircle2,
   ChevronLeft,
+  ClipboardList,
   History,
   ImagePlus,
+  Save,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -28,6 +30,9 @@ interface Props {
   onClose: () => void
   onSaved: (assessment: HealthAssessment) => void
   onViewHistory: () => void
+  /** The breeding's latest existing assessment, if any — shown as a reference
+   *  card on the checklist step when reassessing. */
+  previousAssessment?: HealthAssessment
 }
 
 type Step = 'checklist' | 'result'
@@ -137,6 +142,7 @@ export function HealthAssessmentModal({
   onClose,
   onSaved,
   onViewHistory,
+  previousAssessment,
 }: Props) {
   const { user } = useAuth()
   const [step, setStep] = useState<Step>('checklist')
@@ -145,6 +151,9 @@ export function HealthAssessmentModal({
   const [photos, setPhotos] = useState<string[]>([])
   const [photoLoading, setPhotoLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [actionTaken, setActionTaken] = useState('')
+  const [actionTakenSaved, setActionTakenSaved] = useState(false)
+  const [savingAction, setSavingAction] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const day = gestationDayOf(breeding.breedingDate)
@@ -208,7 +217,30 @@ export function HealthAssessmentModal({
     }
   }
 
+  async function handleSaveAction() {
+    if (!saved || !actionTaken.trim() || savingAction) return
+    setSavingAction(true)
+    try {
+      const updated = await healthAssessmentApi.update(saved.id, {
+        actionTaken: actionTaken.trim(),
+      })
+      setSaved(updated)
+      setActionTakenSaved(true)
+      onSaved(updated)
+      toast.success('Action recorded')
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Could not save the action.',
+      )
+    } finally {
+      setSavingAction(false)
+    }
+  }
+
   const cfg = saved ? RISK_STYLES[saved.riskLevel] : null
+  const previousCfg = previousAssessment
+    ? RISK_STYLES[previousAssessment.riskLevel]
+    : null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -248,6 +280,44 @@ export function HealthAssessmentModal({
         {/* Checklist step */}
         {step === 'checklist' && (
           <div className="space-y-6 p-6">
+            {/* Previous assessment reference (reassessment mode) */}
+            {previousAssessment && previousCfg && (
+              <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
+                <div className="mb-2 flex items-center gap-2">
+                  <ClipboardList className="size-4 text-neutral-500" />
+                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                    Previous Assessment —{' '}
+                    {formatDate(previousAssessment.assessmentDate)}
+                  </span>
+                </div>
+                <div
+                  className={`mb-2 inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${previousCfg.bg} ${previousCfg.text} ${previousCfg.border}`}
+                >
+                  {previousCfg.label}
+                </div>
+                {previousAssessment.riskIndicators.length > 0 && (
+                  <p className="text-xs text-neutral-600">
+                    {previousAssessment.riskIndicators.join(' · ')}
+                  </p>
+                )}
+                {previousAssessment.actionTaken && (
+                  <div className="mt-2 border-t border-neutral-200 pt-2">
+                    <span className="text-xs font-semibold text-neutral-500">
+                      Action Taken:{' '}
+                    </span>
+                    <span className="text-xs text-neutral-700">
+                      {previousAssessment.actionTaken}
+                    </span>
+                    {previousAssessment.actionTakenBy && (
+                      <span className="ml-1 text-xs text-neutral-400">
+                        by {previousAssessment.actionTakenBy}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Sow info summary */}
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
               <div className="flex items-start justify-between">
@@ -488,6 +558,60 @@ export function HealthAssessmentModal({
                 <p className="text-sm italic leading-relaxed text-blue-900">
                   &ldquo;{saved.recommendation}&rdquo;
                 </p>
+              </div>
+            </div>
+
+            {/* Action Taken — captured once, then locked after saving */}
+            <div className="space-y-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
+              <div className="text-sm font-semibold text-neutral-800">
+                Action Taken
+              </div>
+              <div>
+                <label
+                  htmlFor="assessment-action-taken"
+                  className="mb-1.5 block text-xs font-medium text-neutral-500"
+                >
+                  What was done?{' '}
+                  <span className="font-normal text-neutral-400">
+                    (Optional)
+                  </span>
+                </label>
+                <textarea
+                  id="assessment-action-taken"
+                  rows={3}
+                  value={actionTaken}
+                  onChange={(e) => {
+                    setActionTaken(e.target.value)
+                    setActionTakenSaved(false)
+                  }}
+                  disabled={actionTakenSaved}
+                  className="w-full resize-none rounded-xl border border-neutral-300 px-3 py-2.5 text-sm transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-neutral-100 disabled:text-neutral-500"
+                  placeholder="Describe what action was taken for this sow..."
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <div className="text-xs text-neutral-500">
+                  <span className="font-medium text-neutral-700">
+                    Action By:{' '}
+                  </span>
+                  {saved.submittedByName || user?.displayName || user?.email || '—'}
+                </div>
+                {!actionTakenSaved ? (
+                  <button
+                    type="button"
+                    onClick={handleSaveAction}
+                    disabled={!actionTaken.trim() || savingAction}
+                    className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
+                  >
+                    <Save className="size-3.5" />
+                    {savingAction ? 'Saving…' : 'Save'}
+                  </button>
+                ) : (
+                  <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                    <CheckCircle2 className="size-3.5" />
+                    Saved
+                  </span>
+                )}
               </div>
             </div>
 

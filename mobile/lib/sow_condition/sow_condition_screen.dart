@@ -55,7 +55,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
 
   void _openHistory(ConditionRow row) => openAssessmentHistorySheet(
         context,
-        sowId: row.breeding.sowId,
+        breedingId: row.breeding.id,
         sowNumber: row.breeding.sowNumber,
       );
 

@@ -198,28 +198,32 @@ class ConditionSowCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (latest != null) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _SecondaryButton(
-                          icon: Icons.visibility_outlined,
-                          label: 'View Assessment',
-                          onTap: () => onView(latest),
-                        ),
+                // View Assessment / History always render (so every card has
+                // the same layout/height) — both are disabled until there's
+                // something to view, since a Not Assessed sow has no history
+                // for this cycle.
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SecondaryButton(
+                        icon: Icons.visibility_outlined,
+                        label: 'View Assessment',
+                        enabled: latest != null,
+                        onTap: latest == null ? null : () => onView(latest),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SecondaryButton(
-                          icon: Icons.history,
-                          label: 'History',
-                          onTap: onHistory,
-                        ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _SecondaryButton(
+                        icon: Icons.history,
+                        label: 'History',
+                        enabled: latest != null,
+                        onTap: latest == null ? null : onHistory,
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 _PrimaryButton(
                   icon: latest != null
                       ? Icons.refresh
@@ -227,14 +231,6 @@ class ConditionSowCard extends StatelessWidget {
                   label: latest != null ? 'Reassess' : 'Start Assessment',
                   onTap: onAssess,
                 ),
-                if (latest == null && row.assessmentCount > 0) ...[
-                  const SizedBox(height: 8),
-                  _SecondaryButton(
-                    icon: Icons.history,
-                    label: 'History',
-                    onTap: onHistory,
-                  ),
-                ],
               ],
             ),
           ),
@@ -292,33 +288,36 @@ class _SecondaryButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.enabled = true,
   });
 
   final IconData icon;
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
+    final color = enabled ? AppColors.neutral700 : AppColors.neutral300;
     return Material(
-      color: AppColors.neutral100,
+      color: enabled ? AppColors.neutral100 : AppColors.neutral50,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
-        onTap: onTap,
+        onTap: enabled ? onTap : null,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 14, color: AppColors.neutral700),
+              Icon(icon, size: 14, color: color),
               const SizedBox(width: 6),
               Text(
                 label,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.neutral700,
+                  color: color,
                 ),
               ),
             ],

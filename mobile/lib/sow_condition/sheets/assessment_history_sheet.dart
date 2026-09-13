@@ -11,13 +11,14 @@ import '../../shared/widgets/snack.dart';
 import '../../state/health_assessment_controller.dart';
 import '../widgets/assessment_common.dart';
 
-/// Figma Make `AssessmentHistoryModal`: an expandable list of one sow's
-/// assessments (every cycle), with inline edit + delete. Edits persist through
-/// `PATCH /api/health-assessments/:id`; the backend recomputes the risk band
-/// from the merged answers.
+/// Figma Make `AssessmentHistoryModal`: an expandable list of the CURRENT
+/// gestation cycle's assessments, with inline edit + delete. (A past/completed
+/// cycle's own history lives in `openGestationAssessmentsSheet` instead.)
+/// Edits persist through `PATCH /api/health-assessments/:id`; the backend
+/// recomputes the risk band from the merged answers.
 Future<void> openAssessmentHistorySheet(
   BuildContext context, {
-  required String sowId,
+  required String breedingId,
   required String sowNumber,
 }) {
   return showModalBottomSheet<void>(
@@ -28,14 +29,20 @@ Future<void> openAssessmentHistorySheet(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (_) => _AssessmentHistorySheet(sowId: sowId, sowNumber: sowNumber),
+    builder: (_) => _AssessmentHistorySheet(
+      breedingId: breedingId,
+      sowNumber: sowNumber,
+    ),
   );
 }
 
 class _AssessmentHistorySheet extends StatefulWidget {
-  const _AssessmentHistorySheet({required this.sowId, required this.sowNumber});
+  const _AssessmentHistorySheet({
+    required this.breedingId,
+    required this.sowNumber,
+  });
 
-  final String sowId;
+  final String breedingId;
   final String sowNumber;
 
   @override
@@ -48,11 +55,14 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
   String? _editingId;
   AssessmentForm? _editForm;
   final TextEditingController _editNotes = TextEditingController();
+  String? _actionEditId;
+  final TextEditingController _actionDraft = TextEditingController();
   bool _busy = false;
 
   @override
   void dispose() {
     _editNotes.dispose();
+    _actionDraft.dispose();
     super.dispose();
   }
 
@@ -142,12 +152,45 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
     }
   }
 
+  void _startEditAction(HealthAssessment a) {
+    setState(() {
+      _actionEditId = a.id;
+      _actionDraft.text = a.actionTaken;
+    });
+  }
+
+  void _cancelEditAction() {
+    setState(() => _actionEditId = null);
+  }
+
+  Future<void> _saveAction(HealthAssessment a) async {
+    final text = _actionDraft.text.trim();
+    if (text.isEmpty || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await context.read<HealthAssessmentController>().updateAssessment(
+            a.id,
+            actionTaken: text,
+          );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _actionEditId = null;
+      });
+      showSnack(context, 'Action recorded');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final rows = context
         .watch<HealthAssessmentController>()
-        .assessmentsForSow(widget.sowId);
+        .assessmentsForBreeding(widget.breedingId);
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: media.size.height * 0.9),
@@ -216,6 +259,11 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
                       onSaveEdit: () => _saveEdit(rows[i]),
                       onDelete: () => _delete(rows[i]),
                       onEditChanged: () => setState(() {}),
+                      actionEditing: _actionEditId == rows[i].id,
+                      actionDraft: _actionDraft,
+                      onStartEditAction: () => _startEditAction(rows[i]),
+                      onCancelEditAction: _cancelEditAction,
+                      onSaveAction: () => _saveAction(rows[i]),
                     ),
                   ),
           ),
@@ -270,6 +318,11 @@ class _HistoryCard extends StatelessWidget {
     required this.onSaveEdit,
     required this.onDelete,
     required this.onEditChanged,
+    required this.actionEditing,
+    required this.actionDraft,
+    required this.onStartEditAction,
+    required this.onCancelEditAction,
+    required this.onSaveAction,
   });
 
   final HealthAssessment assessment;
@@ -284,6 +337,14 @@ class _HistoryCard extends StatelessWidget {
   final VoidCallback onSaveEdit;
   final VoidCallback onDelete;
   final VoidCallback onEditChanged;
+
+  // Action Taken — a separate always-editable block, independent of `editing`
+  // (the checklist edit mode above).
+  final bool actionEditing;
+  final TextEditingController actionDraft;
+  final VoidCallback onStartEditAction;
+  final VoidCallback onCancelEditAction;
+  final VoidCallback onSaveAction;
 
   @override
   Widget build(BuildContext context) {
@@ -414,6 +475,8 @@ class _HistoryCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
+          _actionTakenBlock(context),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
@@ -451,6 +514,152 @@ class _HistoryCard extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  // Action Taken — always editable, independent of the checklist Edit mode
+  // above. Persists through `PATCH /api/health-assessments/:id` (actionTaken
+  // only), server-stamping actionTakenBy to whoever saves it.
+  Widget _actionTakenBlock(BuildContext context) {
+    final a = assessment;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Action Taken',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.neutral700,
+                  ),
+                ),
+              ),
+              if (!actionEditing)
+                TextButton.icon(
+                  onPressed: onStartEditAction,
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    foregroundColor: AppColors.neutral500,
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 12),
+                  label: Text(
+                    a.actionTaken.isEmpty ? 'Add' : 'Edit',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (actionEditing) ...[
+            TextField(
+              controller: actionDraft,
+              maxLines: 2,
+              style: const TextStyle(fontSize: 12),
+              decoration: const InputDecoration(
+                hintText: 'Describe actions taken or treatments administered...',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: busy ? null : onSaveAction,
+                    icon: const Icon(Icons.save_outlined, size: 12),
+                    label: const Text('Save'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.emerald600,
+                      foregroundColor: AppColors.white,
+                      disabledBackgroundColor: AppColors.neutral300,
+                      elevation: 0,
+                      minimumSize: const Size.fromHeight(32),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: busy ? null : onCancelEditAction,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.neutral700,
+                      side: const BorderSide(color: AppColors.neutral300),
+                      minimumSize: const Size.fromHeight(32),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (a.actionTaken.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.emerald50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.emerald200),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.assignment_turned_in_outlined,
+                      size: 14, color: AppColors.emerald600),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          a.actionTaken,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.emerald700,
+                          ),
+                        ),
+                        if (a.actionTakenBy.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            a.actionTakenBy,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.emerald600,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else
+            const Text(
+              'No action recorded',
+              style: TextStyle(fontSize: 12, color: AppColors.neutral400),
+            ),
         ],
       ),
     );

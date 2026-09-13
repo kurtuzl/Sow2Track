@@ -7,7 +7,6 @@ import '../core/app_colors.dart';
 import '../core/errors.dart';
 import '../models/farm.dart';
 import '../shared/widgets/confirm_dialog.dart';
-import '../shared/widgets/primary_button.dart';
 import '../shared/widgets/snack.dart';
 import '../state/farm_controller.dart';
 
@@ -40,17 +39,13 @@ Future<void> openFarmManagementSheet(BuildContext context) {
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.white,
-    barrierColor: Colors.black.withValues(alpha: 0.5),
+    barrierColor: Colors.black.withValues(alpha: 0.6),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-      child: ConstrainedBox(
-        constraints:
-            BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.9),
-        child: const _FarmManagementSheet(),
-      ),
+      child: const _FarmManagementSheet(),
     ),
   );
 }
@@ -68,11 +63,16 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
   _View _view = _View.list;
   Farm? _editing;
 
+  // The list view is shorter (max 82% of the screen) than the add/edit forms
+  // (max 92%), matching the Figma spec for each view.
+  double _maxHeightFraction() => _view == _View.list ? 0.82 : 0.92;
+
   @override
   Widget build(BuildContext context) {
+    late final Widget child;
     switch (_view) {
       case _View.add:
-        return _FarmForm(
+        child = _FarmForm(
           title: 'Add New Farm',
           onCancel: () => setState(() => _view = _View.list),
           onSave: (data) async {
@@ -93,7 +93,7 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
         );
       case _View.edit:
         final farm = _editing!;
-        return _FarmForm(
+        child = _FarmForm(
           title: 'Edit Farm',
           initial: (
             name: farm.name,
@@ -126,7 +126,7 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
           },
         );
       case _View.list:
-        return _FarmListView(
+        child = _FarmListView(
           onAdd: () => setState(() => _view = _View.add),
           onEdit: (farm) => setState(() {
             _editing = farm;
@@ -134,6 +134,37 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
           }),
         );
     }
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * _maxHeightFraction(),
+      ),
+      child: child,
+    );
+  }
+}
+
+// A pill-shaped drag handle at the top of the sheet, above every header.
+class _DragHandle extends StatelessWidget {
+  const _DragHandle();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.only(top: 12, bottom: 4),
+      child: Center(
+        child: SizedBox(
+          width: 40,
+          height: 4,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColors.neutral300,
+              borderRadius: BorderRadius.all(Radius.circular(999)),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -222,19 +253,46 @@ class _FarmListView extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        const _DragHandle(),
         _SheetHeader(
           title: 'Farm Management',
+          subtitle: 'Manage and switch between your farms',
+          iconSize: 44,
+          iconRadius: 16,
+          titleFontSize: 17,
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
           onClose: () => Navigator.of(context).pop(),
         ),
         Flexible(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PrimaryButton(label: 'Add New Farm', onPressed: onAdd),
-                const SizedBox(height: 24),
-                _SectionLabel('Active Farms (${active.length})'),
+                ElevatedButton.icon(
+                  onPressed: onAdd,
+                  style: ElevatedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  icon: const Icon(Icons.add, size: 20),
+                  label: const Text('Add New Farm'),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Active Farms (${active.length})',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.neutral700,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 for (final f in active) ...[
                   _ActiveFarmCard(
@@ -249,8 +307,15 @@ class _FarmListView extends StatelessWidget {
                   const SizedBox(height: 12),
                 ],
                 if (archived.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _SectionLabel('Archived (${archived.length})'),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Archived (${archived.length})',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.neutral400,
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   for (final f in archived) ...[
                     _ArchivedFarmRow(
@@ -259,9 +324,35 @@ class _FarmListView extends StatelessWidget {
                       onRestore: () => _restore(context, f),
                       onDelete: () => _delete(context, f),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                   ],
                 ],
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: AppColors.neutral100,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline, size: 16, color: AppColors.neutral400),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'You can add multiple farms and switch between them '
+                          'anytime.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.5,
+                            color: AppColors.neutral500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -292,23 +383,14 @@ class _ActiveFarmCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The current farm gets a subtle emerald wash + ring so it visually
-    // stands out at a glance, on top of the "Current" badge. Every card uses
-    // the same elevated white style as the rest of the app's cards (sow,
-    // task, condition) instead of the flat, unbordered-looking grey box this
-    // screen had before.
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         color: isCurrent ? AppColors.emerald50 : AppColors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isCurrent ? AppColors.emerald200 : AppColors.neutral100,
+          color: isCurrent ? AppColors.emerald200 : AppColors.neutral200,
         ),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -321,11 +403,14 @@ class _ActiveFarmCard extends StatelessWidget {
                 height: 40,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: AppColors.emerald100,
+                  color: isCurrent ? AppColors.emerald100 : AppColors.neutral100,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.savings_outlined,
-                    size: 20, color: AppColors.emerald700),
+                child: Icon(
+                  Icons.warehouse,
+                  size: 20,
+                  color: isCurrent ? AppColors.emerald700 : AppColors.neutral500,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -350,59 +435,46 @@ class _ActiveFarmCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 9, vertical: 3),
+                                horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
                               color: AppColors.emerald100,
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: const Text(
-                              'Current',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.emerald700,
-                              ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.check,
+                                    size: 10, color: AppColors.emerald700),
+                                SizedBox(width: 3),
+                                Text(
+                                  'Current',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.emerald700,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ],
                     ),
-                    if (farm.location.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: Text(
-                          farm.location,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: AppColors.neutral500,
-                          ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        farm.location.isEmpty ? 'No location set' : farm.location,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.neutral400,
                         ),
                       ),
+                    ),
                   ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment:
-                isCurrent ? MainAxisAlignment.end : MainAxisAlignment.start,
-            children: [
-              if (!isCurrent) ...[
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: onSwitch,
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(44),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    icon: const Icon(Icons.chevron_right, size: 16),
-                    label: const Text('Switch to'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-              ],
+              const SizedBox(width: 8),
               _FarmActionsMenu(
                 isArchived: false,
                 canArchive: canArchive,
@@ -412,6 +484,37 @@ class _ActiveFarmCard extends StatelessWidget {
               ),
             ],
           ),
+          if (!isCurrent)
+            Padding(
+              padding: const EdgeInsets.only(left: 52, top: 12),
+              // Figma's button is `inline-flex` — sized to its content, not
+              // stretched to the card width. The outer card Column uses
+              // CrossAxisAlignment.stretch for everything else, so this needs
+              // an explicit Align to opt back out of that and hug its label.
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: onSwitch,
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.emerald600),
+                    foregroundColor: AppColors.emerald600,
+                    minimumSize: Size.zero,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  icon: const Icon(Icons.sync, size: 14),
+                  label: const Text('Switch to'),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -433,33 +536,48 @@ class _ArchivedFarmRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.neutral100,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.neutral200),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.archive_outlined,
-              size: 16, color: AppColors.neutral400),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              farm.name,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
+    return Opacity(
+      opacity: 0.6,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: AppColors.neutral100,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.neutral200,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.archive_outlined,
+                  size: 16, color: AppColors.neutral500),
             ),
-          ),
-          _FarmActionsMenu(
-            isArchived: true,
-            canArchive: true,
-            onEdit: onEdit,
-            onArchiveOrRestore: onRestore,
-            onDelete: onDelete,
-          ),
-        ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                farm.name,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.neutral500,
+                ),
+              ),
+            ),
+            _FarmActionsMenu(
+              isArchived: true,
+              canArchive: true,
+              onEdit: onEdit,
+              onArchiveOrRestore: onRestore,
+              onDelete: onDelete,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -470,6 +588,12 @@ class _ArchivedFarmRow extends StatelessWidget {
 // archiving isn't currently allowed (the Owner's last active farm), so the
 // menu always has the same three items. Delete is always enabled — it does
 // not require archiving first; the backend enforces the zero-records rule.
+//
+// The Figma mock for this modal only draws Edit/Archive in its three-dot
+// menu (a design-tool limitation — it never modeled the archived/Restore or
+// Delete states). Delete is kept here in every case so the feature doesn't
+// regress: only Edit/Archive/Restore are Figma-specified, Delete is carried
+// over unchanged from the existing app behavior.
 class _FarmActionsMenu extends StatelessWidget {
   const _FarmActionsMenu({
     required this.isArchived,
@@ -490,17 +614,14 @@ class _FarmActionsMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final archiveEnabled = isArchived || canArchive;
-    // Sized to match the 44px-tall "Switch to" button it sits beside, so the
-    // two line up cleanly instead of the kebab's larger default tap target
-    // making the row look lopsided.
     return SizedBox(
-      width: 44,
-      height: 44,
+      width: 32,
+      height: 32,
       child: PopupMenuButton<String>(
         padding: EdgeInsets.zero,
         icon:
-            const Icon(Icons.more_vert, size: 18, color: AppColors.neutral500),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            const Icon(Icons.more_vert, size: 16, color: AppColors.neutral400),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         onSelected: (value) {
           switch (value) {
             case 'edit':
@@ -808,29 +929,84 @@ class _FarmFormState extends State<_FarmForm> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _SheetHeader(title: widget.title, onClose: widget.onCancel),
+        const _DragHandle(),
+        _SheetHeader(
+          title: widget.title,
+          subtitle: 'Fill in your farm details',
+          iconSize: 40,
+          iconRadius: 12,
+          titleFontSize: 18,
+          padding: const EdgeInsets.fromLTRB(24, 12, 20, 16),
+          showBottomBorder: true,
+          onClose: widget.onCancel,
+        ),
         Flexible(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _field('Farm Name', _name, hint: 'e.g. Laguna Farm', required: true),
                 const SizedBox(height: 16),
-                _field('Location', _location, hint: 'e.g. Laguna, Philippines'),
+                _field('Location', _location,
+                    hint: 'e.g. Laguna, Philippines', icon: Icons.place_outlined),
                 const SizedBox(height: 16),
-                _field('Contact Number', _contact, hint: '+63 912 345 6789'),
+                _field('Contact Number', _contact,
+                    hint: '+63 912 345 6789', icon: Icons.phone_outlined),
                 const SizedBox(height: 16),
                 _field('Description', _description,
-                    hint: 'Optional farm description', maxLines: 3),
-                const SizedBox(height: 24),
-                PrimaryButton(
-                  label: 'Save Farm',
-                  loading: _saving,
-                  onPressed: _save,
-                ),
+                    hint: 'Optional farm description',
+                    icon: Icons.description_outlined,
+                    maxLines: 3),
               ],
             ),
+          ),
+        ),
+        Container(
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: AppColors.neutral100)),
+          ),
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _saving ? null : widget.onCancel,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    foregroundColor: AppColors.neutral600,
+                    side: const BorderSide(color: AppColors.neutral200),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text('Cancel'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: _saving ? null : _save,
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: _saving
+                      ? const SizedBox(
+                          height: 18,
+                          width: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(AppColors.white),
+                          ),
+                        )
+                      : const Text('Save Farm'),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -841,6 +1017,7 @@ class _FarmFormState extends State<_FarmForm> {
     String label,
     TextEditingController controller, {
     String? hint,
+    IconData? icon,
     bool required = false,
     int maxLines = 1,
   }) {
@@ -850,12 +1027,13 @@ class _FarmFormState extends State<_FarmForm> {
         RichText(
           text: TextSpan(
             style: const TextStyle(
-              fontSize: 14,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.neutral700,
+              color: AppColors.neutral500,
+              letterSpacing: 0.3,
             ),
             children: [
-              TextSpan(text: label),
+              TextSpan(text: label.toUpperCase()),
               if (required)
                 const TextSpan(
                   text: ' *',
@@ -864,12 +1042,17 @@ class _FarmFormState extends State<_FarmForm> {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         TextField(
           controller: controller,
           enabled: !_saving,
           maxLines: maxLines,
-          decoration: InputDecoration(hintText: hint),
+          decoration: InputDecoration(
+            hintText: hint,
+            prefixIcon: icon == null
+                ? null
+                : Icon(icon, size: 18, color: AppColors.neutral400),
+          ),
         ),
       ],
     );
@@ -879,58 +1062,92 @@ class _FarmFormState extends State<_FarmForm> {
 // ── shared bits ──────────────────────────────────────────────────────────────
 
 class _SheetHeader extends StatelessWidget {
-  const _SheetHeader({required this.title, required this.onClose});
+  const _SheetHeader({
+    required this.title,
+    required this.subtitle,
+    required this.onClose,
+    required this.iconSize,
+    required this.iconRadius,
+    required this.titleFontSize,
+    required this.padding,
+    this.showBottomBorder = false,
+  });
 
   final String title;
+  final String subtitle;
   final VoidCallback onClose;
+  final double iconSize;
+  final double iconRadius;
+  final double titleFontSize;
+  final EdgeInsets padding;
+  final bool showBottomBorder;
 
   @override
   Widget build(BuildContext context) {
-    // Matches showAppBottomSheet's header exactly, so this sheet's chrome is
-    // indistinguishable from every other sheet in the app.
     return Container(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.neutral200)),
-      ),
-      padding: const EdgeInsets.fromLTRB(24, 14, 12, 14),
+      decoration: showBottomBorder
+          ? const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppColors.neutral100)),
+            )
+          : null,
+      padding: padding,
       child: Row(
         children: [
+          Container(
+            width: iconSize,
+            height: iconSize,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.emerald100,
+              borderRadius: BorderRadius.circular(iconRadius),
+            ),
+            child: Icon(Icons.warehouse,
+                size: iconSize * 0.45, color: AppColors.emerald700),
+          ),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-                color: AppColors.neutral900,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: titleFontSize,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.neutral900,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.neutral500,
+                  ),
+                ),
+              ],
             ),
           ),
-          IconButton(
-            onPressed: onClose,
-            icon: const Icon(Icons.close,
-                size: 20, color: AppColors.neutral600),
+          const SizedBox(width: 8),
+          InkWell(
+            onTap: onClose,
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: AppColors.neutral100,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.close, size: 16, color: AppColors.neutral600),
+            ),
           ),
         ],
       ),
     );
   }
-}
-
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          text.toUpperCase(),
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: AppColors.neutral500,
-            letterSpacing: 0.5,
-          ),
-        ),
-      );
 }

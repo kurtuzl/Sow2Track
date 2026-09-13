@@ -1,6 +1,6 @@
 Sow Management                    ✅ 
         ↓
-Sow in Gestation                  ✅ 🔨: • Gestation Day 114 standard •When Registring Sow, there's a button if sow already has previous gestation and then when they click it, user will input how many days the gestation days of the sow • Everytime user create breeding, The dropdwon is 114 days and their previous record, The sow information must include the user input of gestation days if the sow has already have their previous recoord
+Sow in Gestation                  ✅ ✅: • Gestation Day 114 standard •When Registring Sow, there's a button if sow already has previous gestation and then when they click it, user will input how many days the gestation days of the sow • Everytime user create breeding, The dropdwon is 114 days and their previous record, The sow information must include the user input of gestation days if the sow has already have their previous recoord
         ↓
 Calendar + Tasks                  ✅ 🔨: Update when Caretaker feature done
         ↓

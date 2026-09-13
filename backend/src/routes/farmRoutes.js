@@ -3,6 +3,7 @@ const {
   listFarms,
   createFarm,
   updateFarm,
+  deleteFarm,
   backfillFarms,
 } = require("../controllers/farmController");
 const { verifyToken } = require("../middleware/authMiddleware");
@@ -17,6 +18,7 @@ router.use(verifyToken, requireRole(["Owner"]));
 router.get("/", listFarms);
 router.post("/", createFarm);
 router.patch("/:id", updateFarm);
+router.delete("/:id", deleteFarm);
 router.post("/backfill", backfillFarms);
 
 module.exports = router;

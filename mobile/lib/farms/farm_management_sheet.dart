@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,8 +7,31 @@ import '../core/app_colors.dart';
 import '../core/errors.dart';
 import '../models/farm.dart';
 import '../shared/widgets/confirm_dialog.dart';
+import '../shared/widgets/primary_button.dart';
 import '../shared/widgets/snack.dart';
 import '../state/farm_controller.dart';
+
+// Excludes visually-ambiguous characters (0/O, 1/I) so the code is easy to
+// read back and retype correctly.
+const _codeLetters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const _codeDigits = '23456789';
+
+/// A fresh, random mixed-alphanumeric code for each Delete Farm attempt — the
+/// Owner must type it back exactly to enable the Delete button. Guaranteed to
+/// contain at least one letter and one digit.
+String _generateConfirmationCode({int length = 6}) {
+  final rnd = Random();
+  final chars = <String>[
+    _codeLetters[rnd.nextInt(_codeLetters.length)],
+    _codeDigits[rnd.nextInt(_codeDigits.length)],
+  ];
+  const all = _codeLetters + _codeDigits;
+  while (chars.length < length) {
+    chars.add(all[rnd.nextInt(all.length)]);
+  }
+  chars.shuffle(rnd);
+  return chars.join();
+}
 
 /// Figma Make (mobile) `modals/FarmManagementModal.tsx` → real `/api/farms`.
 /// A bottom sheet with three views: the farm list, Add farm, and Edit farm.
@@ -15,7 +40,7 @@ Future<void> openFarmManagementSheet(BuildContext context) {
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.white,
-    barrierColor: Colors.black.withValues(alpha: 0.6),
+    barrierColor: Colors.black.withValues(alpha: 0.5),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
@@ -167,6 +192,27 @@ class _FarmListView extends StatelessWidget {
     }
   }
 
+  // Permanently delete a farm. Archiving first is NOT required. The backend
+  // only allows this when the farm has zero remaining sows/boars/breedings/
+  // tasks/health assessments — otherwise it rejects and the error message
+  // (shown via the snackbar) tells the Owner why, and nothing is removed.
+  Future<void> _delete(BuildContext context, Farm farm) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.6),
+      builder: (_) => const _FarmDeleteDialog(),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await context.read<FarmController>().deleteFarm(farm.id);
+      if (context.mounted) showSnack(context, 'Farm deleted');
+    } catch (error) {
+      if (context.mounted) {
+        showSnack(context, describeError(error), isError: true);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final farm = context.watch<FarmController>();
@@ -186,14 +232,7 @@ class _FarmListView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ElevatedButton.icon(
-                  onPressed: onAdd,
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('Add New Farm'),
-                ),
+                PrimaryButton(label: 'Add New Farm', onPressed: onAdd),
                 const SizedBox(height: 24),
                 _SectionLabel('Active Farms (${active.length})'),
                 const SizedBox(height: 12),
@@ -205,6 +244,7 @@ class _FarmListView extends StatelessWidget {
                     onSwitch: () => _switch(context, f),
                     onEdit: () => onEdit(f),
                     onArchive: () => _archive(context, f),
+                    onDelete: () => _delete(context, f),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -215,9 +255,11 @@ class _FarmListView extends StatelessWidget {
                   for (final f in archived) ...[
                     _ArchivedFarmRow(
                       farm: f,
+                      onEdit: () => onEdit(f),
                       onRestore: () => _restore(context, f),
+                      onDelete: () => _delete(context, f),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                   ],
                 ],
               ],
@@ -237,6 +279,7 @@ class _ActiveFarmCard extends StatelessWidget {
     required this.onSwitch,
     required this.onEdit,
     required this.onArchive,
+    required this.onDelete,
   });
 
   final Farm farm;
@@ -245,21 +288,33 @@ class _ActiveFarmCard extends StatelessWidget {
   final VoidCallback onSwitch;
   final VoidCallback onEdit;
   final VoidCallback onArchive;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
+    // The current farm gets a subtle emerald wash + ring so it visually
+    // stands out at a glance, on top of the "Current" badge. Every card uses
+    // the same elevated white style as the rest of the app's cards (sow,
+    // task, condition) instead of the flat, unbordered-looking grey box this
+    // screen had before.
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.neutral50,
+        color: isCurrent ? AppColors.emerald50 : AppColors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.neutral200),
+        border: Border.all(
+          color: isCurrent ? AppColors.emerald200 : AppColors.neutral100,
+        ),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Container(
                 width: 40,
@@ -276,6 +331,7 @@ class _ActiveFarmCard extends StatelessWidget {
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Row(
                       children: [
@@ -284,6 +340,7 @@ class _ActiveFarmCard extends StatelessWidget {
                             farm.name,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
+                              fontSize: 15,
                               fontWeight: FontWeight.w600,
                               color: AppColors.neutral900,
                             ),
@@ -293,7 +350,7 @@ class _ActiveFarmCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
+                                horizontal: 9, vertical: 3),
                             decoration: BoxDecoration(
                               color: AppColors.emerald100,
                               borderRadius: BorderRadius.circular(999),
@@ -301,7 +358,7 @@ class _ActiveFarmCard extends StatelessWidget {
                             child: const Text(
                               'Current',
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.emerald700,
                               ),
@@ -312,7 +369,7 @@ class _ActiveFarmCard extends StatelessWidget {
                     ),
                     if (farm.location.isNotEmpty)
                       Padding(
-                        padding: const EdgeInsets.only(top: 2),
+                        padding: const EdgeInsets.only(top: 3),
                         child: Text(
                           farm.location,
                           overflow: TextOverflow.ellipsis,
@@ -327,42 +384,32 @@ class _ActiveFarmCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(
+            mainAxisAlignment:
+                isCurrent ? MainAxisAlignment.end : MainAxisAlignment.start,
             children: [
-              if (!isCurrent)
+              if (!isCurrent) ...[
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: onSwitch,
                     style: ElevatedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(40),
+                      minimumSize: const Size.fromHeight(44),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
                     icon: const Icon(Icons.chevron_right, size: 16),
                     label: const Text('Switch to'),
                   ),
                 ),
-              if (!isCurrent) const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: onEdit,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(40),
-                  foregroundColor: AppColors.neutral700,
-                ),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Edit'),
-              ),
-              if (canArchive) ...[
                 const SizedBox(width: 8),
-                OutlinedButton(
-                  onPressed: onArchive,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(44, 40),
-                    foregroundColor: AppColors.amber700,
-                    side: const BorderSide(color: AppColors.amber200),
-                  ),
-                  child: const Icon(Icons.archive_outlined, size: 16),
-                ),
               ],
+              _FarmActionsMenu(
+                isArchived: false,
+                canArchive: canArchive,
+                onEdit: onEdit,
+                onArchiveOrRestore: onArchive,
+                onDelete: onDelete,
+              ),
             ],
           ),
         ],
@@ -372,10 +419,17 @@ class _ActiveFarmCard extends StatelessWidget {
 }
 
 class _ArchivedFarmRow extends StatelessWidget {
-  const _ArchivedFarmRow({required this.farm, required this.onRestore});
+  const _ArchivedFarmRow({
+    required this.farm,
+    required this.onEdit,
+    required this.onRestore,
+    required this.onDelete,
+  });
 
   final Farm farm;
+  final VoidCallback onEdit;
   final VoidCallback onRestore;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -383,7 +437,7 @@ class _ArchivedFarmRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: AppColors.neutral100,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.neutral200),
       ),
       child: Row(
@@ -398,11 +452,286 @@ class _ArchivedFarmRow extends StatelessWidget {
               style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
             ),
           ),
-          TextButton(
-            onPressed: onRestore,
-            child: const Text('Restore'),
+          _FarmActionsMenu(
+            isArchived: true,
+            canArchive: true,
+            onEdit: onEdit,
+            onArchiveOrRestore: onRestore,
+            onDelete: onDelete,
           ),
         ],
+      ),
+    );
+  }
+}
+
+// Farm row actions — exactly Edit / Archive-Restore / Delete, matching the
+// web Settings kebab. Archive-Restore is shown disabled (never hidden) when
+// archiving isn't currently allowed (the Owner's last active farm), so the
+// menu always has the same three items. Delete is always enabled — it does
+// not require archiving first; the backend enforces the zero-records rule.
+class _FarmActionsMenu extends StatelessWidget {
+  const _FarmActionsMenu({
+    required this.isArchived,
+    required this.canArchive,
+    required this.onEdit,
+    required this.onArchiveOrRestore,
+    required this.onDelete,
+  });
+
+  final bool isArchived;
+  // For an active farm only: false when this is the Owner's last active farm
+  // (the backend refuses to archive it) — ignored when isArchived.
+  final bool canArchive;
+  final VoidCallback onEdit;
+  final VoidCallback onArchiveOrRestore;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final archiveEnabled = isArchived || canArchive;
+    // Sized to match the 44px-tall "Switch to" button it sits beside, so the
+    // two line up cleanly instead of the kebab's larger default tap target
+    // making the row look lopsided.
+    return SizedBox(
+      width: 44,
+      height: 44,
+      child: PopupMenuButton<String>(
+        padding: EdgeInsets.zero,
+        icon:
+            const Icon(Icons.more_vert, size: 18, color: AppColors.neutral500),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        onSelected: (value) {
+          switch (value) {
+            case 'edit':
+              onEdit();
+            case 'archive':
+              onArchiveOrRestore();
+            case 'delete':
+              onDelete();
+          }
+        },
+        itemBuilder: (context) => [
+          const PopupMenuItem<String>(
+            value: 'edit',
+            child: Row(
+              children: [
+                Icon(Icons.edit_outlined,
+                    size: 18, color: AppColors.neutral700),
+                SizedBox(width: 12),
+                Text('Edit'),
+              ],
+            ),
+          ),
+          PopupMenuItem<String>(
+            value: 'archive',
+            enabled: archiveEnabled,
+            child: Builder(builder: (context) {
+              final color = !archiveEnabled
+                  ? AppColors.neutral300
+                  : isArchived
+                      ? AppColors.blue600
+                      : AppColors.amber700;
+              return Row(
+                children: [
+                  Icon(isArchived ? Icons.restore : Icons.archive_outlined,
+                      size: 18, color: color),
+                  const SizedBox(width: 12),
+                  Text(isArchived ? 'Restore' : 'Archive',
+                      style: TextStyle(color: color)),
+                ],
+              );
+            }),
+          ),
+          // Delete does not require archiving first — it is always
+          // available; the backend still refuses unless the farm has zero
+          // remaining records.
+          const PopupMenuItem<String>(
+            value: 'delete',
+            child: Row(
+              children: [
+                Icon(Icons.delete_outline, size: 18, color: AppColors.red600),
+                SizedBox(width: 12),
+                Text('Delete', style: TextStyle(color: AppColors.red600)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Delete confirmation (random code) ───────────────────────────────────────
+
+/// Farm delete confirmation: a fresh random code is shown, and the Owner must
+/// type it back exactly before "Delete Farm" enables. Mirrors the visual
+/// language of [showConfirmDialog] (icon circle, rounded-16 card) plus the
+/// code-entry step required for this specifically irreversible action.
+class _FarmDeleteDialog extends StatefulWidget {
+  const _FarmDeleteDialog();
+
+  @override
+  State<_FarmDeleteDialog> createState() => _FarmDeleteDialogState();
+}
+
+class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
+  late final String _code = _generateConfirmationCode();
+  final _controller = TextEditingController();
+  String _input = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(() {
+      setState(() => _input = _controller.text);
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  bool get _matches => _input.trim().toUpperCase() == _code;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: AppColors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    color: AppColors.red100,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.delete_outline,
+                      size: 20, color: AppColors.red600),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Delete this farm?',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.neutral900,
+                        ),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        'This permanently removes the farm. Only possible when '
+                        'it has no sows, boars, breedings, tasks, or health '
+                        'assessments left. This cannot be undone.',
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 1.4,
+                          color: AppColors.neutral500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.neutral50,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'To permanently delete this farm, type the code below:',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.neutral700,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppColors.neutral300,
+                        style: BorderStyle.solid,
+                      ),
+                    ),
+                    child: Text(
+                      _code,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 6,
+                        color: AppColors.neutral900,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _controller,
+                    textAlign: TextAlign.center,
+                    textCapitalization: TextCapitalization.characters,
+                    autocorrect: false,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 3,
+                    ),
+                    decoration: const InputDecoration(hintText: 'Enter code'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.red600,
+                    ),
+                    onPressed:
+                        _matches ? () => Navigator.pop(context, true) : null,
+                    child: const Text('Delete Farm'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -494,38 +823,14 @@ class _FarmFormState extends State<_FarmForm> {
                 const SizedBox(height: 16),
                 _field('Description', _description,
                     hint: 'Optional farm description', maxLines: 3),
+                const SizedBox(height: 24),
+                PrimaryButton(
+                  label: 'Save Farm',
+                  loading: _saving,
+                  onPressed: _save,
+                ),
               ],
             ),
-          ),
-        ),
-        Container(
-          decoration: const BoxDecoration(
-            border: Border(top: BorderSide(color: AppColors.neutral200)),
-          ),
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _saving ? null : widget.onCancel,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    foregroundColor: AppColors.neutral700,
-                  ),
-                  child: const Text('Cancel'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: _saving ? null : _save,
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                  child: const Text('Save Farm'),
-                ),
-              ),
-            ],
           ),
         ),
       ],
@@ -581,6 +886,8 @@ class _SheetHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Matches showAppBottomSheet's header exactly, so this sheet's chrome is
+    // indistinguishable from every other sheet in the app.
     return Container(
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.neutral200)),
@@ -600,7 +907,8 @@ class _SheetHeader extends StatelessWidget {
           ),
           IconButton(
             onPressed: onClose,
-            icon: const Icon(Icons.close, size: 20, color: AppColors.neutral600),
+            icon: const Icon(Icons.close,
+                size: 20, color: AppColors.neutral600),
           ),
         ],
       ),

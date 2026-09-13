@@ -39,4 +39,12 @@ export const farmApi = {
       body: { farmId },
     })
   },
+
+  /** Permanently delete a farm. Archiving first is NOT required. The backend
+   *  only allows this when the farm has zero remaining sows/boars/breedings/
+   *  tasks/health assessments — otherwise it rejects with a message to show
+   *  the Owner. */
+  async remove(id: string): Promise<void> {
+    await apiRequest<{ success: true }>(`/api/farms/${id}`, { method: 'DELETE' })
+  },
 }

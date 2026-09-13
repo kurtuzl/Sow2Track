@@ -61,4 +61,10 @@ class FarmApi {
         .patch('/api/users/me', body: {'farmId': farmId}) as Map<String, dynamic>;
     return data['farmId'] as String? ?? farmId;
   }
+
+  /// Permanently delete a farm. Archiving first is NOT required. The backend
+  /// only allows this when the farm has zero remaining sows/boars/breedings/
+  /// tasks/health assessments — otherwise it throws with a message to show
+  /// the Owner.
+  Future<void> delete(String id) => _client.delete('/api/farms/$id');
 }

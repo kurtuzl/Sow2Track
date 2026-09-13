@@ -1,9 +1,11 @@
+const { db } = require("../config/firebase");
 const {
   farmsCollection,
   usersCollection,
   serializeFarm,
   backfillOwnerRecords,
   ensureOwnerFarm,
+  FARM_SCOPED_COLLECTIONS,
 } = require("../utils/farmContext");
 
 const trimOrEmpty = (v) => (typeof v === "string" ? v.trim() : "");
@@ -188,9 +190,75 @@ const backfillFarms = async (req, res) => {
   }
 };
 
+// DELETE /api/farms/:id — permanently remove a farm. Archiving first is NOT
+// required — Delete is available directly on any farm the caller owns
+// (active or archived). Deletion is still deliberately narrow and never
+// cascades: the farm must have zero remaining records in every farm-scoped
+// collection (sows, boars, breedings, tasks, healthAssessments), otherwise the
+// Owner is told to clear those records first. The random confirmation code
+// (frontend-only) is the safety gate against an accidental click; this
+// zero-records check is the safety gate against losing data.
+const deleteFarm = async (req, res) => {
+  try {
+    const ref = farmsCollection().doc(req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data().ownerId !== req.user.uid) {
+      return res.status(404).json({ success: false, message: "Farm not found." });
+    }
+
+    for (const name of FARM_SCOPED_COLLECTIONS) {
+      const has = await db
+        .collection(name)
+        .where("farmId", "==", req.params.id)
+        .limit(1)
+        .get();
+      if (!has.empty) {
+        return res.status(409).json({
+          success: false,
+          message:
+            "This farm still has records (sows, boars, breedings, tasks, or " +
+            "health assessments). Remove them before deleting the farm.",
+        });
+      }
+    }
+
+    await ref.delete();
+
+    // If the deleted farm was the caller's currently-selected farm, move the
+    // selection to another of the owner's active farms so it isn't left
+    // pointing at a deleted doc. If none remain, the next GET /api/farms call
+    // self-heals by bootstrapping a fresh default farm (ensureOwnerFarm).
+    const userRef = usersCollection().doc(req.user.uid);
+    const userSnap = await userRef.get();
+    if (userSnap.exists && userSnap.data().farmId === req.params.id) {
+      const others = (
+        await farmsCollection().where("ownerId", "==", req.user.uid).get()
+      ).docs.filter((d) => d.data().status !== "archived");
+      if (others.length > 0) {
+        const next = others.sort((a, b) => {
+          const ta = a.data().createdAt;
+          const tb = b.data().createdAt;
+          const va =
+            ta && typeof ta.toDate === "function" ? ta.toDate().getTime() : 0;
+          const vb =
+            tb && typeof tb.toDate === "function" ? tb.toDate().getTime() : 0;
+          return vb - va;
+        })[0];
+        await userRef.set({ farmId: next.id }, { merge: true });
+      }
+    }
+
+    res.json({ success: true, message: "Farm deleted." });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to delete farm." });
+  }
+};
+
 module.exports = {
   listFarms,
   createFarm,
   updateFarm,
+  deleteFarm,
   backfillFarms,
 };

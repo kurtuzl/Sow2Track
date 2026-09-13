@@ -146,6 +146,7 @@ class _AppDrawer extends StatefulWidget {
 
 class _AppDrawerState extends State<_AppDrawer> {
   bool _farmExpanded = false;
+  final GlobalKey _farmPillKey = GlobalKey();
 
   static const _destinations = <_NavDestination>[
     _NavDestination(
@@ -194,7 +195,6 @@ class _AppDrawerState extends State<_AppDrawer> {
   ];
 
   Future<void> _switch(String farmId) async {
-    setState(() => _farmExpanded = false);
     final messenger = ScaffoldMessenger.of(context);
     try {
       await context.read<FarmController>().switchFarm(farmId);
@@ -209,9 +209,107 @@ class _AppDrawerState extends State<_AppDrawer> {
   }
 
   void _manageFarms() {
-    setState(() => _farmExpanded = false);
     Navigator.of(context).pop(); // close drawer
     openFarmManagementSheet(context);
+  }
+
+  // Shows the farm list as a floating popup anchored to the pill — like
+  // [PopupMenuButton], it renders on the Overlay and never affects the
+  // drawer's own layout (unlike the previous inline widget, which pushed the
+  // nav list down and made the drawer resize whenever it opened).
+  Future<void> _showFarmPicker(FarmController farm) async {
+    final button =
+        _farmPillKey.currentContext?.findRenderObject() as RenderBox?;
+    final overlay = Navigator.of(context)
+        .overlay
+        ?.context
+        .findRenderObject() as RenderBox?;
+    if (button == null || overlay == null) return;
+
+    final position = RelativeRect.fromRect(
+      Rect.fromPoints(
+        button.localToGlobal(Offset.zero, ancestor: overlay),
+        button.localToGlobal(button.size.bottomRight(Offset.zero),
+            ancestor: overlay),
+      ),
+      Offset.zero & overlay.size,
+    );
+
+    setState(() => _farmExpanded = true);
+    final active = farm.activeFarms;
+    final currentFarmId = farm.currentFarmId;
+    final selected = await showMenu<String>(
+      context: context,
+      position: position,
+      color: AppColors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      constraints: BoxConstraints(
+        minWidth: button.size.width,
+        maxWidth: button.size.width,
+      ),
+      items: [
+        for (final f in active)
+          PopupMenuItem<String>(
+            value: 'select:${f.id}',
+            height: 44,
+            child: Row(
+              children: [
+                Icon(
+                  f.id == currentFarmId ? Icons.check : Icons.circle_outlined,
+                  size: 16,
+                  color: f.id == currentFarmId
+                      ? AppColors.emerald600
+                      : Colors.transparent,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    f.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: f.id == currentFarmId
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                      color: f.id == currentFarmId
+                          ? AppColors.emerald700
+                          : AppColors.neutral700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(height: 1),
+        const PopupMenuItem<String>(
+          value: 'manage',
+          height: 44,
+          child: Row(
+            children: [
+              Icon(Icons.add, size: 16, color: AppColors.emerald600),
+              SizedBox(width: 12),
+              Text(
+                'Add / Manage Farms',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.emerald600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (!mounted) return;
+    setState(() => _farmExpanded = false);
+
+    if (selected == 'manage') {
+      _manageFarms();
+    } else if (selected != null && selected.startsWith('select:')) {
+      await _switch(selected.substring('select:'.length));
+    }
   }
 
   @override
@@ -245,7 +343,7 @@ class _AppDrawerState extends State<_AppDrawer> {
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
                 child: Stack(
                   children: [
                     Align(
@@ -257,27 +355,27 @@ class _AppDrawerState extends State<_AppDrawer> {
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.only(top: 28),
+                      padding: const EdgeInsets.only(top: 24),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Welcome back',
                             style: TextStyle(
-                              fontSize: 14,
+                              fontSize: 13,
                               color: AppColors.white.withValues(alpha: 0.9),
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 3),
                           Text(
                             name,
                             style: const TextStyle(
-                              fontSize: 20,
+                              fontSize: 19,
                               fontWeight: FontWeight.w700,
                               color: AppColors.white,
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 3),
                           Text(
                             roleLabel,
                             style: TextStyle(
@@ -286,13 +384,12 @@ class _AppDrawerState extends State<_AppDrawer> {
                             ),
                           ),
                           if (isOwner) ...[
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 10),
                             _FarmSwitcherPill(
+                              key: _farmPillKey,
                               label: farm.currentFarm?.name ?? 'Select Farm',
                               expanded: _farmExpanded,
-                              onTap: () => setState(
-                                () => _farmExpanded = !_farmExpanded,
-                              ),
+                              onTap: () => _showFarmPicker(farm),
                             ),
                           ],
                         ],
@@ -303,17 +400,6 @@ class _AppDrawerState extends State<_AppDrawer> {
               ),
             ),
           ),
-
-          // Expanded farm list (owner only) — overlays the top of the nav.
-          if (isOwner && _farmExpanded)
-            _FarmList(
-              farms: farm.activeFarms
-                  .map((f) => (id: f.id, name: f.name))
-                  .toList(),
-              currentFarmId: farm.currentFarmId,
-              onSelect: _switch,
-              onManage: _manageFarms,
-            ),
 
           Expanded(
             child: ListView(
@@ -370,6 +456,7 @@ class _AppDrawerState extends State<_AppDrawer> {
 
 class _FarmSwitcherPill extends StatelessWidget {
   const _FarmSwitcherPill({
+    super.key,
     required this.label,
     required this.expanded,
     required this.onTap,
@@ -384,7 +471,7 @@ class _FarmSwitcherPill extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
           color: AppColors.white.withValues(alpha: 0.15),
           borderRadius: BorderRadius.circular(12),
@@ -413,94 +500,6 @@ class _FarmSwitcherPill extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _FarmList extends StatelessWidget {
-  const _FarmList({
-    required this.farms,
-    required this.currentFarmId,
-    required this.onSelect,
-    required this.onManage,
-  });
-
-  final List<({String id, String name})> farms;
-  final String? currentFarmId;
-  final ValueChanged<String> onSelect;
-  final VoidCallback onManage;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.white,
-      elevation: 4,
-      child: Column(
-        children: [
-          for (final f in farms)
-            InkWell(
-              onTap: () => onSelect(f.id),
-              child: Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                color: f.id == currentFarmId ? AppColors.emerald50 : null,
-                child: Row(
-                  children: [
-                    Icon(
-                      f.id == currentFarmId
-                          ? Icons.check
-                          : Icons.circle_outlined,
-                      size: 16,
-                      color: f.id == currentFarmId
-                          ? AppColors.emerald600
-                          : Colors.transparent,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        f.name,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: f.id == currentFarmId
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: f.id == currentFarmId
-                              ? AppColors.emerald700
-                              : AppColors.neutral700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          const Divider(height: 1, color: AppColors.neutral100),
-          InkWell(
-            onTap: onManage,
-            child: Container(
-              width: double.infinity,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              child: const Row(
-                children: [
-                  Icon(Icons.add, size: 16, color: AppColors.emerald600),
-                  SizedBox(width: 12),
-                  Text(
-                    'Add / Manage Farms',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.emerald600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

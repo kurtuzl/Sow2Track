@@ -150,4 +150,12 @@ class FarmController extends ChangeNotifier {
     await farmApi.update(id, status: 'active');
     await load(silent: true);
   }
+
+  /// Permanently delete an empty farm — archiving first is not required.
+  /// Rejects (rethrows, with a message to show the Owner) if the farm still
+  /// has records.
+  Future<void> deleteFarm(String id) async {
+    await farmApi.delete(id);
+    await load(silent: true);
+  }
 }

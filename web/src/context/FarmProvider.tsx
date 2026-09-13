@@ -124,6 +124,14 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     [load],
   )
 
+  const deleteFarm = useCallback(
+    async (id: string) => {
+      await farmApi.remove(id)
+      await load()
+    },
+    [load],
+  )
+
   const value = useMemo<FarmContextValue>(() => {
     const activeFarms = farms.filter((f) => f.status === 'active')
     return {
@@ -139,6 +147,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       updateFarm,
       archiveFarm,
       restoreFarm,
+      deleteFarm,
     }
   }, [
     farms,
@@ -151,6 +160,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     updateFarm,
     archiveFarm,
     restoreFarm,
+    deleteFarm,
   ])
 
   return <FarmContext.Provider value={value}>{children}</FarmContext.Provider>

@@ -114,6 +114,12 @@ export function GestationPage() {
     // History, so there is no "Farrowed" section here.
     setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
     setFarrowingFor(null)
+    // Recording a farrowing recalculates the sow's previousGestationDays on the
+    // backend — refresh sows so Create/Edit Breeding's Gestation Days dropdown
+    // picks up the new value instead of the stale one from initial page load.
+    // Best-effort: the farrowing itself already succeeded, so a refresh failure
+    // here shouldn't surface as an error to the user.
+    void sowApi.list().then(setSows).catch(() => {})
   }
 
   async function runAction(

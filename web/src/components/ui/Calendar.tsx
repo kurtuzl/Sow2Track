@@ -14,7 +14,12 @@ export function Calendar({ className = '', classNames, ...props }: CalendarProps
       classNames={{
         months: 'relative',
         month: 'space-y-3',
-        month_caption: 'relative flex h-9 items-center justify-center',
+        // Not `relative` — `nav` (see below) is an absolutely-positioned
+        // sibling rendered before this caption in the DOM. Giving this a
+        // position would make it paint on top of `nav`'s buttons (later DOM
+        // order wins between two positioned, z-index:auto elements),
+        // silently swallowing every click on Previous/Next.
+        month_caption: 'flex h-9 items-center justify-center',
         caption_label: 'text-sm font-semibold text-neutral-900',
         nav: 'absolute inset-x-0 top-0 flex items-center justify-between',
         button_previous:

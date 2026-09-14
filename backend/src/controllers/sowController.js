@@ -154,15 +154,21 @@ const createSow = async (req, res) => {
 
     const now = new Date();
 
+    const initialPreviousGestationDays = previousGestation.skip
+      ? null
+      : previousGestation.value;
+
     const docRef = await sowsCollection().add({
       tagId,
       breed,
       weight,
       status: "Open",
       notes,
-      previousGestationDays: previousGestation.skip
-        ? null
-        : previousGestation.value,
+      previousGestationDays: initialPreviousGestationDays,
+      // Preserved separately from previousGestationDays so a later completed
+      // farrowing can supersede the effective value without losing what the
+      // user actually entered (see breedingController.syncPreviousGestationDays).
+      manualPreviousGestationDays: initialPreviousGestationDays,
       farmId: req.farmId,
       ownerId: req.user.uid,
       createdAt: now,
@@ -254,6 +260,10 @@ const updateSow = async (req, res) => {
     }
     if (!previousGestation.skip) {
       updates.previousGestationDays = previousGestation.value;
+      // Keep the manual baseline in sync with whatever the user just entered
+      // (or cleared) so it survives as the fallback after a completed
+      // farrowing later overwrites the effective value.
+      updates.manualPreviousGestationDays = previousGestation.value;
     }
 
     if (typeof body.archived === "boolean") {

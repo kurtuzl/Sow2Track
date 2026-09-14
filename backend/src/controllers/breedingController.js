@@ -129,6 +129,63 @@ const setSowStatus = async (sowId, req, status) => {
 const sowBreedingsOf = async (sowId) =>
   db.collection(COLLECTION).where("sowId", "==", sowId).get();
 
+// Whole days between two YYYY-MM-DD dates, parsed as UTC so the result is
+// unaffected by DST/timezone.
+const actualGestationDays = (breedingDate, farrowingDate) => {
+  const start = new Date(`${breedingDate}T00:00:00Z`);
+  const end = new Date(`${farrowingDate}T00:00:00Z`);
+  return Math.round((end.getTime() - start.getTime()) / 86400000);
+};
+
+// Recompute the effective sow.previousGestationDays from her completed
+// farrowing history. Called after any change that can affect which farrowing
+// is most recent (recording one, editing its date, or deleting/undoing one).
+//
+// previousGestationDays is the effective value Web/Mobile read. It is derived
+// each time, not accumulated: manualPreviousGestationDays (set only via sow
+// registration/edit — see sowController.js) is the durable fallback, and the
+// most recent completed farrowing with a plausible actual duration (105-125
+// days) takes priority over it. A completed farrowing with an implausible
+// actual duration is treated as invalid and skipped in favor of an earlier
+// one, or the manual value if none remain. manualPreviousGestationDays itself
+// is never written here. Never touches a sow outside the active farm.
+const syncPreviousGestationDays = async (sowId, req) => {
+  if (!sowId) return;
+  const sowRef = db.collection(SOWS).doc(sowId);
+  const sowSnap = await sowRef.get();
+  if (!sowSnap.exists || !inFarm(sowSnap.data(), req)) return;
+
+  const manual = sowSnap.data().manualPreviousGestationDays ?? null;
+
+  // Newest-first, matching SowDetailsPage.tsx's compareChronology: primarily by
+  // createdAt (when the record was actually entered — breedingDate can be
+  // back-dated, so it doesn't reliably reflect cycle order), breedingDate only
+  // as the tiebreaker. Deliberately NOT farrowingDate — two cycles can share
+  // the same farrowingDate, and that must not decide which one is "latest".
+  const createdIso = (breeding) => toISO(breeding.createdAt) || "";
+
+  const sowBreedings = await sowBreedingsOf(sowId);
+  const completed = sowBreedings.docs
+    .filter((d) => inFarm(d.data(), req) && d.data().completed && d.data().farrowingDate)
+    .map((d) => d.data())
+    .sort((a, b) => {
+      const byCreated = createdIso(b).localeCompare(createdIso(a));
+      if (byCreated !== 0) return byCreated;
+      return String(b.breedingDate).localeCompare(String(a.breedingDate));
+    });
+
+  let value = manual;
+  for (const breeding of completed) {
+    const days = actualGestationDays(breeding.breedingDate, breeding.farrowingDate);
+    if (Number.isInteger(days) && days >= MIN_GESTATION_DAYS && days <= MAX_GESTATION_DAYS) {
+      value = days;
+      break;
+    }
+  }
+
+  await sowRef.update({ previousGestationDays: value, updatedAt: new Date() });
+};
+
 const respond = async (res, ref) => {
   const saved = await ref.get();
   res.json({ success: true, breeding: serializeBreeding(saved) });
@@ -250,6 +307,7 @@ const updateBreeding = async (req, res) => {
     }
 
     const body = req.body || {};
+    const isFarrowingEdit = body.farrowingDate !== undefined;
     const updates = { updatedAt: new Date() };
 
     if (body.breedingDate !== undefined) {
@@ -306,6 +364,12 @@ const updateBreeding = async (req, res) => {
     }
 
     await owned.ref.update(updates);
+
+    // A farrowing-record edit can change which cycle is "most recent completed".
+    if (isFarrowingEdit) {
+      await syncPreviousGestationDays(owned.data.sowId, req);
+    }
+
     await respond(res, owned.ref);
   } catch (error) {
     console.error(error);
@@ -453,6 +517,9 @@ const farrowBreeding = async (req, res) => {
       updatedAt: new Date(),
     });
 
+    // This is now the sow's most recent completed cycle.
+    await syncPreviousGestationDays(owned.data.sowId, req);
+
     // The gestation is over — free the sow unless it has another active breeding.
     const sowBreedings = await sowBreedingsOf(owned.data.sowId);
     const otherActive = sowBreedings.docs.some(
@@ -494,6 +561,10 @@ const deleteFarrowingRecord = async (req, res) => {
       farrowingNotes: "",
       updatedAt: new Date(),
     });
+
+    // This record no longer counts as completed — recompute from whatever
+    // completed farrowing is now the most recent (or clear to null if none).
+    await syncPreviousGestationDays(owned.data.sowId, req);
 
     // The pregnancy was previously confirmed — put the sow back in gestation.
     if (owned.data.pregnancyStatus === "confirmed") {

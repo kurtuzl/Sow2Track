@@ -75,10 +75,16 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _taskApi = TaskApi(_apiClient);
     _healthAssessmentApi = HealthAssessmentApi(_apiClient);
     _farmApi = FarmApi(_apiClient);
-    _breedingController =
-        BreedingController(sowApi: _sowApi, breedingApi: _breedingApi);
     _sowController =
         SowController(sowApi: _sowApi, breedingApi: _breedingApi);
+    _breedingController = BreedingController(
+      sowApi: _sowApi,
+      breedingApi: _breedingApi,
+      // BreedingController.recordFarrowing() updates the sow's
+      // previousGestationDays server-side, but only refreshes its own sow
+      // cache — SowController (Sow Details, Edit Breeding) needs a nudge too.
+      onFarrowingSynced: () => _sowController.load(silent: true),
+    );
     _boarController =
         BoarController(boarApi: _boarApi, breedingApi: _breedingApi);
     _taskController = TaskController(taskApi: _taskApi, sowApi: _sowApi);

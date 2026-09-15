@@ -16,10 +16,19 @@ class BreedingController extends ChangeNotifier {
   BreedingController({
     required this.sowApi,
     required this.breedingApi,
+    this.onFarrowingSynced,
   });
 
   final SowApi sowApi;
   final BreedingApi breedingApi;
+
+  /// Called after a farrowing is successfully recorded, so the caller can
+  /// refresh any other cache (e.g. `SowController`'s own sow list) that holds
+  /// sows independently of this controller and would otherwise keep a stale
+  /// `previousGestationDays` — the backend recomputes it as part of recording
+  /// the farrowing, but only this controller's own `_sows` picks that up via
+  /// `load()` below.
+  final Future<void> Function()? onFarrowingSynced;
 
   bool _loading = false;
   bool get loading => _loading;
@@ -201,18 +210,20 @@ class BreedingController extends ChangeNotifier {
     required int stillborn,
     required int mummified,
     String? notes,
-  }) =>
-      _mutate(() async {
-        await breedingApi.recordFarrowing(
-          id,
-          farrowingDate: farrowingDate,
-          totalBorn: totalBorn,
-          bornAlive: bornAlive,
-          stillborn: stillborn,
-          mummified: mummified,
-          notes: notes,
-        );
-      });
+  }) async {
+    await _mutate(() async {
+      await breedingApi.recordFarrowing(
+        id,
+        farrowingDate: farrowingDate,
+        totalBorn: totalBorn,
+        bornAlive: bornAlive,
+        stillborn: stillborn,
+        mummified: mummified,
+        notes: notes,
+      );
+    });
+    await onFarrowingSynced?.call();
+  }
 
   Future<void> deleteBreeding(String id) =>
       _mutate(() => breedingApi.delete(id));

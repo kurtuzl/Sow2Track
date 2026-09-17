@@ -1,22 +1,72 @@
-import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useRef, useState, type ComponentType } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   Archive,
   Building2,
   Check,
+  ChevronRight,
+  HelpCircle,
+  Info,
+  Lock,
+  LogOut,
   MapPin,
   MoreVertical,
   Pencil,
   Plus,
   RotateCcw,
   Trash2,
+  User,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { useAuth } from '../../hooks/useAuth'
 import { useFarm } from '../../hooks/useFarm'
+import { friendlyAuthError } from '../../lib/authErrors'
 import { AddFarmModal } from '../../components/farms/AddFarmModal'
 import { EditFarmModal } from '../../components/farms/EditFarmModal'
+import { AccountSettingsModal } from '../../components/settings/AccountSettingsModal'
+import { ChangePasswordModal } from '../../components/settings/ChangePasswordModal'
+import { HelpSupportModal } from '../../components/settings/HelpSupportModal'
+import { AboutModal } from '../../components/settings/AboutModal'
 import type { Farm } from '../../lib/types'
+
+interface SettingsRow {
+  icon: ComponentType<{ className?: string }>
+  label: string
+  description: string
+  onClick: () => void
+}
+
+// One tappable row, matching the Figma Make Settings screen's row style
+// (icon badge + label/description + chevron).
+function SettingsRows({ items }: { items: SettingsRow[] }) {
+  return (
+    <div className="rounded-2xl border border-neutral-100 bg-white shadow-sm">
+      {items.map((item, index) => {
+        const Icon = item.icon
+        return (
+          <button
+            key={item.label}
+            type="button"
+            onClick={item.onClick}
+            className={`flex w-full items-center gap-4 p-4 text-left transition-colors hover:bg-neutral-50 ${
+              index !== items.length - 1 ? 'border-b border-neutral-100' : ''
+            }`}
+          >
+            <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50">
+              <Icon className="size-5 text-emerald-600" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="font-medium text-neutral-900">{item.label}</div>
+              <div className="text-sm text-neutral-500">{item.description}</div>
+            </div>
+            <ChevronRight className="size-5 flex-shrink-0 text-neutral-400" />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
 // Excludes visually-ambiguous characters (0/O, 1/I) so the code is easy to
 // read back and retype correctly.
@@ -38,10 +88,13 @@ function generateConfirmationCode(length = 6): string {
   return chars.join('')
 }
 
-// Minimal Settings page — only the "Farm Management" section from the Figma
-// Make Settings screen. (Account / preferences / support are out of scope for
-// the Multiple Farms feature.)
+// Full Owner Settings screen (Phase 1) — Figma Make Settings screen's Account,
+// Farms, Support, and Session sections. Language/Notification Settings,
+// Notification Timing, and the Caretaker-only Farm Membership section are
+// explicitly out of scope for this phase.
 export function SettingsPage() {
+  const navigate = useNavigate()
+  const { signOutUser } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const { farms, currentFarmId, switchFarm, archiveFarm, restoreFarm, deleteFarm } =
     useFarm()
@@ -55,6 +108,22 @@ export function SettingsPage() {
   const [codeInput, setCodeInput] = useState('')
   const [busy, setBusy] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+
+  const [showAccount, setShowAccount] = useState(false)
+  const [showChangePassword, setShowChangePassword] = useState(false)
+  const [showHelp, setShowHelp] = useState(false)
+  const [showAbout, setShowAbout] = useState(false)
+
+  // Identical to the sidebar's own sign-out — not a second implementation.
+  async function handleLogout() {
+    try {
+      await signOutUser()
+      toast.success('Signed out.')
+      navigate('/login', { replace: true })
+    } catch (error) {
+      toast.error(friendlyAuthError(error))
+    }
+  }
 
   useEffect(() => {
     if (!menuOpenId) return
@@ -170,7 +239,32 @@ export function SettingsPage() {
           </p>
         </div>
 
-        <div className="max-w-xl">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Left column: Account + Farm Management */}
+          <div className="space-y-6">
+            <div>
+              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                Account
+              </h2>
+              <SettingsRows
+                items={[
+                  {
+                    icon: User,
+                    label: 'Account Settings',
+                    description: 'Manage your name and email',
+                    onClick: () => setShowAccount(true),
+                  },
+                  {
+                    icon: Lock,
+                    label: 'Change Password',
+                    description: 'Update your account password',
+                    onClick: () => setShowChangePassword(true),
+                  },
+                ]}
+              />
+            </div>
+
+            <div>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
               Farm Management
@@ -346,8 +440,63 @@ export function SettingsPage() {
               })
             )}
           </div>
+            </div>
+          </div>
+
+          {/* Right column: Support + Session */}
+          <div className="space-y-6">
+            <div>
+              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                Support
+              </h2>
+              <SettingsRows
+                items={[
+                  {
+                    icon: HelpCircle,
+                    label: 'Help & Support',
+                    description: 'Get help and contact support',
+                    onClick: () => setShowHelp(true),
+                  },
+                  {
+                    icon: Info,
+                    label: 'About',
+                    description: 'App version and information',
+                    onClick: () => setShowAbout(true),
+                  },
+                ]}
+              />
+            </div>
+
+            <div>
+              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                Session
+              </h2>
+              <div className="rounded-2xl border border-neutral-100 bg-white shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="flex w-full items-center gap-4 p-4 text-left transition-colors hover:bg-red-50"
+                >
+                  <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
+                    <LogOut className="size-5 text-red-600" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="font-medium text-red-600">Log Out</div>
+                    <div className="text-sm text-red-500">Sign out of your account</div>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
+
+      {showAccount && <AccountSettingsModal onClose={() => setShowAccount(false)} />}
+      {showChangePassword && (
+        <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
+      )}
+      {showHelp && <HelpSupportModal onClose={() => setShowHelp(false)} />}
+      {showAbout && <AboutModal onClose={() => setShowAbout(false)} />}
 
       {showAdd && <AddFarmModal onClose={() => setShowAdd(false)} />}
       {editing && (

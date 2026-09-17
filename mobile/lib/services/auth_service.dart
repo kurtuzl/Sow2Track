@@ -60,4 +60,67 @@ class AuthService {
       _auth.sendPasswordResetEmail(email: email);
 
   Future<void> signOut() => _auth.signOut();
+
+  /// Updates the display name in both Firebase Auth and the Firestore
+  /// profile — the two currently-stored copies of it must stay in sync.
+  Future<void> updateDisplayName(String displayName) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('You must be signed in to do that.');
+    }
+    await user.updateDisplayName(displayName);
+    await user.reload();
+    await userApi.updateMe(displayName: displayName);
+  }
+
+  /// Reauthenticates with the current password, then sets the new one.
+  /// Firebase requires a recent sign-in for sensitive changes like this.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = _auth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null) {
+      throw StateError('You must be signed in to do that.');
+    }
+    final credential = EmailAuthProvider.credential(
+      email: email,
+      password: currentPassword,
+    );
+    await user.reauthenticateWithCredential(credential);
+    await user.updatePassword(newPassword);
+  }
+
+  /// Reauthenticates with the current password, then sends a verification
+  /// link to [newEmail]. Does NOT change `currentUser.email` — Firebase only
+  /// applies the new address once the user clicks that link.
+  Future<void> updateEmail({
+    required String currentPassword,
+    required String newEmail,
+  }) async {
+    final user = _auth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null) {
+      throw StateError('You must be signed in to do that.');
+    }
+    final trimmed = newEmail.trim();
+    if (trimmed.toLowerCase() == email.toLowerCase()) {
+      throw ArgumentError('That is already your current email address.');
+    }
+    final credential = EmailAuthProvider.credential(
+      email: email,
+      password: currentPassword,
+    );
+    await user.reauthenticateWithCredential(credential);
+    await user.verifyBeforeUpdateEmail(trimmed);
+  }
+
+  /// Re-fetches the Firebase Auth user record from Firebase's servers —
+  /// picks up a `displayName` (or verified `email`) changed on another
+  /// device/platform. Firebase mutates the same `User` instance in place, so
+  /// callers should re-read `currentUser` after this rather than expecting a
+  /// new object.
+  Future<void> reloadCurrentUser() => _auth.currentUser?.reload() ??
+      Future<void>.value();
 }

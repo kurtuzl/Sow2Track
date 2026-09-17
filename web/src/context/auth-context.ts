@@ -16,6 +16,16 @@ export interface AuthContextValue {
   signUp: (params: SignUpParams) => Promise<void>
   sendReset: (email: string) => Promise<void>
   signOutUser: () => Promise<void>
+  /** Updates the display name in both Firebase Auth and the Firestore profile. */
+  updateDisplayName: (displayName: string) => Promise<void>
+  /** Reauthenticates with the current password, then sets the new one. */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>
+  /**
+   * Reauthenticates with the current password, then sends a verification
+   * link to the new email. The Auth email (and `user.email`) does NOT change
+   * until the user clicks that link — this only starts the process.
+   */
+  updateEmail: (currentPassword: string, newEmail: string) => Promise<void>
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

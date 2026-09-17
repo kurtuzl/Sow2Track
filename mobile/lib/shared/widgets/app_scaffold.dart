@@ -213,6 +213,21 @@ class _AppDrawerState extends State<_AppDrawer> {
     openFarmManagementSheet(context);
   }
 
+  // Settings' enabled state depends on role rather than being fixed in
+  // `_destinations` like every other row: Owner-only, same gating the
+  // farm-switcher pill above already uses. Caretaker keeps today's disabled,
+  // non-tappable row. Otherwise it navigates like any other row — Settings
+  // now has a real screen (`SettingsScreen`) with Farm Management as one row
+  // inside it, rather than opening the sheet directly from the drawer.
+  Widget _buildDrawerRow(_NavDestination d, bool isOwner) {
+    final enabled = d.route == '/settings' ? isOwner : d.enabled;
+    return _DrawerRow(
+      destination: d,
+      enabled: enabled,
+      active: enabled && widget.currentRoute == d.route,
+    );
+  }
+
   // Shows the farm list as a floating popup anchored to the pill — like
   // [PopupMenuButton], it renders on the Overlay and never affects the
   // drawer's own layout (unlike the previous inline widget, which pushed the
@@ -318,10 +333,15 @@ class _AppDrawerState extends State<_AppDrawer> {
     final farm = context.watch<FarmController>();
     final user = auth.user;
     final profile = auth.profile;
-    final name = (profile?.displayName.trim().isNotEmpty ?? false)
-        ? profile!.displayName.trim()
-        : (user?.displayName?.trim().isNotEmpty ?? false)
-            ? user!.displayName!.trim()
+    // Firebase Auth is the live source for displayName — a name changed on
+    // another device/platform is refreshed here whenever Settings is opened
+    // (see AuthController.refreshProfile). The Firestore-backed profile is
+    // still the source for role and other backend data, and stays as a
+    // fallback in case Auth's copy is ever momentarily empty.
+    final name = (user?.displayName?.trim().isNotEmpty ?? false)
+        ? user!.displayName!.trim()
+        : (profile?.displayName.trim().isNotEmpty ?? false)
+            ? profile!.displayName.trim()
             : (user?.email?.split('@').first ?? 'User');
     final roleLabel = profile?.role ?? (auth.roleLoading ? 'Loading…' : '');
     final isOwner = auth.isOwner;
@@ -405,11 +425,7 @@ class _AppDrawerState extends State<_AppDrawer> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                for (final d in _destinations)
-                  _DrawerRow(
-                    destination: d,
-                    active: d.enabled && widget.currentRoute == d.route,
-                  ),
+                for (final d in _destinations) _buildDrawerRow(d, isOwner),
               ],
             ),
           ),
@@ -506,9 +522,17 @@ class _FarmSwitcherPill extends StatelessWidget {
 }
 
 class _DrawerRow extends StatelessWidget {
-  const _DrawerRow({required this.destination, required this.active});
+  const _DrawerRow({
+    required this.destination,
+    required this.enabled,
+    required this.active,
+  });
 
   final _NavDestination destination;
+
+  /// Overrides `destination.enabled` — Settings' enabled state depends on
+  /// role, not a fixed value, so the caller computes it instead.
+  final bool enabled;
   final bool active;
 
   @override
@@ -549,7 +573,7 @@ class _DrawerRow extends StatelessWidget {
       ),
     );
 
-    if (!destination.enabled) {
+    if (!enabled) {
       return Opacity(opacity: 0.4, child: content);
     }
 

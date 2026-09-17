@@ -117,6 +117,59 @@ class AuthController extends ChangeNotifier {
 
   Future<void> signOut() => _authService.signOut();
 
+  /// Updates the display name (Firebase Auth + Firestore, kept in sync by
+  /// [AuthService]) and refreshes the cached profile so the UI (e.g. the
+  /// drawer header) reflects it immediately.
+  Future<void> updateDisplayName(String displayName) async {
+    await _authService.updateDisplayName(displayName);
+    if (_profile != null) {
+      _profile = _profile!.copyWith(displayName: displayName);
+      notifyListeners();
+    }
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) =>
+      _authService.changePassword(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      );
+
+  /// Reauthenticates and sends a verification link to [newEmail]. Does NOT
+  /// change [user]'s email — Firebase only applies it once the link is
+  /// clicked, so nothing here needs to touch the cached profile.
+  Future<void> updateEmail({
+    required String currentPassword,
+    required String newEmail,
+  }) =>
+      _authService.updateEmail(
+        currentPassword: currentPassword,
+        newEmail: newEmail,
+      );
+
+  /// Re-fetches both the Firebase Auth user (for `displayName`/`email`, which
+  /// may have changed on another device/platform) and the Firestore-backed
+  /// profile (for `role`). Called when the Settings screen opens — not on a
+  /// timer or on every screen — so a cross-platform name change becomes
+  /// visible without requiring a full sign-out/sign-in.
+  Future<void> refreshProfile() async {
+    if (_user == null) return;
+    try {
+      await _authService.reloadCurrentUser();
+      _user = _authService.currentUser;
+    } catch (_) {
+      // Best-effort — keep whatever we already had.
+    }
+    try {
+      _profile = await _userApi.fetchMe();
+    } catch (_) {
+      // Best-effort — keep the existing cached profile on failure.
+    }
+    notifyListeners();
+  }
+
   void clearRoleError() {
     if (_roleError == null) return;
     _roleError = null;
@@ -211,6 +264,15 @@ class AuthController extends ChangeNotifier {
     _roleError = null;
     _expectedRole = null;
     notifyListeners();
+
+    // Best-effort: verifyBeforeUpdateEmail doesn't change the Auth email
+    // until the user clicks the link in their inbox, and this project has no
+    // server-side webhook to catch that moment — resync Firestore's
+    // denormalised copy here, on every successful load/login.
+    final currentEmail = _authService.currentUser?.email;
+    if (currentEmail != null) {
+      unawaited(_userApi.updateMe(email: currentEmail).catchError((_) {}));
+    }
   }
 
   String _mismatchMessage(String actualRole) {

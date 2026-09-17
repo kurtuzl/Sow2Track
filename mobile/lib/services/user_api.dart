@@ -51,4 +51,19 @@ class UserApi {
       },
     );
   }
+
+  /// `PATCH /api/users/me` — persists the Firestore side of a profile change.
+  /// `displayName` — call alongside `AuthService.updateDisplayName`'s Firebase
+  /// Auth update so both stay in sync. `email` — Firestore's copy is
+  /// denormalised; Firebase Auth is the actual source of truth, and
+  /// `verifyBeforeUpdateEmail` doesn't change it until the user clicks the
+  /// verification link in their inbox, so this is called opportunistically on
+  /// every load/login (see `AuthController._resolveProfile`) rather than
+  /// right when the change is requested.
+  Future<void> updateMe({String? displayName, String? email}) {
+    return _client.patch('/api/users/me', body: {
+      'displayName': ?displayName,
+      'email': ?email,
+    });
+  }
 }

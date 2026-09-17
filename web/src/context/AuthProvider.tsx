@@ -1,25 +1,44 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
+  EmailAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
+  updatePassword,
   updateProfile,
+  verifyBeforeUpdateEmail,
   type User,
 } from 'firebase/auth'
 import { auth } from '../lib/firebase'
 import { registerUser } from '../lib/api/auth'
-import { createUserProfile } from '../lib/api/users'
+import { createUserProfile, updateMyProfile } from '../lib/api/users'
 import { AuthContext, type AuthContextValue, type SignUpParams } from './auth-context'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [initializing, setInitializing] = useState(true)
+  // `updateProfile`/`reload` mutate the SDK's `User` object in place rather
+  // than producing a new one, so `user` above never changes reference and no
+  // consumer (e.g. the Sidebar's name) re-renders on its own. Bumping this
+  // forces the memo below to recompute — a fresh `value` object — so every
+  // `useAuth()` consumer re-renders and reads the (already-updated) fields
+  // straight off the same, now-current, `auth.currentUser`.
+  const [refreshTick, setRefreshTick] = useState(0)
 
   useEffect(() => {
     return onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser)
       setInitializing(false)
+
+      // Best-effort: verifyBeforeUpdateEmail (see updateEmail below) doesn't
+      // change the Auth email until the user clicks the link in their inbox,
+      // and this project has no server-side webhook to catch that moment —
+      // resync Firestore's denormalised copy here, on every load/login.
+      if (nextUser?.email) {
+        void updateMyProfile({ email: nextUser.email }).catch(() => {})
+      }
     })
   }, [])
 
@@ -59,8 +78,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       async signOutUser() {
         await signOut(auth)
       },
+
+      async updateDisplayName(displayName) {
+        if (!auth.currentUser) {
+          throw new Error('You must be signed in to do that.')
+        }
+        // Firebase Auth is the identity source; the Firestore profile is what
+        // the backend serves back via GET /api/users/me — keep both in sync.
+        await updateProfile(auth.currentUser, { displayName })
+        await updateMyProfile({ displayName })
+        setRefreshTick((tick) => tick + 1)
+      },
+
+      async changePassword(currentPassword, newPassword) {
+        const current = auth.currentUser
+        if (!current || !current.email) {
+          throw new Error('You must be signed in to do that.')
+        }
+        // Firebase requires a recent sign-in for sensitive changes like a
+        // password update — reauthenticate with the current password first.
+        const credential = EmailAuthProvider.credential(current.email, currentPassword)
+        await reauthenticateWithCredential(current, credential)
+        await updatePassword(current, newPassword)
+      },
+
+      async updateEmail(currentPassword, newEmail) {
+        const current = auth.currentUser
+        if (!current || !current.email) {
+          throw new Error('You must be signed in to do that.')
+        }
+        const trimmedNewEmail = newEmail.trim()
+        if (trimmedNewEmail.toLowerCase() === current.email.toLowerCase()) {
+          throw new Error('That is already your current email address.')
+        }
+        // Same reauthentication requirement as a password change.
+        const credential = EmailAuthProvider.credential(current.email, currentPassword)
+        await reauthenticateWithCredential(current, credential)
+        // Does NOT change `current.email` — Firebase only applies the new
+        // address once the user clicks the verification link it just sent.
+        await verifyBeforeUpdateEmail(current, trimmedNewEmail)
+      },
     }
-  }, [user, initializing])
+    // `refreshTick` is a deliberate "force recompute" dependency — see its
+    // declaration above — not something the callback body reads directly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, initializing, refreshTick])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

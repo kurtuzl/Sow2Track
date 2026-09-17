@@ -8,6 +8,7 @@ import '../home/home_screen.dart';
 import '../models/sow.dart';
 import '../sow/sow_details_screen.dart';
 import '../sow/sow_management_screen.dart';
+import '../settings/settings_screen.dart';
 import '../sow_condition/sow_condition_screen.dart';
 import '../state/auth_controller.dart';
 import '../tasks/tasks_screen.dart';
@@ -18,8 +19,9 @@ const _authRoutes = {'/login', '/signup', '/forgot-password'};
 /// splash for `AuthStatus.unknown` is handled one level up in `app.dart`.
 ///
 /// Content screens live behind the drawer. Home, Sow Management, Calendar,
-/// Tasks and Sow Condition are wired; Caretaker and Settings appear in the
-/// drawer but stay disabled until their phases land, so they have no routes yet.
+/// Tasks, Sow Condition, and (Owner-only) Settings are wired; Caretaker still
+/// appears in the drawer but stays disabled until its phase lands, so it has
+/// no route yet.
 GoRouter createRouter(AuthController auth) {
   return GoRouter(
     initialLocation: '/',
@@ -63,6 +65,7 @@ GoRouter createRouter(AuthController auth) {
         path: '/sow-condition',
         builder: (_, _) => const SowConditionScreen(),
       ),
+      GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
     ],
   );
 }

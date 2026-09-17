@@ -84,44 +84,91 @@ const getMyProfile = async (req, res) => {
 };
 
 // PATCH /api/users/me — the caller updates their own selectable settings.
-// Currently only `farmId` (the Owner's currently-selected farm). The target
-// farm must exist, belong to the caller, and be active.
+// `farmId` (the Owner's currently-selected farm), `displayName`, and `email`
+// are each optional and independent — send whichever one you're changing. At
+// least one must be present.
+//
+// `email` here is a denormalised copy for the backend's own convenience —
+// Firebase Auth is the actual source of truth for it. Firebase's
+// verifyBeforeUpdateEmail flow doesn't change the Auth email until the user
+// clicks the verification link in their inbox, and this project has no
+// server-side webhook to catch that moment, so each client resyncs this copy
+// on its next app load/login (see AuthProvider.tsx / AuthController's
+// _resolveProfile) rather than the instant the client requests the change.
 const updateMyProfile = async (req, res) => {
   try {
     const uid = req.user.uid;
-    const { farmId } = req.body || {};
+    const { farmId, displayName, email } = req.body || {};
 
-    if (typeof farmId !== "string" || !farmId.trim()) {
+    if (farmId === undefined && displayName === undefined && email === undefined) {
       return res.status(400).json({
         success: false,
-        message: "farmId is required."
+        message: "farmId, displayName, or email is required."
       });
     }
 
-    const farmSnap = await db.collection("farms").doc(farmId).get();
+    const updates = { updatedAt: new Date() };
 
-    if (!farmSnap.exists || farmSnap.data().ownerId !== uid) {
-      return res.status(404).json({
-        success: false,
-        message: "Farm not found."
-      });
+    if (farmId !== undefined) {
+      if (typeof farmId !== "string" || !farmId.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "farmId is required."
+        });
+      }
+
+      const farmSnap = await db.collection("farms").doc(farmId).get();
+
+      if (!farmSnap.exists || farmSnap.data().ownerId !== uid) {
+        return res.status(404).json({
+          success: false,
+          message: "Farm not found."
+        });
+      }
+
+      if (farmSnap.data().status === "archived") {
+        return res.status(409).json({
+          success: false,
+          message: "This farm has been archived. Select another farm."
+        });
+      }
+
+      updates.farmId = farmId;
     }
 
-    if (farmSnap.data().status === "archived") {
-      return res.status(409).json({
-        success: false,
-        message: "This farm has been archived. Select another farm."
-      });
+    if (displayName !== undefined) {
+      const trimmed = typeof displayName === "string" ? displayName.trim() : "";
+
+      if (!trimmed) {
+        return res.status(400).json({
+          success: false,
+          message: "displayName cannot be empty."
+        });
+      }
+
+      updates.displayName = trimmed;
     }
 
-    await db.collection("users").doc(uid).set(
-      { farmId, updatedAt: new Date() },
-      { merge: true }
-    );
+    if (email !== undefined) {
+      const trimmed = typeof email === "string" ? email.trim() : "";
+
+      if (!trimmed) {
+        return res.status(400).json({
+          success: false,
+          message: "email cannot be empty."
+        });
+      }
+
+      updates.email = trimmed;
+    }
+
+    await db.collection("users").doc(uid).set(updates, { merge: true });
 
     res.json({
       success: true,
-      farmId
+      farmId: updates.farmId,
+      displayName: updates.displayName,
+      email: updates.email
     });
   } catch (error) {
     console.error(error);

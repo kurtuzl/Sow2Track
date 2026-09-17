@@ -1,0 +1,237 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../core/app_colors.dart';
+import '../farms/farm_management_sheet.dart';
+import '../shared/widgets/app_scaffold.dart';
+import '../state/auth_controller.dart';
+import 'sheets/about_sheet.dart';
+import 'sheets/account_settings_sheet.dart';
+import 'sheets/change_password_sheet.dart';
+import 'sheets/help_support_sheet.dart';
+
+/// Figma Make `pages/Settings.tsx`, Phase 1 (Owner-only): Account, Farms,
+/// Support, Session. Reachable only via the drawer's Settings row, which is
+/// enabled for Owner only (see `app_scaffold.dart`). Language/Notification
+/// Settings, Notification Timing, the notification center, and the
+/// Caretaker-only Farm Membership section are later phases.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // A name (or verified email) changed on another device/platform is only
+    // visible here once refreshed — no polling, just on screen open.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<AuthController>().refreshProfile();
+    });
+  }
+
+  Future<void> _logout(BuildContext context) =>
+      context.read<AuthController>().signOut();
+
+  @override
+  Widget build(BuildContext context) {
+    return AppScaffold(
+      currentRoute: '/settings',
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const Text(
+            'Settings',
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.bold,
+              color: AppColors.neutral900,
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          const _SectionLabel('Account'),
+          _SettingsCard(
+            rows: [
+              _SettingsRowSpec(
+                icon: Icons.person_outline,
+                label: 'Account Settings',
+                description: 'Manage your name and email',
+                onTap: () => openAccountSettingsSheet(context),
+              ),
+              _SettingsRowSpec(
+                icon: Icons.lock_outline,
+                label: 'Change Password',
+                description: 'Update your account password',
+                onTap: () => openChangePasswordSheet(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          const _SectionLabel('Farms'),
+          _SettingsCard(
+            rows: [
+              _SettingsRowSpec(
+                icon: Icons.location_on_outlined,
+                label: 'Farm Management',
+                description: 'Add, edit, or archive your farms',
+                onTap: () => openFarmManagementSheet(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          const _SectionLabel('Support'),
+          _SettingsCard(
+            rows: [
+              _SettingsRowSpec(
+                icon: Icons.help_outline,
+                label: 'Help & Support',
+                description: 'Get help and contact support',
+                onTap: () => openHelpSupportSheet(context),
+              ),
+              _SettingsRowSpec(
+                icon: Icons.info_outline,
+                label: 'About',
+                description: 'App version and information',
+                onTap: () => openAboutSheet(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          const _SectionLabel('Session'),
+          _SettingsCard(
+            rows: [
+              _SettingsRowSpec(
+                icon: Icons.logout,
+                label: 'Log Out',
+                description: 'Sign out of your account',
+                danger: true,
+                onTap: () => _logout(context),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Text(
+          text.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.4,
+            color: AppColors.neutral500,
+          ),
+        ),
+      );
+}
+
+class _SettingsRowSpec {
+  const _SettingsRowSpec({
+    required this.icon,
+    required this.label,
+    required this.description,
+    required this.onTap,
+    this.danger = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final String description;
+  final VoidCallback onTap;
+  final bool danger;
+}
+
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({required this.rows});
+  final List<_SettingsRowSpec> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.neutral100),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: AppColors.neutral100),
+            _SettingsRow(spec: rows[i]),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({required this.spec});
+  final _SettingsRowSpec spec;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = spec.danger ? AppColors.red600 : AppColors.neutral900;
+    final iconBg = spec.danger ? AppColors.red50 : AppColors.emerald50;
+    final iconFg = spec.danger ? AppColors.red600 : AppColors.emerald600;
+
+    return InkWell(
+      onTap: spec.onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: Icon(spec.icon, size: 20, color: iconFg),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    spec.label,
+                    style: TextStyle(fontWeight: FontWeight.w500, color: fg),
+                  ),
+                  Text(
+                    spec.description,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: spec.danger
+                          ? AppColors.red500
+                          : AppColors.neutral500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!spec.danger)
+              const Icon(Icons.chevron_right,
+                  size: 20, color: AppColors.neutral400),
+          ],
+        ),
+      ),
+    );
+  }
+}

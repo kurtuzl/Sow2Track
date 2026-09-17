@@ -384,7 +384,7 @@ class BoarFormFields extends StatelessWidget {
           TextFormField(
             controller: otherBreedText,
             enabled: enabled,
-            decoration: const InputDecoration(hintText: 'e.g. Duroc × Landrace'),
+            decoration: const InputDecoration(hintText: 'Enter breed name'),
             validator: (v) => breed == _otherBreed &&
                     (v == null || v.trim().isEmpty)
                 ? 'Please enter the breed.'

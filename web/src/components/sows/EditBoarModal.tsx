@@ -121,7 +121,7 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
             required
             value={otherBreedText}
             onChange={(e) => setOtherBreedText(e.target.value)}
-            placeholder="e.g. Duroc × Landrace"
+            placeholder="Enter breed name"
           />
         )}
 

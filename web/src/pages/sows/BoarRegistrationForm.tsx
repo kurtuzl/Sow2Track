@@ -234,7 +234,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
             required
             value={otherBreedText}
             onChange={(e) => setOtherBreedText(e.target.value)}
-            placeholder="e.g. Duroc × Landrace"
+            placeholder="Enter breed name"
           />
         )}
 

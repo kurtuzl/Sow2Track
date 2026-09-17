@@ -9,12 +9,17 @@ import 'sheets/about_sheet.dart';
 import 'sheets/account_settings_sheet.dart';
 import 'sheets/change_password_sheet.dart';
 import 'sheets/help_support_sheet.dart';
+import 'sheets/language_settings_sheet.dart';
+import 'sheets/notification_settings_sheet.dart';
 
-/// Figma Make `pages/Settings.tsx`, Phase 1 (Owner-only): Account, Farms,
-/// Support, Session. Reachable only via the drawer's Settings row, which is
-/// enabled for Owner only (see `app_scaffold.dart`). Language/Notification
-/// Settings, Notification Timing, the notification center, and the
-/// Caretaker-only Farm Membership section are later phases.
+/// Figma Make `pages/Settings.tsx`, Phase 1+2 (Owner-only): Account,
+/// Preferences, Farms, Support, Session. Reachable only via the drawer's
+/// Settings row, which is enabled for Owner only (see `app_scaffold.dart`).
+/// Preferences save real values (Firestore-backed) but neither translate the
+/// app nor trigger real notification delivery yet — see
+/// `language_settings_sheet.dart`/`notification_settings_sheet.dart`. The
+/// notification center and the Caretaker-only Farm Membership section are
+/// later phases.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -67,6 +72,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 label: 'Change Password',
                 description: 'Update your account password',
                 onTap: () => openChangePasswordSheet(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          const _SectionLabel('Preferences'),
+          _SettingsCard(
+            rows: [
+              _SettingsRowSpec(
+                icon: Icons.language_outlined,
+                label: 'Language Settings',
+                description: 'Change app language',
+                onTap: () => openLanguageSettingsSheet(context),
+              ),
+              _SettingsRowSpec(
+                icon: Icons.notifications_outlined,
+                label: 'Notification Settings',
+                description: 'Configure alerts and reminders',
+                onTap: () => openNotificationSettingsSheet(context),
               ),
             ],
           ),

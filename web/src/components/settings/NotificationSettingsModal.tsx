@@ -1,0 +1,164 @@
+import { useEffect, useState } from 'react'
+import { Settings as SettingsIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import { Modal } from '../ui/Modal'
+import {
+  getMyProfile,
+  updateMyProfile,
+  type NotificationSettings,
+} from '../../lib/api/users'
+import { NotificationTimingModal } from './NotificationTimingModal'
+
+interface NotificationSettingsModalProps {
+  onClose: () => void
+}
+
+const DEFAULT_SETTINGS: NotificationSettings = {
+  farrowingReminders: true,
+  taskReminders: true,
+  sowAttentionAlerts: true,
+  caretakerActivity: true,
+  farrowingPrepDays: 7,
+  taskReminderDays: 1,
+}
+
+type ToggleKey = keyof Pick<
+  NotificationSettings,
+  'farrowingReminders' | 'taskReminders' | 'sowAttentionAlerts' | 'caretakerActivity'
+>
+
+// Descriptions exactly as the Figma prototype's `notificationOptions` array.
+// Web has no Caretaker experience (the whole app is Owner-only — confirmed
+// elsewhere in this codebase), so the "Owner" branch is always the one shown;
+// `ownerOnly` items (Caretaker Activity) are therefore always visible too.
+const OPTIONS: {
+  key: ToggleKey
+  label: string
+  ownerDescription: string
+}[] = [
+  {
+    key: 'farrowingReminders',
+    label: 'Farrowing Reminders',
+    ownerDescription: 'Get notified before an expected farrowing.',
+  },
+  {
+    key: 'taskReminders',
+    label: 'Task Reminders',
+    ownerDescription: 'Get notified about upcoming and overdue tasks.',
+  },
+  {
+    key: 'sowAttentionAlerts',
+    label: 'Sow Attention Alerts',
+    ownerDescription: 'Get notified when a sow needs attention.',
+  },
+  {
+    key: 'caretakerActivity',
+    label: 'Caretaker Activity',
+    ownerDescription: 'Get notified about important caretaker activities.',
+  },
+]
+
+// Figma Make `NotificationSettingsModal` — Phase 2: persists via
+// PATCH /api/users/me instead of the prototype's localStorage. The four
+// toggles and their exact labels/descriptions are unchanged from the
+// prototype; neither this modal nor Notification Timing triggers any actual
+// notification delivery yet.
+export function NotificationSettingsModal({ onClose }: NotificationSettingsModalProps) {
+  const [settings, setSettings] = useState<NotificationSettings>(DEFAULT_SETTINGS)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [showTiming, setShowTiming] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    getMyProfile()
+      .then((res) => {
+        if (!cancelled) setSettings(res.user.notificationSettings)
+      })
+      .catch(() => {
+        // Best-effort — fall back to the defaults already in state.
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  function handleToggle(key: ToggleKey) {
+    setSettings((prev) => ({ ...prev, [key]: !prev[key] }))
+  }
+
+  async function handleSave() {
+    setSaving(true)
+    try {
+      await updateMyProfile({ notificationSettings: settings })
+      toast.success('Notification settings saved')
+      onClose()
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Could not save notification settings.',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Notification Settings">
+      <div className="space-y-4 p-6">
+        {OPTIONS.map((option) => (
+          <div
+            key={option.key}
+            className="flex items-start justify-between border-b border-neutral-100 py-3 last:border-0"
+          >
+            <div className="flex-1 pr-4">
+              <div className="font-medium text-neutral-900">{option.label}</div>
+              <div className="mt-1 text-sm text-neutral-600">{option.ownerDescription}</div>
+            </div>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => handleToggle(option.key)}
+              role="switch"
+              aria-checked={settings[option.key]}
+              className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${
+                settings[option.key] ? 'bg-emerald-600' : 'bg-neutral-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
+                  settings[option.key] ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+        ))}
+
+        <button
+          type="button"
+          onClick={() => setShowTiming(true)}
+          className="flex w-full items-center justify-between rounded-xl border-2 border-neutral-200 px-4 py-3 transition-colors hover:border-emerald-500"
+        >
+          <div className="flex items-center gap-3">
+            <SettingsIcon className="size-5 text-neutral-600" />
+            <span className="font-medium text-neutral-900">Notification Timing</span>
+          </div>
+          <span className="text-sm text-neutral-500">Configure →</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={saving}
+          onClick={handleSave}
+          className="mt-6 w-full rounded-xl bg-emerald-600 py-4 font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          Save Settings
+        </button>
+      </div>
+
+      {showTiming && <NotificationTimingModal onClose={() => setShowTiming(false)} />}
+    </Modal>
+  )
+}

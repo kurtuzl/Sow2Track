@@ -35,6 +35,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final ApiClient _apiClient;
   late final AuthService _authService;
   late final AuthController _authController;
+  late final UserApi _userApi;
   late final SowApi _sowApi;
   late final BoarApi _boarApi;
   late final BreedingApi _breedingApi;
@@ -64,11 +65,11 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
       tokenProvider: () => authServiceRef.idToken(),
       farmIdProvider: () => _farmController.currentFarmId,
     );
-    final userApi = UserApi(_apiClient);
-    authServiceRef = AuthService(userApi: userApi);
+    _userApi = UserApi(_apiClient);
+    authServiceRef = AuthService(userApi: _userApi);
 
     _authService = authServiceRef;
-    _authController = AuthController(_authService, userApi);
+    _authController = AuthController(_authService, _userApi);
     _sowApi = SowApi(_apiClient);
     _boarApi = BoarApi(_apiClient);
     _breedingApi = BreedingApi(_apiClient);
@@ -173,6 +174,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ),
         ChangeNotifierProvider<FarmController>.value(value: _farmController),
         Provider<AuthService>.value(value: _authService),
+        Provider<UserApi>.value(value: _userApi),
         Provider<SowApi>.value(value: _sowApi),
         Provider<BoarApi>.value(value: _boarApi),
         Provider<BreedingApi>.value(value: _breedingApi),

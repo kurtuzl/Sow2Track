@@ -1,6 +1,92 @@
 import '../core/api_client.dart';
 import '../models/user_profile.dart';
 
+/// Matches the Figma Make prototype's `NotificationSettings` shape
+/// (AppContext.tsx) — `taskOverdueTiming`/`sowAttentionTiming` are omitted
+/// because the prototype's own UI never lets the user change them (fixed
+/// "Immediately").
+class NotificationPreferences {
+  const NotificationPreferences({
+    required this.farrowingReminders,
+    required this.taskReminders,
+    required this.sowAttentionAlerts,
+    required this.caretakerActivity,
+    required this.farrowingPrepDays,
+    required this.taskReminderDays,
+  });
+
+  final bool farrowingReminders;
+  final bool taskReminders;
+  final bool sowAttentionAlerts;
+  final bool caretakerActivity;
+  final int farrowingPrepDays;
+  final int taskReminderDays;
+
+  /// Figma Make `AppContext.tsx`'s exact defaults.
+  static const defaults = NotificationPreferences(
+    farrowingReminders: true,
+    taskReminders: true,
+    sowAttentionAlerts: true,
+    caretakerActivity: true,
+    farrowingPrepDays: 7,
+    taskReminderDays: 1,
+  );
+
+  factory NotificationPreferences.fromJson(Map<String, dynamic> json) =>
+      NotificationPreferences(
+        farrowingReminders: json['farrowingReminders'] as bool? ?? true,
+        taskReminders: json['taskReminders'] as bool? ?? true,
+        sowAttentionAlerts: json['sowAttentionAlerts'] as bool? ?? true,
+        caretakerActivity: json['caretakerActivity'] as bool? ?? true,
+        farrowingPrepDays: (json['farrowingPrepDays'] as num?)?.toInt() ?? 7,
+        taskReminderDays: (json['taskReminderDays'] as num?)?.toInt() ?? 1,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'farrowingReminders': farrowingReminders,
+        'taskReminders': taskReminders,
+        'sowAttentionAlerts': sowAttentionAlerts,
+        'caretakerActivity': caretakerActivity,
+        'farrowingPrepDays': farrowingPrepDays,
+        'taskReminderDays': taskReminderDays,
+      };
+
+  NotificationPreferences copyWith({
+    bool? farrowingReminders,
+    bool? taskReminders,
+    bool? sowAttentionAlerts,
+    bool? caretakerActivity,
+    int? farrowingPrepDays,
+    int? taskReminderDays,
+  }) =>
+      NotificationPreferences(
+        farrowingReminders: farrowingReminders ?? this.farrowingReminders,
+        taskReminders: taskReminders ?? this.taskReminders,
+        sowAttentionAlerts: sowAttentionAlerts ?? this.sowAttentionAlerts,
+        caretakerActivity: caretakerActivity ?? this.caretakerActivity,
+        farrowingPrepDays: farrowingPrepDays ?? this.farrowingPrepDays,
+        taskReminderDays: taskReminderDays ?? this.taskReminderDays,
+      );
+}
+
+/// Phase 2 Preferences (`language`/`notificationSettings`), read from
+/// `GET /api/users/me`. Kept separate from [UserProfile] (role/displayName/
+/// email) since it's a distinct concern read at different times.
+class UserPreferences {
+  const UserPreferences({required this.language, required this.notificationSettings});
+
+  /// `"en"` or `"tl"`.
+  final String language;
+  final NotificationPreferences notificationSettings;
+
+  factory UserPreferences.fromJson(Map<String, dynamic> json) => UserPreferences(
+        language: json['language'] as String? ?? 'en',
+        notificationSettings: NotificationPreferences.fromJson(
+          json['notificationSettings'] as Map<String, dynamic>? ?? const {},
+        ),
+      );
+}
+
 /// Auth / profile endpoints that are neither sow- nor breeding-specific.
 class UserApi {
   UserApi(this._client);
@@ -13,6 +99,15 @@ class UserApi {
   Future<UserProfile> fetchMe() async {
     final data = await _client.get('/api/users/me') as Map<String, dynamic>;
     return UserProfile.fromJson(data['user'] as Map<String, dynamic>);
+  }
+
+  /// `GET /api/users/me` — Phase 2 Preferences only (`language`/
+  /// `notificationSettings`). Same endpoint as [fetchMe]; kept as a separate
+  /// method so callers that only need Preferences don't depend on
+  /// [UserProfile].
+  Future<UserPreferences> fetchPreferences() async {
+    final data = await _client.get('/api/users/me') as Map<String, dynamic>;
+    return UserPreferences.fromJson(data['user'] as Map<String, dynamic>);
   }
 
   /// `POST /api/auth/register` — the backend creates the Firebase Auth user via
@@ -59,11 +154,23 @@ class UserApi {
   /// `verifyBeforeUpdateEmail` doesn't change it until the user clicks the
   /// verification link in their inbox, so this is called opportunistically on
   /// every load/login (see `AuthController._resolveProfile`) rather than
-  /// right when the change is requested.
-  Future<void> updateMe({String? displayName, String? email}) {
+  /// right when the change is requested. `language`/`notificationSettings` —
+  /// Phase 2 Preferences; persisted here (instead of the prototype's
+  /// localStorage) so they follow the Owner across Web and Mobile. Neither
+  /// triggers any actual behavior yet (no app-wide translation, no
+  /// notification delivery).
+  Future<void> updateMe({
+    String? displayName,
+    String? email,
+    String? language,
+    NotificationPreferences? notificationSettings,
+  }) {
     return _client.patch('/api/users/me', body: {
       'displayName': ?displayName,
       'email': ?email,
+      'language': ?language,
+      if (notificationSettings != null)
+        'notificationSettings': notificationSettings.toJson(),
     });
   }
 }

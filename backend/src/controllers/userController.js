@@ -1,5 +1,19 @@
 const { db } = require("../config/firebase");
 
+// Phase 2 Preferences defaults — match the Figma Make prototype's
+// AppContext.tsx exactly (farrowingPrepDays: 7, taskReminderDays: 1, all
+// toggles default on). taskOverdueTiming/sowAttentionTiming are fixed
+// "Immediately" in the prototype's own UI (no control to change them), so
+// they are not stored as variable preference data.
+const DEFAULT_NOTIFICATION_SETTINGS = {
+  farrowingReminders: true,
+  taskReminders: true,
+  sowAttentionAlerts: true,
+  caretakerActivity: true,
+  farrowingPrepDays: 7,
+  taskReminderDays: 1
+};
+
 const createUserProfile = async (req, res) => {
   try {
     // The uid always comes from the verified ID token — never the request body —
@@ -70,7 +84,9 @@ const getMyProfile = async (req, res) => {
         uid: data.uid || uid,
         email: data.email || null,
         displayName: data.displayName || null,
-        role: data.role || null
+        role: data.role || null,
+        language: data.language || "en",
+        notificationSettings: data.notificationSettings || DEFAULT_NOTIFICATION_SETTINGS
       }
     });
   } catch (error) {
@@ -84,9 +100,9 @@ const getMyProfile = async (req, res) => {
 };
 
 // PATCH /api/users/me — the caller updates their own selectable settings.
-// `farmId` (the Owner's currently-selected farm), `displayName`, and `email`
-// are each optional and independent — send whichever one you're changing. At
-// least one must be present.
+// `farmId` (the Owner's currently-selected farm), `displayName`, `email`,
+// `language`, and `notificationSettings` are each optional and independent —
+// send whichever one you're changing. At least one must be present.
 //
 // `email` here is a denormalised copy for the backend's own convenience —
 // Firebase Auth is the actual source of truth for it. Firebase's
@@ -95,15 +111,27 @@ const getMyProfile = async (req, res) => {
 // server-side webhook to catch that moment, so each client resyncs this copy
 // on its next app load/login (see AuthProvider.tsx / AuthController's
 // _resolveProfile) rather than the instant the client requests the change.
+//
+// `language`/`notificationSettings` are Phase 2 Preferences (matching the
+// Figma Make prototype's AppContext.tsx) — persisted here instead of the
+// prototype's localStorage so they follow the Owner across Web and Mobile.
+// Neither triggers any actual behavior yet (no app-wide translation, no
+// notification delivery) — see userController.js's DEFAULT_NOTIFICATION_SETTINGS.
 const updateMyProfile = async (req, res) => {
   try {
     const uid = req.user.uid;
-    const { farmId, displayName, email } = req.body || {};
+    const { farmId, displayName, email, language, notificationSettings } = req.body || {};
 
-    if (farmId === undefined && displayName === undefined && email === undefined) {
+    if (
+      farmId === undefined &&
+      displayName === undefined &&
+      email === undefined &&
+      language === undefined &&
+      notificationSettings === undefined
+    ) {
       return res.status(400).json({
         success: false,
-        message: "farmId, displayName, or email is required."
+        message: "farmId, displayName, email, language, or notificationSettings is required."
       });
     }
 
@@ -162,13 +190,41 @@ const updateMyProfile = async (req, res) => {
       updates.email = trimmed;
     }
 
+    if (language !== undefined) {
+      if (language !== "en" && language !== "tl") {
+        return res.status(400).json({
+          success: false,
+          message: 'language must be "en" or "tl".'
+        });
+      }
+
+      updates.language = language;
+    }
+
+    if (notificationSettings !== undefined) {
+      if (
+        typeof notificationSettings !== "object" ||
+        notificationSettings === null ||
+        Array.isArray(notificationSettings)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "notificationSettings must be an object."
+        });
+      }
+
+      updates.notificationSettings = notificationSettings;
+    }
+
     await db.collection("users").doc(uid).set(updates, { merge: true });
 
     res.json({
       success: true,
       farmId: updates.farmId,
       displayName: updates.displayName,
-      email: updates.email
+      email: updates.email,
+      language: updates.language,
+      notificationSettings: updates.notificationSettings
     });
   } catch (error) {
     console.error(error);

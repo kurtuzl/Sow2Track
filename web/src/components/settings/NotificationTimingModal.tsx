@@ -1,0 +1,143 @@
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { Modal } from '../ui/Modal'
+import { Button } from '../ui/Button'
+import {
+  getMyProfile,
+  updateMyProfile,
+  type NotificationSettings,
+} from '../../lib/api/users'
+
+interface NotificationTimingModalProps {
+  onClose: () => void
+}
+
+const DEFAULT_SETTINGS: NotificationSettings = {
+  farrowingReminders: true,
+  taskReminders: true,
+  sowAttentionAlerts: true,
+  caretakerActivity: true,
+  farrowingPrepDays: 7,
+  taskReminderDays: 1,
+}
+
+const SELECT_CLASS =
+  'rounded-lg border-0 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500'
+
+// Figma Make `NotificationTimingModal` — Phase 2: persists via
+// PATCH /api/users/me instead of the prototype's localStorage. Fetches its
+// own copy of the saved settings on open (not the parent modal's in-progress
+// toggle draft), exactly like the prototype — each modal reads/saves
+// independently. Task Overdue / Sow Attention stay fixed "Immediately",
+// matching the prototype (no control exists there to change them).
+export function NotificationTimingModal({ onClose }: NotificationTimingModalProps) {
+  const [settings, setSettings] = useState<NotificationSettings>(DEFAULT_SETTINGS)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    getMyProfile()
+      .then((res) => {
+        if (!cancelled) setSettings(res.user.notificationSettings)
+      })
+      .catch(() => {
+        // Best-effort — fall back to the defaults already in state.
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function handleSave() {
+    setSaving(true)
+    try {
+      await updateMyProfile({ notificationSettings: settings })
+      toast.success('Notification timing saved')
+      onClose()
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Could not save notification timing.',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Notification Timing">
+      <div className="space-y-6 p-6">
+        <div className="border-b border-neutral-100 py-3">
+          <div className="mb-1 flex items-center justify-between">
+            <div className="font-medium text-neutral-900">Farrowing Reminder</div>
+            <select
+              disabled={loading}
+              value={settings.farrowingPrepDays}
+              onChange={(e) =>
+                setSettings({ ...settings, farrowingPrepDays: parseInt(e.target.value, 10) })
+              }
+              className={SELECT_CLASS}
+            >
+              <option value="3">3 days before</option>
+              <option value="5">5 days before</option>
+              <option value="7">7 days before</option>
+              <option value="10">10 days before</option>
+              <option value="14">14 days before</option>
+            </select>
+          </div>
+          <p className="text-sm text-neutral-500">Notify before expected farrowing date</p>
+        </div>
+
+        <div className="border-b border-neutral-100 py-3">
+          <div className="mb-1 flex items-center justify-between">
+            <div className="font-medium text-neutral-900">Task Reminder</div>
+            <select
+              disabled={loading}
+              value={settings.taskReminderDays}
+              onChange={(e) =>
+                setSettings({ ...settings, taskReminderDays: parseInt(e.target.value, 10) })
+              }
+              className={SELECT_CLASS}
+            >
+              <option value="1">1 day before</option>
+              <option value="2">2 days before</option>
+              <option value="3">3 days before</option>
+            </select>
+          </div>
+          <p className="text-sm text-neutral-500">Notify before a task is due</p>
+        </div>
+
+        <div className="border-b border-neutral-100 py-3">
+          <div className="mb-1 flex items-center justify-between">
+            <div className="font-medium text-neutral-900">Task Overdue</div>
+            <span className="rounded-lg bg-neutral-100 px-3 py-1.5 text-sm font-medium text-neutral-500">
+              Immediately
+            </span>
+          </div>
+          <p className="text-sm text-neutral-500">
+            Notify as soon as a task becomes overdue
+          </p>
+        </div>
+
+        <div className="py-3">
+          <div className="mb-1 flex items-center justify-between">
+            <div className="font-medium text-neutral-900">Sow Attention</div>
+            <span className="rounded-lg bg-neutral-100 px-3 py-1.5 text-sm font-medium text-neutral-500">
+              Immediately
+            </span>
+          </div>
+          <p className="text-sm text-neutral-500">
+            Notify when a sow is marked as needs attention
+          </p>
+        </div>
+
+        <Button type="button" fullWidth size="lg" loading={saving} onClick={handleSave}>
+          Save Settings
+        </Button>
+      </div>
+    </Modal>
+  )
+}

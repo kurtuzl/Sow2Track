@@ -3,11 +3,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   Archive,
+  Bell,
   Building2,
   Check,
   ChevronRight,
   HelpCircle,
   Info,
+  Languages,
   Lock,
   LogOut,
   MapPin,
@@ -26,6 +28,8 @@ import { AddFarmModal } from '../../components/farms/AddFarmModal'
 import { EditFarmModal } from '../../components/farms/EditFarmModal'
 import { AccountSettingsModal } from '../../components/settings/AccountSettingsModal'
 import { ChangePasswordModal } from '../../components/settings/ChangePasswordModal'
+import { LanguageSettingsModal } from '../../components/settings/LanguageSettingsModal'
+import { NotificationSettingsModal } from '../../components/settings/NotificationSettingsModal'
 import { HelpSupportModal } from '../../components/settings/HelpSupportModal'
 import { AboutModal } from '../../components/settings/AboutModal'
 import type { Farm } from '../../lib/types'
@@ -111,6 +115,8 @@ export function SettingsPage() {
 
   const [showAccount, setShowAccount] = useState(false)
   const [showChangePassword, setShowChangePassword] = useState(false)
+  const [showLanguage, setShowLanguage] = useState(false)
+  const [showNotifications, setShowNotifications] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [showAbout, setShowAbout] = useState(false)
 
@@ -443,8 +449,30 @@ export function SettingsPage() {
             </div>
           </div>
 
-          {/* Right column: Support + Session */}
+          {/* Right column: Preferences + Support + Session */}
           <div className="space-y-6">
+            <div>
+              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                Preferences
+              </h2>
+              <SettingsRows
+                items={[
+                  {
+                    icon: Languages,
+                    label: 'Language Settings',
+                    description: 'Change app language',
+                    onClick: () => setShowLanguage(true),
+                  },
+                  {
+                    icon: Bell,
+                    label: 'Notification Settings',
+                    description: 'Configure alerts and reminders',
+                    onClick: () => setShowNotifications(true),
+                  },
+                ]}
+              />
+            </div>
+
             <div>
               <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
                 Support
@@ -494,6 +522,10 @@ export function SettingsPage() {
       {showAccount && <AccountSettingsModal onClose={() => setShowAccount(false)} />}
       {showChangePassword && (
         <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
+      )}
+      {showLanguage && <LanguageSettingsModal onClose={() => setShowLanguage(false)} />}
+      {showNotifications && (
+        <NotificationSettingsModal onClose={() => setShowNotifications(false)} />
       )}
       {showHelp && <HelpSupportModal onClose={() => setShowHelp(false)} />}
       {showAbout && <AboutModal onClose={() => setShowAbout(false)} />}

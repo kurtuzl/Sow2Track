@@ -7,19 +7,23 @@ import { boarApi } from '../../lib/api/boars'
 import { getTodayString } from '../../lib/dates'
 import type { Boar, BoarRegistrationInput } from '../../lib/types'
 
-// Breed options from the Figma Make `AddBoarModal`.
+// "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
+// or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
+const OTHER_BREED = 'Other'
 const BREEDS = [
-  'Yorkshire',
   'Landrace',
+  'Large White / Yorkshire',
   'Duroc',
+  'Pietrain',
   'Hampshire',
   'Berkshire',
-  'Pietrain',
+  'Philippine Native Pig',
+  OTHER_BREED,
 ]
 
 const EMPTY: BoarRegistrationInput = {
   boarNumber: '',
-  breed: 'Yorkshire',
+  breed: 'Landrace',
   weight: '',
   notes: '',
   registrationDate: '',
@@ -40,6 +44,7 @@ interface BoarRegistrationFormProps {
 export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormProps) {
   const [mode, setMode] = useState<Mode>('single')
   const [form, setForm] = useState<BoarRegistrationInput>(EMPTY)
+  const [otherBreedText, setOtherBreedText] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [addedThisSession, setAddedThisSession] = useState<string[]>([])
   const breedId = useId()
@@ -58,6 +63,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
 
   function resetFields() {
     setForm(EMPTY)
+    setOtherBreedText('')
   }
 
   /** Validates and creates one boar. Returns it on success, `null` on failure
@@ -82,11 +88,20 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
       return null
     }
 
+    // "Other" saves the typed text as the actual breed — never the literal
+    // word "Other".
+    const breed = form.breed === OTHER_BREED ? otherBreedText.trim() : form.breed
+    if (form.breed === OTHER_BREED && !breed) {
+      toast.error('Please enter the breed.')
+      return null
+    }
+
     setSubmitting(true)
     try {
       const boar = await boarApi.create({
         ...form,
         boarNumber,
+        breed,
         registrationDate: form.registrationDate || getTodayString(),
       })
       return boar
@@ -212,6 +227,16 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
             ))}
           </select>
         </div>
+
+        {form.breed === OTHER_BREED && (
+          <TextField
+            label="Other Breed"
+            required
+            value={otherBreedText}
+            onChange={(e) => setOtherBreedText(e.target.value)}
+            placeholder="e.g. Duroc × Landrace"
+          />
+        )}
 
         <TextField
           label={

@@ -22,14 +22,18 @@ Future<void> openAddBoarSheet(BuildContext context) {
 
 enum _Mode { single, multiple }
 
+// "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
+// or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
+const _otherBreed = 'Other';
 const _breeds = [
-  'Large White',
   'Landrace',
+  'Large White / Yorkshire',
   'Duroc',
+  'Pietrain',
   'Hampshire',
   'Berkshire',
-  'Yorkshire',
-  'Pietrain',
+  'Philippine Native Pig',
+  _otherBreed,
 ];
 
 class _AddBoarForm extends StatefulWidget {
@@ -44,6 +48,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
   final _boarId = TextEditingController();
   final _weight = TextEditingController();
   final _notes = TextEditingController();
+  final _otherBreedText = TextEditingController();
 
   _Mode _mode = _Mode.single;
   String _breed = _breeds.first;
@@ -55,6 +60,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
     _boarId.dispose();
     _weight.dispose();
     _notes.dispose();
+    _otherBreedText.dispose();
     super.dispose();
   }
 
@@ -62,6 +68,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
     _boarId.clear();
     _weight.clear();
     _notes.clear();
+    _otherBreedText.clear();
     setState(() => _breed = _breeds.first);
   }
 
@@ -81,11 +88,20 @@ class _AddBoarFormState extends State<_AddBoarForm> {
       return null;
     }
 
+    // "Other" saves the typed text as the actual breed — never the literal
+    // word "Other".
+    final breed =
+        _breed == _otherBreed ? _otherBreedText.text.trim() : _breed;
+    if (_breed == _otherBreed && breed.isEmpty) {
+      showSnack(context, 'Please enter the breed.', isError: true);
+      return null;
+    }
+
     setState(() => _saving = true);
     try {
       await context.read<BoarController>().createBoar(
             boarNumber: boarNumber,
-            breed: _breed,
+            breed: breed,
             weight: _weight.text.trim().isEmpty ? null : _weight.text.trim(),
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
           );
@@ -155,6 +171,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
             breed: _breed,
             enabled: !_saving,
             onBreedChanged: (v) => setState(() => _breed = v),
+            otherBreedText: _otherBreedText,
           ),
           const SizedBox(height: 24),
           if (_mode == _Mode.single)
@@ -320,6 +337,7 @@ class BoarFormFields extends StatelessWidget {
     required this.breed,
     required this.enabled,
     required this.onBreedChanged,
+    required this.otherBreedText,
     this.breedOptions = _breeds,
   });
 
@@ -329,6 +347,7 @@ class BoarFormFields extends StatelessWidget {
   final String breed;
   final bool enabled;
   final ValueChanged<String> onBreedChanged;
+  final TextEditingController otherBreedText;
   final List<String> breedOptions;
 
   @override
@@ -358,6 +377,20 @@ class BoarFormFields extends StatelessWidget {
           ],
           onChanged: enabled ? (v) => onBreedChanged(v ?? breed) : null,
         ),
+        if (breed == _otherBreed) ...[
+          const SizedBox(height: 16),
+          const _Label('Other Breed'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: otherBreedText,
+            enabled: enabled,
+            decoration: const InputDecoration(hintText: 'e.g. Duroc × Landrace'),
+            validator: (v) => breed == _otherBreed &&
+                    (v == null || v.trim().isEmpty)
+                ? 'Please enter the breed.'
+                : null,
+          ),
+        ],
         const SizedBox(height: 16),
         const _Label.optional('Weight (kg)'),
         const SizedBox(height: 6),
@@ -424,3 +457,7 @@ class _Label extends StatelessWidget {
 
 /// Default breed options, exported for Edit Boar.
 List<String> get boarBreedOptions => List.unmodifiable(_breeds);
+
+/// The "Other" sentinel value, exported for Edit Boar — selecting it reveals
+/// the free-text "Other Breed" field; it is never itself saved as the breed.
+const String boarOtherBreedOption = _otherBreed;

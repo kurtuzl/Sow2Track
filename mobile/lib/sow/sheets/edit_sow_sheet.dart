@@ -41,13 +41,16 @@ class _EditSowFormState extends State<_EditSowForm> {
     text: widget.sow.previousGestationDays?.toString() ?? '',
   );
 
-  late final List<String> _breedOptions = {
-    ...sowBreedOptions,
-    if (widget.sow.breed.trim().isNotEmpty) widget.sow.breed.trim(),
-  }.toList();
-  late String _breed = widget.sow.breed.trim().isEmpty
-      ? _breedOptions.first
-      : widget.sow.breed.trim();
+  // A sow registered before the breed list changed (e.g. a plain "Yorkshire"
+  // or "Large White") won't exact-match any predefined option — that's
+  // expected, not a bug. It falls into "Other" so the original value is
+  // never lost.
+  late final bool _isKnownBreed = sowBreedOptions.contains(widget.sow.breed.trim()) &&
+      widget.sow.breed.trim() != sowOtherBreedOption;
+  late String _breed = _isKnownBreed ? widget.sow.breed.trim() : sowOtherBreedOption;
+  late final TextEditingController _otherBreedText = TextEditingController(
+    text: _isKnownBreed ? '' : widget.sow.breed.trim(),
+  );
   late bool _hasPreviousGestation = widget.sow.previousGestationDays != null;
 
   bool _saving = false;
@@ -58,6 +61,7 @@ class _EditSowFormState extends State<_EditSowForm> {
     _weight.dispose();
     _notes.dispose();
     _previousGestationDays.dispose();
+    _otherBreedText.dispose();
     super.dispose();
   }
 
@@ -81,12 +85,21 @@ class _EditSowFormState extends State<_EditSowForm> {
       previousGestationDays = parsed;
     }
 
+    // "Other" saves the typed text as the actual breed — never the literal
+    // word "Other".
+    final finalBreed =
+        _breed == sowOtherBreedOption ? _otherBreedText.text.trim() : _breed;
+    if (_breed == sowOtherBreedOption && finalBreed.isEmpty) {
+      showSnack(context, 'Please enter the breed.', isError: true);
+      return;
+    }
+
     setState(() => _saving = true);
     try {
       await context.read<SowController>().updateSow(
             widget.sow.id,
             tagId: _sowId.text.trim(),
-            breed: _breed,
+            breed: finalBreed,
             weight: _weight.text.trim(),
             notes: _notes.text.trim(),
             previousGestationDays: previousGestationDays,
@@ -115,8 +128,8 @@ class _EditSowFormState extends State<_EditSowForm> {
             notes: _notes,
             breed: _breed,
             enabled: !_saving,
-            breedOptions: _breedOptions,
             onBreedChanged: (v) => setState(() => _breed = v),
+            otherBreedText: _otherBreedText,
             hasPreviousGestation: _hasPreviousGestation,
             onHasPreviousGestationChanged: (v) => setState(() {
               _hasPreviousGestation = v;

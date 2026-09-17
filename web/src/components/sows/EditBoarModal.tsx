@@ -7,14 +7,24 @@ import { TextField } from '../ui/TextField'
 import { boarApi } from '../../lib/api/boars'
 import type { Boar } from '../../lib/types'
 
+// "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
+// or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
+const OTHER_BREED = 'Other'
 const BREEDS = [
-  'Yorkshire',
   'Landrace',
+  'Large White / Yorkshire',
   'Duroc',
+  'Pietrain',
   'Hampshire',
   'Berkshire',
-  'Pietrain',
+  'Philippine Native Pig',
+  OTHER_BREED,
 ]
+// Existing boars registered before this option list changed (e.g. a plain
+// "Yorkshire" or "Large White") won't exact-match any entry here — that's
+// expected, not a bug. They fall into "Other" below so the original value is
+// never lost.
+const PREDEFINED_BREEDS = BREEDS.slice(0, -1)
 
 interface EditBoarModalProps {
   boar: Boar
@@ -27,7 +37,9 @@ interface EditBoarModalProps {
 export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) {
   const breedId = useId()
   const [boarNumber, setBoarNumber] = useState(boar.boarNumber)
-  const [breed, setBreed] = useState(boar.breed || 'Yorkshire')
+  const isKnownBreed = PREDEFINED_BREEDS.includes(boar.breed)
+  const [breed, setBreed] = useState(isKnownBreed ? boar.breed : OTHER_BREED)
+  const [otherBreedText, setOtherBreedText] = useState(isKnownBreed ? '' : boar.breed)
   const [weight, setWeight] = useState(boar.weight)
   const [notes, setNotes] = useState(boar.notes)
   const [submitting, setSubmitting] = useState(false)
@@ -43,11 +55,19 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
       return
     }
 
+    // "Other" saves the typed text as the actual breed — never the literal
+    // word "Other".
+    const finalBreed = breed === OTHER_BREED ? otherBreedText.trim() : breed
+    if (breed === OTHER_BREED && !finalBreed) {
+      toast.error('Please enter the breed.')
+      return
+    }
+
     setSubmitting(true)
     try {
       const updated = await boarApi.update(boar.id, {
         boarNumber,
-        breed,
+        breed: finalBreed,
         weight,
         notes,
       })
@@ -94,6 +114,16 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
             ))}
           </select>
         </div>
+
+        {breed === OTHER_BREED && (
+          <TextField
+            label="Other Breed"
+            required
+            value={otherBreedText}
+            onChange={(e) => setOtherBreedText(e.target.value)}
+            placeholder="e.g. Duroc × Landrace"
+          />
+        )}
 
         <TextField
           label={

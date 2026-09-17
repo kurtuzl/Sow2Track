@@ -8,13 +8,25 @@ import type { Sow, SowRegistrationInput } from '../../lib/types'
 
 const EMPTY: SowRegistrationInput = {
   tagId: '',
-  breed: 'Yorkshire',
+  breed: 'Landrace',
   weight: '',
   notes: '',
   previousGestationDays: null,
 }
 
-const BREEDS = ['Yorkshire', 'Landrace']
+// "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
+// or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
+const OTHER_BREED = 'Other'
+const BREEDS = [
+  'Landrace',
+  'Large White / Yorkshire',
+  'Duroc',
+  'Pietrain',
+  'Hampshire',
+  'Berkshire',
+  'Philippine Native Pig',
+  OTHER_BREED,
+]
 const MIN_GESTATION_DAYS = 105
 const MAX_GESTATION_DAYS = 125
 const STANDARD_GESTATION_DAYS = 114
@@ -33,6 +45,7 @@ interface SowRegistrationFormProps {
 export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProps) {
   const [mode, setMode] = useState<Mode>('single')
   const [form, setForm] = useState<SowRegistrationInput>(EMPTY)
+  const [otherBreedText, setOtherBreedText] = useState('')
   const [hasPreviousGestation, setHasPreviousGestation] = useState(false)
   const [previousGestationDaysText, setPreviousGestationDaysText] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -62,6 +75,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
 
   function resetFields() {
     setForm(EMPTY)
+    setOtherBreedText('')
     setHasPreviousGestation(false)
     setPreviousGestationDaysText('')
   }
@@ -79,6 +93,14 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
     // rejects duplicates with a 409 + the same message).
     if (addedThisSession.some((n) => n.toLowerCase() === tagId.toLowerCase())) {
       toast.error('This Sow ID already exists. Please use a different ID.')
+      return null
+    }
+
+    // "Other" saves the typed text as the actual breed — never the literal
+    // word "Other".
+    const breed = form.breed === OTHER_BREED ? otherBreedText.trim() : form.breed
+    if (form.breed === OTHER_BREED && !breed) {
+      toast.error('Please enter the breed.')
       return null
     }
 
@@ -102,6 +124,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
       const sow = await sowApi.create({
         ...form,
         tagId,
+        breed,
         previousGestationDays: hasPreviousGestation
           ? Number(previousGestationDaysText)
           : null,
@@ -229,6 +252,16 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
             ))}
           </select>
         </div>
+
+        {form.breed === OTHER_BREED && (
+          <TextField
+            label="Other Breed"
+            required
+            value={otherBreedText}
+            onChange={(e) => setOtherBreedText(e.target.value)}
+            placeholder="e.g. Duroc × Landrace"
+          />
+        )}
 
         <TextField
           label={

@@ -21,7 +21,19 @@ Future<void> openAddSowSheet(BuildContext context) {
 
 enum _Mode { single, multiple }
 
-const _breeds = ['Yorkshire', 'Landrace'];
+// "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
+// or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
+const _otherBreed = 'Other';
+const _breeds = [
+  'Landrace',
+  'Large White / Yorkshire',
+  'Duroc',
+  'Pietrain',
+  'Hampshire',
+  'Berkshire',
+  'Philippine Native Pig',
+  _otherBreed,
+];
 const _minGestationDays = 105;
 const _maxGestationDays = 125;
 const _standardGestationDays = 114;
@@ -39,6 +51,7 @@ class _AddSowFormState extends State<_AddSowForm> {
   final _weight = TextEditingController();
   final _notes = TextEditingController();
   final _previousGestationDays = TextEditingController();
+  final _otherBreedText = TextEditingController();
 
   _Mode _mode = _Mode.single;
   String _breed = _breeds.first;
@@ -52,6 +65,7 @@ class _AddSowFormState extends State<_AddSowForm> {
     _weight.dispose();
     _notes.dispose();
     _previousGestationDays.dispose();
+    _otherBreedText.dispose();
     super.dispose();
   }
 
@@ -60,6 +74,7 @@ class _AddSowFormState extends State<_AddSowForm> {
     _weight.clear();
     _notes.clear();
     _previousGestationDays.clear();
+    _otherBreedText.clear();
     setState(() {
       _breed = _breeds.first;
       _hasPreviousGestation = false;
@@ -100,11 +115,20 @@ class _AddSowFormState extends State<_AddSowForm> {
       previousGestationDays = parsed;
     }
 
+    // "Other" saves the typed text as the actual breed — never the literal
+    // word "Other".
+    final breed =
+        _breed == _otherBreed ? _otherBreedText.text.trim() : _breed;
+    if (_breed == _otherBreed && breed.isEmpty) {
+      showSnack(context, 'Please enter the breed.', isError: true);
+      return null;
+    }
+
     setState(() => _saving = true);
     try {
       await context.read<SowController>().createSow(
             tagId: tagId,
-            breed: _breed,
+            breed: breed,
             weight: _weight.text.trim().isEmpty ? null : _weight.text.trim(),
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
             previousGestationDays: previousGestationDays,
@@ -175,6 +199,7 @@ class _AddSowFormState extends State<_AddSowForm> {
             breed: _breed,
             enabled: !_saving,
             onBreedChanged: (v) => setState(() => _breed = v),
+            otherBreedText: _otherBreedText,
             hasPreviousGestation: _hasPreviousGestation,
             onHasPreviousGestationChanged: (v) => setState(() {
               _hasPreviousGestation = v;
@@ -345,6 +370,7 @@ class _SowFields extends StatelessWidget {
     required this.breed,
     required this.enabled,
     required this.onBreedChanged,
+    required this.otherBreedText,
     required this.hasPreviousGestation,
     required this.onHasPreviousGestationChanged,
     required this.previousGestationDays,
@@ -357,6 +383,7 @@ class _SowFields extends StatelessWidget {
   final String breed;
   final bool enabled;
   final ValueChanged<String> onBreedChanged;
+  final TextEditingController otherBreedText;
   final bool hasPreviousGestation;
   final ValueChanged<bool> onHasPreviousGestationChanged;
   final TextEditingController previousGestationDays;
@@ -389,6 +416,20 @@ class _SowFields extends StatelessWidget {
           ],
           onChanged: enabled ? (v) => onBreedChanged(v ?? breed) : null,
         ),
+        if (breed == _otherBreed) ...[
+          const SizedBox(height: 16),
+          const _Label('Other Breed'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: otherBreedText,
+            enabled: enabled,
+            decoration: const InputDecoration(hintText: 'e.g. Duroc × Landrace'),
+            validator: (v) => breed == _otherBreed &&
+                    (v == null || v.trim().isEmpty)
+                ? 'Please enter the breed.'
+                : null,
+          ),
+        ],
         const SizedBox(height: 16),
         const _Label.optional('Weight (kg)'),
         const SizedBox(height: 6),
@@ -470,6 +511,7 @@ class SowFormFields extends StatelessWidget {
     required this.breed,
     required this.enabled,
     required this.onBreedChanged,
+    required this.otherBreedText,
     required this.hasPreviousGestation,
     required this.onHasPreviousGestationChanged,
     required this.previousGestationDays,
@@ -482,6 +524,7 @@ class SowFormFields extends StatelessWidget {
   final String breed;
   final bool enabled;
   final ValueChanged<String> onBreedChanged;
+  final TextEditingController otherBreedText;
   final bool hasPreviousGestation;
   final ValueChanged<bool> onHasPreviousGestationChanged;
   final TextEditingController previousGestationDays;
@@ -496,6 +539,7 @@ class SowFormFields extends StatelessWidget {
       breed: breed,
       enabled: enabled,
       onBreedChanged: onBreedChanged,
+      otherBreedText: otherBreedText,
       hasPreviousGestation: hasPreviousGestation,
       onHasPreviousGestationChanged: onHasPreviousGestationChanged,
       previousGestationDays: previousGestationDays,
@@ -512,6 +556,10 @@ const int maxGestationDays = _maxGestationDays;
 
 /// Default breed options, exported for Edit Sow.
 List<String> get sowBreedOptions => List.unmodifiable(_breeds);
+
+/// The "Other" sentinel value, exported for Edit Sow — selecting it reveals
+/// the free-text "Other Breed" field; it is never itself saved as the breed.
+const String sowOtherBreedOption = _otherBreed;
 
 /// "Standard Gestation: 114 days" info row + "Has Previous Gestation Record"
 /// checkbox + conditional "Previous Gestation Days" number field. Used by Add

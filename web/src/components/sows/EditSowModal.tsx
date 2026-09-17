@@ -7,7 +7,24 @@ import { TextField } from '../ui/TextField'
 import { sowApi } from '../../lib/api/sows'
 import type { Sow } from '../../lib/types'
 
-const BREEDS = ['Yorkshire', 'Landrace']
+// "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
+// or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
+const OTHER_BREED = 'Other'
+const BREEDS = [
+  'Landrace',
+  'Large White / Yorkshire',
+  'Duroc',
+  'Pietrain',
+  'Hampshire',
+  'Berkshire',
+  'Philippine Native Pig',
+  OTHER_BREED,
+]
+// Existing sows registered before this option list changed (e.g. a plain
+// "Yorkshire" or "Large White") won't exact-match any entry here — that's
+// expected, not a bug. They fall into "Other" below so the original value is
+// never lost.
+const PREDEFINED_BREEDS = BREEDS.slice(0, -1)
 const MIN_GESTATION_DAYS = 105
 const MAX_GESTATION_DAYS = 125
 const STANDARD_GESTATION_DAYS = 114
@@ -24,7 +41,9 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
   const breedId = useId()
   const previousGestationId = useId()
   const [tagId, setTagId] = useState(sow.tagId)
-  const [breed, setBreed] = useState(sow.breed || 'Yorkshire')
+  const isKnownBreed = PREDEFINED_BREEDS.includes(sow.breed)
+  const [breed, setBreed] = useState(isKnownBreed ? sow.breed : OTHER_BREED)
+  const [otherBreedText, setOtherBreedText] = useState(isKnownBreed ? '' : sow.breed)
   const [weight, setWeight] = useState(sow.weight)
   const [notes, setNotes] = useState(sow.notes)
   const [hasPreviousGestation, setHasPreviousGestation] = useState(
@@ -44,6 +63,14 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
     event.preventDefault()
     if (!tagId.trim()) {
       toast.error('Sow ID is required.')
+      return
+    }
+
+    // "Other" saves the typed text as the actual breed — never the literal
+    // word "Other".
+    const finalBreed = breed === OTHER_BREED ? otherBreedText.trim() : breed
+    if (breed === OTHER_BREED && !finalBreed) {
+      toast.error('Please enter the breed.')
       return
     }
 
@@ -68,7 +95,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
     try {
       const updated = await sowApi.update(sow.id, {
         tagId,
-        breed,
+        breed: finalBreed,
         weight,
         notes,
         previousGestationDays,
@@ -116,6 +143,16 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
             ))}
           </select>
         </div>
+
+        {breed === OTHER_BREED && (
+          <TextField
+            label="Other Breed"
+            required
+            value={otherBreedText}
+            onChange={(e) => setOtherBreedText(e.target.value)}
+            placeholder="e.g. Duroc × Landrace"
+          />
+        )}
 
         <TextField
           label={

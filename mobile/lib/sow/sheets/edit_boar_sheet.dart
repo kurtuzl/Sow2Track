@@ -38,13 +38,18 @@ class _EditBoarFormState extends State<_EditBoarForm> {
   late final TextEditingController _notes =
       TextEditingController(text: widget.boar.notes);
 
-  late final List<String> _breedOptions = {
-    ...boarBreedOptions,
-    if (widget.boar.breed.trim().isNotEmpty) widget.boar.breed.trim(),
-  }.toList();
-  late String _breed = widget.boar.breed.trim().isEmpty
-      ? _breedOptions.first
-      : widget.boar.breed.trim();
+  // A boar registered before the breed list changed (e.g. a plain
+  // "Yorkshire" or "Large White") won't exact-match any predefined option —
+  // that's expected, not a bug. It falls into "Other" so the original value
+  // is never lost.
+  late final bool _isKnownBreed =
+      boarBreedOptions.contains(widget.boar.breed.trim()) &&
+          widget.boar.breed.trim() != boarOtherBreedOption;
+  late String _breed =
+      _isKnownBreed ? widget.boar.breed.trim() : boarOtherBreedOption;
+  late final TextEditingController _otherBreedText = TextEditingController(
+    text: _isKnownBreed ? '' : widget.boar.breed.trim(),
+  );
 
   bool _saving = false;
 
@@ -53,17 +58,28 @@ class _EditBoarFormState extends State<_EditBoarForm> {
     _boarId.dispose();
     _weight.dispose();
     _notes.dispose();
+    _otherBreedText.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+
+    // "Other" saves the typed text as the actual breed — never the literal
+    // word "Other".
+    final finalBreed =
+        _breed == boarOtherBreedOption ? _otherBreedText.text.trim() : _breed;
+    if (_breed == boarOtherBreedOption && finalBreed.isEmpty) {
+      showSnack(context, 'Please enter the breed.', isError: true);
+      return;
+    }
+
     setState(() => _saving = true);
     try {
       await context.read<BoarController>().updateBoar(
             widget.boar.id,
             boarNumber: _boarId.text.trim(),
-            breed: _breed,
+            breed: finalBreed,
             weight: _weight.text.trim(),
             notes: _notes.text.trim(),
           );
@@ -90,8 +106,8 @@ class _EditBoarFormState extends State<_EditBoarForm> {
             notes: _notes,
             breed: _breed,
             enabled: !_saving,
-            breedOptions: _breedOptions,
             onBreedChanged: (v) => setState(() => _breed = v),
+            otherBreedText: _otherBreedText,
           ),
           const SizedBox(height: 24),
           PrimaryButton(

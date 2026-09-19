@@ -9,6 +9,7 @@ import 'farms/farm_selection_screen.dart';
 import 'services/auth_service.dart';
 import 'services/boar_api.dart';
 import 'services/breeding_api.dart';
+import 'services/caretaker_api.dart';
 import 'services/farm_api.dart';
 import 'services/health_assessment_api.dart';
 import 'services/notification_api.dart';
@@ -19,6 +20,7 @@ import 'shared/widgets/loading_screen.dart';
 import 'state/auth_controller.dart';
 import 'state/boar_controller.dart';
 import 'state/breeding_controller.dart';
+import 'state/caretaker_controller.dart';
 import 'state/farm_controller.dart';
 import 'state/health_assessment_controller.dart';
 import 'state/notification_controller.dart';
@@ -42,6 +44,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final BoarApi _boarApi;
   late final BreedingApi _breedingApi;
   late final TaskApi _taskApi;
+  late final CaretakerApi _caretakerApi;
   late final HealthAssessmentApi _healthAssessmentApi;
   late final FarmApi _farmApi;
   late final NotificationApi _notificationApi;
@@ -49,6 +52,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final SowController _sowController;
   late final BoarController _boarController;
   late final TaskController _taskController;
+  late final CaretakerController _caretakerController;
   late final HealthAssessmentController _healthAssessmentController;
   late final FarmController _farmController;
   late final NotificationController _notificationController;
@@ -78,6 +82,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _boarApi = BoarApi(_apiClient);
     _breedingApi = BreedingApi(_apiClient);
     _taskApi = TaskApi(_apiClient);
+    _caretakerApi = CaretakerApi(_apiClient);
     _healthAssessmentApi = HealthAssessmentApi(_apiClient);
     _farmApi = FarmApi(_apiClient);
     _notificationApi = NotificationApi(_apiClient);
@@ -94,6 +99,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _boarController =
         BoarController(boarApi: _boarApi, breedingApi: _breedingApi);
     _taskController = TaskController(taskApi: _taskApi, sowApi: _sowApi);
+    _caretakerController = CaretakerController(caretakerApi: _caretakerApi);
     _healthAssessmentController = HealthAssessmentController(
       assessmentApi: _healthAssessmentApi,
       breedingApi: _breedingApi,
@@ -123,6 +129,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _boarController.reset();
     _breedingController.reset();
     _taskController.reset();
+    _caretakerController.reset();
     _healthAssessmentController.reset();
     _notificationController.reset();
     if (uid != null) {
@@ -141,6 +148,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _boarController.reset();
     _breedingController.reset();
     _taskController.reset();
+    _caretakerController.reset();
     _healthAssessmentController.reset();
     _notificationController.reset();
 
@@ -148,6 +156,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _boarController.load();
     _breedingController.load();
     _taskController.load();
+    _caretakerController.load();
     _healthAssessmentController.load();
     _notificationController.load();
   }
@@ -160,6 +169,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _boarController.dispose();
     _breedingController.dispose();
     _taskController.dispose();
+    _caretakerController.dispose();
     _healthAssessmentController.dispose();
     _notificationController.dispose();
     _authController.dispose();
@@ -180,6 +190,9 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ChangeNotifierProvider<SowController>.value(value: _sowController),
         ChangeNotifierProvider<BoarController>.value(value: _boarController),
         ChangeNotifierProvider<TaskController>.value(value: _taskController),
+        ChangeNotifierProvider<CaretakerController>.value(
+          value: _caretakerController,
+        ),
         ChangeNotifierProvider<HealthAssessmentController>.value(
           value: _healthAssessmentController,
         ),
@@ -193,6 +206,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         Provider<BoarApi>.value(value: _boarApi),
         Provider<BreedingApi>.value(value: _breedingApi),
         Provider<TaskApi>.value(value: _taskApi),
+        Provider<CaretakerApi>.value(value: _caretakerApi),
         Provider<HealthAssessmentApi>.value(value: _healthAssessmentApi),
         Provider<FarmApi>.value(value: _farmApi),
         Provider<NotificationApi>.value(value: _notificationApi),

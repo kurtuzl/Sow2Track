@@ -39,6 +39,7 @@ class Task {
     required this.completedAt,
     required this.ownerId,
     this.farmId = '',
+    this.assignedTo,
     this.createdAt,
   });
 
@@ -62,6 +63,12 @@ class Task {
 
   /// The farm this record belongs to (Multiple Farms).
   final String farmId;
+
+  /// The `caretakers` collection doc id this task is assigned to, or null
+  /// when unassigned. Not a Firebase uid — stable from the moment of
+  /// invitation, so assignment does not require the caretaker to ever reach
+  /// "active" status.
+  final String? assignedTo;
   final DateTime? createdAt;
 
   factory Task.fromJson(Map<String, dynamic> json) => Task(
@@ -79,6 +86,10 @@ class Task {
         completedAt: json['completedAt'] as String?,
         ownerId: json['ownerId'] as String? ?? '',
         farmId: json['farmId'] as String? ?? '',
+        assignedTo: switch (json['assignedTo']) {
+          final String s when s.isNotEmpty => s,
+          _ => null,
+        },
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)
             : null,

@@ -2,6 +2,7 @@ const { db } = require("../config/firebase");
 
 const tasksCollection = () => db.collection("tasks");
 const sowsCollection = () => db.collection("sows");
+const caretakersCollection = () => db.collection("caretakers");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -39,6 +40,7 @@ const serializeTask = (doc) => {
     completedAt: data.completedAt ?? null,
     farmId: data.farmId ?? null,
     ownerId: data.ownerId,
+    assignedTo: data.assignedTo ?? null,
     createdAt: toISO(data.createdAt),
   };
 };
@@ -46,6 +48,15 @@ const serializeTask = (doc) => {
 // Confirm a sowId belongs to the same farm before attaching it to a task.
 const assertSowInFarm = async (sowId, req) => {
   const snap = await sowsCollection().doc(sowId).get();
+  return snap.exists && inFarm(snap.data(), req);
+};
+
+// Confirm a caretaker relationship (by its `caretakers` doc id) belongs to
+// the same farm before assigning a task to it. The id is stable from the
+// moment of invitation — assignment does not require the Caretaker-side
+// accept flow (a later, deferred phase) to have happened yet.
+const assertCaretakerInFarm = async (caretakerId, req) => {
+  const snap = await caretakersCollection().doc(caretakerId).get();
   return snap.exists && inFarm(snap.data(), req);
 };
 
@@ -106,6 +117,15 @@ const createTask = async (req, res) => {
       sowId = body.sowId;
     }
 
+    let assignedTo = null;
+    if (body.assignedTo) {
+      const owned = await assertCaretakerInFarm(body.assignedTo, req);
+      if (!owned) {
+        return res.status(400).json({ success: false, message: "Caretaker not found." });
+      }
+      assignedTo = body.assignedTo;
+    }
+
     const now = new Date();
     const docRef = await tasksCollection().add({
       title,
@@ -118,6 +138,7 @@ const createTask = async (req, res) => {
       completedAt: null,
       farmId: req.farmId,
       ownerId: req.user.uid,
+      assignedTo,
       createdAt: now,
       updatedAt: now,
     });
@@ -185,6 +206,17 @@ const updateTask = async (req, res) => {
           return res.status(400).json({ success: false, message: "Sow not found." });
         }
         updates.sowId = body.sowId;
+      }
+    }
+    if (body.assignedTo !== undefined) {
+      if (body.assignedTo === null || body.assignedTo === "") {
+        updates.assignedTo = null;
+      } else {
+        const owned = await assertCaretakerInFarm(body.assignedTo, req);
+        if (!owned) {
+          return res.status(400).json({ success: false, message: "Caretaker not found." });
+        }
+        updates.assignedTo = body.assignedTo;
       }
     }
 

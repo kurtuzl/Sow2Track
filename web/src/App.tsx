@@ -14,6 +14,7 @@ import { BoarDetailsPage } from './pages/boars/BoarDetailsPage'
 import { CalendarPage } from './pages/calendar/CalendarPage'
 import { TasksPage } from './pages/tasks/TasksPage'
 import { SowConditionPage } from './pages/sowCondition/SowConditionPage'
+import { CaretakersPage } from './pages/caretakers/CaretakersPage'
 import { SettingsPage } from './pages/settings/SettingsPage'
 
 export default function App() {
@@ -55,6 +56,7 @@ export default function App() {
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/tasks" element={<TasksPage />} />
         <Route path="/sow-condition" element={<SowConditionPage />} />
+        <Route path="/caretaker" element={<CaretakersPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
 

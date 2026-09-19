@@ -135,6 +135,7 @@ class TaskController extends ChangeNotifier {
     required TaskCategory category,
     String? description,
     List<String> sowIds = const [],
+    String? assignedTo,
   }) async {
     final desc = (description ?? '').trim();
     final descOrNull = desc.isEmpty ? null : desc;
@@ -146,6 +147,7 @@ class TaskController extends ChangeNotifier {
         dueTime: dueTime,
         category: category.wire,
         description: descOrNull,
+        assignedTo: assignedTo,
       );
     } else {
       await Future.wait(
@@ -157,6 +159,7 @@ class TaskController extends ChangeNotifier {
                   category: category.wire,
                   description: descOrNull,
                   sowId: sowId,
+                  assignedTo: assignedTo,
                 ))
             .toList(),
       );
@@ -173,6 +176,7 @@ class TaskController extends ChangeNotifier {
     required TaskCategory category,
     String? description,
     String? sowId,
+    String? assignedTo,
   }) async {
     await taskApi.update(
       id,
@@ -182,7 +186,16 @@ class TaskController extends ChangeNotifier {
       category: category.wire,
       description: (description ?? '').trim(),
       sowId: sowId, // string sets it, null clears it
+      assignedTo: assignedTo, // string sets it, null clears it
     );
+    await load(silent: true);
+  }
+
+  /// Lightweight PATCH of only `assignedTo` — used by the "Assign Existing
+  /// Task" sheet, which reassigns tasks without touching their other fields.
+  /// Pass `null` to unassign.
+  Future<void> assignTask(String id, String? caretakerId) async {
+    await taskApi.update(id, assignedTo: caretakerId);
     await load(silent: true);
   }
 

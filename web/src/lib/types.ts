@@ -223,6 +223,10 @@ export interface Task {
   createdAt: string
   /** The farm this task belongs to. */
   farmId?: string
+  /** The `Caretaker.id` (relationship doc id) this task is assigned to, or
+   *  `null` when unassigned. Not gated to "active" caretakers — see
+   *  `Caretaker` doc comment. */
+  assignedTo: string | null
 }
 
 /** Fields captured by the "Create Task" form. */
@@ -233,6 +237,8 @@ export interface TaskInput {
   sowId?: string | null
   dueDate: string
   dueTime: string
+  /** A `Caretaker.id` to assign on creation, or omit/`null` to leave unassigned. */
+  assignedTo?: string | null
 }
 
 /** Partial task edit — used by the Edit Task modal. */
@@ -243,6 +249,37 @@ export interface TaskUpdateInput {
   sowId?: string | null
   dueDate?: string
   dueTime?: string
+  /** Pass a `Caretaker.id` to (re)assign, or `null`/`""` to unassign. */
+  assignedTo?: string | null
+}
+
+// ── Caretaker Management (Owner-side only) ──────────────────────────────────
+
+/**
+ * Caretaker relationship status. No caretaker reaches "active" in this
+ * phase — there is no Caretaker-side accept flow yet (deferred to a later
+ * phase), so every invited caretaker stays "pending".
+ */
+export type CaretakerStatus = 'pending' | 'active'
+
+/**
+ * An Owner's invited caretaker for a farm (Firestore `caretakers`). `id` is
+ * the stable relationship document id used to assign tasks
+ * (`Task.assignedTo`) — it exists from the moment of invitation, independent
+ * of whether the invited person has ever signed in.
+ */
+export interface Caretaker {
+  id: string
+  farmId: string
+  ownerId: string
+  email: string
+  status: CaretakerStatus
+  /** Whether this caretaker may record a farrowing for their assigned sows.
+   *  Owner-editable; nothing enforces it yet (no Caretaker-side actions exist). */
+  farrowingAccess: boolean
+  invitedAt: string | null
+  joinedAt: string | null
+  createdAt: string | null
 }
 
 // ── Slice 4: Sow Condition / Health Assessment ─────────────────────────────

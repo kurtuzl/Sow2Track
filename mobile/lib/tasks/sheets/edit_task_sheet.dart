@@ -9,6 +9,7 @@ import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../shared/widgets/time_field.dart';
+import '../../state/caretaker_controller.dart';
 import '../../state/task_controller.dart';
 import '../widgets/task_form_fields.dart';
 
@@ -40,10 +41,20 @@ class _EditTaskFormState extends State<_EditTaskForm> {
 
   late TaskCategory _category = widget.task.category;
   late String? _sowId = widget.task.sowId;
+  late String? _assignedTo = widget.task.assignedTo;
   late String _dueDate = widget.task.dueDate;
   late String _dueTime =
       widget.task.dueTime.isEmpty ? '09:00' : widget.task.dueTime;
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = context.read<CaretakerController>();
+      if (!c.initialised) c.load();
+    });
+  }
 
   @override
   void dispose() {
@@ -64,6 +75,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             category: _category,
             description: _description.text,
             sowId: _sowId,
+            assignedTo: _assignedTo,
           );
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -78,6 +90,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
   @override
   Widget build(BuildContext context) {
     final sows = context.watch<TaskController>().activeSows;
+    final caretakers = context.watch<CaretakerController>().caretakers;
 
     return Form(
       key: _formKey,
@@ -146,6 +159,15 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             value: _sowId,
             enabled: !_saving,
             onChanged: (v) => setState(() => _sowId = v),
+          ),
+          const SizedBox(height: 16),
+          TaskFormLabel(context.t('assignTo'), optional: true),
+          const SizedBox(height: 6),
+          CaretakerAssigneeDropdown(
+            caretakers: caretakers,
+            value: _assignedTo,
+            enabled: !_saving,
+            onChanged: (v) => setState(() => _assignedTo = v),
           ),
           const SizedBox(height: 24),
           PrimaryButton(

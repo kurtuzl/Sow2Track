@@ -10,10 +10,14 @@ import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { getTodayString } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Sow, Task, TaskCategory } from '../../lib/types'
+import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 
 interface CreateTaskModalProps {
   sows: Sow[]
+  /** For the "Assign to" dropdown — every caretaker relationship on this
+   *  farm, regardless of pending/active status (see `Caretaker` doc comment:
+   *  assignment targets the stable relationship id, not a signed-in account). */
+  caretakers: Caretaker[]
   onClose: () => void
   /** Fires once per created task — one task per selected sow, none selected → one unassigned task. */
   onCreated: (tasks: Task[]) => void
@@ -21,7 +25,7 @@ interface CreateTaskModalProps {
 
 // Figma Make `CreateTaskModal`: title, category, a searchable multi-select of
 // active sows (creates one task per selected sow), description, due date + time.
-export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalProps) {
+export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: CreateTaskModalProps) {
   const { t } = useLanguage()
   const activeSows = sows.filter((s) => !s.archived)
 
@@ -30,6 +34,7 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
   const [dueDate, setDueDate] = useState(getTodayString())
   const [dueTime, setDueTime] = useState('09:00')
   const [category, setCategory] = useState<TaskCategory>('general')
+  const [assignedTo, setAssignedTo] = useState('')
   const [selectedSowIds, setSelectedSowIds] = useState<string[]>([])
   const [sowSearch, setSowSearch] = useState('')
   const [showSowDropdown, setShowSowDropdown] = useState(false)
@@ -80,6 +85,7 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
       category,
       dueDate,
       dueTime,
+      assignedTo: assignedTo || null,
     }
 
     setSubmitting(true)
@@ -139,6 +145,28 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
             {TASK_CATEGORY_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
                 {t(option.labelKey)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor="task-assigned-to"
+            className="mb-1.5 block text-sm font-medium text-neutral-700"
+          >
+            {t('assignTo')} <span className="font-normal text-neutral-400">({t('optional')})</span>
+          </label>
+          <select
+            id="task-assigned-to"
+            value={assignedTo}
+            onChange={(e) => setAssignedTo(e.target.value)}
+            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            <option value="">{t('unassignedLabel')}</option>
+            {caretakers.map((caretaker) => (
+              <option key={caretaker.id} value={caretaker.id}>
+                {caretaker.email}
               </option>
             ))}
           </select>

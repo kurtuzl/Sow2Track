@@ -10,6 +10,7 @@ import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/filter_dropdown.dart';
 import '../shared/widgets/snack.dart';
+import '../state/caretaker_controller.dart';
 import '../state/task_controller.dart';
 import 'sheets/create_task_sheet.dart';
 import 'sheets/edit_task_sheet.dart';
@@ -46,6 +47,8 @@ class _TasksScreenState extends State<TasksScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final c = context.read<TaskController>();
       if (!c.initialised) c.load();
+      final caretakers = context.read<CaretakerController>();
+      if (!caretakers.initialised) caretakers.load();
     });
   }
 
@@ -107,6 +110,7 @@ class _TasksScreenState extends State<TasksScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<TaskController>();
+    context.watch<CaretakerController>(); // rebuild when assignee emails load
 
     return AppScaffold(
       currentRoute: '/tasks',
@@ -151,6 +155,8 @@ class _TasksScreenState extends State<TasksScreen> {
     final tasks = _visible(c);
     if (tasks.isEmpty) return _EmptyState(filter: _filter);
 
+    final caretakers = context.read<CaretakerController>();
+
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -160,6 +166,7 @@ class _TasksScreenState extends State<TasksScreen> {
             TaskCard(
               task: task,
               sow: c.sowById(task.sowId),
+              assigneeEmail: caretakers.byId(task.assignedTo)?.email,
               overdue: c.isOverdue(task),
               busy: _busy.contains(task.id),
               onToggle: () => _toggle(c, task),

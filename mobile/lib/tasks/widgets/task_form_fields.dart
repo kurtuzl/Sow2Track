@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
+import '../../models/caretaker.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
 
@@ -104,6 +105,51 @@ class SowSingleSelect extends StatelessWidget {
           DropdownMenuItem<String?>(
             value: sow.id,
             child: Text('${sow.tagId} — ${sow.breed.isEmpty ? '—' : sow.breed}'),
+          ),
+      ],
+      onChanged: enabled ? onChanged : null,
+    );
+  }
+}
+
+/// "Assigned to" dropdown — "Unassigned" plus each caretaker's email, shared
+/// by the Create and Edit task forms. A task may be assigned to a caretaker
+/// regardless of pending/active status (the assignment target is the stable
+/// `caretakers` doc id, not a signed-in account) — see `CaretakerController`.
+class CaretakerAssigneeDropdown extends StatelessWidget {
+  const CaretakerAssigneeDropdown({
+    super.key,
+    required this.caretakers,
+    required this.value,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  final List<Caretaker> caretakers;
+
+  /// Selected caretaker id, or null for "Unassigned".
+  final String? value;
+  final ValueChanged<String?> onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    // Guard against a stale id that is no longer in the list.
+    final ids = caretakers.map((c) => c.id).toSet();
+    final safeValue = value != null && ids.contains(value) ? value : null;
+
+    return DropdownButtonFormField<String?>(
+      initialValue: safeValue,
+      isExpanded: true,
+      items: [
+        DropdownMenuItem<String?>(
+          value: null,
+          child: Text(context.t('unassignedOption')),
+        ),
+        for (final caretaker in caretakers)
+          DropdownMenuItem<String?>(
+            value: caretaker.id,
+            child: Text(caretaker.email, overflow: TextOverflow.ellipsis),
           ),
       ],
       onChanged: enabled ? onChanged : null,

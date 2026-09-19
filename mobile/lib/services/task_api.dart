@@ -1,8 +1,9 @@
 import '../core/api_client.dart';
 import '../models/task.dart';
 
-/// Sentinel for [TaskApi.update]'s `sowId`: distinguishes "caller did not touch
-/// sowId" (omit from the request) from "caller cleared sowId" (send `null`).
+/// Sentinel for [TaskApi.update]'s `sowId`/`assignedTo`: distinguishes "caller
+/// did not touch this field" (omit from the request) from "caller cleared it"
+/// (send `null`).
 const Object _unset = Object();
 
 /// Wraps `/api/tasks` (Owner-only on the backend). Mirrors the Web
@@ -26,6 +27,7 @@ class TaskApi {
     String? category,
     String? dueTime,
     String? sowId,
+    String? assignedTo,
   }) =>
       _one(_client.post('/api/tasks', body: {
         'title': title,
@@ -34,6 +36,7 @@ class TaskApi {
         'category': ?category,
         'dueTime': ?dueTime,
         'sowId': ?sowId,
+        'assignedTo': ?assignedTo,
       }));
 
   Future<Task> update(
@@ -44,6 +47,7 @@ class TaskApi {
     String? dueDate,
     String? dueTime,
     Object? sowId = _unset,
+    Object? assignedTo = _unset,
   }) =>
       _one(_client.patch('/api/tasks/$id', body: {
         'title': ?title,
@@ -52,6 +56,7 @@ class TaskApi {
         'dueDate': ?dueDate,
         'dueTime': ?dueTime,
         if (!identical(sowId, _unset)) 'sowId': sowId,
+        if (!identical(assignedTo, _unset)) 'assignedTo': assignedTo,
       }));
 
   Future<Task> complete(String id) =>

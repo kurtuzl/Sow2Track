@@ -15,6 +15,7 @@ class TaskCard extends StatelessWidget {
     super.key,
     required this.task,
     required this.sow,
+    required this.assigneeEmail,
     required this.overdue,
     required this.busy,
     required this.onToggle,
@@ -24,6 +25,10 @@ class TaskCard extends StatelessWidget {
 
   final Task task;
   final Sow? sow;
+
+  /// The assigned caretaker's email, or null when unassigned or the
+  /// `assignedTo` id no longer resolves to a known caretaker.
+  final String? assigneeEmail;
   final bool overdue;
   final bool busy;
   final VoidCallback onToggle;
@@ -117,6 +122,13 @@ class TaskCard extends StatelessWidget {
                         foreground: const Color(0xFFEC4899),
                         background: const Color(0xFFFDF2F8),
                         border: const Color(0xFFF9A8D4),
+                      ),
+                    if (assigneeEmail != null)
+                      _Chip(
+                        label: context.t('assignedToLabel', {'name': assigneeEmail!}),
+                        foreground: AppColors.blue700,
+                        background: AppColors.blue50,
+                        border: AppColors.blue200,
                       ),
                     Text(
                       meta.toString(),

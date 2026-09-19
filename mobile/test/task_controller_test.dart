@@ -70,6 +70,7 @@ class _FakeTaskApi extends TaskApi {
     String? category,
     String? dueTime,
     String? sowId,
+    String? assignedTo,
   }) async {
     creates.add({
       'title': title,
@@ -78,6 +79,7 @@ class _FakeTaskApi extends TaskApi {
       'dueTime': dueTime,
       'sowId': sowId,
       'description': description,
+      'assignedTo': assignedTo,
     });
     final created = _task(
       id: 'new-${++_seq}',
@@ -100,6 +102,7 @@ class _FakeTaskApi extends TaskApi {
     String? dueDate,
     String? dueTime,
     Object? sowId,
+    Object? assignedTo,
   }) async {
     updates.add({
       'id': id,
@@ -108,6 +111,7 @@ class _FakeTaskApi extends TaskApi {
       'dueDate': dueDate,
       'dueTime': dueTime,
       'sowId': sowId,
+      'assignedTo': assignedTo,
     });
     _store = _store.map((t) {
       if (t.id != id) return t;

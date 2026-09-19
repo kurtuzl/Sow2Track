@@ -8,18 +8,29 @@ import { DateField } from '../ui/DateField'
 import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Sow, Task, TaskCategory } from '../../lib/types'
+import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 
 interface EditTaskModalProps {
   task: Task
   sows: Sow[]
+  /** For the "Assign to" dropdown — every caretaker relationship on this
+   *  farm, regardless of pending/active status (see `Caretaker` doc comment).
+   *  Optional so this modal's other caller (CalendarPage — out of scope for
+   *  this phase) keeps compiling unchanged; it just shows "Unassigned" only. */
+  caretakers?: Caretaker[]
   onClose: () => void
   onUpdated: (task: Task) => void
 }
 
 // Figma Make `EditTaskModal`: same fields as Create, but a single Related Sow
 // dropdown instead of a multi-select (editing applies to one task record).
-export function EditTaskModal({ task, sows, onClose, onUpdated }: EditTaskModalProps) {
+export function EditTaskModal({
+  task,
+  sows,
+  caretakers = [],
+  onClose,
+  onUpdated,
+}: EditTaskModalProps) {
   const { t } = useLanguage()
   const activeSows = sows.filter((s) => !s.archived)
 
@@ -29,6 +40,7 @@ export function EditTaskModal({ task, sows, onClose, onUpdated }: EditTaskModalP
   const [dueTime, setDueTime] = useState(task.dueTime || '09:00')
   const [category, setCategory] = useState<TaskCategory>(task.category)
   const [sowId, setSowId] = useState(task.sowId ?? '')
+  const [assignedTo, setAssignedTo] = useState(task.assignedTo ?? '')
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<{ title?: string; dueDate?: string }>({})
 
@@ -52,6 +64,7 @@ export function EditTaskModal({ task, sows, onClose, onUpdated }: EditTaskModalP
         dueTime,
         category,
         sowId: sowId || null,
+        assignedTo: assignedTo || null,
       })
       toast.success(t('taskUpdatedSuccess'))
       onUpdated(updated)
@@ -157,6 +170,28 @@ export function EditTaskModal({ task, sows, onClose, onUpdated }: EditTaskModalP
             {activeSows.map((sow) => (
               <option key={sow.id} value={sow.id}>
                 {sow.tagId} — {sow.breed || '—'}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor="edit-task-assigned-to"
+            className="mb-1.5 block text-sm font-medium text-neutral-700"
+          >
+            {t('assignTo')} <span className="font-normal text-neutral-400">({t('optional')})</span>
+          </label>
+          <select
+            id="edit-task-assigned-to"
+            value={assignedTo}
+            onChange={(e) => setAssignedTo(e.target.value)}
+            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            <option value="">{t('unassignedLabel')}</option>
+            {caretakers.map((caretaker) => (
+              <option key={caretaker.id} value={caretaker.id}>
+                {caretaker.email}
               </option>
             ))}
           </select>

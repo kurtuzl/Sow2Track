@@ -6,11 +6,12 @@ import { CreateTaskModal } from '../../components/tasks/CreateTaskModal'
 import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { taskApi } from '../../lib/api/tasks'
 import { sowApi } from '../../lib/api/sows'
+import { caretakerApi } from '../../lib/api/caretakers'
 import { categoryConfig, TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { formatDate, getManilaToday, parseISODate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
-import type { Sow, Task, TaskCategory } from '../../lib/types'
+import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 
 type Filter = 'all' | 'missing' | 'completed'
 
@@ -29,6 +30,7 @@ export function TasksPage() {
   const { t } = useLanguage()
   const [tasks, setTasks] = useState<Task[]>([])
   const [sows, setSows] = useState<Sow[]>([])
+  const [caretakers, setCaretakers] = useState<Caretaker[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
@@ -41,9 +43,14 @@ export function TasksPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [taskList, sowList] = await Promise.all([taskApi.list(), sowApi.list()])
+      const [taskList, sowList, caretakerList] = await Promise.all([
+        taskApi.list(),
+        sowApi.list(),
+        caretakerApi.list(),
+      ])
       setTasks(sortByDeadline(taskList))
       setSows(sowList)
+      setCaretakers(caretakerList)
       setStatus('ready')
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadTasks'))
@@ -215,6 +222,9 @@ export function TasksPage() {
                 const overdue = isOverdue(task)
                 const cfg = categoryConfig(task.category)
                 const sow = task.sowId ? sows.find((s) => s.id === task.sowId) : null
+                const assignee = task.assignedTo
+                  ? caretakers.find((c) => c.id === task.assignedTo)
+                  : null
 
                 return (
                   <div
@@ -266,6 +276,11 @@ export function TasksPage() {
                               {sow.tagId}
                             </span>
                           )}
+                          {assignee && (
+                            <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-1 text-xs text-blue-600">
+                              {t('assignedToBadge', { email: assignee.email })}
+                            </span>
+                          )}
                           <span
                             className={`text-xs ${overdue ? 'font-medium text-red-600' : 'text-neutral-500'}`}
                           >
@@ -305,13 +320,19 @@ export function TasksPage() {
       </div>
 
       {showCreate && (
-        <CreateTaskModal sows={sows} onClose={() => setShowCreate(false)} onCreated={handleCreated} />
+        <CreateTaskModal
+          sows={sows}
+          caretakers={caretakers}
+          onClose={() => setShowCreate(false)}
+          onCreated={handleCreated}
+        />
       )}
 
       {editingTask && (
         <EditTaskModal
           task={editingTask}
           sows={sows}
+          caretakers={caretakers}
           onClose={() => setEditingTask(null)}
           onUpdated={handleUpdated}
         />

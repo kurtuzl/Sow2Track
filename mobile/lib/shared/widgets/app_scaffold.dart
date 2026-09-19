@@ -185,6 +185,10 @@ class _AppDrawerState extends State<_AppDrawer> {
       icon: Icons.group_outlined,
       labelKey: 'navCaretaker',
       route: '/caretaker',
+      // Owner-only — enabled state computed dynamically in _buildDrawerRow,
+      // same as Settings below. Caretaker-side accounts never see this row
+      // as enabled since the Caretaker-side experience is a separate,
+      // deferred phase.
     ),
     _NavDestination(
       icon: Icons.settings_outlined,
@@ -212,14 +216,16 @@ class _AppDrawerState extends State<_AppDrawer> {
     openFarmManagementSheet(context);
   }
 
-  // Settings' enabled state depends on role rather than being fixed in
-  // `_destinations` like every other row: Owner-only, same gating the
-  // farm-switcher pill above already uses. Caretaker keeps today's disabled,
-  // non-tappable row. Otherwise it navigates like any other row — Settings
-  // now has a real screen (`SettingsScreen`) with Farm Management as one row
-  // inside it, rather than opening the sheet directly from the drawer.
+  // Settings' and Caretaker's enabled state depend on role rather than being
+  // fixed in `_destinations` like every other row: both are Owner-only, same
+  // gating the farm-switcher pill above already uses. A Caretaker-side
+  // account keeps the Caretaker row disabled and non-tappable — the
+  // Caretaker-side experience (accept invites, its own dashboards) is a
+  // separate, later, deferred phase, so nothing here is ever reachable by a
+  // Caretaker account. Otherwise both rows navigate like any other row.
   Widget _buildDrawerRow(_NavDestination d, bool isOwner) {
-    final enabled = d.route == '/settings' ? isOwner : d.enabled;
+    final enabled =
+        (d.route == '/settings' || d.route == '/caretaker') ? isOwner : d.enabled;
     return _DrawerRow(
       destination: d,
       enabled: enabled,

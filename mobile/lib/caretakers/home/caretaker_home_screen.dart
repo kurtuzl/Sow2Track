@@ -6,15 +6,19 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
+import '../../shared/widgets/section_header.dart';
 import '../../state/my_home_controller.dart';
+import 'widgets/caretaker_app_bar.dart';
+import 'widgets/caretaker_drawer.dart';
 import 'widgets/caretaker_gestation_card.dart';
+import 'widgets/caretaker_hero.dart';
 
-/// Caretaker Home / "My Assigned Sows" — Figma `pages/Home.tsx`'s caretaker
-/// branch. The Figma emerald-gradient hero is the visual source of truth
-/// (deliberately NOT the Owner Flutter Home's white-card style — see the
-/// Phase 2 UI fidelity decision). No Owner-only elements (New Breeding
-/// button, Awaiting Confirmation section, per-card Edit/Delete/Assigned-to/
-/// Farrowed) appear anywhere on this screen.
+/// Caretaker Home / "My Assigned Sows" — visually matches the current Owner
+/// Flutter Home (`home/home_screen.dart`): white app bar with branding + bell,
+/// white "Welcome back!" hero with bordered pastel stat cards, same sow-card
+/// and empty-state styling. No Owner-only elements (New Breeding button,
+/// Awaiting Confirmation section, per-card Edit/Delete/Assigned-to/Farrowed,
+/// nav drawer) appear anywhere on this screen.
 class CaretakerHomeScreen extends StatefulWidget {
   const CaretakerHomeScreen({super.key});
 
@@ -49,129 +53,20 @@ class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
+      appBar: const CaretakerAppBar(),
+      drawer: const CaretakerDrawer(),
       body: RefreshIndicator(
         onRefresh: () => c.load(silent: true),
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            _Hero(now: _now, controller: c),
+            CaretakerHero(now: _now, controller: c),
             Padding(
               padding: const EdgeInsets.all(24),
               child: _Body(controller: c),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _Hero extends StatelessWidget {
-  const _Hero({required this.now, required this.controller});
-
-  final DateTime now;
-  final MyHomeController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      bottom: false,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [AppColors.emerald600, AppColors.emerald700],
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              context.t('welcomeBack'),
-              style: const TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w700,
-                color: AppColors.white,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              formatLongDate(now),
-              style: const TextStyle(fontSize: 14, color: Color(0xFFD1FAE5)),
-            ),
-            Text(
-              formatClockTime(now),
-              style: const TextStyle(fontSize: 14, color: Color(0xFFD1FAE5)),
-            ),
-            const SizedBox(height: 20),
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _HeroStat(
-                      value: controller.assignedCount,
-                      label: context.t('assignedStatLabel'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _HeroStat(
-                      value: controller.nearFarrowingCount,
-                      label: context.t('nearFarrowing'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _HeroStat(
-                      value: controller.overdueCount,
-                      label: context.t('overdue'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _HeroStat extends StatelessWidget {
-  const _HeroStat({required this.value, required this.label});
-
-  final int value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '$value',
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              color: AppColors.white,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: const TextStyle(fontSize: 13, color: Color(0xFFD1FAE5)),
-          ),
-        ],
       ),
     );
   }
@@ -207,14 +102,7 @@ class _Body extends StatelessWidget {
       children: [
         _TodaySummary(controller: c),
         const SizedBox(height: 20),
-        Text(
-          context.t('myAssignedSowsTitle'),
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: AppColors.neutral900,
-          ),
-        ),
+        SectionHeader(context.t('myAssignedSowsTitle')),
         const SizedBox(height: 12),
         if (confirmed.isEmpty)
           const _EmptyAssignedSows()
@@ -311,7 +199,7 @@ class _EmptyAssignedSows extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(Icons.error_outline, size: 64, color: AppColors.neutral300),
+          const Icon(Icons.savings_outlined, size: 64, color: AppColors.neutral300),
           const SizedBox(height: 16),
           Text(
             context.t('noSowsAssignedTitle'),

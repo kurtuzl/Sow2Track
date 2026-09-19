@@ -1,0 +1,266 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../core/app_colors.dart';
+import '../../../i18n/t.dart';
+import '../../../state/auth_controller.dart';
+import '../../../state/my_caretaker_controller.dart';
+
+/// Caretaker's own nav drawer — visually matches the Figma `Layout.tsx`
+/// Caretaker branch (and, by extension, Owner's `_AppDrawer` in
+/// `shared/widgets/app_scaffold.dart`, which follows the same Figma pattern):
+/// gradient header, static (non-switchable) farm badge, a nav list, and
+/// Logout. Only Home is a real destination — Calendar/Tasks/Sow
+/// Condition/Settings are later, deferred phases, so those rows render
+/// visibly but disabled, matching Owner's own "not built yet" row treatment.
+/// Entirely separate from Owner's private `_AppDrawer`/`_DrawerRow` classes —
+/// nothing here touches that file.
+class CaretakerDrawer extends StatelessWidget {
+  const CaretakerDrawer({super.key});
+
+  static const _futureItems = <_CaretakerNavItem>[
+    _CaretakerNavItem(icon: Icons.calendar_today_outlined, labelKey: 'navCalendar'),
+    _CaretakerNavItem(icon: Icons.check_box_outlined, labelKey: 'navTasks'),
+    _CaretakerNavItem(
+      icon: Icons.monitor_heart_outlined,
+      labelKey: 'navSowCondition',
+      subtitleKey: 'sowConditionSubtitle',
+    ),
+    _CaretakerNavItem(icon: Icons.settings_outlined, labelKey: 'navSettings'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthController>();
+    final myCaretaker = context.watch<MyCaretakerController>();
+    final user = auth.user;
+    final profile = auth.profile;
+    final name = (user?.displayName?.trim().isNotEmpty ?? false)
+        ? user!.displayName!.trim()
+        : (profile?.displayName.trim().isNotEmpty ?? false)
+            ? profile!.displayName.trim()
+            : (user?.email?.split('@').first ?? 'User');
+    final roleLabel =
+        profile?.role ?? (auth.roleLoading ? context.t('loadingEllipsis') : '');
+    final farmName = myCaretaker.record?.farmName;
+
+    return Drawer(
+      width: 320,
+      backgroundColor: AppColors.white,
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [AppColors.emerald600, AppColors.emerald700],
+              ),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+                child: Stack(
+                  children: [
+                    Align(
+                      alignment: Alignment.topRight,
+                      child: GestureDetector(
+                        onTap: () => Navigator.of(context).pop(),
+                        child: const Icon(Icons.close, size: 20, color: AppColors.white),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            context.t('welcomeBack'),
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.white.withValues(alpha: 0.9),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            name,
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            roleLabel,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.white.withValues(alpha: 0.75),
+                            ),
+                          ),
+                          if (farmName != null && farmName.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: AppColors.white.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.savings_outlined, size: 16, color: AppColors.white),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      farmName,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _CaretakerDrawerRow(
+                  item: const _CaretakerNavItem(
+                    icon: Icons.home_outlined,
+                    labelKey: 'caretakerNavHome',
+                    subtitleKey: 'myAssignedSowsTitle',
+                  ),
+                  enabled: true,
+                  active: true,
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+                for (final item in _futureItems)
+                  _CaretakerDrawerRow(item: item, enabled: false, active: false),
+              ],
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Container(
+              width: double.infinity,
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: AppColors.neutral200)),
+              ),
+              padding: const EdgeInsets.all(16),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  context.read<AuthController>().signOut();
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.logout, size: 20, color: AppColors.red600),
+                      const SizedBox(width: 16),
+                      Text(
+                        context.t('logoutLabel'),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.red600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CaretakerNavItem {
+  const _CaretakerNavItem({
+    required this.icon,
+    required this.labelKey,
+    this.subtitleKey,
+  });
+
+  final IconData icon;
+  final String labelKey;
+  final String? subtitleKey;
+}
+
+class _CaretakerDrawerRow extends StatelessWidget {
+  const _CaretakerDrawerRow({
+    required this.item,
+    required this.enabled,
+    required this.active,
+    this.onTap,
+  });
+
+  final _CaretakerNavItem item;
+  final bool enabled;
+  final bool active;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = active ? AppColors.emerald700 : AppColors.neutral700;
+
+    final content = Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        color: active ? AppColors.emerald50 : null,
+      ),
+      child: Row(
+        children: [
+          Icon(item.icon, size: 20, color: fg),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.t(item.labelKey),
+                  style: TextStyle(fontWeight: FontWeight.w500, color: fg),
+                ),
+                if (item.subtitleKey != null)
+                  Text(
+                    context.t(item.subtitleKey!),
+                    style: TextStyle(fontSize: 12, color: fg.withValues(alpha: 0.7)),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (!enabled) {
+      return Opacity(opacity: 0.4, child: content);
+    }
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: content,
+    );
+  }
+}

@@ -7,12 +7,12 @@ import '../../../models/breeding.dart';
 import '../../../models/health_assessment.dart';
 import '../../../shared/widgets/pill.dart';
 
-/// A confirmed-gestation card for the Caretaker Home — Figma's shared
-/// `SowGestationCard.tsx`, minus every Owner-only control (no Edit/Delete, no
-/// "Assigned to" row, no Farrowed button — farrowing-permission enforcement
-/// is a later, deferred phase). Includes the risk-status row Figma shows to
-/// both roles; it is a static display, not a link, since the Caretaker Sow
-/// Condition screen doesn't exist yet (also a later, deferred phase).
+/// A confirmed-gestation card for the Caretaker Home — visually matches the
+/// Owner `GestationCard` (`home/widgets/gestation_card.dart`) exactly, minus
+/// every Owner-only control (no Edit/Delete, no "Assigned to" row, no
+/// Farrowed button — farrowing-permission enforcement is a later, deferred
+/// phase). No risk-status row: Caretaker Sow Condition is a later, deferred
+/// phase, and Owner's card has no such row either.
 class CaretakerGestationCard extends StatelessWidget {
   const CaretakerGestationCard({
     super.key,
@@ -37,47 +37,16 @@ class CaretakerGestationCard extends StatelessWidget {
     return (fg: AppColors.emerald600, bg: AppColors.emerald50);
   }
 
-  ({Color bg, Color border, Color text, String labelKey}) _riskStyle(String risk) {
-    switch (risk) {
-      case HealthAssessment.riskHigh:
-        return (
-          bg: AppColors.red50,
-          border: AppColors.red200,
-          text: AppColors.red700,
-          labelKey: 'needsAttention',
-        );
-      case HealthAssessment.riskMedium:
-        return (
-          bg: AppColors.amber50,
-          border: AppColors.amber200,
-          text: AppColors.amber900,
-          labelKey: 'needsMonitoringLabel',
-        );
-      default:
-        return (
-          bg: AppColors.emerald50,
-          border: AppColors.emerald200,
-          text: AppColors.emerald700,
-          labelKey: 'normal',
-        );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final pill = _daysPill(daysRemaining);
-    final risk = latestAssessment != null ? _riskStyle(latestAssessment!.riskLevel) : null;
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: latestAssessment?.riskLevel == HealthAssessment.riskHigh
-              ? AppColors.red200
-              : AppColors.neutral100,
-        ),
+        border: Border.all(color: AppColors.neutral100),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -198,35 +167,6 @@ class CaretakerGestationCard extends StatelessWidget {
                   Text(
                     breeding.notes,
                     style: const TextStyle(fontSize: 14, color: AppColors.blue800),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          if (risk != null && latestAssessment != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: risk.bg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: risk.border),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    context.t('sowStatusLabel', {'status': context.t(risk.labelKey)}),
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: risk.text,
-                    ),
-                  ),
-                  Text(
-                    formatDate(latestAssessment!.assessmentDate),
-                    style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
                   ),
                 ],
               ),

@@ -14,8 +14,12 @@ router.post("/profile", verifyToken, createUserProfile);
 // Auth required, no role required — a user reading their own profile/role.
 router.get("/me", verifyToken, getMyProfile);
 
-// Auth + Owner — the Owner selects their currently-active farm.
-router.patch("/me", verifyToken, requireRole(["Owner"]), updateMyProfile);
+// Auth + Owner or Caretaker — every signed-in user may update their own
+// selectable settings (displayName/email/language/notificationSettings).
+// `farmId` is Owner-specific in practice, but updateMyProfile already scopes
+// it to farms the caller owns (404 otherwise), so widening this role check
+// needs no handler change — a Caretaker sending farmId simply 404s.
+router.patch("/me", verifyToken, requireRole(["Owner", "Caretaker"]), updateMyProfile);
 
 router.get("/protected-test", verifyToken, (req, res) => {
   res.json({

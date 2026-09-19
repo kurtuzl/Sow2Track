@@ -52,8 +52,6 @@ const realSowApi: SowApi = {
     return res.sow
   },
   async update(id, input) {
-    // NOTE: PATCH /api/sows/:id is not implemented on the backend yet — this
-    // will error against the live API until it is (works against the mock).
     const res = await apiRequest<{ sow: Sow }>(`/api/sows/${id}`, {
       method: 'PATCH',
       body: input,
@@ -61,8 +59,6 @@ const realSowApi: SowApi = {
     return res.sow
   },
   async remove(id) {
-    // NOTE: DELETE /api/sows/:id is not implemented on the backend yet — this
-    // will error against the live API until it is (works against the mock).
     await apiRequest<null>(`/api/sows/${id}`, { method: 'DELETE' })
   },
 }
@@ -147,6 +143,12 @@ function createMockSowApi(): SowApi {
       if (input.archived !== undefined) {
         sow.archived = input.archived
         sow.archivedAt = input.archived ? new Date().toISOString() : null
+      }
+      if (input.assignedTo !== undefined) {
+        // The mock has no concept of caretakers/farms, so it applies the
+        // field for UI development purposes only — it does not replicate the
+        // real backend's active-caretaker/same-farm/non-archived validation.
+        sow.assignedTo = input.assignedTo
       }
       return { ...sow }
     },

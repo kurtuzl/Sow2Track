@@ -834,6 +834,14 @@ export const translations = {
     loadingCaretakers: 'Loading caretakers…',
     couldNotLoadCaretakers: 'Could not load caretakers.',
     assignedToBadge: 'Assigned to {email}',
+    assignSows: 'Assign Sows',
+    assignedSowsCount: '{n} Assigned Sows',
+    selectSowsToAssignHint: 'Select which sows this caretaker can manage.',
+    noAssignableSows: 'No sows available to assign.',
+    assignedToOtherCaretaker: 'Assigned to {email}',
+    saveAssignedSows: 'Save',
+    sowsAssignedMessage: 'Assigned sows updated',
+    couldNotAssignSows: 'Could not update assigned sows.',
   },
   tl: {
     // Prototype: Common
@@ -1662,6 +1670,14 @@ export const translations = {
     loadingCaretakers: 'Nilo-load ang mga tagapag-alaga…',
     couldNotLoadCaretakers: 'Hindi ma-load ang mga tagapag-alaga.',
     assignedToBadge: 'Itinalaga kay {email}',
+    assignSows: 'Italaga ang mga Inahin',
+    assignedSowsCount: '{n} Itinalagang Inahin',
+    selectSowsToAssignHint: 'Piliin ang mga inahing maaaring pangasiwaan ng tagapag-alagang ito.',
+    noAssignableSows: 'Walang available na inahin na maaaring italaga.',
+    assignedToOtherCaretaker: 'Itinalaga kay {email}',
+    saveAssignedSows: 'I-save',
+    sowsAssignedMessage: 'Na-update ang mga itinalagang inahin',
+    couldNotAssignSows: 'Hindi ma-update ang mga itinalagang inahin.',
   },
 } satisfies Record<Language, Record<string, string>>
 

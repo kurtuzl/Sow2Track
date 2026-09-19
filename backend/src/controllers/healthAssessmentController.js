@@ -6,6 +6,8 @@ const {
 
 const assessmentsCollection = () => db.collection("healthAssessments");
 const breedingsCollection = () => db.collection("breedings");
+const sowsCollection = () => db.collection("sows");
+const caretakersCollection = () => db.collection("caretakers");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FIELD_KEYS = Object.keys(ASSESSMENT_FIELDS);
@@ -24,6 +26,27 @@ const toISO = (value) =>
 // A document belongs to the request's active farm.
 const inFarm = (data, req) =>
   data && data.farmId === req.farmId && data.ownerId === req.user.uid;
+
+// Resolves the CALLER's own caretaker relationship from their verified
+// Firebase uid — never from a client-supplied id, and never via `resolveFarm`
+// (Owner-only, doesn't run before this route). Only an "active" relationship
+// counts; pending/declined resolve to null, same as sowController.js.
+const findMyActiveCaretaker = async (req) => {
+  const snap = await caretakersCollection()
+    .where("caretakerUid", "==", req.user.uid)
+    .get();
+  if (snap.empty) return null;
+  const doc = snap.docs[0];
+  return doc.data().status === "active" ? doc : null;
+};
+
+// Pure: assessments already scoped to one farm, filtered to only those
+// belonging to a sow in `mySowIds`. Filters on the assessment's OWN stored
+// `sowId` field — never a client-supplied breedingId or other identifier —
+// satisfying the security invariant that a Caretaker only ever receives
+// health-assessment data for a sow that is actually assigned to them.
+const filterMyAssessments = (assessmentDocsData, mySowIds) =>
+  assessmentDocsData.filter((a) => mySowIds.has(a.sowId));
 
 // "Name • Role" credit line for Action Taken — same name resolution as
 // submittedByName, plus the caller's role (roleMiddleware's req.userProfile),
@@ -147,6 +170,54 @@ const listAssessments = async (req, res) => {
     res
       .status(500)
       .json({ success: false, message: "Failed to load health assessments." });
+  }
+};
+
+// GET /api/health-assessments/mine — Caretaker-only. Every health assessment
+// for a sow assigned to the CALLER's own (active) caretaker relationship,
+// scoped to that relationship's farm. Filters on each assessment's own stored
+// `sowId` (never a client-supplied breedingId or other identifier) — a
+// Caretaker cannot request another Caretaker's health-assessment data.
+const getMyHealthAssessments = async (req, res) => {
+  try {
+    const caretaker = await findMyActiveCaretaker(req);
+    if (!caretaker) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+    const farmId = caretaker.data().farmId;
+
+    const sowsSnap = await sowsCollection().where("farmId", "==", farmId).get();
+    const mySowIds = new Set(
+      sowsSnap.docs
+        .filter((doc) => doc.data().assignedTo === caretaker.id)
+        .map((doc) => doc.id)
+    );
+
+    const snapshot = await assessmentsCollection()
+      .where("farmId", "==", farmId)
+      .get();
+    const plain = snapshot.docs.map((doc) => ({ id: doc.id, sowId: doc.data().sowId }));
+    const myIds = new Set(filterMyAssessments(plain, mySowIds).map((a) => a.id));
+
+    const assessments = snapshot.docs
+      .filter((doc) => myIds.has(doc.id))
+      .map(serializeAssessment)
+      .sort((a, b) => {
+        const byDate = String(b.assessmentDate).localeCompare(String(a.assessmentDate));
+        if (byDate !== 0) return byDate;
+        return String(b.createdAt).localeCompare(String(a.createdAt));
+      });
+
+    res.json({ success: true, assessments });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to load your assigned health assessments.",
+    });
   }
 };
 
@@ -343,4 +414,7 @@ module.exports = {
   createAssessment,
   updateAssessment,
   deleteAssessment,
+  getMyHealthAssessments,
+  // exported for unit tests (pure function — no Firestore call)
+  filterMyAssessments,
 };

@@ -1,10 +1,10 @@
-/// A caretaker relationship's lifecycle status. No caretaker can ever reach
-/// [active] in this phase — there is no Caretaker-side accept flow yet (a
-/// later, deferred phase) — so the Owner UI will realistically always show
-/// every relationship as [pending]. That's expected, not a bug.
+/// A caretaker relationship's lifecycle status: [pending] until the invited
+/// Caretaker accepts or declines, [active] once accepted, [declined] if
+/// declined (the record is kept, not deleted — matches the Figma flow).
 enum CaretakerStatus {
   pending('pending'),
-  active('active');
+  active('active'),
+  declined('declined');
 
   const CaretakerStatus(this.wire);
 
@@ -33,6 +33,7 @@ class Caretaker {
     required this.invitedAt,
     required this.joinedAt,
     this.farmId = '',
+    this.farmName,
     this.createdAt,
   });
 
@@ -47,6 +48,13 @@ class Caretaker {
 
   /// The farm this relationship belongs to (Multiple Farms).
   final String farmId;
+
+  /// Only present on the Caretaker self-service responses
+  /// (`GET/POST /api/caretakers/me*`) — a Caretaker has no other way to see
+  /// the farm's name, since `/api/farms` stays Owner-only. Null on every
+  /// Owner-side response (list/invite/resend/patch), which doesn't need it.
+  final String? farmName;
+
   final DateTime? createdAt;
 
   factory Caretaker.fromJson(Map<String, dynamic> json) => Caretaker(
@@ -62,6 +70,7 @@ class Caretaker {
             ? DateTime.tryParse(json['joinedAt'] as String)
             : null,
         farmId: json['farmId'] as String? ?? '',
+        farmName: json['farmName'] as String?,
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)
             : null,

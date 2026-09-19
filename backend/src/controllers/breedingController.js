@@ -10,12 +10,33 @@ const {
 const COLLECTION = "breedings";
 const SOWS = "sows";
 const BOARS = "boars";
+const CARETAKERS = "caretakers";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // A document belongs to the request's active farm. farmId is the scoping
 // mechanism; the ownerId check is defense-in-depth.
 const inFarm = (data, req) =>
   data && data.farmId === req.farmId && data.ownerId === req.user.uid;
+
+// Resolves the CALLER's own caretaker relationship from their verified
+// Firebase uid — never from a client-supplied id, and never via `resolveFarm`
+// (Owner-only, doesn't run before this route). Only an "active" relationship
+// counts; pending/declined resolve to null, same as sowController.js.
+const findMyActiveCaretaker = async (req) => {
+  const snap = await db
+    .collection(CARETAKERS)
+    .where("caretakerUid", "==", req.user.uid)
+    .get();
+  if (snap.empty) return null;
+  const doc = snap.docs[0];
+  return doc.data().status === "active" ? doc : null;
+};
+
+// Pure: breedings already scoped to one farm, filtered to only those for a
+// sow in `mySowIds`. Extracted so the exact filter getMyBreedings relies on
+// is unit-testable without a Firestore connection.
+const filterMyBreedings = (breedingDocsData, mySowIds) =>
+  breedingDocsData.filter((b) => mySowIds.has(b.sowId));
 
 // Confirm a boarId points at a registered boar in the request's active farm
 // that is not archived. Returns null on success, or { status, message }.
@@ -206,6 +227,47 @@ const listBreedings = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to load breedings." });
+  }
+};
+
+// GET /api/breedings/mine — Caretaker-only. Every breeding for a sow assigned
+// to the CALLER's own (active) caretaker relationship, scoped to that
+// relationship's farm. The caretaker id is resolved server-side from the
+// verified uid — a Caretaker cannot request another Caretaker's breedings.
+const getMyBreedings = async (req, res) => {
+  try {
+    const caretaker = await findMyActiveCaretaker(req);
+    if (!caretaker) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+    const farmId = caretaker.data().farmId;
+
+    const sowsSnap = await db.collection(SOWS).where("farmId", "==", farmId).get();
+    const mySowIds = new Set(
+      sowsSnap.docs
+        .filter((doc) => doc.data().assignedTo === caretaker.id)
+        .map((doc) => doc.id)
+    );
+
+    const snap = await db.collection(COLLECTION).where("farmId", "==", farmId).get();
+    const plain = snap.docs.map((doc) => ({ id: doc.id, sowId: doc.data().sowId }));
+    const myIds = new Set(filterMyBreedings(plain, mySowIds).map((b) => b.id));
+
+    const breedings = snap.docs
+      .filter((doc) => myIds.has(doc.id))
+      .map(serializeBreeding)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+    res.json({ success: true, breedings });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to load your assigned breedings.",
+    });
   }
 };
 
@@ -590,4 +652,7 @@ module.exports = {
   deleteBreeding,
   farrowBreeding,
   deleteFarrowingRecord,
+  getMyBreedings,
+  // exported for unit tests (pure function — no Firestore call)
+  filterMyBreedings,
 };

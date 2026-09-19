@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import 'caretakers/caretaker_root_screen.dart';
 import 'core/api_client.dart';
 import 'core/router.dart';
 import 'core/theme.dart';
@@ -12,6 +13,8 @@ import 'services/breeding_api.dart';
 import 'services/caretaker_api.dart';
 import 'services/farm_api.dart';
 import 'services/health_assessment_api.dart';
+import 'services/my_caretaker_api.dart';
+import 'services/my_home_api.dart';
 import 'services/notification_api.dart';
 import 'services/sow_api.dart';
 import 'services/task_api.dart';
@@ -23,6 +26,8 @@ import 'state/breeding_controller.dart';
 import 'state/caretaker_controller.dart';
 import 'state/farm_controller.dart';
 import 'state/health_assessment_controller.dart';
+import 'state/my_caretaker_controller.dart';
+import 'state/my_home_controller.dart';
 import 'state/notification_controller.dart';
 import 'state/sow_controller.dart';
 import 'state/task_controller.dart';
@@ -45,6 +50,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final BreedingApi _breedingApi;
   late final TaskApi _taskApi;
   late final CaretakerApi _caretakerApi;
+  late final MyCaretakerApi _myCaretakerApi;
+  late final MyHomeApi _myHomeApi;
   late final HealthAssessmentApi _healthAssessmentApi;
   late final FarmApi _farmApi;
   late final NotificationApi _notificationApi;
@@ -53,6 +60,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final BoarController _boarController;
   late final TaskController _taskController;
   late final CaretakerController _caretakerController;
+  late final MyCaretakerController _myCaretakerController;
+  late final MyHomeController _myHomeController;
   late final HealthAssessmentController _healthAssessmentController;
   late final FarmController _farmController;
   late final NotificationController _notificationController;
@@ -83,6 +92,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _breedingApi = BreedingApi(_apiClient);
     _taskApi = TaskApi(_apiClient);
     _caretakerApi = CaretakerApi(_apiClient);
+    _myCaretakerApi = MyCaretakerApi(_apiClient);
+    _myHomeApi = MyHomeApi(_apiClient);
     _healthAssessmentApi = HealthAssessmentApi(_apiClient);
     _farmApi = FarmApi(_apiClient);
     _notificationApi = NotificationApi(_apiClient);
@@ -100,6 +111,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         BoarController(boarApi: _boarApi, breedingApi: _breedingApi);
     _taskController = TaskController(taskApi: _taskApi, sowApi: _sowApi);
     _caretakerController = CaretakerController(caretakerApi: _caretakerApi);
+    _myCaretakerController = MyCaretakerController(api: _myCaretakerApi);
+    _myHomeController = MyHomeController(api: _myHomeApi);
     _healthAssessmentController = HealthAssessmentController(
       assessmentApi: _healthAssessmentApi,
       breedingApi: _breedingApi,
@@ -130,6 +143,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _breedingController.reset();
     _taskController.reset();
     _caretakerController.reset();
+    _myCaretakerController.reset();
+    _myHomeController.reset();
     _healthAssessmentController.reset();
     _notificationController.reset();
     if (uid != null) {
@@ -170,6 +185,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _breedingController.dispose();
     _taskController.dispose();
     _caretakerController.dispose();
+    _myCaretakerController.dispose();
+    _myHomeController.dispose();
     _healthAssessmentController.dispose();
     _notificationController.dispose();
     _authController.dispose();
@@ -193,6 +210,12 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ChangeNotifierProvider<CaretakerController>.value(
           value: _caretakerController,
         ),
+        ChangeNotifierProvider<MyCaretakerController>.value(
+          value: _myCaretakerController,
+        ),
+        ChangeNotifierProvider<MyHomeController>.value(
+          value: _myHomeController,
+        ),
         ChangeNotifierProvider<HealthAssessmentController>.value(
           value: _healthAssessmentController,
         ),
@@ -207,17 +230,36 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         Provider<BreedingApi>.value(value: _breedingApi),
         Provider<TaskApi>.value(value: _taskApi),
         Provider<CaretakerApi>.value(value: _caretakerApi),
+        Provider<MyCaretakerApi>.value(value: _myCaretakerApi),
+        Provider<MyHomeApi>.value(value: _myHomeApi),
         Provider<HealthAssessmentApi>.value(value: _healthAssessmentApi),
         Provider<FarmApi>.value(value: _farmApi),
         Provider<NotificationApi>.value(value: _notificationApi),
       ],
       child: Consumer2<AuthController, FarmController>(
         builder: (context, auth, farm, _) {
-          if (auth.status == AuthStatus.unknown) {
+          // Also holds on the splash while the backend role check
+          // (`roleLoading`) is still in flight after a raw Firebase sign-in —
+          // otherwise a Caretaker could flash the Owner router for one frame
+          // before `isCaretaker` becomes true.
+          if (auth.status == AuthStatus.unknown ||
+              (auth.status == AuthStatus.authenticated && auth.roleLoading)) {
             return MaterialApp(
               debugShowCheckedModeBanner: false,
               theme: theme,
               home: const LoadingScreen(),
+            );
+          }
+
+          // Caretaker gets its own app shell — never the Owner's router/drawer.
+          // Caretaker Home/Tasks/Sow Condition/Settings/Notifications are
+          // later, deferred phases; this phase only covers the invitation
+          // flow and a temporary landing placeholder (CaretakerRootScreen).
+          if (auth.status == AuthStatus.authenticated && auth.isCaretaker) {
+            return MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: theme,
+              home: const CaretakerRootScreen(),
             );
           }
 

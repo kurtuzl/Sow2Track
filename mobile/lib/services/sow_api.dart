@@ -1,6 +1,11 @@
 import '../core/api_client.dart';
 import '../models/sow.dart';
 
+/// Sentinel for [SowApi.update]'s `assignedTo`: distinguishes "caller did not
+/// touch assignedTo" (omit from the request) from "caller cleared it"
+/// (send `null`). Mirrors `TaskApi.update`'s identical `_unset` for `sowId`.
+const Object _unset = Object();
+
 /// Wraps `GET/POST/PATCH/DELETE /api/sows` (Owner-only on the backend).
 class SowApi {
   SowApi(this._client);
@@ -41,6 +46,9 @@ class SowApi {
   /// touch this field — e.g. archive/restore). Pass
   /// `clearPreviousGestationDays: true` to explicitly remove an existing
   /// value (the Edit Sow form unchecking "Has Previous Gestation Record").
+  /// [assignedTo]: a `Caretaker.id` to assign, or `null` to unassign; leave
+  /// unset to leave the current assignment untouched (the default, used by
+  /// every caller that doesn't touch this field).
   Future<Sow> update(
     String id, {
     String? tagId,
@@ -50,6 +58,7 @@ class SowApi {
     int? previousGestationDays,
     bool clearPreviousGestationDays = false,
     bool? archived,
+    Object? assignedTo = _unset,
   }) async {
     final data = await _client.patch('/api/sows/$id', body: {
       'tagId': ?tagId,
@@ -61,6 +70,7 @@ class SowApi {
       else
         'previousGestationDays': ?previousGestationDays,
       'archived': ?archived,
+      if (!identical(assignedTo, _unset)) 'assignedTo': assignedTo,
     }) as Map<String, dynamic>;
     return Sow.fromJson(data['sow'] as Map<String, dynamic>);
   }

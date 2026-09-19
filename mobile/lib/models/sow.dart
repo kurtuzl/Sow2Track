@@ -12,6 +12,7 @@ class Sow {
     required this.ownerId,
     this.previousGestationDays,
     this.farmId = '',
+    this.assignedTo,
     this.archivedAt,
     this.createdAt,
   });
@@ -35,6 +36,11 @@ class Sow {
 
   /// The farm this record belongs to (Multiple Farms).
   final String farmId;
+
+  /// A `Caretaker.id` this sow is assigned to, or null when unassigned.
+  /// Mirrors `Task.assignedTo`. Only an active caretaker may hold this.
+  final String? assignedTo;
+
   final DateTime? archivedAt;
   final DateTime? createdAt;
 
@@ -54,6 +60,7 @@ class Sow {
         archived: json['archived'] as bool? ?? false,
         ownerId: json['ownerId'] as String? ?? '',
         farmId: json['farmId'] as String? ?? '',
+        assignedTo: json['assignedTo'] as String?,
         archivedAt: _parseDate(json['archivedAt']),
         createdAt: _parseDate(json['createdAt']),
       );

@@ -128,18 +128,26 @@ class ActiveCaretakerCard extends StatelessWidget {
     super.key,
     required this.caretaker,
     required this.busy,
+    required this.assignedSowCount,
     required this.onToggleFarrowingAccess,
     required this.onRemove,
     required this.onCreateTask,
     required this.onAssignTask,
+    required this.onAssignSows,
   });
 
   final Caretaker caretaker;
   final bool busy;
+
+  /// Non-archived sows currently assigned to this caretaker. Only shown on
+  /// the active card — sow assignment is not offered to pending caretakers.
+  final int assignedSowCount;
+
   final ValueChanged<bool> onToggleFarrowingAccess;
   final VoidCallback onRemove;
   final VoidCallback onCreateTask;
   final VoidCallback onAssignTask;
+  final VoidCallback onAssignSows;
 
   @override
   Widget build(BuildContext context) {
@@ -204,6 +212,11 @@ class ActiveCaretakerCard extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 4),
+          Text(
+            context.t('assignedSowsCount', {'n': assignedSowCount}),
+            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+          ),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -221,6 +234,14 @@ class ActiveCaretakerCard extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: busy ? null : onAssignSows,
+              child: Text(context.t('assignSows')),
+            ),
           ),
           const SizedBox(height: 8),
           SizedBox(

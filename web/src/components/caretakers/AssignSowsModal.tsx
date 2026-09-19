@@ -1,0 +1,136 @@
+import { useState } from 'react'
+import { Check } from 'lucide-react'
+import { toast } from 'sonner'
+import { Modal } from '../ui/Modal'
+import { Button } from '../ui/Button'
+import { sowApi } from '../../lib/api/sows'
+import { useLanguage } from '../../hooks/useLanguage'
+import type { Caretaker, Sow } from '../../lib/types'
+
+interface Props {
+  caretaker: Caretaker
+  sows: Sow[]
+  /** Every caretaker on the farm — used only to resolve the email shown next
+   *  to a sow that's assigned to someone else. */
+  caretakers: Caretaker[]
+  onClose: () => void
+  onAssigned: (sows: Sow[]) => void
+}
+
+// Owner-side "Assign Sows" shortcut from an active caretaker's card — lists
+// the farm's non-archived sows, pre-checking ones already assigned to this
+// caretaker, disabling ones assigned to a *different* caretaker (mirroring
+// the Figma prototype's own disabling logic), and diffs the selection
+// against the current assignment on save (PATCH /api/sows/:id per changed
+// sow — same "one request per selected item" pattern as AssignTaskModal).
+export function AssignSowsModal({ caretaker, sows, caretakers, onClose, onAssigned }: Props) {
+  const { t } = useLanguage()
+  const assignable = sows.filter((s) => !s.archived)
+  const [selectedIds, setSelectedIds] = useState<string[]>(
+    assignable.filter((s) => s.assignedTo === caretaker.id).map((s) => s.id),
+  )
+  const [submitting, setSubmitting] = useState(false)
+
+  function assignedElsewhereEmail(sow: Sow): string | null {
+    if (!sow.assignedTo || sow.assignedTo === caretaker.id) return null
+    return caretakers.find((c) => c.id === sow.assignedTo)?.email ?? null
+  }
+
+  function toggle(sow: Sow) {
+    if (assignedElsewhereEmail(sow)) return
+    setSelectedIds((prev) =>
+      prev.includes(sow.id) ? prev.filter((x) => x !== sow.id) : [...prev, sow.id],
+    )
+  }
+
+  async function handleSave() {
+    const currentlyMine = assignable
+      .filter((s) => s.assignedTo === caretaker.id)
+      .map((s) => s.id)
+    const toAssign = selectedIds.filter((id) => !currentlyMine.includes(id))
+    const toUnassign = currentlyMine.filter((id) => !selectedIds.includes(id))
+    if (toAssign.length === 0 && toUnassign.length === 0) {
+      onClose()
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      const updated = await Promise.all([
+        ...toAssign.map((id) => sowApi.update(id, { assignedTo: caretaker.id })),
+        ...toUnassign.map((id) => sowApi.update(id, { assignedTo: null })),
+      ])
+      toast.success(t('sowsAssignedMessage'))
+      onAssigned(updated)
+      onClose()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotAssignSows'))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={t('assignSows')} description={caretaker.email}>
+      <div className="space-y-4 p-6">
+        <p className="text-sm text-neutral-500">{t('selectSowsToAssignHint')}</p>
+
+        {assignable.length === 0 ? (
+          <p className="rounded-xl bg-neutral-50 py-8 text-center text-sm text-neutral-400">
+            {t('noAssignableSows')}
+          </p>
+        ) : (
+          <ul className="max-h-72 space-y-2 overflow-y-auto">
+            {assignable.map((sow) => {
+              const selected = selectedIds.includes(sow.id)
+              const elsewhereEmail = assignedElsewhereEmail(sow)
+              return (
+                <li key={sow.id}>
+                  <button
+                    type="button"
+                    onClick={() => toggle(sow)}
+                    disabled={Boolean(elsewhereEmail)}
+                    className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-colors ${
+                      elsewhereEmail
+                        ? 'cursor-not-allowed border-neutral-100 bg-neutral-50 opacity-60'
+                        : selected
+                          ? 'border-emerald-500 bg-emerald-50'
+                          : 'border-neutral-200 hover:bg-neutral-50'
+                    }`}
+                  >
+                    <div
+                      className={`mt-0.5 flex size-4 flex-shrink-0 items-center justify-center rounded border transition-colors ${
+                        selected ? 'border-emerald-600 bg-emerald-600' : 'border-neutral-300 bg-white'
+                      }`}
+                    >
+                      {selected && <Check className="size-2.5 text-white" />}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium text-neutral-900">
+                        {sow.tagId}
+                      </div>
+                      <div className="text-xs text-neutral-500">
+                        {sow.breed}
+                        {elsewhereEmail && ` · ${t('assignedToOtherCaretaker', { email: elsewhereEmail })}`}
+                      </div>
+                    </div>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+
+        <Button
+          type="button"
+          fullWidth
+          size="lg"
+          loading={submitting}
+          onClick={() => void handleSave()}
+        >
+          {t('saveAssignedSows')}
+        </Button>
+      </div>
+    </Modal>
+  )
+}

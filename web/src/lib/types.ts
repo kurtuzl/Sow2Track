@@ -76,6 +76,9 @@ export interface Sow {
   /** Archived sows are hidden from active Sow Management but keep their records. */
   archived?: boolean
   archivedAt?: string | null
+  /** A `Caretaker.id` this sow is assigned to, or null/absent when unassigned.
+   *  Mirrors `Task.assignedTo`. Only an active caretaker may hold this. */
+  assignedTo?: string | null
 }
 
 /** Fields captured by the Add Sow form (Figma `AddSowModal`, single mode). */
@@ -97,6 +100,8 @@ export interface SowUpdateInput {
   /** Pass `null` to clear a previously-set value. */
   previousGestationDays?: number | null
   archived?: boolean
+  /** Pass a `Caretaker.id` to assign, or `null` to unassign. */
+  assignedTo?: string | null
 }
 
 /**

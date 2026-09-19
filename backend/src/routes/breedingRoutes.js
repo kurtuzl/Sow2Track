@@ -9,6 +9,7 @@ const {
   deleteBreeding,
   farrowBreeding,
   deleteFarrowingRecord,
+  getMyBreedings,
 } = require("../controllers/breedingController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
@@ -16,7 +17,11 @@ const { resolveFarm } = require("../middleware/farmMiddleware");
 
 const router = express.Router();
 
-// Every breeding route requires a valid ID token and the Owner role.
+// Caretaker self-service — registered before the Owner-only `router.use`
+// below so it never passes through that gate or `resolveFarm`.
+router.get("/mine", verifyToken, requireRole(["Caretaker"]), getMyBreedings);
+
+// Every route below requires a valid ID token and the Owner role.
 router.use(verifyToken, requireRole(["Owner"]), resolveFarm);
 
 router.get("/", listBreedings);

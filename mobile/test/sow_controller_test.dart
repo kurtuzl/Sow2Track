@@ -10,6 +10,10 @@ import 'package:mobile/state/sow_controller.dart';
 
 Future<String?> _noToken() async => null;
 
+// Mirrors SowApi.update's private `_unset` sentinel (library-private, so the
+// fake below needs its own copy to keep a compatible override signature).
+const Object _unset = Object();
+
 Sow _sow({
   required String id,
   String? tagId,
@@ -107,6 +111,7 @@ class _FakeSowApi extends SowApi {
     int? previousGestationDays,
     bool clearPreviousGestationDays = false,
     bool? archived,
+    Object? assignedTo = _unset,
   }) async {
     updates.add({
       'id': id,
@@ -115,6 +120,7 @@ class _FakeSowApi extends SowApi {
       'weight': weight,
       'notes': notes,
       'archived': archived,
+      if (!identical(assignedTo, _unset)) 'assignedTo': assignedTo,
     });
     _store = _store.map((s) {
       if (s.id != id) return s;
@@ -127,6 +133,7 @@ class _FakeSowApi extends SowApi {
         'notes': notes ?? s.notes,
         'archived': archived ?? s.archived,
         'archivedAt': (archived ?? s.archived) ? '2026-03-01T00:00:00.000Z' : null,
+        'assignedTo': identical(assignedTo, _unset) ? s.assignedTo : assignedTo,
         'ownerId': s.ownerId,
         'createdAt': '2026-01-01T00:00:00.000Z',
       });
@@ -245,6 +252,31 @@ void main() {
     await c.restoreSow('1');
     expect(api.updates.last['archived'], isFalse);
     expect(c.archivedSows, isEmpty);
+  });
+
+  test('assignSow sends assignedTo and reloads', () async {
+    final api = _FakeSowApi([_sow(id: '1')]);
+    final c = SowController(sowApi: api, breedingApi: _FakeBreedingApi(const []));
+    await c.load();
+    final callsBefore = api.listCalls;
+
+    await c.assignSow('1', 'caretaker-1');
+
+    expect(api.updates.last['assignedTo'], 'caretaker-1');
+    expect(api.listCalls, callsBefore + 1);
+    expect(c.sows.single.assignedTo, 'caretaker-1');
+  });
+
+  test('assignSow with null clears the assignment', () async {
+    final api = _FakeSowApi([_sow(id: '1')]);
+    final c = SowController(sowApi: api, breedingApi: _FakeBreedingApi(const []));
+    await c.load();
+    await c.assignSow('1', 'caretaker-1');
+
+    await c.assignSow('1', null);
+
+    expect(api.updates.last['assignedTo'], isNull);
+    expect(c.sows.single.assignedTo, isNull);
   });
 
   test('deleteSow calls DELETE then reloads', () async {

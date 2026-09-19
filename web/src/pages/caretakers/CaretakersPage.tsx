@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Mail, Plus, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react'
+import { Mail, PiggyBank, Plus, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { InviteCaretakerModal } from '../../components/caretakers/InviteCaretakerModal'
 import { CreateCaretakerTaskModal } from '../../components/caretakers/CreateCaretakerTaskModal'
 import { AssignTaskModal } from '../../components/caretakers/AssignTaskModal'
+import { AssignSowsModal } from '../../components/caretakers/AssignSowsModal'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { sowApi } from '../../lib/api/sows'
 import { formatDate } from '../../lib/dates'
@@ -13,15 +14,14 @@ import type { Caretaker, Sow } from '../../lib/types'
 
 /**
  * Owner-side Caretaker management (Figma `CaretakerManagement` screen, Owner
- * half only). The Caretaker-side experience — accept/decline invitations,
- * caretaker login, caretaker dashboards, leave requests — is a separate,
- * later phase and has no route or UI here. Sow assignment
- * (`assignedSows`) is out of scope this phase; task assignment is (see
- * `CreateCaretakerTaskModal` / `AssignTaskModal`).
+ * half only). The Caretaker-side experience — caretaker dashboards, leave
+ * requests, etc. — is a separate, later phase and has no route or UI here.
  *
- * No caretaker can reach "active" status yet (no Caretaker-side accept flow
- * exists), so "Team Members" will realistically always be empty — that is
- * expected, not a bug.
+ * Sow assignment (`Sow.assignedTo`, Phase 3) and task assignment
+ * (`Task.assignedTo`) are both handled here — see `AssignSowsModal` /
+ * `CreateCaretakerTaskModal` / `AssignTaskModal`. Unlike task assignment, sow
+ * assignment is only offered on *active* caretakers (the backend rejects a
+ * pending/declined caretaker), since accepting an invitation is real now.
  */
 export function CaretakersPage() {
   const { t } = useLanguage()
@@ -37,6 +37,7 @@ export function CaretakersPage() {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [taskModalFor, setTaskModalFor] = useState<Caretaker | null>(null)
   const [assignModalFor, setAssignModalFor] = useState<Caretaker | null>(null)
+  const [assignSowsModalFor, setAssignSowsModalFor] = useState<Caretaker | null>(null)
 
   const loadData = useCallback(async () => {
     try {
@@ -109,6 +110,17 @@ export function CaretakersPage() {
     } finally {
       setBusyId(null)
     }
+  }
+
+  function handleSowsAssigned(updated: Sow[]) {
+    setSows((prev) => {
+      const byId = new Map(updated.map((s) => [s.id, s]))
+      return prev.map((s) => byId.get(s.id) ?? s)
+    })
+  }
+
+  function assignedSowCount(caretaker: Caretaker): number {
+    return sows.filter((s) => !s.archived && s.assignedTo === caretaker.id).length
   }
 
   async function handleRemove() {
@@ -288,6 +300,9 @@ export function CaretakersPage() {
                             {t('farrowingAccessLabel')}
                           </span>
                         </div>
+                        <div className="mt-1 text-xs text-neutral-500">
+                          {t('assignedSowsCount', { n: assignedSowCount(caretaker) })}
+                        </div>
                       </div>
                       <div className="flex flex-shrink-0 flex-wrap items-center gap-2">
                         <button
@@ -305,6 +320,14 @@ export function CaretakersPage() {
                         >
                           <ShieldCheck className="size-3.5" />
                           {t('assignTask')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAssignSowsModalFor(caretaker)}
+                          className="flex items-center gap-1 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
+                        >
+                          <PiggyBank className="size-3.5" />
+                          {t('assignSows')}
                         </button>
                         <button
                           type="button"
@@ -342,6 +365,16 @@ export function CaretakersPage() {
           caretaker={assignModalFor}
           onClose={() => setAssignModalFor(null)}
           onAssigned={() => setAssignModalFor(null)}
+        />
+      )}
+
+      {assignSowsModalFor && (
+        <AssignSowsModal
+          caretaker={assignSowsModalFor}
+          sows={sows}
+          caretakers={caretakers}
+          onClose={() => setAssignSowsModalFor(null)}
+          onAssigned={handleSowsAssigned}
         />
       )}
 

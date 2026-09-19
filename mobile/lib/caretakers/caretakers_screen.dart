@@ -9,7 +9,9 @@ import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
 import '../state/caretaker_controller.dart';
+import '../state/sow_controller.dart';
 import 'sheets/assign_existing_task_sheet.dart';
+import 'sheets/assign_sows_sheet.dart';
 import 'sheets/create_task_for_caretaker_sheet.dart';
 import 'sheets/invite_caretaker_sheet.dart';
 import 'widgets/caretaker_card.dart';
@@ -37,6 +39,8 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final c = context.read<CaretakerController>();
       if (!c.initialised) c.load();
+      final sows = context.read<SowController>();
+      if (!sows.initialised) sows.load();
     });
   }
 
@@ -123,6 +127,7 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<CaretakerController>();
+    final sows = context.watch<SowController>();
 
     return AppScaffold(
       currentRoute: '/caretaker',
@@ -132,14 +137,18 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
           padding: EdgeInsets.zero,
           children: [
             _Header(controller: c),
-            _body(c),
+            _body(c, sows),
           ],
         ),
       ),
     );
   }
 
-  Widget _body(CaretakerController c) {
+  int _assignedSowCount(SowController sows, Caretaker caretaker) => sows.sows
+      .where((s) => !s.archived && s.assignedTo == caretaker.id)
+      .length;
+
+  Widget _body(CaretakerController c, SowController sows) {
     if (!c.initialised && c.status == CaretakerLoadStatus.loading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 64),
@@ -195,6 +204,7 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
               ActiveCaretakerCard(
                 caretaker: caretaker,
                 busy: _busy.contains(caretaker.id),
+                assignedSowCount: _assignedSowCount(sows, caretaker),
                 onToggleFarrowingAccess: (v) =>
                     _toggleFarrowingAccess(c, caretaker, v),
                 onRemove: () => _remove(c, caretaker),
@@ -202,6 +212,7 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
                     openCreateTaskForCaretakerSheet(context, caretaker),
                 onAssignTask: () =>
                     openAssignExistingTaskSheet(context, caretaker),
+                onAssignSows: () => openAssignSowsSheet(context, caretaker),
               ),
               const SizedBox(height: 12),
             ],

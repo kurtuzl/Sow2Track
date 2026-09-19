@@ -5,6 +5,7 @@ const {
 } = require("../utils/gestation");
 
 const sowsCollection = () => db.collection("sows");
+const caretakersCollection = () => db.collection("caretakers");
 
 const toISO = (value) =>
   value && typeof value.toDate === "function"
@@ -16,6 +17,44 @@ const toISO = (value) =>
 // proved req.farmId is an active farm owned by the caller).
 const inFarm = (data, req) =>
   data && data.farmId === req.farmId && data.ownerId === req.user.uid;
+
+// Pure: a sow may only be assigned to a caretaker who (a) belongs to the same
+// farm as the request and (b) is currently "active" — a pending or declined
+// caretaker can never receive a sow assignment. Mirrors `inFarm` above and
+// `taskController.js`'s `assertCaretakerInFarm`, with the added status check
+// Phase 3 requires (Task.assignedTo's own eligibility rule is unchanged and
+// intentionally not touched here).
+const isAssignableCaretaker = (data, req) =>
+  Boolean(data) &&
+  data.farmId === req.farmId &&
+  data.ownerId === req.user.uid &&
+  data.status === "active";
+
+const assertAssignableCaretaker = async (caretakerId, req) => {
+  const snap = await caretakersCollection().doc(caretakerId).get();
+  return snap.exists && isAssignableCaretaker(snap.data(), req);
+};
+
+// Resolves the CALLER's own caretaker relationship from their verified
+// Firebase uid — never from a client-supplied id, and never via `resolveFarm`
+// (which is Owner-only and doesn't run before this route). Returns the
+// caretaker doc snapshot only if it is currently "active"; null otherwise
+// (no relationship at all, or still pending/declined).
+const findMyActiveCaretaker = async (req) => {
+  const snap = await caretakersCollection()
+    .where("caretakerUid", "==", req.user.uid)
+    .get();
+  if (snap.empty) return null;
+  const doc = snap.docs[0];
+  return doc.data().status === "active" ? doc : null;
+};
+
+// Pure: sows already scoped to one farm (by the Firestore query in
+// getMySows), filtered to only those assigned to `caretakerId`. Extracted so
+// the exact filter the Caretaker-facing endpoint relies on is unit-testable
+// without a Firestore connection.
+const filterMySows = (sowDocsData, caretakerId) =>
+  sowDocsData.filter((s) => s.assignedTo === caretakerId);
 
 // Validates the optional "previous gestation record" field. `undefined` means
 // "leave as-is" (caller didn't send the field); `null`/`""` clears it; a valid
@@ -49,6 +88,8 @@ const serializeSow = (doc) => {
     previousGestationDays: data.previousGestationDays ?? null,
     archived: data.archived ?? false,
     archivedAt: toISO(data.archivedAt),
+    // A `caretakers` doc id, or null when unassigned. Mirrors `Task.assignedTo`.
+    assignedTo: data.assignedTo ?? null,
     farmId: data.farmId ?? null,
     ownerId: data.ownerId,
     createdAt:
@@ -80,6 +121,45 @@ const getSows = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to load sows."
+    });
+  }
+};
+
+// GET /api/sows/mine — Caretaker-only. Every sow assigned to the CALLER's own
+// (active) caretaker relationship, scoped to that relationship's farm. The
+// caretaker id is resolved server-side from the verified uid — never accepted
+// from the client — so a Caretaker cannot request another Caretaker's sows.
+const getMySows = async (req, res) => {
+  try {
+    const caretaker = await findMyActiveCaretaker(req);
+    if (!caretaker) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account."
+      });
+    }
+
+    const snapshot = await sowsCollection()
+      .where("farmId", "==", caretaker.data().farmId)
+      .get();
+
+    const plain = snapshot.docs.map((doc) => ({
+      id: doc.id,
+      assignedTo: doc.data().assignedTo
+    }));
+    const myIds = new Set(filterMySows(plain, caretaker.id).map((s) => s.id));
+
+    const sows = snapshot.docs
+      .filter((doc) => myIds.has(doc.id))
+      .map(serializeSow)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+    res.json({ success: true, sows });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to load your assigned sows."
     });
   }
 };
@@ -271,6 +351,35 @@ const updateSow = async (req, res) => {
       updates.archivedAt = body.archived ? new Date() : null;
     }
 
+    if (body.assignedTo !== undefined) {
+      if (body.assignedTo === null || body.assignedTo === "") {
+        updates.assignedTo = null;
+      } else {
+        // Effective archived state accounts for an `archived` field arriving
+        // in this same request (e.g. a client that races an unarchive with an
+        // assignment) rather than only the pre-update snapshot.
+        const effectiveArchived =
+          updates.archived !== undefined
+            ? updates.archived
+            : Boolean(snap.data().archived);
+        if (effectiveArchived) {
+          return res.status(400).json({
+            success: false,
+            message: "Cannot assign an archived sow."
+          });
+        }
+
+        const assignable = await assertAssignableCaretaker(body.assignedTo, req);
+        if (!assignable) {
+          return res.status(400).json({
+            success: false,
+            message: "Caretaker not found or not active."
+          });
+        }
+        updates.assignedTo = body.assignedTo;
+      }
+    }
+
     await ref.update(updates);
 
     const saved = await ref.get();
@@ -323,5 +432,9 @@ module.exports = {
   getSowById,
   createSow,
   updateSow,
-  deleteSow
+  deleteSow,
+  getMySows,
+  // exported for unit tests (pure functions — no Firestore call)
+  isAssignableCaretaker,
+  filterMySows
 };

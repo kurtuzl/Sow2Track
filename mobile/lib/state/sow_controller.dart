@@ -203,4 +203,12 @@ class SowController extends ChangeNotifier {
     await sowApi.delete(id);
     await load(silent: true);
   }
+
+  /// Assigns [id] to [caretakerId], or clears the assignment when
+  /// [caretakerId] is null. Mirrors `TaskController.assignTask`.
+  Future<Sow> assignSow(String id, String? caretakerId) async {
+    final sow = await sowApi.update(id, assignedTo: caretakerId);
+    await load(silent: true);
+    return sow;
+  }
 }

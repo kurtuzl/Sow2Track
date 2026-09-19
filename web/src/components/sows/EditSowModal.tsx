@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { TextArea } from '../ui/TextArea'
 import { TextField } from '../ui/TextField'
 import { sowApi } from '../../lib/api/sows'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Sow } from '../../lib/types'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
@@ -38,6 +39,7 @@ interface EditSowModalProps {
 // Mirrors the Figma Make `EditSowModal` — same fields as Add Sow, minus the
 // Register Single/Multiple toggle. Reuses the shared <Modal> shell.
 export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
+  const { t } = useLanguage()
   const breedId = useId()
   const previousGestationId = useId()
   const [tagId, setTagId] = useState(sow.tagId)
@@ -62,7 +64,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (!tagId.trim()) {
-      toast.error('Sow ID is required.')
+      toast.error(t('sowIdRequired'))
       return
     }
 
@@ -70,7 +72,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
     // word "Other".
     const finalBreed = breed === OTHER_BREED ? otherBreedText.trim() : breed
     if (breed === OTHER_BREED && !finalBreed) {
-      toast.error('Please enter the breed.')
+      toast.error(t('pleaseEnterBreed'))
       return
     }
 
@@ -84,7 +86,10 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
         days > MAX_GESTATION_DAYS
       ) {
         toast.error(
-          `Previous Gestation Days must be a whole number between ${MIN_GESTATION_DAYS} and ${MAX_GESTATION_DAYS}.`,
+          t('previousGestationDaysRange', {
+            min: MIN_GESTATION_DAYS,
+            max: MAX_GESTATION_DAYS,
+          }),
         )
         return
       }
@@ -100,11 +105,11 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
         notes,
         previousGestationDays,
       })
-      toast.success('Sow updated successfully')
+      toast.success(t('sowUpdatedSuccess'))
       onUpdated(updated)
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not update the sow.',
+        error instanceof Error ? error.message : t('couldNotUpdateSow'),
       )
     } finally {
       setSubmitting(false)
@@ -112,10 +117,10 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
   }
 
   return (
-    <Modal open onClose={onClose} title="Edit Sow">
+    <Modal open onClose={onClose} title={t('editSow')}>
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
         <TextField
-          label="Sow ID"
+          label={t('sow') + ' ID'}
           required
           value={tagId}
           onChange={(e) => setTagId(e.target.value)}
@@ -127,7 +132,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
             htmlFor={breedId}
             className="mb-1.5 block text-sm font-medium text-neutral-700"
           >
-            Breed
+            {t('breed')}
           </label>
           <select
             id={breedId}
@@ -146,19 +151,19 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
 
         {breed === OTHER_BREED && (
           <TextField
-            label="Other Breed"
+            label={t('otherBreed')}
             required
             value={otherBreedText}
             onChange={(e) => setOtherBreedText(e.target.value)}
-            placeholder="Enter breed name"
+            placeholder={t('enterBreedName')}
           />
         )}
 
         <TextField
           label={
             <>
-              Weight (kg){' '}
-              <span className="font-normal text-neutral-500">(Optional)</span>
+              {t('weightKg')}{' '}
+              <span className="font-normal text-neutral-500">({t('optional')})</span>
             </>
           }
           type="number"
@@ -171,10 +176,10 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
         <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-neutral-700">
-              Standard Gestation
+              {t('standardGestation')}
             </span>
             <span className="text-sm text-neutral-500">
-              {STANDARD_GESTATION_DAYS} days
+              {t('daysLeftShort', { n: STANDARD_GESTATION_DAYS })}
             </span>
           </div>
 
@@ -186,7 +191,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
               className="size-4 rounded border-neutral-300 text-emerald-600 focus:ring-emerald-500"
             />
             <span className="text-sm font-medium text-neutral-700">
-              Has Previous Gestation Record
+              {t('hasPreviousGestation')}
             </span>
           </label>
 
@@ -194,7 +199,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
             <div className="mt-3">
               <TextField
                 id={previousGestationId}
-                label="Previous Gestation Days"
+                label={t('previousGestationDays')}
                 type="number"
                 inputMode="numeric"
                 min={MIN_GESTATION_DAYS}
@@ -208,15 +213,15 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
         </div>
 
         <TextArea
-          label="Notes (Optional)"
+          label={`${t('notes')} (${t('optional')})`}
           rows={3}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Any additional information..."
+          placeholder={t('notesPlaceholder')}
         />
 
         <Button type="submit" loading={submitting} fullWidth size="lg">
-          Update Sow
+          {t('updateSow')}
         </Button>
       </form>
     </Modal>

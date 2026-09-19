@@ -18,6 +18,7 @@ import {
 } from '../../lib/assessment'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate } from '../../lib/dates'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { HealthAssessment } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
 
@@ -86,6 +87,7 @@ export function AssessmentHistoryModal({
   onChanged,
   onDeleted,
 }: Props) {
+  const { t } = useLanguage()
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState<AssessmentForm | null>(null)
@@ -128,12 +130,12 @@ export function AssessmentHistoryModal({
         notes: editForm.notes.trim(),
       })
       onChanged(updated)
-      toast.success('Assessment updated')
+      toast.success(t('assessmentUpdated'))
       setEditingId(null)
       setEditForm(null)
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not update the assessment.',
+        error instanceof Error ? error.message : t('couldNotUpdateAssessment'),
       )
     } finally {
       setBusy(false)
@@ -158,12 +160,12 @@ export function AssessmentHistoryModal({
         actionTaken: actionDraft.trim(),
       })
       onChanged(updated)
-      toast.success('Action recorded')
+      toast.success(t('actionRecorded'))
       setActionEditId(null)
       setActionDraft('')
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not save the action.',
+        error instanceof Error ? error.message : t('couldNotSaveAction'),
       )
     } finally {
       setBusy(false)
@@ -176,12 +178,12 @@ export function AssessmentHistoryModal({
     try {
       await healthAssessmentApi.remove(id)
       onDeleted(id)
-      toast.success('Assessment deleted')
+      toast.success(t('assessmentDeleted'))
       setDeletingId(null)
       if (expandedId === id) setExpandedId(null)
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not delete the assessment.',
+        error instanceof Error ? error.message : t('couldNotDeleteAssessment'),
       )
     } finally {
       setBusy(false)
@@ -196,14 +198,14 @@ export function AssessmentHistoryModal({
         <div className="flex items-center justify-between border-b border-neutral-200 bg-white px-6 py-4">
           <div>
             <h2 className="text-lg font-semibold text-neutral-900">
-              Condition History
+              {t('conditionHistoryTitle')}
             </h2>
             <p className="text-xs text-neutral-500">{sowNumber}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t('close')}
             className="rounded-full p-2 hover:bg-neutral-100"
           >
             <X className="size-5" />
@@ -215,10 +217,10 @@ export function AssessmentHistoryModal({
             <div className="py-12 text-center">
               <ClipboardList className="mx-auto mb-3 size-12 text-neutral-300" />
               <p className="mb-1 font-medium text-neutral-600">
-                No Assessments Yet
+                {t('noAssessmentsYet')}
               </p>
               <p className="text-sm text-neutral-400">
-                No health assessments have been recorded for this sow.
+                {t('noHealthAssessmentsRecorded')}
               </p>
             </div>
           ) : (
@@ -230,7 +232,7 @@ export function AssessmentHistoryModal({
                 const mainConcern =
                   assessment.riskIndicators.length > 0
                     ? assessment.riskIndicators[0]
-                    : 'No concerns reported'
+                    : t('noConcernsReported')
 
                 return (
                   <div
@@ -256,7 +258,7 @@ export function AssessmentHistoryModal({
                           <span
                             className={`flex-shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium ${cfg.bg} ${cfg.text} ${cfg.border}`}
                           >
-                            {cfg.label}
+                            {t(cfg.labelKey)}
                           </span>
                         </div>
                         <div className="mt-0.5 truncate text-xs text-neutral-500">
@@ -274,16 +276,16 @@ export function AssessmentHistoryModal({
                     {isExpanded && !isEditing && (
                       <div className="space-y-3 border-t border-neutral-100 px-4 pb-4 pt-3">
                         <div className="text-xs text-neutral-500">
-                          Gestation Day {assessment.gestationDay}
+                          {t('gestationDayLabel')} {assessment.gestationDay}
                           {assessment.submittedByName
-                            ? ` · Submitted by ${assessment.submittedByName}`
+                            ? t('submittedByInline', { name: assessment.submittedByName })
                             : ''}
                         </div>
 
                         {assessment.riskIndicators.length > 0 ? (
                           <div>
                             <div className="mb-1.5 text-xs font-semibold text-neutral-700">
-                              Risk Indicators
+                              {t('riskIndicatorsLabel')}
                             </div>
                             <div className="space-y-1.5">
                               {assessment.riskIndicators.map((ind) => (
@@ -300,13 +302,13 @@ export function AssessmentHistoryModal({
                         ) : (
                           <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
                             <CheckCircle2 className="size-3.5 text-emerald-600" />
-                            No risk indicators observed
+                            {t('noRiskIndicatorsObserved')}
                           </div>
                         )}
 
                         <div>
                           <div className="mb-1.5 text-xs font-semibold text-neutral-700">
-                            Recommendation
+                            {t('recommendationLabel')}
                           </div>
                           <p className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs italic leading-relaxed text-blue-900">
                             &ldquo;{assessment.recommendation}&rdquo;
@@ -316,7 +318,7 @@ export function AssessmentHistoryModal({
                         {assessment.photos.length > 0 && (
                           <div>
                             <div className="mb-1.5 text-xs font-semibold text-neutral-700">
-                              Photos ({assessment.photos.length})
+                              {t('photosCountParen', { n: assessment.photos.length })}
                             </div>
                             <div className="grid grid-cols-3 gap-1.5">
                               {assessment.photos.map((photo, i) => (
@@ -326,7 +328,7 @@ export function AssessmentHistoryModal({
                                 >
                                   <img
                                     src={photo}
-                                    alt={`Assessment ${i + 1}`}
+                                    alt={t('assessmentPhotoAlt', { n: i + 1 })}
                                     className="h-full w-full object-cover"
                                   />
                                 </div>
@@ -338,7 +340,7 @@ export function AssessmentHistoryModal({
                         {assessment.notes && (
                           <div>
                             <div className="mb-1 text-xs font-semibold text-neutral-700">
-                              Notes
+                              {t('notes')}
                             </div>
                             <p className="rounded-lg bg-neutral-50 p-2.5 text-xs text-neutral-600">
                               {assessment.notes}
@@ -350,7 +352,7 @@ export function AssessmentHistoryModal({
                         <div className="space-y-2 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
                           <div className="flex items-center justify-between">
                             <div className="text-xs font-semibold text-neutral-700">
-                              Action Taken
+                              {t('actionTaken')}
                             </div>
                             {actionEditId !== assessment.id && (
                               <button
@@ -359,7 +361,7 @@ export function AssessmentHistoryModal({
                                 className="flex items-center gap-1 text-xs text-neutral-500 transition-colors hover:text-neutral-700"
                               >
                                 <Pencil className="size-3" />
-                                {assessment.actionTaken ? 'Edit' : 'Add'}
+                                {assessment.actionTaken ? t('edit') : t('add')}
                               </button>
                             )}
                           </div>
@@ -372,7 +374,7 @@ export function AssessmentHistoryModal({
                                 onChange={(e) => setActionDraft(e.target.value)}
                                 autoFocus
                                 className="w-full resize-none rounded-lg border border-neutral-300 px-2.5 py-2 text-xs transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                                placeholder="Describe what action was taken..."
+                                placeholder={t('describeActionShortPlaceholder')}
                               />
                               <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-1 text-xs text-neutral-400">
@@ -385,7 +387,7 @@ export function AssessmentHistoryModal({
                                     onClick={cancelEditAction}
                                     className="rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100"
                                   >
-                                    Cancel
+                                    {t('cancel')}
                                   </button>
                                   <button
                                     type="button"
@@ -394,7 +396,7 @@ export function AssessmentHistoryModal({
                                     className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
                                   >
                                     <Save className="size-3" />
-                                    Save
+                                    {t('save')}
                                   </button>
                                 </div>
                               </div>
@@ -415,7 +417,7 @@ export function AssessmentHistoryModal({
                             </div>
                           ) : (
                             <p className="text-xs italic text-neutral-400">
-                              No action recorded yet.
+                              {t('noActionRecordedYet')}
                             </p>
                           )}
                         </div>
@@ -427,7 +429,7 @@ export function AssessmentHistoryModal({
                             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-neutral-300 py-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
                           >
                             <Pencil className="size-3.5" />
-                            Edit Assessment
+                            {t('editAssessmentButton')}
                           </button>
                           <button
                             type="button"
@@ -435,7 +437,7 @@ export function AssessmentHistoryModal({
                             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-red-200 py-2 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50"
                           >
                             <Trash2 className="size-3.5" />
-                            Delete
+                            {t('delete')}
                           </button>
                         </div>
                       </div>
@@ -445,20 +447,20 @@ export function AssessmentHistoryModal({
                     {isExpanded && isEditing && editForm && (
                       <div className="space-y-4 border-t border-neutral-100 px-4 pb-4 pt-3">
                         <div className="text-xs font-semibold text-neutral-700">
-                          Edit Assessment — {formatDate(assessment.assessmentDate)}
+                          {t('editAssessmentDash', { date: formatDate(assessment.assessmentDate) })}
                         </div>
 
                         {ASSESSMENT_QUESTIONS.map((q) => (
                           <div key={q.key}>
                             <div className="mb-2 text-xs font-medium text-neutral-700">
-                              {q.label}
+                              {t(q.labelKey)}
                             </div>
                             <div className="flex flex-wrap gap-2">
                               {q.options.map((opt) => (
                                 <EditOption
                                   key={opt.value}
                                   selected={editForm[q.key] === opt.value}
-                                  label={opt.label}
+                                  label={t(opt.labelKey)}
                                   onChange={() =>
                                     setEditForm({
                                       ...editForm,
@@ -473,7 +475,7 @@ export function AssessmentHistoryModal({
 
                         <div>
                           <div className="mb-1.5 text-xs font-medium text-neutral-700">
-                            Notes (Optional)
+                            {t('notes')} ({t('optional')})
                           </div>
                           <textarea
                             rows={2}
@@ -482,7 +484,7 @@ export function AssessmentHistoryModal({
                               setEditForm({ ...editForm, notes: e.target.value })
                             }
                             className="w-full resize-none rounded-xl border border-neutral-300 px-3 py-2 text-xs transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                            placeholder="Any additional observations…"
+                            placeholder={t('additionalObservationsPlaceholder')}
                           />
                         </div>
 
@@ -494,14 +496,14 @@ export function AssessmentHistoryModal({
                             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
                           >
                             <Save className="size-3.5" />
-                            Save Changes
+                            {t('saveChanges')}
                           </button>
                           <button
                             type="button"
                             onClick={cancelEdit}
                             className="flex-1 rounded-xl border border-neutral-300 py-2.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
                           >
-                            Cancel
+                            {t('cancel')}
                           </button>
                         </div>
                       </div>
@@ -524,11 +526,10 @@ export function AssessmentHistoryModal({
               </div>
               <div>
                 <h3 className="mb-1 font-semibold text-neutral-900">
-                  Delete this assessment?
+                  {t('deleteThisAssessmentTitle')}
                 </h3>
                 <p className="text-sm leading-relaxed text-neutral-500">
-                  This assessment and its recorded details will be permanently
-                  removed.
+                  {t('deleteAssessmentWarning')}
                 </p>
               </div>
             </div>
@@ -538,7 +539,7 @@ export function AssessmentHistoryModal({
                 onClick={() => setDeletingId(null)}
                 className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="button"
@@ -546,7 +547,7 @@ export function AssessmentHistoryModal({
                 disabled={busy}
                 className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Delete
+                {t('delete')}
               </button>
             </div>
           </div>

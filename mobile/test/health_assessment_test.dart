@@ -140,11 +140,12 @@ void main() {
   });
 
   group('label helpers', () {
-    test('assessmentOptionLabel maps stored values to Figma labels', () {
-      expect(assessmentOptionLabel('appetite', 'no-appetite'), 'No appetite');
-      expect(assessmentOptionLabel('movement', 'difficulty-walking'),
-          'Difficulty walking');
-      expect(assessmentOptionLabel('otherSigns', 'mystery'), 'mystery');
+    test('assessmentOptionLabelKey maps stored values to translation keys', () {
+      expect(assessmentOptionLabelKey('appetite', 'no-appetite'),
+          'optNoAppetite');
+      expect(assessmentOptionLabelKey('movement', 'difficulty-walking'),
+          'optDifficultyWalking');
+      expect(assessmentOptionLabelKey('otherSigns', 'mystery'), 'mystery');
     });
 
     test('isNormalAnswer', () {
@@ -154,11 +155,11 @@ void main() {
       expect(isNormalAnswer('swelling'), isFalse);
     });
 
-    test('riskStyle labels', () {
-      expect(riskStyle('low').label, 'Normal');
-      expect(riskStyle('medium').label, 'Needs Monitoring');
-      expect(riskStyle('high').label, 'Needs Attention');
-      expect(riskStyle('nonsense').label, 'Normal');
+    test('riskStyle label keys', () {
+      expect(riskStyle('low').labelKey, 'normal');
+      expect(riskStyle('medium').labelKey, 'needsMonitoringLabel');
+      expect(riskStyle('high').labelKey, 'needsAttention');
+      expect(riskStyle('nonsense').labelKey, 'normal');
     });
   });
 }

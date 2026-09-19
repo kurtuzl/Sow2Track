@@ -6,6 +6,7 @@ import { BrandMark } from '../../components/BrandMark'
 import { Button } from '../../components/ui/Button'
 import { TextField } from '../../components/ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
+import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
 
 interface LocationState {
@@ -14,6 +15,7 @@ interface LocationState {
 
 export function LoginPage() {
   const { signIn } = useAuth()
+  const { t } = useLanguage()
   const navigate = useNavigate()
   const location = useLocation()
   const from = (location.state as LocationState | null)?.from?.pathname ?? '/sows'
@@ -27,7 +29,7 @@ export function LoginPage() {
     setSubmitting(true)
     try {
       await signIn(email.trim(), password)
-      toast.success('Welcome back!')
+      toast.success(t('welcomeBack'))
       navigate(from, { replace: true })
     } catch (error) {
       toast.error(friendlyAuthError(error))
@@ -45,13 +47,13 @@ export function LoginPage() {
           withWordmark={false}
           className="mx-auto mb-4"
         />
-        <h1 className="text-2xl font-bold text-neutral-900">Welcome Back</h1>
-        <p className="mt-1 text-sm text-neutral-500">Sign in to Sow2Track</p>
+        <h1 className="text-2xl font-bold text-neutral-900">{t('authWelcomeBack')}</h1>
+        <p className="mt-1 text-sm text-neutral-500">{t('authSignInSubtitle')}</p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         <TextField
-          label="Email or Username"
+          label={t('authEmailOrUsername')}
           type="text"
           name="email"
           autoComplete="username"
@@ -61,7 +63,7 @@ export function LoginPage() {
           placeholder="you@farm.com or username"
         />
         <TextField
-          label="Password"
+          label={t('authPassword')}
           type="password"
           name="password"
           autoComplete="current-password"
@@ -74,22 +76,22 @@ export function LoginPage() {
               to="/forgot-password"
               className="text-sm font-medium text-emerald-600 transition-colors hover:text-emerald-700"
             >
-              Forgot Password?
+              {t('authForgotPassword')}
             </Link>
           }
         />
         <Button type="submit" loading={submitting} fullWidth className="mt-2">
-          Sign In
+          {t('authSignIn')}
         </Button>
       </form>
 
       <p className="mt-6 text-center text-sm text-neutral-500">
-        Don&apos;t have an account?{' '}
+        {t('authNoAccount')}
         <Link
           to="/signup"
           className="font-semibold text-emerald-600 hover:text-emerald-700"
         >
-          Sign Up
+          {t('authSignUp')}
         </Link>
       </p>
     </AuthShell>

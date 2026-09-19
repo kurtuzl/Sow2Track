@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { TextArea } from '../ui/TextArea'
 import { TextField } from '../ui/TextField'
 import { boarApi } from '../../lib/api/boars'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar } from '../../lib/types'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
@@ -35,6 +36,7 @@ interface EditBoarModalProps {
 // Mirrors the Figma Make `EditBoarModal` — same fields as Add Boar, minus the
 // Register Single/Multiple toggle. Reuses the shared <Modal> shell.
 export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) {
+  const { t } = useLanguage()
   const breedId = useId()
   const [boarNumber, setBoarNumber] = useState(boar.boarNumber)
   const isKnownBreed = PREDEFINED_BREEDS.includes(boar.breed)
@@ -47,11 +49,11 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (!boarNumber.trim()) {
-      toast.error('Boar ID is required.')
+      toast.error(t('boarIdRequired'))
       return
     }
     if (weight !== '' && Number(weight) <= 0) {
-      toast.error('Weight must be a positive number.')
+      toast.error(t('weightPositive'))
       return
     }
 
@@ -59,7 +61,7 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
     // word "Other".
     const finalBreed = breed === OTHER_BREED ? otherBreedText.trim() : breed
     if (breed === OTHER_BREED && !finalBreed) {
-      toast.error('Please enter the breed.')
+      toast.error(t('pleaseEnterBreed'))
       return
     }
 
@@ -71,11 +73,11 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
         weight,
         notes,
       })
-      toast.success('Boar updated successfully')
+      toast.success(t('boarUpdatedSuccess'))
       onUpdated(updated)
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not update the boar.',
+        error instanceof Error ? error.message : t('couldNotUpdateBoar'),
       )
     } finally {
       setSubmitting(false)
@@ -83,10 +85,10 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
   }
 
   return (
-    <Modal open onClose={onClose} title="Edit Boar">
+    <Modal open onClose={onClose} title={t('editBoar')}>
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
         <TextField
-          label="Boar ID"
+          label={t('boarId')}
           required
           value={boarNumber}
           onChange={(e) => setBoarNumber(e.target.value)}
@@ -98,7 +100,7 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
             htmlFor={breedId}
             className="mb-1.5 block text-sm font-medium text-neutral-700"
           >
-            Breed
+            {t('breed')}
           </label>
           <select
             id={breedId}
@@ -117,19 +119,19 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
 
         {breed === OTHER_BREED && (
           <TextField
-            label="Other Breed"
+            label={t('otherBreed')}
             required
             value={otherBreedText}
             onChange={(e) => setOtherBreedText(e.target.value)}
-            placeholder="Enter breed name"
+            placeholder={t('enterBreedName')}
           />
         )}
 
         <TextField
           label={
             <>
-              Weight (kg){' '}
-              <span className="font-normal text-neutral-500">(Optional)</span>
+              {t('weightKg')}{' '}
+              <span className="font-normal text-neutral-500">({t('optional')})</span>
             </>
           }
           type="number"
@@ -141,15 +143,15 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
         />
 
         <TextArea
-          label="Notes (Optional)"
+          label={`${t('notes')} (${t('optional')})`}
           rows={3}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Any additional information..."
+          placeholder={t('notesPlaceholder')}
         />
 
         <Button type="submit" loading={submitting} fullWidth size="lg">
-          Save Changes
+          {t('saveChanges')}
         </Button>
       </form>
     </Modal>

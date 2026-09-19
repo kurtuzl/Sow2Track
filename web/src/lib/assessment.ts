@@ -7,6 +7,7 @@ import type {
   PhysicalConditionValue,
   RiskLevel,
 } from './types'
+import type { TranslationKey } from './i18n/translations'
 
 /**
  * Health-assessment checklist + scoring — a direct port of the Figma Make
@@ -36,64 +37,69 @@ export const EMPTY_ASSESSMENT_FORM: AssessmentForm = {
   notes: '',
 }
 
-/** The six questions, in Figma order, with their radio options. */
+/**
+ * The six questions, in Figma order, with their radio options. `labelKey`s
+ * look up the display text via `useLanguage().t()` at the call site (this
+ * module has no React context) — the `value`s are the stored enum data and
+ * are never translated.
+ */
 export const ASSESSMENT_QUESTIONS = [
   {
     key: 'appetite',
-    label: 'Appetite',
+    labelKey: 'qAppetite',
     options: [
-      { value: 'normal', label: 'Normal' },
-      { value: 'reduced', label: 'Reduced' },
-      { value: 'no-appetite', label: 'No appetite' },
+      { value: 'normal', labelKey: 'normal' },
+      { value: 'reduced', labelKey: 'optReduced' },
+      { value: 'no-appetite', labelKey: 'optNoAppetite' },
     ],
   },
   {
     key: 'activityLevel',
-    label: 'Activity Level',
+    labelKey: 'qActivityLevel',
     options: [
-      { value: 'normal', label: 'Normal' },
-      { value: 'less-active', label: 'Less active' },
-      { value: 'very-inactive', label: 'Very inactive' },
+      { value: 'normal', labelKey: 'normal' },
+      { value: 'less-active', labelKey: 'optLessActive' },
+      { value: 'very-inactive', labelKey: 'optVeryInactive' },
     ],
   },
   {
     key: 'movement',
-    label: 'Movement',
+    labelKey: 'qMovement',
     options: [
-      { value: 'normal', label: 'Normal' },
-      { value: 'difficulty-walking', label: 'Difficulty walking' },
+      { value: 'normal', labelKey: 'normal' },
+      { value: 'difficulty-walking', labelKey: 'optDifficultyWalking' },
     ],
   },
   {
     key: 'physicalCondition',
-    label: 'Physical Condition',
+    labelKey: 'qPhysicalCondition',
     options: [
-      { value: 'no-concern', label: 'No visible concern' },
-      { value: 'swelling', label: 'Swelling' },
-      { value: 'wound-or-injury', label: 'Wound or injury' },
+      { value: 'no-concern', labelKey: 'optNoVisibleConcern' },
+      { value: 'swelling', labelKey: 'optSwelling' },
+      { value: 'wound-or-injury', labelKey: 'optWoundOrInjury' },
     ],
   },
   {
     key: 'behavior',
-    label: 'Behavior',
+    labelKey: 'qBehavior',
     options: [
-      { value: 'normal', label: 'Normal' },
-      { value: 'unusual', label: 'Unusual behavior' },
+      { value: 'normal', labelKey: 'normal' },
+      { value: 'unusual', labelKey: 'optUnusualBehavior' },
     ],
   },
   {
     key: 'otherSigns',
-    label: 'Other Signs',
+    labelKey: 'qOtherSigns',
     options: [
-      { value: 'none', label: 'None' },
-      { value: 'unusual-discharge', label: 'Unusual discharge' },
-      { value: 'other-concern', label: 'Other concern' },
+      { value: 'none', labelKey: 'optNone' },
+      { value: 'unusual-discharge', labelKey: 'optUnusualDischarge' },
+      { value: 'other-concern', labelKey: 'optOtherConcern' },
     ],
   },
 ] as const satisfies ReadonlyArray<{
   key: keyof Omit<AssessmentForm, 'notes'>
-  label: string
-  options: ReadonlyArray<{ value: string; label: string }>
+  labelKey: TranslationKey
+  options: ReadonlyArray<{ value: string; labelKey: TranslationKey }>
 }>
 
 const RECOMMENDATIONS: Record<RiskLevel, string> = {

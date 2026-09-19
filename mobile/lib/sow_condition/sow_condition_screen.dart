@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../core/assessment.dart';
+import '../i18n/t.dart';
 import '../models/health_assessment.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../state/health_assessment_controller.dart';
@@ -28,13 +29,13 @@ enum _RiskFilter { all, high, medium, low, none }
 class _SowConditionScreenState extends State<SowConditionScreen> {
   _RiskFilter _filter = _RiskFilter.all;
 
-  static const _chips = <(_RiskFilter, String)>[
-    (_RiskFilter.all, 'All Sows'),
-    (_RiskFilter.high, 'Needs Attention'),
-    (_RiskFilter.medium, 'Needs Monitoring'),
-    (_RiskFilter.low, 'Normal'),
-    (_RiskFilter.none, 'Not Assessed'),
-  ];
+  List<(_RiskFilter, String)> _chips(BuildContext context) => [
+        (_RiskFilter.all, context.t('allSowsFilter')),
+        (_RiskFilter.high, context.t('needsAttentionFilter')),
+        (_RiskFilter.medium, context.t('needsMonitoringFilter')),
+        (_RiskFilter.low, context.t('normalFilter')),
+        (_RiskFilter.none, context.t('notAssessedFilter')),
+      ];
 
   @override
   void initState() {
@@ -84,7 +85,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
                 _filter = _filter == level ? _RiskFilter.all : level;
               }),
               onChip: (f) => setState(() => _filter = f),
-              chips: _chips,
+              chips: _chips(context),
             ),
             _body(c),
           ],
@@ -104,7 +105,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
       return Padding(
         padding: const EdgeInsets.all(16),
         child: _ErrorBox(
-          message: c.error ?? 'Could not load health assessment data.',
+          message: c.error ?? context.t('couldNotLoadHealthAssessmentData'),
           onRetry: c.load,
         ),
       );
@@ -163,18 +164,18 @@ class _Header extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Health Risk Assessment',
-            style: TextStyle(
+          Text(
+            context.t('healthRiskAssessmentTitle'),
+            style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w700,
               color: AppColors.neutral900,
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Daily condition monitoring and risk evaluation',
-            style: TextStyle(fontSize: 14, color: AppColors.neutral500),
+          Text(
+            context.t('dailyConditionMonitoring'),
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
           ),
           const SizedBox(height: 20),
           Row(
@@ -297,7 +298,7 @@ class _StatCard extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                cfg.shortLabel,
+                context.t(cfg.shortLabelKey),
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
@@ -325,24 +326,24 @@ class _EmptyState extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.neutral100),
       ),
-      child: const Column(
+      child: Column(
         children: [
-          Icon(Icons.monitor_heart_outlined,
+          const Icon(Icons.monitor_heart_outlined,
               size: 64, color: AppColors.neutral300),
-          SizedBox(height: 16),
+          const SizedBox(height: 16),
           Text(
-            'No Sows Found',
-            style: TextStyle(
+            context.t('noSowsFoundTitle'),
+            style: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
               color: AppColors.neutral900,
             ),
           ),
-          SizedBox(height: 8),
+          const SizedBox(height: 8),
           Text(
-            'No sows match the current filter.',
+            context.t('noSowsMatchFilter'),
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: AppColors.neutral500),
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
           ),
         ],
       ),
@@ -374,7 +375,7 @@ class _ErrorBox extends StatelessWidget {
             style: const TextStyle(color: AppColors.red700),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
+          OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
         ],
       ),
     );

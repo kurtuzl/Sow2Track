@@ -8,6 +8,7 @@ import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi, type FarrowingResultInput } from '../../lib/api/breedings'
 import { getTodayString } from '../../lib/dates'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding } from '../../lib/types'
 
 interface FarrowingResultModalProps {
@@ -26,6 +27,7 @@ export function FarrowingResultModal({
   onClose,
   onSaved,
 }: FarrowingResultModalProps) {
+  const { t } = useLanguage()
   const [farrowingDate, setFarrowingDate] = useState(
     editMode && breeding.farrowingDate ? breeding.farrowingDate : getTodayString(),
   )
@@ -58,13 +60,11 @@ export function FarrowingResultModal({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (!allEntered) {
-      toast.error('Enter Total Born, Born Alive, Stillborn and Mummified.')
+      toast.error(t('farrowingCountsRequired'))
       return
     }
     if (sumMismatch) {
-      toast.error(
-        `Total Born (${total}) must equal Born Alive + Stillborn + Mummified (${sum}).`,
-      )
+      toast.error(t('farrowingCountsMismatch', { total, sum }))
       return
     }
 
@@ -82,16 +82,12 @@ export function FarrowingResultModal({
         ? await breedingApi.updateFarrowing(breeding.id, input)
         : await breedingApi.farrow(breeding.id, input)
       toast.success(
-        editMode
-          ? 'Farrowing record updated.'
-          : 'Farrowing result saved successfully.',
+        editMode ? t('farrowingRecordUpdated') : t('farrowingResultSavedSuccess'),
       )
       onSaved(saved)
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : 'Could not save the farrowing result.',
+        error instanceof Error ? error.message : t('couldNotSaveFarrowingResult'),
       )
     } finally {
       setSubmitting(false)
@@ -103,12 +99,12 @@ export function FarrowingResultModal({
       open
       onClose={onClose}
       size="2xl"
-      title={editMode ? 'Edit Farrowing Record' : 'Farrowing Result'}
+      title={editMode ? t('editFarrowingRecord') : t('farrowingResult')}
       description={`${breeding.sowNumber}${breeding.breed ? ` · ${breeding.breed}` : ''}`}
     >
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
         <DateField
-          label="Farrowing Date"
+          label={t('farrowingDate')}
           required
           value={farrowingDate}
           onChange={setFarrowingDate}
@@ -116,7 +112,7 @@ export function FarrowingResultModal({
 
         <div className="grid grid-cols-2 gap-4">
           <TextField
-            label="Total Born"
+            label={t('totalBorn')}
             type="number"
             min={0}
             required
@@ -125,7 +121,7 @@ export function FarrowingResultModal({
             placeholder="0"
           />
           <TextField
-            label="Born Alive"
+            label={t('bornAlive')}
             type="number"
             min={0}
             required
@@ -137,7 +133,7 @@ export function FarrowingResultModal({
 
         <div className="grid grid-cols-2 gap-4">
           <TextField
-            label="Stillborn"
+            label={t('stillborn')}
             type="number"
             min={0}
             required
@@ -146,7 +142,7 @@ export function FarrowingResultModal({
             placeholder="0"
           />
           <TextField
-            label="Mummified"
+            label={t('mummified')}
             type="number"
             min={0}
             required
@@ -171,22 +167,22 @@ export function FarrowingResultModal({
             />
             <span>
               {sumMismatch
-                ? `Total Born (${total}) must equal Born Alive + Stillborn + Mummified (${sum}).`
-                : `${alive} alive + ${still} stillborn + ${mumm} mummified = ${total} total`}
+                ? t('farrowingCountsMismatch', { total, sum })
+                : t('farrowingSummaryLine', { alive, still, mumm, total })}
             </span>
           </div>
         )}
 
         <TextArea
-          label="Notes (Optional)"
+          label={`${t('notes')} (${t('optional')})`}
           rows={3}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Any additional observations..."
+          placeholder={t('additionalObservationsPlaceholder')}
         />
 
         <Button type="submit" fullWidth size="lg" loading={submitting}>
-          {editMode ? 'Update Farrowing Record' : 'Save Farrowing Result'}
+          {editMode ? t('updateFarrowingRecord') : t('saveFarrowingResult')}
         </Button>
       </form>
     </Modal>

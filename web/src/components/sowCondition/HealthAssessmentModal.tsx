@@ -21,6 +21,7 @@ import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate, getTodayString } from '../../lib/dates'
 import { gestationDay as gestationDayOf } from '../../lib/gestation'
 import { useAuth } from '../../hooks/useAuth'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding, HealthAssessment, Sow } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
 
@@ -145,6 +146,7 @@ export function HealthAssessmentModal({
   previousAssessment,
 }: Props) {
   const { user } = useAuth()
+  const { t } = useLanguage()
   const [step, setStep] = useState<Step>('checklist')
   const [form, setForm] = useState<AssessmentForm>(EMPTY_ASSESSMENT_FORM)
   const [saved, setSaved] = useState<HealthAssessment | null>(null)
@@ -206,11 +208,11 @@ export function HealthAssessmentModal({
       })
       setSaved(assessment)
       onSaved(assessment)
-      toast.success('Assessment saved to condition history')
+      toast.success(t('assessmentSavedToHistory'))
       setStep('result')
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not save the assessment.',
+        error instanceof Error ? error.message : t('couldNotSaveAssessment'),
       )
     } finally {
       setSubmitting(false)
@@ -227,10 +229,10 @@ export function HealthAssessmentModal({
       setSaved(updated)
       setActionTakenSaved(true)
       onSaved(updated)
-      toast.success('Action recorded')
+      toast.success(t('actionRecorded'))
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not save the action.',
+        error instanceof Error ? error.message : t('couldNotSaveAction'),
       )
     } finally {
       setSavingAction(false)
@@ -253,24 +255,24 @@ export function HealthAssessmentModal({
                 type="button"
                 onClick={() => setStep('checklist')}
                 className="-ml-2 rounded-full p-2 hover:bg-neutral-100"
-                aria-label="Back to checklist"
+                aria-label={t('backToChecklist')}
               >
                 <ChevronLeft className="size-5" />
               </button>
             )}
             <div>
               <h2 className="text-lg font-semibold text-neutral-900">
-                {step === 'checklist' ? 'Health Assessment' : 'Assessment Result'}
+                {step === 'checklist' ? t('healthAssessmentTitle') : t('assessmentResultTitle')}
               </h2>
               <p className="text-xs text-neutral-500">
-                {breeding.sowNumber} · Gestation Day {day}
+                {breeding.sowNumber} · {t('gestationDayInline', { day })}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t('close')}
             className="rounded-full p-2 hover:bg-neutral-100"
           >
             <X className="size-5" />
@@ -286,14 +288,15 @@ export function HealthAssessmentModal({
                 <div className="mb-2 flex items-center gap-2">
                   <ClipboardList className="size-4 text-neutral-500" />
                   <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                    Previous Assessment —{' '}
-                    {formatDate(previousAssessment.assessmentDate)}
+                    {t('previousAssessmentDash', {
+                      date: formatDate(previousAssessment.assessmentDate),
+                    })}
                   </span>
                 </div>
                 <div
                   className={`mb-2 inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${previousCfg.bg} ${previousCfg.text} ${previousCfg.border}`}
                 >
-                  {previousCfg.label}
+                  {t(previousCfg.labelKey)}
                 </div>
                 {previousAssessment.riskIndicators.length > 0 && (
                   <p className="text-xs text-neutral-600">
@@ -303,14 +306,14 @@ export function HealthAssessmentModal({
                 {previousAssessment.actionTaken && (
                   <div className="mt-2 border-t border-neutral-200 pt-2">
                     <span className="text-xs font-semibold text-neutral-500">
-                      Action Taken:{' '}
+                      {t('actionTakenColon')}
                     </span>
                     <span className="text-xs text-neutral-700">
                       {previousAssessment.actionTaken}
                     </span>
                     {previousAssessment.actionTakenBy && (
                       <span className="ml-1 text-xs text-neutral-400">
-                        by {previousAssessment.actionTakenBy}
+                        {t('byName', { name: previousAssessment.actionTakenBy })}
                       </span>
                     )}
                   </div>
@@ -327,15 +330,16 @@ export function HealthAssessmentModal({
                     {sow?.breed ? ` — ${sow.breed}` : ''}
                   </div>
                   <div className="mt-1 text-sm text-emerald-700">
-                    Gestation Day {day}
+                    {t('gestationDayInline', { day })}
                   </div>
                   <div className="text-sm text-emerald-700">
-                    Expected Farrowing:{' '}
-                    {formatDate(breeding.expectedFarrowingDate)}
+                    {t('expectedFarrowingInline', {
+                      date: formatDate(breeding.expectedFarrowingDate),
+                    })}
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-xs text-emerald-600">Assessment Date</div>
+                  <div className="text-xs text-emerald-600">{t('assessmentDate')}</div>
                   <div className="text-sm font-semibold text-emerald-900">
                     {formatDate(getTodayString())}
                   </div>
@@ -348,9 +352,9 @@ export function HealthAssessmentModal({
               <Question
                 key={q.key}
                 number={i + 1}
-                label={q.label}
+                label={t(q.labelKey)}
                 value={form[q.key]}
-                options={q.options}
+                options={q.options.map((opt) => ({ value: opt.value, label: t(opt.labelKey) }))}
                 onChange={(v) => setField(q.key, v)}
               />
             ))}
@@ -361,8 +365,8 @@ export function HealthAssessmentModal({
                 htmlFor="assessment-notes"
                 className="mb-2 block text-sm font-medium text-neutral-700"
               >
-                Additional Notes{' '}
-                <span className="font-normal text-neutral-400">(Optional)</span>
+                {t('additionalNotesLabel')}{' '}
+                <span className="font-normal text-neutral-400">({t('optional')})</span>
               </label>
               <textarea
                 id="assessment-notes"
@@ -370,7 +374,7 @@ export function HealthAssessmentModal({
                 value={form.notes}
                 onChange={(e) => setField('notes', e.target.value)}
                 className="w-full resize-none rounded-xl border border-neutral-300 px-4 py-3 text-sm transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                placeholder="Any additional observations..."
+                placeholder={t('additionalObservationsPlaceholder')}
               />
             </div>
 
@@ -378,11 +382,11 @@ export function HealthAssessmentModal({
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-sm font-medium text-neutral-700">
-                  Photos{' '}
-                  <span className="font-normal text-neutral-400">(Optional)</span>
+                  {t('photosLabel')}{' '}
+                  <span className="font-normal text-neutral-400">({t('optional')})</span>
                 </span>
                 <span className="text-xs font-medium text-neutral-500">
-                  {photos.length}/5 photos
+                  {t('photosCount', { n: photos.length })}
                 </span>
               </div>
 
@@ -395,13 +399,13 @@ export function HealthAssessmentModal({
                     >
                       <img
                         src={photo}
-                        alt={`Assessment ${index + 1}`}
+                        alt={t('assessmentPhotoAlt', { n: index + 1 })}
                         className="h-full w-full object-cover"
                       />
                       <button
                         type="button"
                         onClick={() => removePhoto(index)}
-                        aria-label={`Remove photo ${index + 1}`}
+                        aria-label={t('removePhotoAria', { n: index + 1 })}
                         className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-black/60 transition-colors hover:bg-black/80"
                       >
                         <X className="size-3.5 text-white" />
@@ -422,12 +426,12 @@ export function HealthAssessmentModal({
                   {photoLoading ? (
                     <>
                       <Camera className="size-4 animate-pulse" />
-                      Processing…
+                      {t('processingEllipsis')}
                     </>
                   ) : (
                     <>
                       <ImagePlus className="size-4" />
-                      {photos.length === 0 ? 'Add Photo' : 'Add Another Photo'}
+                      {photos.length === 0 ? t('addPhoto') : t('addAnotherPhoto')}
                     </>
                   )}
                   <input
@@ -444,7 +448,7 @@ export function HealthAssessmentModal({
 
               {photos.length === 5 && (
                 <p className="mt-1 text-center text-xs text-neutral-400">
-                  Maximum of 5 photos reached
+                  {t('maxPhotosReached')}
                 </p>
               )}
             </div>
@@ -455,17 +459,17 @@ export function HealthAssessmentModal({
               onClick={handleSubmit}
               className="w-full rounded-xl bg-emerald-600 py-4 font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
             >
-              {submitting ? 'Saving…' : 'Submit Assessment'}
+              {submitting ? t('savingEllipsis') : t('submitAssessment')}
             </button>
 
             {!complete && (
               <p className="-mt-3 text-center text-xs text-neutral-400">
-                Answer all six questions to continue.
+                {t('answerAllQuestions')}
               </p>
             )}
             {complete && (
               <p className="-mt-3 text-center text-xs text-neutral-400">
-                Preview: {RISK_STYLES[preview.riskLevel].label}
+                {t('previewLabel', { label: t(RISK_STYLES[preview.riskLevel].labelKey) })}
               </p>
             )}
           </div>
@@ -480,24 +484,24 @@ export function HealthAssessmentModal({
               <cfg.Icon className={`size-8 ${cfg.text}`} />
               <div>
                 <div className="mb-0.5 text-xs font-medium text-neutral-500">
-                  Overall Status
+                  {t('overallStatus')}
                 </div>
                 <div className={`text-2xl font-bold ${cfg.text}`}>
-                  {cfg.label}
+                  {t(cfg.labelKey)}
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3 rounded-xl bg-neutral-50 p-4 text-sm">
               <div>
-                <div className="mb-0.5 text-xs text-neutral-500">Sow</div>
+                <div className="mb-0.5 text-xs text-neutral-500">{t('sow')}</div>
                 <div className="font-semibold text-neutral-900">
                   {saved.sowNumber}
                 </div>
               </div>
               <div>
                 <div className="mb-0.5 text-xs text-neutral-500">
-                  Gestation Day
+                  {t('gestationDayLabel')}
                 </div>
                 <div className="font-semibold text-neutral-900">
                   {saved.gestationDay}
@@ -505,7 +509,7 @@ export function HealthAssessmentModal({
               </div>
               <div>
                 <div className="mb-0.5 text-xs text-neutral-500">
-                  Assessment Date
+                  {t('assessmentDate')}
                 </div>
                 <div className="font-semibold text-neutral-900">
                   {formatDate(saved.assessmentDate)}
@@ -513,7 +517,7 @@ export function HealthAssessmentModal({
               </div>
               <div>
                 <div className="mb-0.5 text-xs text-neutral-500">
-                  Submitted By
+                  {t('submittedBy')}
                 </div>
                 <div className="font-semibold text-neutral-900">
                   {saved.submittedByName ||
@@ -526,7 +530,7 @@ export function HealthAssessmentModal({
 
             <div>
               <div className="mb-2 text-sm font-semibold text-neutral-800">
-                Risk Indicators
+                {t('riskIndicatorsLabel')}
               </div>
               {saved.riskIndicators.length > 0 ? (
                 <div className="space-y-2">
@@ -544,7 +548,7 @@ export function HealthAssessmentModal({
                 <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
                   <CheckCircle2 className="size-4 flex-shrink-0 text-emerald-600" />
                   <span className="text-sm text-emerald-700">
-                    No risk indicators observed
+                    {t('noRiskIndicatorsObserved')}
                   </span>
                 </div>
               )}
@@ -552,7 +556,7 @@ export function HealthAssessmentModal({
 
             <div>
               <div className="mb-2 text-sm font-semibold text-neutral-800">
-                Smart Recommendation
+                {t('smartRecommendation')}
               </div>
               <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
                 <p className="text-sm italic leading-relaxed text-blue-900">
@@ -564,16 +568,16 @@ export function HealthAssessmentModal({
             {/* Action Taken — captured once, then locked after saving */}
             <div className="space-y-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
               <div className="text-sm font-semibold text-neutral-800">
-                Action Taken
+                {t('actionTaken')}
               </div>
               <div>
                 <label
                   htmlFor="assessment-action-taken"
                   className="mb-1.5 block text-xs font-medium text-neutral-500"
                 >
-                  What was done?{' '}
+                  {t('whatWasDone')}{' '}
                   <span className="font-normal text-neutral-400">
-                    (Optional)
+                    ({t('optional')})
                   </span>
                 </label>
                 <textarea
@@ -586,13 +590,13 @@ export function HealthAssessmentModal({
                   }}
                   disabled={actionTakenSaved}
                   className="w-full resize-none rounded-xl border border-neutral-300 px-3 py-2.5 text-sm transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-neutral-100 disabled:text-neutral-500"
-                  placeholder="Describe what action was taken for this sow..."
+                  placeholder={t('describeActionPlaceholder')}
                 />
               </div>
               <div className="flex items-center justify-between">
                 <div className="text-xs text-neutral-500">
                   <span className="font-medium text-neutral-700">
-                    Action By:{' '}
+                    {t('actionByLabel')}
                   </span>
                   {saved.submittedByName || user?.displayName || user?.email || '—'}
                 </div>
@@ -604,12 +608,12 @@ export function HealthAssessmentModal({
                     className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
                   >
                     <Save className="size-3.5" />
-                    {savingAction ? 'Saving…' : 'Save'}
+                    {savingAction ? t('savingEllipsis') : t('save')}
                   </button>
                 ) : (
                   <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700">
                     <CheckCircle2 className="size-3.5" />
-                    Saved
+                    {t('savedLabel')}
                   </span>
                 )}
               </div>
@@ -622,14 +626,14 @@ export function HealthAssessmentModal({
                 className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-emerald-600 py-3.5 font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
               >
                 <History className="size-4" />
-                View History
+                {t('viewHistoryButton')}
               </button>
               <button
                 type="button"
                 onClick={onClose}
                 className="w-full rounded-xl bg-emerald-600 py-3.5 font-semibold text-white transition-colors hover:bg-emerald-700"
               >
-                Done
+                {t('done')}
               </button>
             </div>
           </div>

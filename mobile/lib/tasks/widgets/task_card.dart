@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/task_categories.dart';
+import '../../i18n/t.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
 
@@ -36,9 +37,11 @@ class TaskCard extends StatelessWidget {
     final showRed = !completed && overdue;
 
     final meta = StringBuffer()
-      ..write(overdue ? 'Overdue - ' : '')
+      ..write(overdue ? context.t('overdueDash') : '')
       ..write(formatDate(task.dueDate));
-    if (task.dueTime.isNotEmpty) meta.write(' at ${task.dueTime}');
+    if (task.dueTime.isNotEmpty) {
+      meta.write(context.t('atTime', {'time': task.dueTime}));
+    }
 
     final card = Container(
       padding: const EdgeInsets.all(16),
@@ -103,7 +106,7 @@ class TaskCard extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     _Chip(
-                      label: cfg.label,
+                      label: context.t(cfg.labelKey),
                       foreground: cfg.foreground,
                       background: cfg.background,
                       border: cfg.border,
@@ -141,7 +144,7 @@ class TaskCard extends StatelessWidget {
               if (!completed) ...[
                 _IconButton(
                   icon: Icons.edit_outlined,
-                  tooltip: 'Edit task',
+                  tooltip: context.t('editTaskTitle'),
                   tint: AppColors.emerald50,
                   onTap: busy ? null : onEdit,
                 ),
@@ -149,7 +152,7 @@ class TaskCard extends StatelessWidget {
               ],
               _IconButton(
                 icon: Icons.delete_outline,
-                tooltip: 'Delete task',
+                tooltip: context.t('deleteTaskTitle'),
                 tint: AppColors.red50,
                 onTap: busy ? null : onDelete,
               ),

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Building2, FileText, MapPin, Phone, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useFarm } from '../../hooks/useFarm'
+import { useLanguage } from '../../hooks/useLanguage'
 
 interface Props {
   onClose: () => void
@@ -14,6 +15,7 @@ const FIELD =
 // Figma Make `modals/AddFarmModal.tsx` → `POST /api/farms`.
 export function AddFarmModal({ onClose, onCreated }: Props) {
   const { createFarm } = useFarm()
+  const { t } = useLanguage()
   const [form, setForm] = useState({
     name: '',
     location: '',
@@ -26,7 +28,7 @@ export function AddFarmModal({ onClose, onCreated }: Props) {
     event.preventDefault()
     const name = form.name.trim()
     if (!name) {
-      toast.error('Farm name is required.')
+      toast.error(t('farmNameRequired'))
       return
     }
     setSubmitting(true)
@@ -37,12 +39,12 @@ export function AddFarmModal({ onClose, onCreated }: Props) {
         contactNumber: form.contactNumber.trim() || undefined,
         description: form.description.trim() || undefined,
       })
-      toast.success(`"${farm.name}" created successfully`)
+      toast.success(t('farmCreatedSuccess', { name: farm.name }))
       onCreated?.(farm.id)
       onClose()
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not create the farm.',
+        error instanceof Error ? error.message : t('couldNotCreateFarm'),
       )
     } finally {
       setSubmitting(false)
@@ -57,12 +59,12 @@ export function AddFarmModal({ onClose, onCreated }: Props) {
             <div className="flex size-9 items-center justify-center rounded-xl bg-emerald-50">
               <Building2 className="size-5 text-emerald-600" />
             </div>
-            <h2 className="text-xl font-semibold text-neutral-900">Add New Farm</h2>
+            <h2 className="text-xl font-semibold text-neutral-900">{t('addNewFarm')}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t('close')}
             className="rounded-full p-2 transition-colors hover:bg-neutral-100"
           >
             <X className="size-5 text-neutral-500" />
@@ -72,7 +74,7 @@ export function AddFarmModal({ onClose, onCreated }: Props) {
         <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-neutral-700">
-              Farm Name <span className="text-red-500">*</span>
+              {t('farmNameLabel')} <span className="text-red-500">*</span>
             </label>
             <div className="relative">
               <Building2 className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
@@ -89,8 +91,8 @@ export function AddFarmModal({ onClose, onCreated }: Props) {
 
           <div>
             <label className="mb-1.5 block text-sm font-medium text-neutral-700">
-              Location{' '}
-              <span className="font-normal text-neutral-400">(Optional)</span>
+              {t('locationLabel')}{' '}
+              <span className="font-normal text-neutral-400">({t('optional')})</span>
             </label>
             <div className="relative">
               <MapPin className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
@@ -106,8 +108,8 @@ export function AddFarmModal({ onClose, onCreated }: Props) {
 
           <div>
             <label className="mb-1.5 block text-sm font-medium text-neutral-700">
-              Contact Number{' '}
-              <span className="font-normal text-neutral-400">(Optional)</span>
+              {t('contactNumber')}{' '}
+              <span className="font-normal text-neutral-400">({t('optional')})</span>
             </label>
             <div className="relative">
               <Phone className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
@@ -125,8 +127,8 @@ export function AddFarmModal({ onClose, onCreated }: Props) {
 
           <div>
             <label className="mb-1.5 block text-sm font-medium text-neutral-700">
-              Description{' '}
-              <span className="font-normal text-neutral-400">(Optional)</span>
+              {t('descriptionLabel')}{' '}
+              <span className="font-normal text-neutral-400">({t('optional')})</span>
             </label>
             <div className="relative">
               <FileText className="absolute left-3 top-3.5 size-4 text-neutral-400" />
@@ -137,7 +139,7 @@ export function AddFarmModal({ onClose, onCreated }: Props) {
                   setForm({ ...form, description: e.target.value })
                 }
                 className={`${FIELD} resize-none`}
-                placeholder="Brief description of this farm..."
+                placeholder={t('briefDescriptionPlaceholder')}
               />
             </div>
           </div>
@@ -148,14 +150,14 @@ export function AddFarmModal({ onClose, onCreated }: Props) {
               onClick={onClose}
               className="flex-1 rounded-xl border border-neutral-300 py-3.5 font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
             >
-              Cancel
+              {t('cancel')}
             </button>
             <button
               type="submit"
               disabled={submitting}
               className="flex-1 rounded-xl bg-emerald-600 py-3.5 font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Create Farm
+              {t('createFarmButton')}
             </button>
           </div>
         </form>

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/date_utils.dart';
 import '../core/errors.dart';
+import '../i18n/t.dart';
 import '../models/boar.dart';
 import '../models/breeding.dart';
 import '../shared/widgets/app_scaffold.dart';
@@ -162,9 +163,9 @@ class _HeaderBand extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Sow & Boar Management',
-                      style: TextStyle(
+                    Text(
+                      context.t('navSowBoarManagement'),
+                      style: const TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
                         color: AppColors.neutral900,
@@ -172,8 +173,8 @@ class _HeaderBand extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '$sowCount ${sowCount == 1 ? 'sow' : 'sows'} · '
-                      '$boarCount ${boarCount == 1 ? 'boar' : 'boars'}',
+                      '$sowCount ${sowCount == 1 ? context.t('sow') : context.t('sows')} · '
+                      '$boarCount ${boarCount == 1 ? context.t('boar') : context.t('boars')}',
                       style: const TextStyle(
                         fontSize: 14,
                         color: AppColors.neutral500,
@@ -197,7 +198,11 @@ class _HeaderBand extends StatelessWidget {
                   ),
                   onPressed: onRegister,
                   icon: const Icon(Icons.add, size: 16),
-                  label: Text(tab == _Tab.sows ? 'Add Sow' : 'Add Boar'),
+                  label: Text(
+                    tab == _Tab.sows
+                        ? context.t('addSow')
+                        : '${context.t('add')} ${context.t('boar')}',
+                  ),
                 ),
               ],
             ],
@@ -212,12 +217,12 @@ class _HeaderBand extends StatelessWidget {
             child: Row(
               children: [
                 _TabButton(
-                  label: 'Sows',
+                  label: context.t('sows'),
                   active: tab == _Tab.sows,
                   onTap: () => onTab(_Tab.sows),
                 ),
                 _TabButton(
-                  label: 'Boars',
+                  label: context.t('boars'),
                   active: tab == _Tab.boars,
                   onTap: () => onTab(_Tab.boars),
                 ),
@@ -307,7 +312,7 @@ class _SowsSection extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.all(24),
         child: _ErrorBox(
-          message: c.error ?? 'Could not load sows.',
+          message: c.error ?? context.t('couldNotLoadSowsList'),
           onRetry: c.load,
         ),
       );
@@ -334,9 +339,9 @@ class _SowsSection extends StatelessWidget {
                 controller: search,
                 onChanged: onQuery,
                 textInputAction: TextInputAction.search,
-                decoration: const InputDecoration(
-                  hintText: 'Search by sow number or breed...',
-                  prefixIcon: Icon(Icons.search, color: AppColors.neutral400),
+                decoration: InputDecoration(
+                  hintText: context.t('searchSowPlaceholder'),
+                  prefixIcon: const Icon(Icons.search, color: AppColors.neutral400),
                 ),
               ),
             ],
@@ -348,19 +353,18 @@ class _SowsSection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (c.sows.isEmpty)
-                const _EmptyBox(
+                _EmptyBox(
                   icon: Icons.savings_outlined,
-                  title: 'No sows registered yet',
-                  message:
-                      'Register your first sow to start tracking your herd.',
+                  title: context.t('noSowsRegisteredYet'),
+                  message: context.t('registerFirstSowPrompt'),
                 )
               else if (active.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 48),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 48),
                   child: Center(
                     child: Text(
-                      'No sows found matching your search',
-                      style: TextStyle(color: AppColors.neutral500),
+                      context.t('noSowsFoundSearch'),
+                      style: const TextStyle(color: AppColors.neutral500),
                     ),
                   ),
                 )
@@ -401,10 +405,10 @@ class _ArchivedSowsSectionState extends State<_ArchivedSowsSection> {
     final filtered = widget.controller.filterArchived(widget.query);
 
     return _ArchivedShell(
-      label: 'Archived Sows (${all.length})',
+      label: context.t('archivedSowsCount', {'n': all.length}),
       expanded: _expanded,
       onToggle: () => setState(() => _expanded = !_expanded),
-      emptyLabel: 'No archived sows match your search',
+      emptyLabel: context.t('noArchivedSowsMatchSearch'),
       filteredCount: filtered.length,
       children: [
         for (final sow in filtered) ...[
@@ -452,7 +456,7 @@ class _BoarsSection extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.all(24),
         child: _ErrorBox(
-          message: c.error ?? 'Could not load boars.',
+          message: c.error ?? context.t('couldNotLoadBoarsList'),
           onRetry: c.load,
         ),
       );
@@ -477,9 +481,9 @@ class _BoarsSection extends StatelessWidget {
                     Expanded(
                       child: SowStatCard(
                         icon: Icons.fitness_center,
-                        label: 'Total Boars',
+                        label: context.t('totalBoars'),
                         value: c.activeBoars.length,
-                        caption: 'All active boars',
+                        caption: context.t('allActiveBoarsCaption'),
                         background: AppColors.emerald50,
                         border: AppColors.emerald200,
                         strong: AppColors.emerald700,
@@ -490,9 +494,9 @@ class _BoarsSection extends StatelessWidget {
                     Expanded(
                       child: SowStatCard(
                         icon: Icons.savings_outlined,
-                        label: 'Total Breeding Attempts',
+                        label: context.t('totalBreedingAttempts'),
                         value: c.totalBreedingAttempts,
-                        caption: 'Across all boars',
+                        caption: context.t('acrossAllBoarsCaption'),
                         background: AppColors.blue50,
                         border: AppColors.blue200,
                         strong: AppColors.blue700,
@@ -507,9 +511,9 @@ class _BoarsSection extends StatelessWidget {
                 controller: search,
                 onChanged: onQuery,
                 textInputAction: TextInputAction.search,
-                decoration: const InputDecoration(
-                  hintText: 'Search by boar number or breed...',
-                  prefixIcon: Icon(Icons.search, color: AppColors.neutral400),
+                decoration: InputDecoration(
+                  hintText: context.t('searchBoarPlaceholder'),
+                  prefixIcon: const Icon(Icons.search, color: AppColors.neutral400),
                 ),
               ),
             ],
@@ -521,20 +525,18 @@ class _BoarsSection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (c.boars.isEmpty)
-                const _EmptyBox(
+                _EmptyBox(
                   icon: Icons.fitness_center,
-                  title: 'No boars registered yet',
-                  message:
-                      'Register a boar so it can be selected when recording a '
-                      'breeding.',
+                  title: context.t('noBoarsRegisteredYet'),
+                  message: context.t('noBoarsRegisteredShort'),
                 )
               else if (active.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 48),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 48),
                   child: Center(
                     child: Text(
-                      'No boars found',
-                      style: TextStyle(color: AppColors.neutral500),
+                      context.t('noBoarsFoundSearch'),
+                      style: const TextStyle(color: AppColors.neutral500),
                     ),
                   ),
                 )
@@ -585,10 +587,10 @@ class _ArchivedBoarsSectionState extends State<_ArchivedBoarsSection> {
     final filtered = widget.controller.filterArchived(widget.query);
 
     return _ArchivedShell(
-      label: 'Archived Boars (${all.length})',
+      label: context.t('archivedBoarsCount', {'n': all.length}),
       expanded: _expanded,
       onToggle: () => setState(() => _expanded = !_expanded),
-      emptyLabel: 'No archived boars match your search',
+      emptyLabel: context.t('noArchivedBoarsMatchSearch'),
       filteredCount: filtered.length,
       children: [
         for (final boar in filtered) ...[
@@ -623,17 +625,16 @@ class _BoarDetailView extends StatelessWidget {
       icon: Icons.archive_outlined,
       iconColor: AppColors.amber600,
       iconBackground: AppColors.amber100,
-      title: 'Archive this boar?',
-      message: 'This boar will be removed from active boar management, but all '
-          'records and history will be preserved.',
-      confirmLabel: 'Archive',
+      title: context.tRead('archiveBoarTitle'),
+      message: context.tRead('archiveBoarDescription'),
+      confirmLabel: context.tRead('archive'),
       confirmColor: AppColors.amber500,
     );
     if (!ok || !context.mounted) return;
     try {
       await context.read<BoarController>().archiveBoar(boar.id);
       if (!context.mounted) return;
-      showSnack(context, '${boar.boarNumber} archived');
+      showSnack(context, context.tRead('boarArchivedToast', {'tag': boar.boarNumber}));
       onBack();
     } catch (error) {
       if (!context.mounted) return;
@@ -645,7 +646,7 @@ class _BoarDetailView extends StatelessWidget {
     try {
       await context.read<BoarController>().restoreBoar(boar.id);
       if (!context.mounted) return;
-      showSnack(context, '${boar.boarNumber} restored to active');
+      showSnack(context, context.tRead('boarRestoredToast', {'tag': boar.boarNumber}));
     } catch (error) {
       if (!context.mounted) return;
       showSnack(context, describeError(error), isError: true);
@@ -658,17 +659,19 @@ class _BoarDetailView extends StatelessWidget {
       icon: Icons.delete_outline,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
-      title: 'Delete this boar?',
-      message: '${boar.boarNumber} will be permanently removed. Linked breeding '
-          'records will remain.',
-      confirmLabel: 'Delete',
+      title: context.tRead('deleteBoarTitle'),
+      message: context.tRead(
+        'deleteBoarLinkedRecordsWarning',
+        {'boar': boar.boarNumber},
+      ),
+      confirmLabel: context.tRead('delete'),
       confirmColor: AppColors.red600,
     );
     if (!ok || !context.mounted) return;
     try {
       await context.read<BoarController>().deleteBoar(boar.id);
       if (!context.mounted) return;
-      showSnack(context, 'Boar deleted successfully');
+      showSnack(context, context.tRead('boarDeletedSuccess'));
       onBack();
     } catch (error) {
       if (!context.mounted) return;
@@ -688,9 +691,9 @@ class _BoarDetailView extends StatelessWidget {
         child: boar == null
             ? _BoarDetailShell(
                 onBack: onBack,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 64),
-                  child: Center(child: Text('Boar not found')),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 64),
+                  child: Center(child: Text(context.t('boarNotFoundShort'))),
                 ),
               )
             : _BoarDetailBody(
@@ -740,14 +743,14 @@ class _BackButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onBack,
-      child: const Padding(
-        padding: EdgeInsets.symmetric(vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
-            SizedBox(width: 8),
-            Text('Back', style: TextStyle(color: AppColors.neutral600)),
+            const Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
+            const SizedBox(width: 8),
+            Text(context.t('back'), style: const TextStyle(color: AppColors.neutral600)),
           ],
         ),
       ),
@@ -843,8 +846,10 @@ class _BoarDetailBody extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'This boar is archived'
-                    '${boar.archivedAt != null ? ' · ${formatDate(boar.archivedAt!.toIso8601String())}' : ''}',
+                    context.t('thisBoarIsArchived') +
+                        (boar.archivedAt != null
+                            ? ' · ${formatDate(boar.archivedAt!.toIso8601String())}'
+                            : ''),
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
@@ -861,7 +866,7 @@ class _BoarDetailBody extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _Card(
-                title: 'Boar Information',
+                title: context.t('boarInformation'),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -869,13 +874,13 @@ class _BoarDetailBody extends StatelessWidget {
                       children: [
                         Expanded(
                           child: _KV(
-                            label: 'Registration Date',
+                            label: context.t('registrationDate'),
                             value: formatDate(boar.registrationDate),
                           ),
                         ),
                         Expanded(
                           child: _KV(
-                            label: 'Weight',
+                            label: context.t('weight'),
                             value: boar.weight.isEmpty
                                 ? '—'
                                 : '${boar.weight} kg',
@@ -888,13 +893,13 @@ class _BoarDetailBody extends StatelessWidget {
                       children: [
                         Expanded(
                           child: _KV(
-                            label: 'Total Breeding Attempts',
+                            label: context.t('totalBreedingAttempts'),
                             value: '$attemptCount',
                           ),
                         ),
                         Expanded(
                           child: _KV(
-                            label: 'Confirmed',
+                            label: context.t('confirmedLabel'),
                             value: '$confirmed',
                             valueColor: AppColors.emerald700,
                           ),
@@ -905,7 +910,7 @@ class _BoarDetailBody extends StatelessWidget {
                       const SizedBox(height: 16),
                       const Divider(height: 1, color: AppColors.neutral100),
                       const SizedBox(height: 16),
-                      const _KV(label: 'Notes', value: ''),
+                      _KV(label: context.t('notes'), value: ''),
                       Text(
                         boar.notes,
                         style: const TextStyle(color: AppColors.neutral900),
@@ -916,11 +921,11 @@ class _BoarDetailBody extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               _Card(
-                title: 'Breeding History',
+                title: context.t('breedingHistory'),
                 child: history.isEmpty
-                    ? const Text(
-                        'No breeding records for this boar',
-                        style: TextStyle(
+                    ? Text(
+                        context.t('noBreedingRecordsForBoar'),
+                        style: const TextStyle(
                           fontSize: 14,
                           color: AppColors.neutral500,
                         ),
@@ -970,27 +975,30 @@ class _DetailActions extends StatelessWidget {
           onPressed: onEdit,
           icon: const Icon(Icons.edit_outlined),
           color: AppColors.emerald600,
-          tooltip: 'Edit',
+          tooltip: context.t('edit'),
         ),
         IconButton(
           onPressed: archived ? onRestore : onArchive,
           icon: Icon(archived ? Icons.restore : Icons.archive_outlined),
           color: archived ? AppColors.blue600 : AppColors.amber600,
-          tooltip: archived ? 'Restore' : 'Archive',
+          tooltip: archived ? context.t('restore') : context.t('archive'),
         ),
         PopupMenuButton<String>(
           icon: const Icon(Icons.more_vert, color: AppColors.neutral600),
           onSelected: (v) {
             if (v == 'delete') onDelete();
           },
-          itemBuilder: (context) => const [
+          itemBuilder: (menuContext) => [
             PopupMenuItem(
               value: 'delete',
               child: Row(
                 children: [
-                  Icon(Icons.delete_outline, size: 18, color: AppColors.red600),
-                  SizedBox(width: 12),
-                  Text('Delete Boar', style: TextStyle(color: AppColors.red600)),
+                  const Icon(Icons.delete_outline, size: 18, color: AppColors.red600),
+                  const SizedBox(width: 12),
+                  Text(
+                    context.tRead('deleteBoarMenuItem'),
+                    style: const TextStyle(color: AppColors.red600),
+                  ),
                 ],
               ),
             ),
@@ -1020,19 +1028,19 @@ class _BoarHistoryEntry extends StatelessWidget {
       switch (b.pregnancyStatus) {
         case Breeding.statusPending:
           badge = (
-            label: 'Pending Confirmation',
+            label: context.t('pendingConfirmation'),
             fg: AppColors.amber700,
             bg: AppColors.amber50
           );
         case Breeding.statusUnsuccessful:
           badge = (
-            label: 'Unsuccessful',
+            label: context.t('unsuccessful'),
             fg: AppColors.red700,
             bg: AppColors.red50
           );
         default:
           badge = (
-            label: 'In Gestation',
+            label: context.t('inGestation'),
             fg: AppColors.emerald700,
             bg: AppColors.emerald50
           );
@@ -1062,7 +1070,7 @@ class _BoarHistoryEntry extends StatelessWidget {
                       color: AppColors.neutral700,
                     ),
                     children: [
-                      TextSpan(text: 'Attempt #$attemptNumber — '),
+                      TextSpan(text: context.t('attemptNumberDash', {'n': attemptNumber})),
                       TextSpan(
                         text: b.sowNumber,
                         style: const TextStyle(color: AppColors.neutral900),
@@ -1095,13 +1103,13 @@ class _BoarHistoryEntry extends StatelessWidget {
             children: [
               Expanded(
                 child: _KV(
-                  label: 'Breeding Date',
+                  label: context.t('breedingDate'),
                   value: formatDate(b.breedingDate),
                 ),
               ),
               Expanded(
                 child: _KV(
-                  label: 'Expected Farrowing',
+                  label: context.t('expectedFarrowingLabel'),
                   value: formatDate(b.expectedFarrowingDate),
                 ),
               ),
@@ -1113,7 +1121,7 @@ class _BoarHistoryEntry extends StatelessWidget {
               children: [
                 Expanded(
                   child: _KV(
-                    label: 'Actual Farrowing',
+                    label: context.t('actualFarrowingLabel'),
                     value: b.farrowingDate != null
                         ? formatDate(b.farrowingDate)
                         : '—',
@@ -1121,7 +1129,7 @@ class _BoarHistoryEntry extends StatelessWidget {
                 ),
                 Expanded(
                   child: _KV(
-                    label: 'Total Born',
+                    label: context.t('totalBorn'),
                     value: b.totalBorn?.toString() ?? '—',
                   ),
                 ),
@@ -1132,14 +1140,14 @@ class _BoarHistoryEntry extends StatelessWidget {
               children: [
                 Expanded(
                   child: _KV(
-                    label: 'Born Alive',
+                    label: context.t('bornAlive'),
                     value: b.bornAlive?.toString() ?? '—',
                     valueColor: AppColors.emerald700,
                   ),
                 ),
                 Expanded(
                   child: _KV(
-                    label: 'Stillborn',
+                    label: context.t('stillborn'),
                     value: '${b.stillborn ?? 0}',
                   ),
                 ),
@@ -1154,10 +1162,10 @@ class _BoarHistoryEntry extends StatelessWidget {
                 children: [
                   const Divider(height: 1, color: AppColors.neutral100),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Notes',
+                  Text(
+                    context.t('notes'),
                     style:
-                        TextStyle(fontSize: 12, color: AppColors.neutral500),
+                        const TextStyle(fontSize: 12, color: AppColors.neutral500),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -1290,7 +1298,7 @@ class _ArchivedShell extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  expanded ? 'Hide' : 'Show',
+                  expanded ? context.t('hide') : context.t('show'),
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.neutral500,
@@ -1382,7 +1390,7 @@ class _ErrorBox extends StatelessWidget {
             style: const TextStyle(color: AppColors.red700),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+          OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
         ],
       ),
     );

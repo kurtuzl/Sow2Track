@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/auth_error_messages.dart';
+import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/password_field.dart';
 import '../../shared/widgets/primary_button.dart';
@@ -17,7 +18,7 @@ import '../../state/auth_controller.dart';
 Future<void> openAccountSettingsSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Account Settings',
+    title: context.tRead('accountSettingsTitle'),
     child: const _AccountSettingsForm(),
   );
 }
@@ -56,12 +57,12 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
   Future<void> _saveAccount() async {
     final name = _name.text.trim();
     if (name.isEmpty) {
-      showSnack(context, 'Name is required.', isError: true);
+      showSnack(context, context.tRead('nameRequired'), isError: true);
       return;
     }
     final emailChanged = _emailChanged;
     if (emailChanged && _emailPassword.text.isEmpty) {
-      showSnack(context, 'Enter your current password to change your email.',
+      showSnack(context, context.tRead('enterPasswordForEmailChange'),
           isError: true);
       return;
     }
@@ -79,15 +80,11 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
         );
         if (!mounted) return;
         Navigator.of(context).pop();
-        showSnack(
-          context,
-          'A verification link was sent to your new email. Your email '
-          'address will update after you verify it.',
-        );
+        showSnack(context, context.tRead('verificationLinkSentMessage'));
       } else {
         if (!mounted) return;
         Navigator.of(context).pop();
-        showSnack(context, 'Account settings updated');
+        showSnack(context, context.tRead('accountSettingsUpdated'));
       }
     } catch (error) {
       if (!mounted) return;
@@ -102,7 +99,7 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _Label('Full Name'),
+        _Label(context.t('fullNameLabel')),
         const SizedBox(height: 6),
         TextField(
           controller: _name,
@@ -110,7 +107,7 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
           decoration: const InputDecoration(hintText: 'Your name'),
         ),
         const SizedBox(height: 16),
-        const _Label('Email'),
+        _Label(context.t('emailLabel')),
         const SizedBox(height: 6),
         TextField(
           controller: _email,
@@ -118,10 +115,7 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
           keyboardType: TextInputType.emailAddress,
           onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
-            helperText: _emailChanged
-                ? 'A verification link will be sent to this address — it '
-                    'only takes effect once you confirm it.'
-                : null,
+            helperText: _emailChanged ? context.t('verificationLinkHint') : null,
             helperMaxLines: 2,
           ),
         ),
@@ -129,20 +123,20 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
           const SizedBox(height: 16),
           PasswordField(
             controller: _emailPassword,
-            label: 'Current Password',
+            label: context.t('currentPasswordLabel'),
             enabled: !_savingAccount,
           ),
-          const Padding(
-            padding: EdgeInsets.only(top: 4),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
             child: Text(
-              'Required to confirm your email change.',
-              style: TextStyle(fontSize: 12, color: AppColors.neutral500),
+              context.t('requiredToConfirmEmailChange'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
             ),
           ),
         ],
         const SizedBox(height: 24),
         PrimaryButton(
-          label: 'Save Changes',
+          label: context.t('saveChanges'),
           loading: _savingAccount,
           onPressed: _saveAccount,
         ),

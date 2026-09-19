@@ -3,13 +3,16 @@ import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ArrowLeft } from 'lucide-react'
 import { BrandMark } from '../../components/BrandMark'
+import { LanguageToggle } from '../../components/auth/LanguageToggle'
 import { Button } from '../../components/ui/Button'
 import { TextField } from '../../components/ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
+import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
 
 export function SignUpPage() {
   const { signUp } = useAuth()
+  const { t } = useLanguage()
   const navigate = useNavigate()
 
   const [displayName, setDisplayName] = useState('')
@@ -58,6 +61,9 @@ export function SignUpPage() {
 
       <div className="flex flex-1 flex-col justify-center px-6 py-8">
         <div className="mx-auto w-full max-w-sm">
+          <div className="mb-4 flex justify-center">
+            <LanguageToggle />
+          </div>
           <div className="mb-8 text-center">
             <BrandMark
               size={96}
@@ -65,7 +71,7 @@ export function SignUpPage() {
               withWordmark={false}
               className="mx-auto mb-4"
             />
-            <h1 className="text-2xl font-bold text-neutral-900">Create Account</h1>
+            <h1 className="text-2xl font-bold text-neutral-900">{t('authCreateAccount')}</h1>
             <p className="mt-2 text-neutral-600">Start tracking with Sow2Track</p>
           </div>
 
@@ -90,7 +96,7 @@ export function SignUpPage() {
               placeholder="you@farm.com"
             />
             <TextField
-              label="Password"
+              label={t('authPassword')}
               type="password"
               name="new-password"
               autoComplete="new-password"
@@ -112,14 +118,14 @@ export function SignUpPage() {
               placeholder="••••••••"
             />
             <Button type="submit" loading={submitting} fullWidth>
-              Create Account
+              {t('authCreateAccount')}
             </Button>
           </form>
 
           <p className="mt-6 text-center text-sm text-neutral-600">
-            Already have an account?{' '}
+            {t('authAlreadyHaveAccount')}
             <Link to="/login" className="font-medium text-emerald-600 hover:text-emerald-700">
-              Sign In
+              {t('authSignIn')}
             </Link>
           </p>
         </div>

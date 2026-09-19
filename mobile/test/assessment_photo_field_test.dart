@@ -6,6 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/sow_condition/photo_capture.dart';
 import 'package:mobile/sow_condition/widgets/assessment_common.dart';
 import 'package:mobile/sow_condition/widgets/assessment_photo_field.dart';
+import 'package:mobile/state/auth_controller.dart';
+import 'package:provider/provider.dart';
+
+import 'test_helpers/fake_auth.dart';
 
 // A 1x1 transparent PNG — valid base64 image bytes for decode tests / thumbs.
 final Uint8List _pngBytes = base64Decode(
@@ -20,14 +24,17 @@ Future<void> _pump(
   ValueChanged<int>? onRemove,
 }) {
   return tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: SingleChildScrollView(
-          child: AssessmentPhotoField(
-            photos: photos,
-            loading: loading,
-            onAdd: onAdd ?? () {},
-            onRemove: onRemove ?? (_) {},
+    ChangeNotifierProvider<AuthController>.value(
+      value: fakeAuthController(),
+      child: MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: AssessmentPhotoField(
+              photos: photos,
+              loading: loading,
+              onAdd: onAdd ?? () {},
+              onRemove: onRemove ?? (_) {},
+            ),
           ),
         ),
       ),
@@ -36,6 +43,8 @@ Future<void> _pump(
 }
 
 void main() {
+  setUpAll(setUpFirebaseAuthTestMocks);
+
   group('jpegDataUrl / photosPayloadBytes', () {
     test('wraps bytes as a jpeg data URL that decodeAssessmentPhoto reads back',
         () {

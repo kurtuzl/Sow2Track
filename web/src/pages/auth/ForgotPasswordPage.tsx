@@ -6,10 +6,12 @@ import { AuthShell } from '../../components/auth/AuthShell'
 import { Button } from '../../components/ui/Button'
 import { TextField } from '../../components/ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
+import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
 
 export function ForgotPasswordPage() {
   const { sendReset } = useAuth()
+  const { t } = useLanguage()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -52,7 +54,7 @@ export function ForgotPasswordPage() {
         <div className="mx-auto mb-5 flex size-14 items-center justify-center rounded-2xl bg-emerald-100">
           <Mail className="size-7 text-emerald-600" />
         </div>
-        <h1 className="text-2xl font-bold text-neutral-900">Reset Password</h1>
+        <h1 className="text-2xl font-bold text-neutral-900">{t('authResetPassword')}</h1>
         <p className="mt-2 text-sm leading-relaxed text-neutral-500">
           Enter your email address and we&apos;ll send you a reset link.
         </p>
@@ -70,7 +72,7 @@ export function ForgotPasswordPage() {
           placeholder="you@example.com"
         />
         <Button type="submit" loading={submitting} fullWidth>
-          Send Reset Link
+          {t('authSendResetLink')}
         </Button>
       </form>
 

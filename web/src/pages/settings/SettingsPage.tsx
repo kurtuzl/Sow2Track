@@ -32,6 +32,7 @@ import { LanguageSettingsModal } from '../../components/settings/LanguageSetting
 import { NotificationSettingsModal } from '../../components/settings/NotificationSettingsModal'
 import { HelpSupportModal } from '../../components/settings/HelpSupportModal'
 import { AboutModal } from '../../components/settings/AboutModal'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Farm } from '../../lib/types'
 
 interface SettingsRow {
@@ -97,6 +98,7 @@ function generateConfirmationCode(length = 6): string {
 // Notification Timing, and the Caretaker-only Farm Membership section are
 // explicitly out of scope for this phase.
 export function SettingsPage() {
+  const { t } = useLanguage()
   const navigate = useNavigate()
   const { signOutUser } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -124,7 +126,7 @@ export function SettingsPage() {
   async function handleLogout() {
     try {
       await signOutUser()
-      toast.success('Signed out.')
+      toast.success(t('signedOut'))
       navigate('/login', { replace: true })
     } catch (error) {
       toast.error(friendlyAuthError(error))
@@ -167,10 +169,10 @@ export function SettingsPage() {
   async function handleSwitch(id: string) {
     try {
       await switchFarm(id)
-      toast.success('Farm switched.')
+      toast.success(t('farmSwitchedFull'))
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not switch farms.',
+        error instanceof Error ? error.message : t('couldNotSwitchFarms'),
       )
     }
   }
@@ -180,11 +182,11 @@ export function SettingsPage() {
     setBusy(true)
     try {
       await archiveFarm(archivingId)
-      toast.success('Farm archived')
+      toast.success(t('farmArchivedToast'))
       setArchivingId(null)
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not archive the farm.',
+        error instanceof Error ? error.message : t('couldNotArchiveFarm'),
       )
     } finally {
       setBusy(false)
@@ -194,10 +196,10 @@ export function SettingsPage() {
   async function handleRestore(id: string) {
     try {
       await restoreFarm(id)
-      toast.success('Farm restored')
+      toast.success(t('farmRestoredToast'))
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not restore the farm.',
+        error instanceof Error ? error.message : t('couldNotRestoreFarm'),
       )
     }
   }
@@ -221,14 +223,14 @@ export function SettingsPage() {
     setBusy(true)
     try {
       await deleteFarm(deletingId)
-      toast.success('Farm deleted')
+      toast.success(t('farmDeletedToast'))
       closeDeleteDialog()
     } catch (error) {
       // The backend rejects unless the farm is archived and empty — surface
       // that message rather than a generic one. Nothing is removed; the
       // dialog stays open (with the same code) so the Owner can retry.
       toast.error(
-        error instanceof Error ? error.message : 'Could not delete the farm.',
+        error instanceof Error ? error.message : t('couldNotDeleteFarm'),
       )
     } finally {
       setBusy(false)
@@ -239,10 +241,8 @@ export function SettingsPage() {
     <div className="min-h-full bg-neutral-50">
       <div className="px-8 py-6">
         <div className="mb-8">
-          <h1 className="text-2xl font-bold text-neutral-900">Settings</h1>
-          <p className="mt-1 text-sm text-neutral-500">
-            Manage your account and app preferences
-          </p>
+          <h1 className="text-2xl font-bold text-neutral-900">{t('navSettings')}</h1>
+          <p className="mt-1 text-sm text-neutral-500">{t('settingsSubtitle')}</p>
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -250,20 +250,20 @@ export function SettingsPage() {
           <div className="space-y-6">
             <div>
               <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                Account
+                {t('accountSectionTitle')}
               </h2>
               <SettingsRows
                 items={[
                   {
                     icon: User,
-                    label: 'Account Settings',
-                    description: 'Manage your name and email',
+                    label: t('accountSettingsRowLabel'),
+                    description: t('accountSettingsRowDesc'),
                     onClick: () => setShowAccount(true),
                   },
                   {
                     icon: Lock,
-                    label: 'Change Password',
-                    description: 'Update your account password',
+                    label: t('changePassword'),
+                    description: t('changePasswordRowDesc'),
                     onClick: () => setShowChangePassword(true),
                   },
                 ]}
@@ -273,7 +273,7 @@ export function SettingsPage() {
             <div>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              Farm Management
+              {t('farmManagementTitle')}
             </h2>
             <button
               type="button"
@@ -281,7 +281,7 @@ export function SettingsPage() {
               className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600 transition-colors hover:text-emerald-700"
             >
               <Plus className="size-3.5" />
-              Add Farm
+              {t('addFarm')}
             </button>
           </div>
 
@@ -291,7 +291,7 @@ export function SettingsPage() {
           <div className="rounded-2xl border border-neutral-100 bg-white shadow-sm">
             {farms.length === 0 ? (
               <div className="p-6 text-center text-sm text-neutral-400">
-                No farms yet.
+                {t('noFarmsYet')}
               </div>
             ) : (
               farms.map((farm, idx) => {
@@ -318,12 +318,12 @@ export function SettingsPage() {
                         </span>
                         {farm.id === currentFarmId && (
                           <span className="flex flex-shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                            <Check className="size-2.5" /> Active
+                            <Check className="size-2.5" /> {t('activeTag')}
                           </span>
                         )}
                         {isArchived && (
                           <span className="flex-shrink-0 rounded-full border border-neutral-200 bg-neutral-100 px-1.5 py-0.5 text-[10px] font-bold text-neutral-400">
-                            Archived
+                            {t('archived')}
                           </span>
                         )}
                       </div>
@@ -343,7 +343,7 @@ export function SettingsPage() {
                           onClick={() => void handleSwitch(farm.id)}
                           className="rounded-lg border border-emerald-300 px-2.5 py-1.5 text-xs font-medium text-emerald-600 transition-colors hover:bg-emerald-50"
                         >
-                          Switch
+                          {t('switchButton')}
                         </button>
                       )}
 
@@ -357,10 +357,10 @@ export function SettingsPage() {
                           onClick={() =>
                             setMenuOpenId((v) => (v === farm.id ? null : farm.id))
                           }
-                          aria-label="More actions"
+                          aria-label={t('moreActions')}
                           aria-haspopup="menu"
                           aria-expanded={menuOpenId === farm.id}
-                          title="More actions"
+                          title={t('moreActions')}
                           className="rounded-lg p-1.5 text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-600"
                         >
                           <MoreVertical className="size-4" />
@@ -380,7 +380,7 @@ export function SettingsPage() {
                               className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-neutral-700 transition-colors hover:bg-neutral-50"
                             >
                               <Pencil className="size-4" />
-                              Edit
+                              {t('edit')}
                             </button>
 
                             {isArchived ? (
@@ -394,18 +394,14 @@ export function SettingsPage() {
                                 className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-blue-600 transition-colors hover:bg-blue-50"
                               >
                                 <RotateCcw className="size-4" />
-                                Restore
+                                {t('restore')}
                               </button>
                             ) : (
                               <button
                                 type="button"
                                 role="menuitem"
                                 disabled={!canArchive}
-                                title={
-                                  canArchive
-                                    ? undefined
-                                    : 'You must keep at least one active farm.'
-                                }
+                                title={canArchive ? undefined : t('keepOneActiveFarmTitle')}
                                 onClick={() => {
                                   if (!canArchive) return
                                   setMenuOpenId(null)
@@ -418,7 +414,7 @@ export function SettingsPage() {
                                 }`}
                               >
                                 <Archive className="size-4" />
-                                Archive
+                                {t('archive')}
                               </button>
                             )}
 
@@ -435,7 +431,7 @@ export function SettingsPage() {
                               className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-red-600 transition-colors hover:bg-red-50"
                             >
                               <Trash2 className="size-4" />
-                              Delete
+                              {t('delete')}
                             </button>
                           </div>
                         )}
@@ -453,20 +449,20 @@ export function SettingsPage() {
           <div className="space-y-6">
             <div>
               <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                Preferences
+                {t('preferencesSectionTitle')}
               </h2>
               <SettingsRows
                 items={[
                   {
                     icon: Languages,
-                    label: 'Language Settings',
-                    description: 'Change app language',
+                    label: t('languageSettings'),
+                    description: t('languageSettingsRowDesc'),
                     onClick: () => setShowLanguage(true),
                   },
                   {
                     icon: Bell,
-                    label: 'Notification Settings',
-                    description: 'Configure alerts and reminders',
+                    label: t('notificationSettingsRowLabel'),
+                    description: t('notificationSettingsRowDesc'),
                     onClick: () => setShowNotifications(true),
                   },
                 ]}
@@ -475,20 +471,20 @@ export function SettingsPage() {
 
             <div>
               <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                Support
+                {t('supportSectionTitle')}
               </h2>
               <SettingsRows
                 items={[
                   {
                     icon: HelpCircle,
-                    label: 'Help & Support',
-                    description: 'Get help and contact support',
+                    label: t('helpSupportRowLabel'),
+                    description: t('helpSupportRowDesc'),
                     onClick: () => setShowHelp(true),
                   },
                   {
                     icon: Info,
-                    label: 'About',
-                    description: 'App version and information',
+                    label: t('aboutRowLabel'),
+                    description: t('aboutRowDesc'),
                     onClick: () => setShowAbout(true),
                   },
                 ]}
@@ -497,7 +493,7 @@ export function SettingsPage() {
 
             <div>
               <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                Session
+                {t('sessionSectionTitle')}
               </h2>
               <div className="rounded-2xl border border-neutral-100 bg-white shadow-sm">
                 <button
@@ -509,8 +505,8 @@ export function SettingsPage() {
                     <LogOut className="size-5 text-red-600" />
                   </div>
                   <div className="flex-1">
-                    <div className="font-medium text-red-600">Log Out</div>
-                    <div className="text-sm text-red-500">Sign out of your account</div>
+                    <div className="font-medium text-red-600">{t('logOut')}</div>
+                    <div className="text-sm text-red-500">{t('signOutOfAccount')}</div>
                   </div>
                 </button>
               </div>
@@ -544,11 +540,10 @@ export function SettingsPage() {
               </div>
               <div>
                 <h3 className="mb-1 font-semibold text-neutral-900">
-                  Archive this farm?
+                  {t('archiveThisFarmTitle')}
                 </h3>
                 <p className="text-sm leading-relaxed text-neutral-500">
-                  The farm will be archived and hidden from the farm switcher. Its
-                  data is preserved and can be restored later.
+                  {t('archiveFarmDescription')}
                 </p>
               </div>
             </div>
@@ -558,7 +553,7 @@ export function SettingsPage() {
                 onClick={() => setArchivingId(null)}
                 className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="button"
@@ -566,7 +561,7 @@ export function SettingsPage() {
                 disabled={busy}
                 className="flex-1 rounded-xl bg-amber-600 py-3 font-semibold text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Archive
+                {t('archive')}
               </button>
             </div>
           </div>
@@ -582,19 +577,17 @@ export function SettingsPage() {
               </div>
               <div>
                 <h3 className="mb-1 font-semibold text-neutral-900">
-                  Delete this farm?
+                  {t('deleteThisFarmTitle')}
                 </h3>
                 <p className="text-sm leading-relaxed text-neutral-500">
-                  This permanently removes the farm. Only possible when it has
-                  no sows, boars, breedings, tasks, or health assessments left.
-                  This cannot be undone.
+                  {t('deleteFarmLongWarning')}
                 </p>
               </div>
             </div>
 
             <div className="mb-4 rounded-xl bg-neutral-50 p-4">
               <p className="mb-2 text-sm font-medium text-neutral-700">
-                To permanently delete this farm, type the code below:
+                {t('deleteFarmConfirmPrompt')}
               </p>
               <div
                 aria-hidden="true"
@@ -603,14 +596,14 @@ export function SettingsPage() {
                 {deleteCode}
               </div>
               <label htmlFor="farm-delete-code" className="sr-only">
-                Confirmation code
+                {t('confirmationCodeLabel')}
               </label>
               <input
                 id="farm-delete-code"
                 type="text"
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value)}
-                placeholder="Enter code"
+                placeholder={t('enterCodePlaceholder')}
                 autoComplete="off"
                 autoCapitalize="characters"
                 spellCheck={false}
@@ -624,7 +617,7 @@ export function SettingsPage() {
                 onClick={closeDeleteDialog}
                 className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="button"
@@ -632,7 +625,7 @@ export function SettingsPage() {
                 disabled={busy || !codeMatches}
                 className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Delete Farm
+                {t('deleteFarm')}
               </button>
             </div>
           </div>

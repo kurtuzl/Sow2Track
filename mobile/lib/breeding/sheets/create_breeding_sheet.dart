@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/boar.dart';
 import '../../models/sow.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
@@ -29,7 +30,7 @@ List<int> _gestationOptionsFor(Sow? sow) {
 Future<void> openCreateBreedingSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Create Breeding',
+    title: context.tRead('createBreeding'),
     child: const _CreateBreedingForm(),
   );
 }
@@ -69,9 +70,9 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
   Future<void> _submit(List<Sow> availableSows) async {
     if (!_formKey.currentState!.validate() || _sowId == null || _boarId == null) {
       if (_sowId == null) {
-        showSnack(context, 'Choose a sow', isError: true);
+        showSnack(context, context.tRead('selectSowError'), isError: true);
       } else if (_boarId == null) {
-        showSnack(context, 'Choose a boar', isError: true);
+        showSnack(context, context.tRead('selectBoarError'), isError: true);
       }
       return;
     }
@@ -89,7 +90,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
           );
       if (!mounted) return;
       Navigator.of(context).pop();
-      showSnack(context, 'Breeding recorded — confirm pregnancy when ready');
+      showSnack(context, context.tRead('breedingRecordedMessage'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -119,17 +120,15 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Label('Select Sow'),
+          _Label(context.t('selectSow')),
           const SizedBox(height: 6),
           if (available.isEmpty)
-            _MutedBox(
-              'No sows available. All sows are currently in gestation.',
-            )
+            _MutedBox(context.t('noSowsAvailable'))
           else
             DropdownButtonFormField<String>(
               initialValue: _sowId,
               isExpanded: true,
-              decoration: const InputDecoration(hintText: 'Choose a sow'),
+              decoration: InputDecoration(hintText: context.t('chooseSow')),
               items: [
                 for (final s in available)
                   DropdownMenuItem(
@@ -148,13 +147,13 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
             ),
           const SizedBox(height: 16),
           DateField(
-            label: 'Breeding Date',
+            label: context.t('breedingDate'),
             value: _breedingDate,
             enabled: !_saving,
             onChanged: (v) => setState(() => _breedingDate = v),
           ),
           const SizedBox(height: 16),
-          _Label('Gestation Days'),
+          _Label(context.t('gestationDaysLabel')),
           const SizedBox(height: 6),
           DropdownButtonFormField<int>(
             initialValue: _gestationDays,
@@ -165,7 +164,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
                   value: d,
                   child: Text(
                     '$d days'
-                    '${d == _standardGestationDays ? ' (Standard)' : ' (Previous Record)'}',
+                    '${d == _standardGestationDays ? ' (${context.t('standard')})' : ' (${context.t('previousRecord')})'}',
                   ),
                 ),
             ],
@@ -176,18 +175,18 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
                     ),
           ),
           const SizedBox(height: 16),
-          _Label('Boar ID'),
+          _Label(context.t('selectBoar')),
           const SizedBox(height: 6),
           if (boars.isEmpty)
             _MutedBox(
-              'No boars registered. Please register a boar first.',
+              context.t('noBoarsRegisteredLong'),
               tone: _BoxTone.error,
             )
           else
             DropdownButtonFormField<String>(
               initialValue: _boarId,
               isExpanded: true,
-              decoration: const InputDecoration(hintText: 'Choose a boar'),
+              decoration: InputDecoration(hintText: context.t('chooseBoar')),
               items: [
                 for (final b in boars)
                   DropdownMenuItem(
@@ -201,18 +200,17 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
               onChanged: _saving ? null : (v) => setState(() => _boarId = v),
             ),
           const SizedBox(height: 16),
-          _Label('Notes (Optional)'),
+          _Label('${context.t('notes')} (${context.t('optional')})'),
           const SizedBox(height: 6),
           TextFormField(
             controller: _notes,
             enabled: !_saving,
             maxLines: 3,
-            decoration:
-                const InputDecoration(hintText: 'Any additional information...'),
+            decoration: InputDecoration(hintText: context.t('notesPlaceholder')),
           ),
           const SizedBox(height: 24),
           PrimaryButton(
-            label: 'Create Breeding',
+            label: context.t('createBreeding'),
             loading: _saving,
             onPressed: available.isEmpty || boars.isEmpty
                 ? null

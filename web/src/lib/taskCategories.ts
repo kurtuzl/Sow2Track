@@ -8,15 +8,17 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { TaskCategory } from './types'
+import type { TranslationKey } from './i18n/translations'
 
 /**
  * Category → color/icon/label config shared by the Calendar and Tasks pages.
  * Mirrors the Figma Make prototype's `getCategoryConfig` (Calendar.tsx) and the
  * category badge classes in Tasks.tsx — colors and labels are pinned to the
- * prototype, not invented here.
+ * prototype, not invented here. `labelKey` looks up the display text via
+ * `useLanguage().t()` at the call site (this module has no React context).
  */
 export interface CategoryConfig {
-  label: string
+  labelKey: TranslationKey
   Icon: LucideIcon
   /** Icon/text color on calendar chips and the sidebar. */
   textClass: string
@@ -35,7 +37,7 @@ export interface CategoryConfig {
  * farrowing-category task. Not a `TaskCategory`: tasks never carry it.
  */
 const EXPECTED_FARROWING_CONFIG: CategoryConfig = {
-  label: 'Expected Farrowing',
+  labelKey: 'expectedFarrowingTitle',
   Icon: PiggyBank,
   textClass: 'text-emerald-700',
   bgClass: 'bg-emerald-50',
@@ -45,7 +47,7 @@ const EXPECTED_FARROWING_CONFIG: CategoryConfig = {
 
 const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
   farrowing: {
-    label: 'Farrowing',
+    labelKey: 'categoryFarrowing',
     Icon: PiggyBank,
     textClass: 'text-emerald-600',
     bgClass: 'bg-emerald-50',
@@ -53,7 +55,7 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
   feeding: {
-    label: 'Feeding',
+    labelKey: 'categoryFeeding',
     Icon: ClipboardList,
     textClass: 'text-blue-600',
     bgClass: 'bg-blue-50',
@@ -61,7 +63,7 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
     badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
   },
   cleaning: {
-    label: 'Cleaning',
+    labelKey: 'categoryCleaning',
     Icon: Droplets,
     textClass: 'text-purple-600',
     bgClass: 'bg-purple-50',
@@ -69,7 +71,7 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
     badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
   },
   'health-monitoring': {
-    label: 'Health Monitoring',
+    labelKey: 'categoryHealthMonitoring',
     Icon: Thermometer,
     textClass: 'text-amber-500',
     bgClass: 'bg-amber-50',
@@ -77,7 +79,7 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
     badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
   },
   'assisted-farrowing': {
-    label: 'Assisted Farrowing',
+    labelKey: 'categoryAssistedFarrowing',
     Icon: UserCheck,
     textClass: 'text-teal-600',
     bgClass: 'bg-teal-50',
@@ -85,7 +87,7 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
     badgeClass: 'bg-teal-50 text-teal-700 border-teal-200',
   },
   general: {
-    label: 'General',
+    labelKey: 'categoryGeneral',
     Icon: Circle,
     textClass: 'text-neutral-500',
     bgClass: 'bg-neutral-100',
@@ -101,13 +103,13 @@ export function categoryConfig(category: string | undefined | null): CategoryCon
 }
 
 /** `<select>` options for the Create/Edit Task forms, in Figma's order. */
-export const TASK_CATEGORY_OPTIONS: { value: TaskCategory; label: string }[] = [
-  { value: 'general', label: 'General' },
-  { value: 'feeding', label: 'Feeding' },
-  { value: 'cleaning', label: 'Cleaning' },
-  { value: 'health-monitoring', label: 'Health Monitoring' },
-  { value: 'farrowing', label: 'Farrowing' },
-  { value: 'assisted-farrowing', label: 'Assisted Farrowing' },
+export const TASK_CATEGORY_OPTIONS: { value: TaskCategory; labelKey: TranslationKey }[] = [
+  { value: 'general', labelKey: 'categoryGeneral' },
+  { value: 'feeding', labelKey: 'categoryFeeding' },
+  { value: 'cleaning', labelKey: 'categoryCleaning' },
+  { value: 'health-monitoring', labelKey: 'categoryHealthMonitoring' },
+  { value: 'farrowing', labelKey: 'categoryFarrowing' },
+  { value: 'assisted-farrowing', labelKey: 'categoryAssistedFarrowing' },
 ]
 
 /**
@@ -117,10 +119,10 @@ export const TASK_CATEGORY_OPTIONS: { value: TaskCategory; label: string }[] = [
 export type CalendarFilterKey = 'all' | 'expected-farrowing' | TaskCategory
 
 /** Calendar page filter tabs, in Figma's order ("All", "Expected Farrowing", then task categories). */
-export const CALENDAR_FILTER_TABS: { key: CalendarFilterKey; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'expected-farrowing', label: 'Expected Farrowing' },
-  ...TASK_CATEGORY_OPTIONS.map((option) => ({ key: option.value, label: option.label })),
+export const CALENDAR_FILTER_TABS: { key: CalendarFilterKey; labelKey: TranslationKey }[] = [
+  { key: 'all', labelKey: 'filterAll' },
+  { key: 'expected-farrowing', labelKey: 'expectedFarrowingTitle' },
+  ...TASK_CATEGORY_OPTIONS.map((option) => ({ key: option.value, labelKey: option.labelKey })),
 ]
 
 /** Filter-tab pill classes, mirroring Figma's `getTabClasses`. */
@@ -163,11 +165,11 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
 }
 
 /** Calendar page legend (top-right of the header), in Figma's order. */
-export const CALENDAR_LEGEND: { label: string; dotClass: string }[] = [
-  { label: 'Expected Farrowing', dotClass: 'bg-emerald-500' },
-  { label: 'Feeding', dotClass: 'bg-blue-500' },
-  { label: 'Cleaning', dotClass: 'bg-purple-500' },
-  { label: 'Health Monitoring', dotClass: 'bg-amber-400' },
-  { label: 'Farrowing (Task)', dotClass: 'bg-emerald-400' },
-  { label: 'Assisted Farrowing', dotClass: 'bg-teal-500' },
+export const CALENDAR_LEGEND: { labelKey: TranslationKey; dotClass: string }[] = [
+  { labelKey: 'expectedFarrowingTitle', dotClass: 'bg-emerald-500' },
+  { labelKey: 'categoryFeeding', dotClass: 'bg-blue-500' },
+  { labelKey: 'categoryCleaning', dotClass: 'bg-purple-500' },
+  { labelKey: 'categoryHealthMonitoring', dotClass: 'bg-amber-400' },
+  { labelKey: 'farrowingTaskLegend', dotClass: 'bg-emerald-400' },
+  { labelKey: 'categoryAssistedFarrowing', dotClass: 'bg-teal-500' },
 ]

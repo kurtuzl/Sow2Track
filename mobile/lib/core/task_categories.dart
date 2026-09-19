@@ -8,7 +8,7 @@ import 'app_colors.dart';
 /// labels are pinned to the Figma prototype, not invented here.
 class CategoryConfig {
   const CategoryConfig({
-    required this.label,
+    required this.labelKey,
     required this.icon,
     required this.foreground,
     required this.background,
@@ -17,7 +17,7 @@ class CategoryConfig {
     required this.activeColor,
   });
 
-  final String label;
+  final String labelKey;
   final IconData icon;
 
   /// Icon / text colour on chips and the sidebar.
@@ -39,7 +39,7 @@ class CategoryConfig {
 
 const Map<TaskCategory, CategoryConfig> _config = {
   TaskCategory.farrowing: CategoryConfig(
-    label: 'Farrowing',
+    labelKey: 'categoryFarrowing',
     icon: Icons.savings_outlined,
     foreground: AppColors.emerald700,
     background: AppColors.emerald50,
@@ -48,7 +48,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     activeColor: AppColors.emerald600,
   ),
   TaskCategory.feeding: CategoryConfig(
-    label: 'Feeding',
+    labelKey: 'categoryFeeding',
     icon: Icons.restaurant_outlined,
     foreground: AppColors.blue700,
     background: AppColors.blue50,
@@ -57,7 +57,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     activeColor: AppColors.blue600,
   ),
   TaskCategory.cleaning: CategoryConfig(
-    label: 'Cleaning',
+    labelKey: 'categoryCleaning',
     icon: Icons.water_drop_outlined,
     foreground: AppColors.purple700,
     background: AppColors.purple50,
@@ -66,7 +66,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     activeColor: AppColors.purple600,
   ),
   TaskCategory.healthMonitoring: CategoryConfig(
-    label: 'Health Monitoring',
+    labelKey: 'categoryHealthMonitoring',
     icon: Icons.thermostat,
     foreground: AppColors.amber700,
     background: AppColors.amber50,
@@ -75,7 +75,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     activeColor: AppColors.amber500,
   ),
   TaskCategory.assistedFarrowing: CategoryConfig(
-    label: 'Assisted Farrowing',
+    labelKey: 'categoryAssistedFarrowing',
     icon: Icons.medical_services_outlined,
     foreground: AppColors.teal700,
     background: AppColors.teal50,
@@ -84,7 +84,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
     activeColor: AppColors.teal600,
   ),
   TaskCategory.general: CategoryConfig(
-    label: 'General',
+    labelKey: 'categoryGeneral',
     icon: Icons.circle_outlined,
     foreground: AppColors.neutral600,
     background: AppColors.neutral100,

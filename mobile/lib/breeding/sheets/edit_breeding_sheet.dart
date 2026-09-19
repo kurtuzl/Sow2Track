@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/sow.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
@@ -25,12 +26,17 @@ List<int> _gestationOptionsFor(Sow? sow, int currentGestationDays) {
   return options.toList()..sort();
 }
 
-String _gestationOptionLabel(int day, Sow? sow, int currentGestationDays) {
+String _gestationOptionLabel(
+  BuildContext context,
+  int day,
+  Sow? sow,
+  int currentGestationDays,
+) {
   if (sow?.previousGestationDays == day && day != _standardGestationDays) {
-    return ' (Previous Record)';
+    return ' (${context.t('previousRecord')})';
   }
-  if (day == _standardGestationDays) return ' (Standard)';
-  if (day == currentGestationDays) return ' (Current)';
+  if (day == _standardGestationDays) return ' (${context.t('standard')})';
+  if (day == currentGestationDays) return ' (${context.t('current')})';
   return '';
 }
 
@@ -38,7 +44,7 @@ String _gestationOptionLabel(int day, Sow? sow, int currentGestationDays) {
 Future<void> openEditBreedingSheet(BuildContext context, Breeding breeding) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Edit Breeding',
+    title: context.tRead('editBreedingTitle'),
     child: _EditBreedingForm(breeding: breeding),
   );
 }
@@ -80,7 +86,7 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     if (_boarId == null) {
-      showSnack(context, 'Choose a boar', isError: true);
+      showSnack(context, context.tRead('selectBoarError'), isError: true);
       return;
     }
     setState(() => _saving = true);
@@ -94,7 +100,7 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
           );
       if (!mounted) return;
       Navigator.of(context).pop();
-      showSnack(context, 'Breeding updated');
+      showSnack(context, context.tRead('breedingUpdatedMessage'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -128,7 +134,7 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
         _BoarOption(
           current,
           boar != null
-              ? '${boar.boarNumber} — ${boar.breed} (archived)'
+              ? '${boar.boarNumber} — ${boar.breed} ${context.t('archivedTag')}'
               : current,
         ),
       );
@@ -139,7 +145,7 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Label('Sow'),
+          _Label(context.t('sowLabel')),
           const SizedBox(height: 6),
           Container(
             width: double.infinity,
@@ -156,13 +162,13 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
           ),
           const SizedBox(height: 16),
           DateField(
-            label: 'Breeding Date',
+            label: context.t('breedingDate'),
             value: _breedingDate,
             enabled: !_saving,
             onChanged: (v) => setState(() => _breedingDate = v),
           ),
           const SizedBox(height: 16),
-          _Label('Gestation Days'),
+          _Label(context.t('gestationDaysLabel')),
           const SizedBox(height: 6),
           DropdownButtonFormField<int>(
             initialValue: _gestationDays,
@@ -173,7 +179,7 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
                   value: d,
                   child: Text(
                     '$d days'
-                    '${_gestationOptionLabel(d, sow, widget.breeding.gestationDays)}',
+                    '${_gestationOptionLabel(context, d, sow, widget.breeding.gestationDays)}',
                   ),
                 ),
             ],
@@ -182,7 +188,7 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
                 : (v) => setState(() => _gestationDays = v ?? _gestationDays),
           ),
           const SizedBox(height: 16),
-          _Label('Boar ID'),
+          _Label(context.t('selectBoar')),
           const SizedBox(height: 6),
           if (options.isEmpty)
             Container(
@@ -193,16 +199,16 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: AppColors.neutral300),
               ),
-              child: const Text(
-                'No boars registered yet.',
-                style: TextStyle(fontSize: 13, color: AppColors.neutral500),
+              child: Text(
+                context.t('noBoarsRegisteredYet'),
+                style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
               ),
             )
           else
             DropdownButtonFormField<String>(
               initialValue: _boarId,
               isExpanded: true,
-              decoration: const InputDecoration(hintText: 'Choose a boar'),
+              decoration: InputDecoration(hintText: context.t('chooseBoar')),
               items: [
                 for (final o in options)
                   DropdownMenuItem(
@@ -213,18 +219,17 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
               onChanged: _saving ? null : (v) => setState(() => _boarId = v),
             ),
           const SizedBox(height: 16),
-          _Label('Notes'),
+          _Label(context.t('notes')),
           const SizedBox(height: 6),
           TextFormField(
             controller: _notes,
             enabled: !_saving,
             maxLines: 3,
-            decoration:
-                const InputDecoration(hintText: 'Any additional information...'),
+            decoration: InputDecoration(hintText: context.t('notesPlaceholder')),
           ),
           const SizedBox(height: 24),
           PrimaryButton(
-            label: 'Update Breeding',
+            label: context.t('updateBreeding'),
             loading: _saving,
             onPressed: options.isEmpty ? null : _submit,
           ),

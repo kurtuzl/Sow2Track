@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../core/auth_error_messages.dart';
+import '../i18n/t.dart';
 import '../models/user_profile.dart';
 import '../state/auth_controller.dart';
 import '../shared/widgets/auth_common.dart';
@@ -79,9 +80,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   String? _validateEmail(String? value) {
     final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Enter your email';
+    if (text.isEmpty) return context.tRead('enterYourEmail');
     if (!text.contains('@') || !text.contains('.')) {
-      return 'Enter a valid email';
+      return context.tRead('enterValidEmail');
     }
     return null;
   }
@@ -98,9 +99,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const AuthHeader(
-              title: 'Create Account',
-              subtitle: 'Start tracking with Sow2Track',
+            AuthHeader(
+              title: context.t('authCreateAccount'),
+              subtitle: context.t('startTrackingSubtitle'),
             ),
             const SizedBox(height: 32),
             if (_error != null) ...[
@@ -114,19 +115,19 @@ class _SignUpScreenState extends State<SignUpScreen> {
             ),
             const SizedBox(height: 16),
             AppTextField(
-              label: 'Full Name',
+              label: context.t('fullNameFieldLabel'),
               controller: _name,
               hintText: 'John Doe',
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.name],
               enabled: !_loading,
               validator: (value) => (value == null || value.trim().isEmpty)
-                  ? 'Enter your name'
+                  ? context.tRead('enterYourName')
                   : null,
             ),
             const SizedBox(height: 16),
             AppTextField(
-              label: 'Username',
+              label: context.t('usernameFieldLabel'),
               controller: _username,
               hintText: 'johndoe',
               textInputAction: TextInputAction.next,
@@ -136,7 +137,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             if (isOwner) ...[
               const SizedBox(height: 16),
               AppTextField(
-                label: 'Farm Name',
+                label: context.t('farmNameFieldLabel'),
                 controller: _farmName,
                 hintText: 'Green Valley Farm',
                 textInputAction: TextInputAction.next,
@@ -145,7 +146,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             ],
             const SizedBox(height: 16),
             AppTextField(
-              label: 'Email',
+              label: context.t('emailLabel'),
               controller: _email,
               hintText: 'you@farm.com',
               keyboardType: TextInputType.emailAddress,
@@ -162,19 +163,19 @@ class _SignUpScreenState extends State<SignUpScreen> {
               autofillHints: const [AutofillHints.newPassword],
               onFieldSubmitted: (_) => _submit(),
               validator: (value) => (value == null || value.length < 6)
-                  ? 'At least 6 characters'
+                  ? context.tRead('atLeastSixCharacters')
                   : null,
             ),
             const SizedBox(height: 16),
             PrimaryButton(
-              label: 'Create Account',
+              label: context.t('authCreateAccount'),
               loading: _loading,
               onPressed: _submit,
             ),
             const SizedBox(height: 24),
             AuthFooterLink(
-              prompt: 'Already have an account? ',
-              action: 'Sign In',
+              prompt: context.t('authAlreadyHaveAccount'),
+              action: context.t('authSignIn'),
               onTap: _loading ? null : _goToLogin,
             ),
           ],

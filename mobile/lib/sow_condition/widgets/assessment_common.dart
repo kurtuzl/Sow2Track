@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
+import '../../i18n/t.dart';
 import '../../models/health_assessment.dart';
 
 /// Shared building blocks for the Sow Condition sheets — Figma Make
@@ -28,7 +29,7 @@ class RiskBadge extends StatelessWidget {
         border: Border.all(color: cfg.border),
       ),
       child: Text(
-        cfg.label,
+        context.t(cfg.labelKey),
         style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w600,
@@ -60,7 +61,7 @@ class RiskIndicators extends StatelessWidget {
         iconColor: AppColors.emerald600,
         background: AppColors.emerald50,
         border: AppColors.emerald200,
-        text: 'No risk indicators observed',
+        text: context.t('noRiskIndicatorsObserved'),
       );
     }
     final cfg = riskStyle(riskLevel);
@@ -166,19 +167,24 @@ class ObservationGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cells = <Widget>[
-      _cell('Appetite', assessmentOptionLabel('appetite', assessment.appetite)),
-      _cell('Activity Level',
-          assessmentOptionLabel('activityLevel', assessment.activityLevel)),
-      _cell('Movement',
-          assessmentOptionLabel('movement', assessment.movement)),
+      _cell(context.t('qAppetite'),
+          context.t(assessmentOptionLabelKey('appetite', assessment.appetite))),
       _cell(
-          'Physical Condition',
-          assessmentOptionLabel(
-              'physicalCondition', assessment.physicalCondition)),
-      _cell('Behavior',
-          assessmentOptionLabel('behavior', assessment.behavior)),
-      _cell('Other Signs',
-          assessmentOptionLabel('otherSigns', assessment.otherSigns)),
+          context.t('qActivityLevel'),
+          context.t(assessmentOptionLabelKey(
+              'activityLevel', assessment.activityLevel))),
+      _cell(context.t('qMovement'),
+          context.t(assessmentOptionLabelKey('movement', assessment.movement))),
+      _cell(
+          context.t('qPhysicalCondition'),
+          context.t(assessmentOptionLabelKey(
+              'physicalCondition', assessment.physicalCondition))),
+      _cell(context.t('qBehavior'),
+          context.t(assessmentOptionLabelKey('behavior', assessment.behavior))),
+      _cell(
+          context.t('qOtherSigns'),
+          context.t(
+              assessmentOptionLabelKey('otherSigns', assessment.otherSigns))),
     ];
 
     final rows = <Widget>[];

@@ -8,6 +8,8 @@ import { taskApi } from '../../lib/api/tasks'
 import { sowApi } from '../../lib/api/sows'
 import { categoryConfig, TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { formatDate, getManilaToday, parseISODate } from '../../lib/dates'
+import { useLanguage } from '../../hooks/useLanguage'
+import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Sow, Task, TaskCategory } from '../../lib/types'
 
 type Filter = 'all' | 'missing' | 'completed'
@@ -24,6 +26,7 @@ function sortByDeadline(tasks: Task[]): Task[] {
 }
 
 export function TasksPage() {
+  const { t } = useLanguage()
   const [tasks, setTasks] = useState<Task[]>([])
   const [sows, setSows] = useState<Sow[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -43,10 +46,10 @@ export function TasksPage() {
       setSows(sowList)
       setStatus('ready')
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Could not load tasks.')
+      setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadTasks'))
       setStatus('error')
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -89,9 +92,9 @@ export function TasksPage() {
         ? await taskApi.reopen(task.id)
         : await taskApi.complete(task.id)
       setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)))
-      toast.success(updated.completed ? 'Task completed' : 'Task marked as incomplete')
+      toast.success(updated.completed ? t('taskCompletedMessage') : t('taskMarkedIncomplete'))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not update the task.')
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateTaskGeneric'))
     } finally {
       setBusyId(null)
     }
@@ -104,9 +107,9 @@ export function TasksPage() {
     try {
       await taskApi.remove(id)
       setTasks((prev) => prev.filter((t) => t.id !== id))
-      toast.success('Task deleted')
+      toast.success(t('taskDeletedShort'))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not delete the task.')
+      toast.error(error instanceof Error ? error.message : t('couldNotDeleteTask'))
     } finally {
       setBusyId(null)
       setDeletingId(null)
@@ -118,14 +121,14 @@ export function TasksPage() {
       <div className="border-b border-neutral-200 bg-white px-6 pb-6 pt-6">
         <div className="mb-6 flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-neutral-900">Tasks</h1>
+            <h1 className="text-2xl font-bold text-neutral-900">{t('navTasks')}</h1>
             <p className="mt-1 text-sm text-neutral-600">
-              {activeTasks.length} active, {completedTasks.length} completed
+              {t('tasksSubtitle', { active: activeTasks.length, completed: completedTasks.length })}
             </p>
           </div>
           <Button size="sm" onClick={() => setShowCreate(true)}>
             <Plus className="size-4" />
-            New Task
+            {t('newTask')}
           </Button>
         </div>
 
@@ -133,10 +136,10 @@ export function TasksPage() {
           <div className="flex gap-2">
             {(
               [
-                { value: 'all', label: 'All' },
-                { value: 'missing', label: 'Missing' },
-                { value: 'completed', label: 'Completed' },
-              ] as { value: Filter; label: string }[]
+                { value: 'all', labelKey: 'filterAllTasks' },
+                { value: 'missing', labelKey: 'filterMissing' },
+                { value: 'completed', labelKey: 'filterCompleted' },
+              ] as { value: Filter; labelKey: TranslationKey }[]
             ).map((option) => (
               <button
                 key={option.value}
@@ -148,7 +151,7 @@ export function TasksPage() {
                     : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
                 }`}
               >
-                {option.label}
+                {t(option.labelKey)}
               </button>
             ))}
           </div>
@@ -157,10 +160,10 @@ export function TasksPage() {
             onChange={(e) => setCategoryFilter(e.target.value as TaskCategory | 'all')}
             className="cursor-pointer rounded-xl border border-neutral-200 bg-white px-4 py-2 text-sm text-neutral-700 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
-            <option value="all">All Categories</option>
+            <option value="all">{t('allCategories')}</option>
             {TASK_CATEGORY_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {t(option.labelKey)}
               </option>
             ))}
           </select>
@@ -174,7 +177,7 @@ export function TasksPage() {
               aria-hidden="true"
               className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
             />
-            Loading tasks…
+            {t('loadingTasks')}
           </div>
         )}
 
@@ -182,7 +185,7 @@ export function TasksPage() {
           <div className="py-12 text-center">
             <p className="text-sm text-neutral-600">{errorMessage}</p>
             <Button variant="outline" size="sm" className="mt-4" onClick={retry}>
-              Try again
+              {t('tryAgain')}
             </Button>
           </div>
         )}
@@ -193,17 +196,17 @@ export function TasksPage() {
               <CheckCircle2 className="mx-auto mb-4 size-16 text-neutral-300" />
               <p className="mb-2 font-semibold text-neutral-900">
                 {filter === 'completed'
-                  ? 'No Completed Tasks'
+                  ? t('noCompletedTasks')
                   : filter === 'missing'
-                    ? 'No Missing Tasks'
-                    : 'No Tasks Found'}
+                    ? t('noMissingTasks')
+                    : t('noTasksFoundTitle')}
               </p>
               <p className="text-sm text-neutral-500">
                 {filter === 'completed'
-                  ? 'Tasks you complete will appear here.'
+                  ? t('completedTasksAppearHere')
                   : filter === 'missing'
-                    ? "Great! You're on track with all your tasks."
-                    : 'Create a task to get started.'}
+                    ? t('onTrackMissingTasks')
+                    : t('createTaskToStart')}
               </p>
             </div>
           ) : (
@@ -255,7 +258,7 @@ export function TasksPage() {
                             <span
                               className={`rounded-full border px-2 py-1 text-xs capitalize ${cfg.badgeClass}`}
                             >
-                              {cfg.label}
+                              {t(cfg.labelKey)}
                             </span>
                           )}
                           {sow && (
@@ -266,9 +269,9 @@ export function TasksPage() {
                           <span
                             className={`text-xs ${overdue ? 'font-medium text-red-600' : 'text-neutral-500'}`}
                           >
-                            {overdue ? 'Overdue - ' : ''}
+                            {overdue ? t('overdueDash') : ''}
                             {formatDate(task.dueDate)}
-                            {task.dueTime && ` at ${task.dueTime}`}
+                            {task.dueTime && t('atTime', { time: task.dueTime })}
                           </span>
                         </div>
                       </div>
@@ -278,7 +281,7 @@ export function TasksPage() {
                           <button
                             type="button"
                             onClick={() => setEditingTask(task)}
-                            title="Edit task"
+                            title={t('editTaskTitle')}
                             className="rounded-full p-2 text-neutral-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600"
                           >
                             <Edit className="size-4" />
@@ -287,7 +290,7 @@ export function TasksPage() {
                         <button
                           type="button"
                           onClick={() => setDeletingId(task.id)}
-                          title="Delete task"
+                          title={t('deleteTaskTitle')}
                           className="rounded-full p-2 text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
                         >
                           <Trash2 className="size-4" />
@@ -322,9 +325,9 @@ export function TasksPage() {
                 <Trash2 className="size-5 text-red-600" />
               </div>
               <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">Delete this task?</h3>
+                <h3 className="mb-1 font-semibold text-neutral-900">{t('deleteThisTaskTitle')}</h3>
                 <p className="text-sm leading-relaxed text-neutral-500">
-                  This task and its recorded details will be permanently removed.
+                  {t('deleteTaskWarning')}
                 </p>
               </div>
             </div>
@@ -334,7 +337,7 @@ export function TasksPage() {
                 onClick={() => setDeletingId(null)}
                 className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="button"
@@ -342,7 +345,7 @@ export function TasksPage() {
                 disabled={busyId === deletingId}
                 className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Delete
+                {t('delete')}
               </button>
             </div>
           </div>

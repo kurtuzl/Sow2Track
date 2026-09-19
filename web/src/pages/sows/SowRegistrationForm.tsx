@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button'
 import { TextArea } from '../../components/ui/TextArea'
 import { TextField } from '../../components/ui/TextField'
 import { sowApi } from '../../lib/api/sows'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Sow, SowRegistrationInput } from '../../lib/types'
 
 const EMPTY: SowRegistrationInput = {
@@ -43,6 +44,7 @@ interface SowRegistrationFormProps {
 }
 
 export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProps) {
+  const { t } = useLanguage()
   const [mode, setMode] = useState<Mode>('single')
   const [form, setForm] = useState<SowRegistrationInput>(EMPTY)
   const [otherBreedText, setOtherBreedText] = useState('')
@@ -85,14 +87,14 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
   async function create(): Promise<Sow | null> {
     const tagId = form.tagId.trim()
     if (!tagId) {
-      toast.error('Sow ID is required.')
+      toast.error(t('sowIdRequired'))
       return null
     }
 
     // Instant check against IDs added earlier this session (the backend also
     // rejects duplicates with a 409 + the same message).
     if (addedThisSession.some((n) => n.toLowerCase() === tagId.toLowerCase())) {
-      toast.error('This Sow ID already exists. Please use a different ID.')
+      toast.error(t('sowIdExists'))
       return null
     }
 
@@ -100,7 +102,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
     // word "Other".
     const breed = form.breed === OTHER_BREED ? otherBreedText.trim() : form.breed
     if (form.breed === OTHER_BREED && !breed) {
-      toast.error('Please enter the breed.')
+      toast.error(t('pleaseEnterBreed'))
       return null
     }
 
@@ -113,7 +115,10 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
         days > MAX_GESTATION_DAYS
       ) {
         toast.error(
-          `Previous Gestation Days must be a whole number between ${MIN_GESTATION_DAYS} and ${MAX_GESTATION_DAYS}.`,
+          t('previousGestationDaysRange', {
+            min: MIN_GESTATION_DAYS,
+            max: MAX_GESTATION_DAYS,
+          }),
         )
         return null
       }
@@ -132,7 +137,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
       return sow
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not register the sow.',
+        error instanceof Error ? error.message : t('couldNotRegisterSow'),
       )
       return null
     } finally {
@@ -145,7 +150,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
     const sow = await create()
     if (!sow) return
     onSaved(sow)
-    toast.success('Sow added successfully')
+    toast.success(t('sowAddedSuccess'))
     onDone()
   }
 
@@ -156,13 +161,16 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
     onSaved(sow)
     setAddedThisSession((prev) => [...prev, sow.tagId])
     resetFields()
-    toast.success(`${sow.tagId} registered! Add the next sow.`)
+    toast.success(t('registeredAddNext', { name: sow.tagId, type: t('sow').toLowerCase() }))
   }
 
   function handleDone() {
     if (addedThisSession.length > 0) {
       toast.success(
-        `${addedThisSession.length} sow${addedThisSession.length > 1 ? 's' : ''} registered successfully`,
+        t('multipleRegisteredSuccess', {
+          count: addedThisSession.length,
+          type: addedThisSession.length > 1 ? t('sows').toLowerCase() : t('sow').toLowerCase(),
+        }),
       )
     }
     onDone()
@@ -183,7 +191,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
                 : 'bg-white text-neutral-600 hover:bg-neutral-50'
             }`}
           >
-            Register Single
+            {t('registerSingle')}
           </button>
           <button
             type="button"
@@ -195,7 +203,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
                 : 'bg-white text-neutral-600 hover:bg-neutral-50'
             }`}
           >
-            Register Multiple
+            {t('registerMultiple')}
           </button>
         </div>
       </div>
@@ -208,7 +216,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
         {mode === 'multiple' && addedThisSession.length > 0 && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
             <p className="mb-2 text-xs font-semibold text-emerald-700">
-              Registered this session ({addedThisSession.length})
+              {t('registeredThisSession')} ({addedThisSession.length})
             </p>
             <div className="flex flex-wrap gap-2">
               {addedThisSession.map((name, i) => (
@@ -224,7 +232,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
         )}
 
         <TextField
-          label="Sow ID"
+          label={t('sow') + ' ID'}
           required
           value={form.tagId}
           onChange={(e) => update('tagId', e.target.value)}
@@ -236,7 +244,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
             htmlFor={breedId}
             className="mb-1.5 block text-sm font-medium text-neutral-700"
           >
-            Breed
+            {t('breed')}
           </label>
           <select
             id={breedId}
@@ -255,19 +263,19 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
 
         {form.breed === OTHER_BREED && (
           <TextField
-            label="Other Breed"
+            label={t('otherBreed')}
             required
             value={otherBreedText}
             onChange={(e) => setOtherBreedText(e.target.value)}
-            placeholder="Enter breed name"
+            placeholder={t('enterBreedName')}
           />
         )}
 
         <TextField
           label={
             <>
-              Weight (kg){' '}
-              <span className="font-normal text-neutral-500">(Optional)</span>
+              {t('weightKg')}{' '}
+              <span className="font-normal text-neutral-500">({t('optional')})</span>
             </>
           }
           type="number"
@@ -280,10 +288,10 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
         <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-neutral-700">
-              Standard Gestation
+              {t('standardGestation')}
             </span>
             <span className="text-sm text-neutral-500">
-              {STANDARD_GESTATION_DAYS} days
+              {t('daysLeftShort', { n: STANDARD_GESTATION_DAYS })}
             </span>
           </div>
 
@@ -295,7 +303,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
               className="size-4 rounded border-neutral-300 text-emerald-600 focus:ring-emerald-500"
             />
             <span className="text-sm font-medium text-neutral-700">
-              Has Previous Gestation Record
+              {t('hasPreviousGestation')}
             </span>
           </label>
 
@@ -303,7 +311,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
             <div className="mt-3">
               <TextField
                 id={previousGestationId}
-                label="Previous Gestation Days"
+                label={t('previousGestationDays')}
                 type="number"
                 inputMode="numeric"
                 min={MIN_GESTATION_DAYS}
@@ -317,21 +325,21 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
         </div>
 
         <TextArea
-          label="Notes (Optional)"
+          label={`${t('notes')} (${t('optional')})`}
           rows={3}
           value={form.notes}
           onChange={(e) => update('notes', e.target.value)}
-          placeholder="Any additional information..."
+          placeholder={t('notesPlaceholder')}
         />
 
         {mode === 'single' ? (
           <Button type="submit" loading={submitting} fullWidth size="lg">
-            Add Sow
+            {t('addSow')}
           </Button>
         ) : (
           <div className="flex gap-3">
             <Button type="submit" loading={submitting} fullWidth size="lg">
-              Save &amp; Add Another
+              {t('saveAndAddAnother')}
             </Button>
             <Button
               type="button"
@@ -341,7 +349,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
               disabled={submitting}
               onClick={handleDone}
             >
-              Done
+              {t('done')}
             </Button>
           </div>
         )}

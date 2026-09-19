@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
+import '../../i18n/t.dart';
 import '../calendar_event.dart';
 
 /// The Calendar event list — Figma `Calendar.tsx`: a section heading
@@ -43,10 +44,10 @@ class CalendarEventList extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: AppColors.neutral100),
             ),
-            child: const Center(
+            child: Center(
               child: Text(
-                'No upcoming events',
-                style: TextStyle(fontSize: 14, color: AppColors.neutral500),
+                context.t('noEventsToShow'),
+                style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
               ),
             ),
           )
@@ -73,6 +74,9 @@ class _EventCard extends StatelessWidget {
     final dateLine = time != null && time.isNotEmpty
         ? '${formatDate(event.date)} · $time'
         : formatDate(event.date);
+    final title = event.type == CalEventType.farrowing
+        ? '${event.title} — ${context.t('expectedFarrowingTitle')}'
+        : event.title;
 
     return Material(
       color: AppColors.white,
@@ -97,7 +101,7 @@ class _EventCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                event.title,
+                title,
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -111,7 +115,7 @@ class _EventCard extends StatelessWidget {
                 runSpacing: 8,
                 children: [
                   _Pill(
-                    label: cfg.label,
+                    label: context.t(cfg.labelKey),
                     background: cfg.pillBackground,
                     foreground: cfg.pillForeground,
                   ),

@@ -5,6 +5,7 @@ import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/health_assessment.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/snack.dart';
@@ -111,7 +112,7 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
         _editingId = null;
         _editForm = null;
       });
-      showSnack(context, 'Assessment updated');
+      showSnack(context, context.tRead('assessmentUpdated'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -125,10 +126,9 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
       icon: Icons.delete_outline,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
-      title: 'Delete this assessment?',
-      message:
-          'This assessment and its recorded details will be permanently removed.',
-      confirmLabel: 'Delete',
+      title: context.tRead('deleteThisAssessmentTitle'),
+      message: context.tRead('deleteAssessmentWarning'),
+      confirmLabel: context.tRead('delete'),
       confirmColor: AppColors.red600,
     );
     if (!ok || !mounted || _busy) return;
@@ -144,7 +144,7 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
           _editForm = null;
         }
       });
-      showSnack(context, 'Assessment deleted');
+      showSnack(context, context.tRead('assessmentDeleted'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -177,7 +177,7 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
         _busy = false;
         _actionEditId = null;
       });
-      showSnack(context, 'Action recorded');
+      showSnack(context, context.tRead('actionRecorded'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -208,9 +208,9 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Condition History',
-                        style: TextStyle(
+                      Text(
+                        context.t('conditionHistoryTitle'),
+                        style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
                           color: AppColors.neutral900,
@@ -278,25 +278,26 @@ class _EmptyHistory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
       child: Column(
         children: [
-          Icon(Icons.assignment_outlined, size: 48, color: AppColors.neutral300),
-          SizedBox(height: 12),
+          const Icon(Icons.assignment_outlined,
+              size: 48, color: AppColors.neutral300),
+          const SizedBox(height: 12),
           Text(
-            'No Assessments Yet',
-            style: TextStyle(
+            context.t('noAssessmentsYet'),
+            style: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w500,
               color: AppColors.neutral600,
             ),
           ),
-          SizedBox(height: 4),
+          const SizedBox(height: 4),
           Text(
-            'No health assessments have been recorded for this sow.',
+            context.t('noHealthAssessmentsRecorded'),
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: AppColors.neutral400),
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral400),
           ),
         ],
       ),
@@ -352,7 +353,7 @@ class _HistoryCard extends StatelessWidget {
     final cfg = riskStyle(a.riskLevel);
     final mainConcern = a.riskIndicators.isNotEmpty
         ? a.riskIndicators.first
-        : 'No concerns reported';
+        : context.t('noConcernsReported');
 
     return Container(
       decoration: BoxDecoration(
@@ -440,25 +441,26 @@ class _HistoryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Gestation Day ${a.gestationDay}'
-            '${a.submittedByName.isNotEmpty ? ' · Submitted by ${a.submittedByName}' : ''}',
+            '${context.t('gestationDayInline', {'day': a.gestationDay})}'
+            '${a.submittedByName.isNotEmpty ? context.t('submittedByInline', {'name': a.submittedByName}) : ''}',
             style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
           ),
           const SizedBox(height: 12),
           RiskIndicators(riskLevel: a.riskLevel, indicators: a.riskIndicators),
           const SizedBox(height: 12),
-          const AssessmentSectionLabel('Recommendation'),
+          AssessmentSectionLabel(context.t('recommendationLabel')),
           const SizedBox(height: 6),
           RecommendationCard(text: a.recommendation),
           if (a.photos.isNotEmpty) ...[
             const SizedBox(height: 12),
-            AssessmentSectionLabel('Photos (${a.photos.length})'),
+            AssessmentSectionLabel(
+                context.t('photosCountParen', {'n': a.photos.length})),
             const SizedBox(height: 6),
             AssessmentPhotoGrid(photos: a.photos),
           ],
           if (a.notes.trim().isNotEmpty) ...[
             const SizedBox(height: 12),
-            const AssessmentSectionLabel('Notes'),
+            AssessmentSectionLabel(context.t('notes')),
             const SizedBox(height: 6),
             Container(
               width: double.infinity,
@@ -483,7 +485,7 @@ class _HistoryCard extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: busy ? null : onStartEdit,
                   icon: const Icon(Icons.edit_outlined, size: 14),
-                  label: const Text('Edit Assessment'),
+                  label: Text(context.t('editAssessmentButton')),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.neutral700,
                     side: const BorderSide(color: AppColors.neutral300),
@@ -500,7 +502,7 @@ class _HistoryCard extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: busy ? null : onDelete,
                   icon: const Icon(Icons.delete_outline, size: 14),
-                  label: const Text('Delete'),
+                  label: Text(context.t('delete')),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.red600,
                     side: const BorderSide(color: AppColors.red200),
@@ -537,10 +539,10 @@ class _HistoryCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Action Taken',
-                  style: TextStyle(
+                  context.t('actionTaken'),
+                  style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.neutral700,
@@ -558,7 +560,9 @@ class _HistoryCard extends StatelessWidget {
                   ),
                   icon: const Icon(Icons.edit_outlined, size: 12),
                   label: Text(
-                    a.actionTaken.isEmpty ? 'Add' : 'Edit',
+                    a.actionTaken.isEmpty
+                        ? context.t('add')
+                        : context.t('edit'),
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
@@ -570,8 +574,8 @@ class _HistoryCard extends StatelessWidget {
               controller: actionDraft,
               maxLines: 2,
               style: const TextStyle(fontSize: 12),
-              decoration: const InputDecoration(
-                hintText: 'Describe actions taken or treatments administered...',
+              decoration: InputDecoration(
+                hintText: context.t('describeActionShortPlaceholder'),
               ),
             ),
             const SizedBox(height: 8),
@@ -581,7 +585,7 @@ class _HistoryCard extends StatelessWidget {
                   child: ElevatedButton.icon(
                     onPressed: busy ? null : onSaveAction,
                     icon: const Icon(Icons.save_outlined, size: 12),
-                    label: const Text('Save'),
+                    label: Text(context.t('save')),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.emerald600,
                       foregroundColor: AppColors.white,
@@ -608,7 +612,7 @@ class _HistoryCard extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    child: const Text('Cancel'),
+                    child: Text(context.t('cancel')),
                   ),
                 ),
               ],
@@ -656,9 +660,9 @@ class _HistoryCard extends StatelessWidget {
               ),
             ),
           ] else
-            const Text(
-              'No action recorded',
-              style: TextStyle(fontSize: 12, color: AppColors.neutral400),
+            Text(
+              context.t('noActionRecordedYet'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
             ),
         ],
       ),
@@ -676,7 +680,8 @@ class _HistoryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Edit Assessment — ${formatDate(assessment.assessmentDate)}',
+            context.t('editAssessmentDash',
+                {'date': formatDate(assessment.assessmentDate)}),
             style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -686,7 +691,7 @@ class _HistoryCard extends StatelessWidget {
           for (final q in assessmentQuestions) ...[
             const SizedBox(height: 16),
             Text(
-              q.label,
+              context.t(q.labelKey),
               style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
@@ -700,7 +705,7 @@ class _HistoryCard extends StatelessWidget {
               children: [
                 for (final opt in q.options)
                   _EditOption(
-                    label: opt.label,
+                    label: context.t(opt.labelKey),
                     selected: form.valueOf(q.key) == opt.value,
                     onTap: () {
                       form.setValue(q.key, opt.value);
@@ -711,9 +716,9 @@ class _HistoryCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 16),
-          const Text(
-            'Notes (Optional)',
-            style: TextStyle(
+          Text(
+            '${context.t('notes')} (${context.t('optional')})',
+            style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w500,
               color: AppColors.neutral700,
@@ -725,8 +730,8 @@ class _HistoryCard extends StatelessWidget {
             enabled: !busy,
             maxLines: 2,
             style: const TextStyle(fontSize: 13),
-            decoration: const InputDecoration(
-              hintText: 'Any additional observations…',
+            decoration: InputDecoration(
+              hintText: context.t('additionalObservationsPlaceholder'),
             ),
           ),
           const SizedBox(height: 12),
@@ -737,7 +742,7 @@ class _HistoryCard extends StatelessWidget {
                   onPressed:
                       form.isComplete && !busy ? onSaveEdit : null,
                   icon: const Icon(Icons.save_outlined, size: 14),
-                  label: const Text('Save Changes'),
+                  label: Text(context.t('saveChanges')),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.emerald600,
                     foregroundColor: AppColors.white,
@@ -765,7 +770,7 @@ class _HistoryCard extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  child: const Text('Cancel'),
+                  child: Text(context.t('cancel')),
                 ),
               ),
             ],

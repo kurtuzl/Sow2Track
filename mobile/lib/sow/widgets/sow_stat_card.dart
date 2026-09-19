@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import '../../i18n/t.dart';
 
 /// One of the two summary cards on Sow Management — Figma `SowProfile.tsx`
 /// (`bg-emerald-50 border-emerald-200` / `bg-blue-50 border-blue-200`, icon +
@@ -99,9 +100,9 @@ class SowStatCards extends StatelessWidget {
           Expanded(
             child: SowStatCard(
               icon: Icons.savings_outlined,
-              label: 'In Gestation',
+              label: context.t('inGestation'),
               value: inGestation,
-              caption: 'Active pregnancies',
+              caption: context.t('activePregnanciesCaption'),
               background: AppColors.emerald50,
               border: AppColors.emerald200,
               strong: AppColors.emerald700,
@@ -112,9 +113,9 @@ class SowStatCards extends StatelessWidget {
           Expanded(
             child: SowStatCard(
               icon: Icons.circle_outlined,
-              label: 'Open',
+              label: context.t('openStatus'),
               value: open,
-              caption: 'Ready for breeding',
+              caption: context.t('readyForBreeding'),
               background: AppColors.blue50,
               border: AppColors.blue200,
               strong: AppColors.blue700,

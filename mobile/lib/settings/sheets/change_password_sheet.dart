@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/auth_error_messages.dart';
+import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/password_field.dart';
 import '../../shared/widgets/primary_button.dart';
@@ -14,7 +15,7 @@ import '../../state/auth_controller.dart';
 Future<void> openChangePasswordSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Change Password',
+    title: context.tRead('changePassword'),
     child: const _ChangePasswordForm(),
   );
 }
@@ -45,12 +46,11 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
     if (_currentPassword.text.isEmpty ||
         _newPassword.text.isEmpty ||
         _confirmPassword.text.isEmpty) {
-      setState(() => _passwordError = 'All fields are required.');
+      setState(() => _passwordError = context.tRead('allFieldsRequired'));
       return;
     }
     if (_newPassword.text != _confirmPassword.text) {
-      setState(
-          () => _passwordError = 'New password and confirmation do not match.');
+      setState(() => _passwordError = context.tRead('passwordsDoNotMatch'));
       return;
     }
     setState(() {
@@ -64,7 +64,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
           );
       if (!mounted) return;
       Navigator.of(context).pop();
-      showSnack(context, 'Password changed successfully.');
+      showSnack(context, context.tRead('passwordChangedSuccess'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _passwordError = authErrorMessage(error));
@@ -80,19 +80,19 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
       children: [
         PasswordField(
           controller: _currentPassword,
-          label: 'Current Password',
+          label: context.t('currentPasswordLabel'),
           enabled: !_changingPassword,
         ),
         const SizedBox(height: 16),
         PasswordField(
           controller: _newPassword,
-          label: 'New Password',
+          label: context.t('newPasswordLabel'),
           enabled: !_changingPassword,
         ),
         const SizedBox(height: 16),
         PasswordField(
           controller: _confirmPassword,
-          label: 'Confirm New Password',
+          label: context.t('confirmNewPasswordLabel'),
           enabled: !_changingPassword,
         ),
         if (_passwordError != null) ...[
@@ -113,7 +113,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
         ],
         const SizedBox(height: 24),
         PrimaryButton(
-          label: 'Change Password',
+          label: context.t('changePassword'),
           loading: _changingPassword,
           onPressed: _changePassword,
         ),

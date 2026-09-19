@@ -5,6 +5,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { RiskLevel } from '../../lib/types'
+import type { TranslationKey } from '../../lib/i18n/translations'
 
 /**
  * Risk-band colour + label tokens shared by the Sow Condition page and its
@@ -13,8 +14,8 @@ import type { RiskLevel } from '../../lib/types'
  * AssessmentHistoryModal.tsx).
  */
 export interface RiskStyle {
-  label: string
-  shortLabel: string
+  labelKey: TranslationKey
+  shortLabelKey: TranslationKey
   /** Lucide icon for the band — render as `<cfg.Icon className="…" />`. */
   Icon: LucideIcon
   /** Icon/text colour. */
@@ -35,8 +36,8 @@ export interface RiskStyle {
 
 export const RISK_STYLES: Record<RiskLevel, RiskStyle> = {
   low: {
-    label: 'Normal',
-    shortLabel: 'Normal',
+    labelKey: 'normal',
+    shortLabelKey: 'normalShort',
     Icon: CheckCircle2,
     text: 'text-emerald-700',
     bg: 'bg-emerald-50',
@@ -47,8 +48,8 @@ export const RISK_STYLES: Record<RiskLevel, RiskStyle> = {
     headerBg: 'bg-emerald-600',
   },
   medium: {
-    label: 'Needs Monitoring',
-    shortLabel: 'Monitoring',
+    labelKey: 'needsMonitoringLabel',
+    shortLabelKey: 'monitoringShort',
     Icon: AlertTriangle,
     text: 'text-amber-700',
     bg: 'bg-amber-50',
@@ -59,8 +60,8 @@ export const RISK_STYLES: Record<RiskLevel, RiskStyle> = {
     headerBg: 'bg-amber-500',
   },
   high: {
-    label: 'Needs Attention',
-    shortLabel: 'Attention',
+    labelKey: 'needsAttention',
+    shortLabelKey: 'attentionShort',
     Icon: AlertCircle,
     text: 'text-red-700',
     bg: 'bg-red-50',

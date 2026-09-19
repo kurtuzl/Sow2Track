@@ -45,10 +45,19 @@ dependencies:
   # re-encoding is done by the plugin so photos stay within the backend's
   # inline-base64 size limit.
   image_picker: ^1.1.2
+  # Device-local persistence for the pre-auth (Login/Signup/Forgot Password)
+  # language preference — there is no signed-in user yet to own a Firestore
+  # doc at that point. See Phase 3 language system in lib/i18n/translations.dart.
+  shared_preferences: ^2.3.3
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+
+  # Already resolved transitively via firebase_core; declared explicitly so
+  # widget tests can import its `setupFirebaseCoreMocks()` test helper
+  # (needed to construct an AuthController — see reproductive_history_test.dart).
+  firebase_core_platform_interface: ^8.1.1
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

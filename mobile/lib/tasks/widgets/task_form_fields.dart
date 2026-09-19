@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/task_categories.dart';
+import '../../i18n/t.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
 
@@ -25,9 +26,9 @@ class TaskFormLabel extends StatelessWidget {
         style: style,
         children: [
           TextSpan(text: '$text '),
-          const TextSpan(
-            text: '(Optional)',
-            style: TextStyle(
+          TextSpan(
+            text: '(${context.t('optional')})',
+            style: const TextStyle(
               fontWeight: FontWeight.w400,
               color: AppColors.neutral500,
             ),
@@ -60,7 +61,7 @@ class TaskCategoryDropdown extends StatelessWidget {
         for (final category in taskCategoryOrder)
           DropdownMenuItem(
             value: category,
-            child: Text(categoryConfig(category).label),
+            child: Text(context.t(categoryConfig(category).labelKey)),
           ),
       ],
       onChanged: enabled ? (v) => onChanged(v ?? value) : null,
@@ -95,9 +96,9 @@ class SowSingleSelect extends StatelessWidget {
       initialValue: safeValue,
       isExpanded: true,
       items: [
-        const DropdownMenuItem<String?>(
+        DropdownMenuItem<String?>(
           value: null,
-          child: Text('No specific sow'),
+          child: Text(context.t('noSpecificSow')),
         ),
         for (final sow in sows)
           DropdownMenuItem<String?>(
@@ -148,8 +149,13 @@ class SowMultiSelect extends StatelessWidget {
     final selectedSows =
         sows.where((s) => selectedIds.contains(s.id)).toList();
     final labelText = selectedIds.isEmpty
-        ? 'Select sows'
-        : '${selectedIds.length} sow${selectedIds.length == 1 ? '' : 's'} selected';
+        ? context.t('selectSowsPlaceholder')
+        : context.t(
+            selectedIds.length == 1
+                ? 'sowsSelectedCountOne'
+                : 'sowsSelectedCountMany',
+            {'n': selectedIds.length},
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -279,9 +285,9 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _header(),
-            _searchField(),
-            _controlsRow(),
+            _header(context),
+            _searchField(context),
+            _controlsRow(context),
             Flexible(
               child: filtered.isEmpty
                   ? const _PickerEmptyState()
@@ -297,7 +303,7 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
                       ),
                     ),
             ),
-            _doneBar(media),
+            _doneBar(context, media),
           ],
         ),
       ),
@@ -305,17 +311,17 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
   }
 
   // Header — "Select Sows" + close X, with a bottom hairline.
-  Widget _header() => Container(
+  Widget _header(BuildContext context) => Container(
         decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: AppColors.neutral200)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
         child: Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
-                'Select Sows',
-                style: TextStyle(
+                context.t('selectSowsTitle'),
+                style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                   color: AppColors.neutral900,
@@ -334,7 +340,7 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
       );
 
   // Search — neutral-50 pill with a leading magnifier and a trailing clear X.
-  Widget _searchField() => Container(
+  Widget _searchField(BuildContext context) => Container(
         decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: AppColors.neutral100)),
         ),
@@ -359,15 +365,15 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
                     fontSize: 14,
                     color: AppColors.neutral700,
                   ),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     isCollapsed: true,
                     filled: false,
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
                     contentPadding: EdgeInsets.zero,
-                    hintText: 'Search sows...',
-                    hintStyle: TextStyle(
+                    hintText: context.t('searchSowsPlaceholder'),
+                    hintStyle: const TextStyle(
                       fontSize: 14,
                       color: AppColors.neutral400,
                     ),
@@ -392,7 +398,7 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
       );
 
   // "N of M selected" on the left, Select All | Clear All on the right.
-  Widget _controlsRow() => Container(
+  Widget _controlsRow(BuildContext context) => Container(
         decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: AppColors.neutral100)),
         ),
@@ -401,7 +407,10 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
           children: [
             Expanded(
               child: Text(
-                '${_selected.length} of ${widget.sows.length} selected',
+                context.t('sowsSelectedOfTotal', {
+                  'selected': _selected.length,
+                  'total': widget.sows.length,
+                }),
                 style: const TextStyle(
                   fontSize: 12,
                   color: AppColors.neutral500,
@@ -409,7 +418,7 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
               ),
             ),
             _linkButton(
-              'Select All',
+              context.t('selectAll'),
               AppColors.emerald600,
               () => setState(
                 () => _selected.addAll(_filtered.map((s) => s.id)),
@@ -420,7 +429,7 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
               child: Text('|', style: TextStyle(color: AppColors.neutral300)),
             ),
             _linkButton(
-              'Clear All',
+              context.t('clearAll'),
               AppColors.neutral500,
               () => setState(_selected.clear),
             ),
@@ -445,7 +454,7 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
       );
 
   // Pinned "Done" button — stays visible while the sow list scrolls.
-  Widget _doneBar(MediaQueryData media) => Container(
+  Widget _doneBar(BuildContext context, MediaQueryData media) => Container(
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: AppColors.neutral200)),
         ),
@@ -470,8 +479,8 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
             ),
             child: Text(
               _selected.isEmpty
-                  ? 'Done'
-                  : 'Done · ${_selected.length} selected',
+                  ? context.t('doneButton')
+                  : context.t('doneWithCountSelected', {'n': _selected.length}),
             ),
           ),
         ),
@@ -590,12 +599,12 @@ class _PickerEmptyState extends StatelessWidget {
   const _PickerEmptyState();
 
   @override
-  Widget build(BuildContext context) => const Padding(
-        padding: EdgeInsets.symmetric(vertical: 40),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 40),
         child: Center(
           child: Text(
-            'No sows match your search',
-            style: TextStyle(fontSize: 14, color: AppColors.neutral400),
+            context.t('noSowsFoundSearch'),
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral400),
           ),
         ),
       );

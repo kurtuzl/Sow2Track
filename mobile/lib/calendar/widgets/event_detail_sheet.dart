@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/task_categories.dart';
+import '../../i18n/t.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
@@ -19,7 +20,7 @@ Future<void> openTaskDetailSheet(
 }) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Task Details',
+    title: context.tRead('taskDetailsTitle'),
     child: _TaskDetail(
       task: task,
       relatedSow: relatedSow,
@@ -77,7 +78,7 @@ class _TaskDetail extends StatelessWidget {
           runSpacing: 8,
           children: [
             _CategoryChip(
-              label: cfg.label,
+              label: context.t(cfg.labelKey),
               background: cfg.background,
               foreground: cfg.foreground,
               border: cfg.border,
@@ -95,9 +96,9 @@ class _TaskDetail extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Due',
-                style: TextStyle(
+              Text(
+                context.t('dueLabel'),
+                style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: AppColors.neutral500,
@@ -134,7 +135,7 @@ class _TaskDetail extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: onEdit,
                 icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Edit'),
+                label: Text(context.t('edit')),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.neutral700,
                   side: const BorderSide(color: AppColors.neutral300),
@@ -149,7 +150,7 @@ class _TaskDetail extends StatelessWidget {
               child: ElevatedButton.icon(
                 onPressed: onMarkDone,
                 icon: const Icon(Icons.check_circle_outline, size: 16),
-                label: const Text('Mark as Done'),
+                label: Text(context.t('markDone')),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.emerald600,
                   foregroundColor: AppColors.white,

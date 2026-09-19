@@ -6,6 +6,7 @@ import '../../breeding/sheets/farrowing_result_sheet.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/card_icon_button.dart';
 import '../../shared/widgets/confirm_dialog.dart';
@@ -35,16 +36,17 @@ class GestationCard extends StatelessWidget {
       icon: Icons.delete_outline,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
-      title: 'Delete this breeding record?',
-      message: 'This breeding record and all its associated data will be '
-          'permanently removed.',
-      confirmLabel: 'Delete',
+      title: context.tRead('deleteBreedingRecordTitle'),
+      message: context.tRead('deleteBreedingRecordDescription'),
+      confirmLabel: context.tRead('delete'),
       confirmColor: AppColors.red600,
     );
     if (!ok || !context.mounted) return;
     try {
       await context.read<BreedingController>().deleteBreeding(breeding.id);
-      if (context.mounted) showSnack(context, 'Breeding record deleted');
+      if (context.mounted) {
+        showSnack(context, context.tRead('breedingRecordDeletedShort'));
+      }
     } catch (error) {
       if (context.mounted) {
         showSnack(context, describeError(error), isError: true);
@@ -95,18 +97,18 @@ class GestationCard extends StatelessWidget {
                 ),
               ),
               Pill(
-                text: '$daysRemaining days',
+                text: context.t('daysLeftShort', {'n': daysRemaining}),
                 foreground: pill.fg,
                 background: pill.bg,
               ),
               CardIconButton(
                 icon: Icons.edit_outlined,
-                tooltip: 'Edit',
+                tooltip: context.t('edit'),
                 onPressed: () => openEditBreedingSheet(context, breeding),
               ),
               CardIconButton(
                 icon: Icons.delete_outline,
-                tooltip: 'Delete',
+                tooltip: context.t('delete'),
                 onPressed: () => _delete(context),
               ),
             ],
@@ -114,12 +116,15 @@ class GestationCard extends StatelessWidget {
           const SizedBox(height: 12),
           _IconLine(
             icon: Icons.calendar_today_outlined,
-            text: 'Expected: ${formatDate(breeding.expectedFarrowingDate)}',
+            text: context.t(
+              'expectedShort',
+              {'date': formatDate(breeding.expectedFarrowingDate)},
+            ),
           ),
           const SizedBox(height: 8),
           _IconLine(
             icon: Icons.trending_up,
-            text: 'Day $gestDay of gestation',
+            text: context.t('dayOfGestation', {'day': gestDay}),
           ),
           const SizedBox(height: 12),
           _Progress(percent: pct, gestDay: gestDay, total: breeding.gestationDays),
@@ -135,9 +140,9 @@ class GestationCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Notes',
-                    style: TextStyle(
+                  Text(
+                    context.t('notes'),
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
                       color: AppColors.blue900,
@@ -172,7 +177,7 @@ class GestationCard extends StatelessWidget {
                 ),
               ),
               onPressed: () => openFarrowingResultSheet(context, breeding),
-              child: const Text('Farrowed'),
+              child: Text(context.t('farrowed')),
             ),
           ),
         ],
@@ -223,9 +228,9 @@ class _Progress extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
-              'Gestation Progress',
-              style: TextStyle(fontSize: 12, color: AppColors.neutral600),
+            Text(
+              context.t('gestationProgress'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
             ),
             Text(
               '$percent%',
@@ -250,7 +255,7 @@ class _Progress extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          '$gestDay of $total days',
+          context.t('dayOfTotalDays', {'day': gestDay, 'total': total}),
           style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
         ),
       ],

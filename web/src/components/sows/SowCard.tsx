@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
 import type { Sow, SowStatus } from '../../lib/types'
 import { formatDate } from '../../lib/dates'
+import { useLanguage } from '../../hooks/useLanguage'
+import type { TranslationKey } from '../../lib/i18n/translations'
 
 // Status badge colours from the Figma Make prototype (`getStatusColor` in
 // src/app/components/pages/SowProfile.tsx).
@@ -9,7 +11,13 @@ const STATUS_BADGE: Record<SowStatus, string> = {
   Open: 'bg-blue-50 text-blue-700',
 }
 
+const STATUS_LABEL_KEY: Record<SowStatus, TranslationKey> = {
+  'In Gestation': 'inGestation',
+  Open: 'openStatus',
+}
+
 export function SowCard({ sow }: { sow: Sow }) {
+  const { t } = useLanguage()
   return (
     <Link
       to={`/sows/${sow.id}`}
@@ -25,17 +33,17 @@ export function SowCard({ sow }: { sow: Sow }) {
             STATUS_BADGE[sow.status] ?? 'bg-neutral-50 text-neutral-700'
           }`}
         >
-          {sow.status}
+          {t(STATUS_LABEL_KEY[sow.status] ?? 'openStatus')}
         </span>
       </div>
 
       <div className="grid grid-cols-2 gap-4 text-sm">
         <div>
-          <div className="text-neutral-500">Registration Date</div>
+          <div className="text-neutral-500">{t('registrationDate')}</div>
           <div className="font-medium text-neutral-900">{formatDate(sow.createdAt)}</div>
         </div>
         <div>
-          <div className="text-neutral-500">Weight</div>
+          <div className="text-neutral-500">{t('weight')}</div>
           <div className="font-medium text-neutral-900">
             {sow.weight ? `${sow.weight} kg` : '—'}
           </div>

@@ -3,6 +3,7 @@ import { Calendar, CheckCircle2, ClipboardCheck, Pencil, Save, User, X } from 'l
 import { toast } from 'sonner'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate } from '../../lib/dates'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { HealthAssessment } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
 
@@ -18,6 +19,7 @@ interface Props {
 // band, indicators, recommendation, photos, notes) plus an always-editable
 // Action Taken block — persists through `PATCH /api/health-assessments/:id`.
 export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
+  const { t } = useLanguage()
   const cfg = RISK_STYLES[assessment.riskLevel]
   const [editingAction, setEditingAction] = useState(!assessment.actionTaken)
   const [actionDraft, setActionDraft] = useState(assessment.actionTaken)
@@ -32,10 +34,10 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
       })
       onChanged(updated)
       setEditingAction(false)
-      toast.success('Action recorded')
+      toast.success(t('actionRecorded'))
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not save the action.',
+        error instanceof Error ? error.message : t('couldNotSaveAction'),
       )
     } finally {
       setSavingAction(false)
@@ -54,7 +56,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t('close')}
             className="rounded-full p-2 hover:bg-neutral-100"
           >
             <X className="size-5 text-neutral-500" />
@@ -69,9 +71,9 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
             </div>
             <div>
               <div className="text-xs font-medium text-white/75">
-                Health Assessment
+                {t('healthAssessmentTitle')}
               </div>
-              <div className="text-xl font-bold text-white">{cfg.label}</div>
+              <div className="text-xl font-bold text-white">{t(cfg.labelKey)}</div>
             </div>
           </div>
           <div className="text-xs font-medium text-white/80">
@@ -84,7 +86,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
               {formatDate(assessment.assessmentDate)}
             </span>
             <span>·</span>
-            <span>Gestation Day {assessment.gestationDay}</span>
+            <span>{t('gestationDayLabel')} {assessment.gestationDay}</span>
             {assessment.submittedByName && (
               <>
                 <span>·</span>
@@ -101,7 +103,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
           {/* Risk indicators */}
           <div>
             <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              Risk Indicators
+              {t('riskIndicatorsLabel')}
             </div>
             {assessment.riskIndicators.length > 0 ? (
               <div className="space-y-2">
@@ -121,7 +123,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
               <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5">
                 <CheckCircle2 className="size-4 text-emerald-600" />
                 <span className="text-sm font-medium text-emerald-700">
-                  No risk indicators observed
+                  {t('noRiskIndicatorsObserved')}
                 </span>
               </div>
             )}
@@ -130,7 +132,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
           {/* Recommendation */}
           <div>
             <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              Recommendation
+              {t('recommendationLabel')}
             </div>
             <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
               <p className="text-sm italic leading-relaxed text-blue-900">
@@ -143,7 +145,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
           {assessment.photos.length > 0 && (
             <div>
               <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                Photos ({assessment.photos.length})
+                {t('photosCountParen', { n: assessment.photos.length })}
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {assessment.photos.map((photo, i) => (
@@ -153,7 +155,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
                   >
                     <img
                       src={photo}
-                      alt={`Assessment ${i + 1}`}
+                      alt={t('assessmentPhotoAlt', { n: i + 1 })}
                       className="h-full w-full object-cover"
                     />
                   </div>
@@ -166,7 +168,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
           {assessment.notes && (
             <div>
               <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                Notes
+                {t('notes')}
               </div>
               <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
                 <p className="text-sm leading-relaxed text-neutral-700">
@@ -180,7 +182,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
           <div className="space-y-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
             <div className="flex items-center justify-between">
               <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                Action Taken
+                {t('actionTaken')}
               </div>
               {!editingAction && assessment.actionTaken && (
                 <button
@@ -189,7 +191,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
                   className="flex items-center gap-1 text-xs text-neutral-500 transition-colors hover:text-neutral-700"
                 >
                   <Pencil className="size-3" />
-                  Edit
+                  {t('edit')}
                 </button>
               )}
             </div>
@@ -202,7 +204,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
                   onChange={(e) => setActionDraft(e.target.value)}
                   autoFocus
                   className="w-full resize-none rounded-xl border border-neutral-300 px-3 py-2.5 text-sm transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  placeholder="Describe what action was taken for this sow..."
+                  placeholder={t('describeActionPlaceholder')}
                 />
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-1.5 text-xs text-neutral-500">
@@ -216,7 +218,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
                         onClick={cancelAction}
                         className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-50"
                       >
-                        Cancel
+                        {t('cancel')}
                       </button>
                     )}
                     <button
@@ -226,7 +228,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
                       className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
                     >
                       <Save className="size-3" />
-                      {savingAction ? 'Saving…' : 'Save'}
+                      {savingAction ? t('savingEllipsis') : t('save')}
                     </button>
                   </div>
                 </div>
@@ -256,7 +258,7 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
             onClick={onClose}
             className="w-full rounded-2xl bg-neutral-900 py-3.5 font-semibold text-white transition-colors hover:bg-neutral-800"
           >
-            Close
+            {t('close')}
           </button>
         </div>
       </div>

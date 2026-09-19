@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
@@ -15,7 +16,7 @@ import '../../state/breeding_controller.dart';
 Future<void> openFarrowingResultSheet(BuildContext context, Breeding breeding) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Farrowing Result',
+    title: context.tRead('farrowingResult'),
     child: _FarrowingResultForm(breeding: breeding),
   );
 }
@@ -79,7 +80,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
           );
       if (!mounted) return;
       Navigator.of(context).pop();
-      showSnack(context, 'Farrowing result saved');
+      showSnack(context, context.tRead('farrowingResultSaved'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -99,7 +100,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DateField(
-            label: 'Farrowing Date',
+            label: context.t('farrowingDate'),
             value: _farrowingDate,
             enabled: !_saving,
             onChanged: (v) => setState(() => _farrowingDate = v),
@@ -107,29 +108,36 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
           const SizedBox(height: 16),
           Row(
             children: [
-              Expanded(child: _NumberField('Total Born', _total, !_saving)),
+              Expanded(
+                  child: _NumberField(
+                      context.t('totalBorn'), _total, !_saving)),
               const SizedBox(width: 16),
-              Expanded(child: _NumberField('Born Alive', _alive, !_saving)),
+              Expanded(
+                  child: _NumberField(
+                      context.t('bornAlive'), _alive, !_saving)),
             ],
           ),
           const SizedBox(height: 16),
           Row(
             children: [
-              Expanded(child: _NumberField('Stillborn', _still, !_saving)),
+              Expanded(
+                  child: _NumberField(
+                      context.t('stillborn'), _still, !_saving)),
               const SizedBox(width: 16),
               Expanded(
-                  child: _NumberField('Mummified', _mummified, !_saving)),
+                  child: _NumberField(
+                      context.t('mummified'), _mummified, !_saving)),
             ],
           ),
           if (_allEntered) ...[
             const SizedBox(height: 12),
-            _SumHint(mismatch: _sumMismatch, total: total, sum: sum),
+            _SumHint(mismatch: _sumMismatch, total: total, sum: sum, alive: _int(_alive), still: _int(_still), mumm: _int(_mummified)),
           ],
           const SizedBox(height: 16),
           Align(
             alignment: Alignment.centerLeft,
             child: Text(
-              'Notes (Optional)',
+              '${context.t('notes')} (${context.t('optional')})',
               style: Theme.of(context)
                   .textTheme
                   .bodyMedium
@@ -141,12 +149,12 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
             controller: _notes,
             enabled: !_saving,
             maxLines: 3,
-            decoration: const InputDecoration(
-                hintText: 'Any additional observations...'),
+            decoration: InputDecoration(
+                hintText: context.t('additionalObservationsPlaceholder')),
           ),
           const SizedBox(height: 24),
           PrimaryButton(
-            label: 'Save Farrowing Result',
+            label: context.t('saveFarrowingResult'),
             loading: _saving,
             onPressed: _sumMismatch ? null : _submit,
           ),
@@ -183,7 +191,7 @@ class _NumberField extends StatelessWidget {
           decoration: const InputDecoration(hintText: '0'),
           validator: (v) {
             final n = int.tryParse((v ?? '').trim());
-            if (n == null || n < 0) return 'Enter a number';
+            if (n == null || n < 0) return context.t('enterANumber');
             return null;
           },
         ),
@@ -197,11 +205,17 @@ class _SumHint extends StatelessWidget {
     required this.mismatch,
     required this.total,
     required this.sum,
+    required this.alive,
+    required this.still,
+    required this.mumm,
   });
 
   final bool mismatch;
   final int total;
   final int sum;
+  final int alive;
+  final int still;
+  final int mumm;
 
   @override
   Widget build(BuildContext context) {
@@ -223,9 +237,14 @@ class _SumHint extends StatelessWidget {
           Expanded(
             child: Text(
               mismatch
-                  ? 'Total Born ($total) must equal Born Alive + Stillborn + '
-                      'Mummified ($sum).'
-                  : 'Born Alive + Stillborn + Mummified = $total total',
+                  ? context.t('farrowingCountsMismatch',
+                      {'total': total, 'sum': sum})
+                  : context.t('farrowingSummaryLine', {
+                      'alive': alive,
+                      'still': still,
+                      'mumm': mumm,
+                      'total': total,
+                    }),
               style: TextStyle(fontSize: 14, color: color),
             ),
           ),

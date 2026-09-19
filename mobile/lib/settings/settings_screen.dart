@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../farms/farm_management_sheet.dart';
+import '../i18n/t.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../state/auth_controller.dart';
 import 'sheets/about_sheet.dart';
@@ -48,9 +49,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Text(
-            'Settings',
-            style: TextStyle(
+          Text(
+            context.t('navSettings'),
+            style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
               color: AppColors.neutral900,
@@ -58,83 +59,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 20),
 
-          const _SectionLabel('Account'),
+          _SectionLabel(context.t('accountSectionTitle')),
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
                 icon: Icons.person_outline,
-                label: 'Account Settings',
-                description: 'Manage your name and email',
+                label: context.t('accountSettingsRowLabel'),
+                description: context.t('accountSettingsRowDesc'),
                 onTap: () => openAccountSettingsSheet(context),
               ),
               _SettingsRowSpec(
                 icon: Icons.lock_outline,
-                label: 'Change Password',
-                description: 'Update your account password',
+                label: context.t('changePassword'),
+                description: context.t('changePasswordRowDesc'),
                 onTap: () => openChangePasswordSheet(context),
               ),
             ],
           ),
           const SizedBox(height: 24),
 
-          const _SectionLabel('Preferences'),
+          _SectionLabel(context.t('preferencesSectionTitle')),
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
                 icon: Icons.language_outlined,
-                label: 'Language Settings',
-                description: 'Change app language',
+                label: context.t('languageSettings'),
+                description: context.t('languageSettingsRowDesc'),
                 onTap: () => openLanguageSettingsSheet(context),
               ),
               _SettingsRowSpec(
                 icon: Icons.notifications_outlined,
-                label: 'Notification Settings',
-                description: 'Configure alerts and reminders',
+                label: context.t('notificationSettingsRowLabel'),
+                description: context.t('notificationSettingsRowDesc'),
                 onTap: () => openNotificationSettingsSheet(context),
               ),
             ],
           ),
           const SizedBox(height: 24),
 
-          const _SectionLabel('Farms'),
+          _SectionLabel(context.t('farmsSectionTitle')),
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
                 icon: Icons.location_on_outlined,
-                label: 'Farm Management',
-                description: 'Add, edit, or archive your farms',
+                label: context.t('farmManagementTitle'),
+                description: context.t('farmManagementRowDesc'),
                 onTap: () => openFarmManagementSheet(context),
               ),
             ],
           ),
           const SizedBox(height: 24),
 
-          const _SectionLabel('Support'),
+          _SectionLabel(context.t('supportSectionTitle')),
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
                 icon: Icons.help_outline,
-                label: 'Help & Support',
-                description: 'Get help and contact support',
+                label: context.t('helpSupportRowLabel'),
+                description: context.t('helpSupportRowDesc'),
                 onTap: () => openHelpSupportSheet(context),
               ),
               _SettingsRowSpec(
                 icon: Icons.info_outline,
-                label: 'About',
-                description: 'App version and information',
+                label: context.t('aboutRowLabel'),
+                description: context.t('aboutRowDesc'),
                 onTap: () => openAboutSheet(context),
               ),
             ],
           ),
           const SizedBox(height: 24),
 
-          const _SectionLabel('Session'),
+          _SectionLabel(context.t('sessionSectionTitle')),
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
                 icon: Icons.logout,
-                label: 'Log Out',
-                description: 'Sign out of your account',
+                label: context.t('logOut'),
+                description: context.t('signOutOfAccount'),
                 danger: true,
                 onTap: () => _logout(context),
               ),

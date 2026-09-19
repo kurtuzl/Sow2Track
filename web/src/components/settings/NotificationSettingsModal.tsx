@@ -8,6 +8,8 @@ import {
   type NotificationSettings,
 } from '../../lib/api/users'
 import { NotificationTimingModal } from './NotificationTimingModal'
+import { useLanguage } from '../../hooks/useLanguage'
+import type { TranslationKey } from '../../lib/i18n/translations'
 
 interface NotificationSettingsModalProps {
   onClose: () => void
@@ -33,28 +35,28 @@ type ToggleKey = keyof Pick<
 // `ownerOnly` items (Caretaker Activity) are therefore always visible too.
 const OPTIONS: {
   key: ToggleKey
-  label: string
-  ownerDescription: string
+  labelKey: TranslationKey
+  descriptionKey: TranslationKey
 }[] = [
   {
     key: 'farrowingReminders',
-    label: 'Farrowing Reminders',
-    ownerDescription: 'Get notified before an expected farrowing.',
+    labelKey: 'farrowingRemindersLabel',
+    descriptionKey: 'farrowingRemindersDesc',
   },
   {
     key: 'taskReminders',
-    label: 'Task Reminders',
-    ownerDescription: 'Get notified about upcoming and overdue tasks.',
+    labelKey: 'taskRemindersLabel',
+    descriptionKey: 'taskRemindersDesc',
   },
   {
     key: 'sowAttentionAlerts',
-    label: 'Sow Attention Alerts',
-    ownerDescription: 'Get notified when a sow needs attention.',
+    labelKey: 'sowAttentionAlertsLabel',
+    descriptionKey: 'sowAttentionAlertsDesc',
   },
   {
     key: 'caretakerActivity',
-    label: 'Caretaker Activity',
-    ownerDescription: 'Get notified about important caretaker activities.',
+    labelKey: 'caretakerActivityLabel',
+    descriptionKey: 'caretakerActivityDesc',
   },
 ]
 
@@ -64,6 +66,7 @@ const OPTIONS: {
 // prototype; neither this modal nor Notification Timing triggers any actual
 // notification delivery yet.
 export function NotificationSettingsModal({ onClose }: NotificationSettingsModalProps) {
+  const { t } = useLanguage()
   const [settings, setSettings] = useState<NotificationSettings>(DEFAULT_SETTINGS)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -94,11 +97,11 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
     setSaving(true)
     try {
       await updateMyProfile({ notificationSettings: settings })
-      toast.success('Notification settings saved')
+      toast.success(t('notificationSettingsSaved'))
       onClose()
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not save notification settings.',
+        error instanceof Error ? error.message : t('couldNotSaveNotificationSettings'),
       )
     } finally {
       setSaving(false)
@@ -106,7 +109,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   }
 
   return (
-    <Modal open onClose={onClose} title="Notification Settings">
+    <Modal open onClose={onClose} title={t('notificationSettingsRowLabel')}>
       <div className="space-y-4 p-6">
         {OPTIONS.map((option) => (
           <div
@@ -114,8 +117,8 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             className="flex items-start justify-between border-b border-neutral-100 py-3 last:border-0"
           >
             <div className="flex-1 pr-4">
-              <div className="font-medium text-neutral-900">{option.label}</div>
-              <div className="mt-1 text-sm text-neutral-600">{option.ownerDescription}</div>
+              <div className="font-medium text-neutral-900">{t(option.labelKey)}</div>
+              <div className="mt-1 text-sm text-neutral-600">{t(option.descriptionKey)}</div>
             </div>
             <button
               type="button"
@@ -143,9 +146,9 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
         >
           <div className="flex items-center gap-3">
             <SettingsIcon className="size-5 text-neutral-600" />
-            <span className="font-medium text-neutral-900">Notification Timing</span>
+            <span className="font-medium text-neutral-900">{t('notificationTimingLabel')}</span>
           </div>
-          <span className="text-sm text-neutral-500">Configure →</span>
+          <span className="text-sm text-neutral-500">{t('configureArrow')}</span>
         </button>
 
         <button
@@ -154,7 +157,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           onClick={handleSave}
           className="mt-6 w-full rounded-xl bg-emerald-600 py-4 font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          Save Settings
+          {t('saveSettingsButton')}
         </button>
       </div>
 

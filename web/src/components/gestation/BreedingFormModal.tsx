@@ -7,6 +7,7 @@ import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
 import { formatDate, getTodayString } from '../../lib/dates'
 import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate } from '../../lib/gestation'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow } from '../../lib/types'
 
 /**
@@ -41,6 +42,7 @@ export function BreedingFormModal({
   availableBoars,
   onCreated,
 }: BreedingFormModalProps) {
+  const { t } = useLanguage()
   const sowSelectId = useId()
   const boarSelectId = useId()
   const gestationSelectId = useId()
@@ -86,11 +88,11 @@ export function BreedingFormModal({
     event.preventDefault()
     const sow = availableSows.find((s) => s.id === sowId)
     if (!sow) {
-      toast.error('Select a sow.')
+      toast.error(t('selectSowError'))
       return
     }
     if (!boarId) {
-      toast.error('Select a boar.')
+      toast.error(t('selectBoarError'))
       return
     }
 
@@ -105,12 +107,12 @@ export function BreedingFormModal({
         boarId,
         notes,
       })
-      toast.success('Breeding recorded — confirm pregnancy when ready.')
+      toast.success(t('breedingRecordedMessage'))
       onCreated(breeding)
       reset()
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not record the breeding.',
+        error instanceof Error ? error.message : t('couldNotRecordBreeding'),
       )
     } finally {
       setSubmitting(false)
@@ -118,18 +120,18 @@ export function BreedingFormModal({
   }
 
   return (
-    <Modal open={open} onClose={handleClose} title="Create Breeding">
+    <Modal open={open} onClose={handleClose} title={t('createBreeding')}>
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
         <div>
           <label
             htmlFor={sowSelectId}
             className="mb-1.5 block text-sm font-medium text-neutral-700"
           >
-            Select Sow
+            {t('selectSow')}
           </label>
           {noSows ? (
             <div className="rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm text-neutral-500">
-              No sows available. All sows currently have an active breeding.
+              {t('noSowsAvailable')}
             </div>
           ) : (
             <select
@@ -139,10 +141,10 @@ export function BreedingFormModal({
               onChange={(e) => handleSowChange(e.target.value)}
               className={SELECT_CLASS}
             >
-              <option value="">Choose a sow</option>
+              <option value="">{t('chooseSow')}</option>
               {availableSows.map((sow) => (
                 <option key={sow.id} value={sow.id}>
-                  {sow.tagId} - {sow.breed || 'Unknown breed'}
+                  {sow.tagId} - {sow.breed || t('unknownBreed')}
                 </option>
               ))}
             </select>
@@ -150,7 +152,7 @@ export function BreedingFormModal({
         </div>
 
         <DateField
-          label="Breeding Date"
+          label={t('breedingDate')}
           required
           value={breedingDate}
           onChange={setBreedingDate}
@@ -161,7 +163,7 @@ export function BreedingFormModal({
             htmlFor={gestationSelectId}
             className="mb-1.5 block text-sm font-medium text-neutral-700"
           >
-            Gestation Days
+            {t('gestationDaysLabel')}
           </label>
           <select
             id={gestationSelectId}
@@ -171,10 +173,10 @@ export function BreedingFormModal({
           >
             {gestationOptions.map((day) => (
               <option key={day} value={day}>
-                {day} days
+                {t('daysLeftShort', { n: day })}
                 {day === DEFAULT_GESTATION_DAYS
-                  ? ' (Standard)'
-                  : ' (Previous Record)'}
+                  ? ` (${t('standard')})`
+                  : ` (${t('previousRecord')})`}
               </option>
             ))}
           </select>
@@ -185,15 +187,11 @@ export function BreedingFormModal({
             htmlFor={boarSelectId}
             className="mb-1.5 block text-sm font-medium text-neutral-700"
           >
-            Select Boar
+            {t('selectBoar')}
           </label>
           {noBoars ? (
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              No boars registered. Go to{' '}
-              <span className="font-semibold">
-                Sow &amp; Boar Management → Boars
-              </span>{' '}
-              to register a boar first.
+              {t('noBoarsRegisteredLong')}
             </div>
           ) : (
             <select
@@ -203,10 +201,10 @@ export function BreedingFormModal({
               onChange={(e) => setBoarId(e.target.value)}
               className={SELECT_CLASS}
             >
-              <option value="">Choose a boar</option>
+              <option value="">{t('chooseBoar')}</option>
               {availableBoars.map((boar) => (
                 <option key={boar.id} value={boar.id}>
-                  {boar.boarNumber} — {boar.breed || 'Unknown breed'}
+                  {boar.boarNumber} — {boar.breed || t('unknownBreed')}
                   {boar.weight ? ` (${boar.weight} kg)` : ''}
                 </option>
               ))}
@@ -215,20 +213,20 @@ export function BreedingFormModal({
         </div>
 
         <TextArea
-          label="Notes (Optional)"
+          label={`${t('notes')} (${t('optional')})`}
           rows={3}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Any additional information..."
+          placeholder={t('notesPlaceholder')}
         />
 
         {efdPreview && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-            Expected farrowing date:{' '}
+            {t('expectedFarrowingDate')}{' '}
             <span className="font-semibold">{formatDate(efdPreview)}</span>
             <span className="text-emerald-600">
               {' '}
-              ({gestationDays} days after breeding)
+              ({gestationDays} {t('daysAfterBreeding')})
             </span>
           </div>
         )}
@@ -240,7 +238,7 @@ export function BreedingFormModal({
           loading={submitting}
           disabled={noSows || noBoars}
         >
-          Create Breeding
+          {t('createBreeding')}
         </Button>
       </form>
     </Modal>

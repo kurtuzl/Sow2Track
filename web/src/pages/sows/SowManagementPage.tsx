@@ -10,6 +10,7 @@ import { isUsingMockSowApi, sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
 import { breedingApi } from '../../lib/api/breedings'
 import { formatDate } from '../../lib/dates'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow } from '../../lib/types'
 import { SowRegistrationForm } from './SowRegistrationForm'
 import { BoarRegistrationForm } from './BoarRegistrationForm'
@@ -17,6 +18,7 @@ import { BoarRegistrationForm } from './BoarRegistrationForm'
 type Tab = 'sows' | 'boars'
 
 export function SowManagementPage() {
+  const { t } = useLanguage()
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab: Tab = searchParams.get('tab') === 'boars' ? 'boars' : 'sows'
 
@@ -60,11 +62,11 @@ export function SowManagementPage() {
       setStatus('ready')
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : 'Could not load records.',
+        error instanceof Error ? error.message : t('genericError'),
       )
       setStatus('error')
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -183,23 +185,28 @@ export function SowManagementPage() {
         <div className="mb-5 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-neutral-900">
-              Sow and Boar Management
+              {t('sowManagementTitle')}
             </h1>
             <p className="mt-1 text-sm text-neutral-600">
               {activeTab === 'sows'
-                ? `${activeSows.length} ${activeSows.length === 1 ? 'sow' : 'sows'} active`
-                : `${activeBoars.length} ${activeBoars.length === 1 ? 'boar' : 'boars'} registered`}
+                ? t(activeSows.length === 1 ? 'activeSowsCountOne' : 'activeSowsCountMany', {
+                    n: activeSows.length,
+                  })
+                : t(
+                    activeBoars.length === 1 ? 'activeBoarsCountOne' : 'activeBoarsCountMany',
+                    { n: activeBoars.length },
+                  )}
             </p>
           </div>
           {activeTab === 'sows' ? (
             <Button size="sm" onClick={() => setSowModalOpen(true)}>
               <Plus className="size-4" />
-              Register Sow
+              {t('registerSow')}
             </Button>
           ) : (
             <Button size="sm" onClick={() => setBoarModalOpen(true)}>
               <Plus className="size-4" />
-              Register Boar
+              {t('registerBoar')}
             </Button>
           )}
         </div>
@@ -215,7 +222,7 @@ export function SowManagementPage() {
                 : 'border-transparent text-neutral-500 hover:text-neutral-700'
             }`}
           >
-            Sows
+            {t('sows')}
           </button>
           <button
             type="button"
@@ -226,7 +233,7 @@ export function SowManagementPage() {
                 : 'border-transparent text-neutral-500 hover:text-neutral-700'
             }`}
           >
-            Boars
+            {t('boars')}
           </button>
         </div>
       </div>
@@ -237,23 +244,23 @@ export function SowManagementPage() {
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
             <SowStatCard
               icon={PiggyBank}
-              label="In Gestation"
+              label={t('inGestation')}
               value={sowCounts.inGestation}
-              caption="Active pregnancies"
+              caption={t('activePregnanciesCaption')}
               tone="emerald"
             />
             <SowStatCard
               icon={Circle}
-              label="Open"
+              label={t('openStatus')}
               value={sowCounts.open}
-              caption="Ready for breeding"
+              caption={t('readyForBreeding')}
               tone="blue"
             />
             <SowStatCard
               icon={PiggyBank}
-              label="Total Active"
+              label={t('totalActive')}
               value={activeSows.length}
-              caption="All active sows"
+              caption={t('allActiveSowsCaption')}
               tone="neutral"
               className="hidden lg:block"
             />
@@ -262,16 +269,16 @@ export function SowManagementPage() {
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
             <SowStatCard
               icon={PiggyBank}
-              label="Total Boars"
+              label={t('totalBoars')}
               value={activeBoars.length}
-              caption="All active boars"
+              caption={t('allActiveBoarsCaption')}
               tone="teal"
             />
             <SowStatCard
               icon={PiggyBank}
-              label="Total Breeding Attempts"
+              label={t('totalBreedingAttempts')}
               value={totalBreedingAttempts}
-              caption="Across all boars"
+              caption={t('acrossAllBoarsCaption')}
               tone="blue"
               className="hidden lg:block"
             />
@@ -285,9 +292,7 @@ export function SowManagementPage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
-              activeTab === 'sows'
-                ? 'Search by sow number or breed...'
-                : 'Search by boar ID or breed...'
+              activeTab === 'sows' ? t('searchSowPlaceholder') : t('searchBoarPlaceholder')
             }
             className="w-full rounded-xl border border-neutral-300 py-3 pl-12 pr-4 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
@@ -298,9 +303,7 @@ export function SowManagementPage() {
       <div className="p-6">
         {isUsingMockSowApi && (
           <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            Showing sample data. The <code>/api/sows</code> backend endpoint is not
-            available yet, so new registrations are kept in memory for this session
-            only.
+            {t('mockDataNotice')}
           </p>
         )}
 
@@ -310,7 +313,7 @@ export function SowManagementPage() {
               aria-hidden="true"
               className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
             />
-            Loading…
+            {t('loading')}
           </div>
         )}
 
@@ -318,7 +321,7 @@ export function SowManagementPage() {
           <div className="py-12 text-center">
             <p className="text-sm text-neutral-600">{errorMessage}</p>
             <Button variant="outline" size="sm" className="mt-4" onClick={retry}>
-              Try again
+              {t('tryAgain')}
             </Button>
           </div>
         )}
@@ -329,10 +332,10 @@ export function SowManagementPage() {
             {sows.length === 0 ? (
               <div className="py-12 text-center">
                 <p className="text-sm font-medium text-neutral-900">
-                  No sows registered yet
+                  {t('noSowsRegisteredYet')}
                 </p>
                 <p className="mt-1 text-sm text-neutral-500">
-                  Register your first sow to start tracking your herd.
+                  {t('registerFirstSowPrompt')}
                 </p>
                 <Button
                   size="sm"
@@ -340,7 +343,7 @@ export function SowManagementPage() {
                   onClick={() => setSowModalOpen(true)}
                 >
                   <Plus className="size-4" />
-                  Register Sow
+                  {t('registerSow')}
                 </Button>
               </div>
             ) : (
@@ -352,9 +355,7 @@ export function SowManagementPage() {
                 </div>
                 {filteredSows.length === 0 && (
                   <div className="py-12 text-center">
-                    <p className="text-neutral-500">
-                      No sows found matching your search
-                    </p>
+                    <p className="text-neutral-500">{t('noSowsFoundSearch')}</p>
                   </div>
                 )}
               </>
@@ -368,9 +369,9 @@ export function SowManagementPage() {
                   className="flex w-full items-center gap-2 py-2 text-sm font-medium text-neutral-500 transition-colors hover:text-neutral-700"
                 >
                   <Archive className="size-4" />
-                  Archived Sows ({archivedSows.length})
+                  {t('archivedSowsCount', { n: archivedSows.length })}
                   <span className="ml-auto text-xs">
-                    {showArchived ? 'Hide' : 'Show'}
+                    {showArchived ? t('hide') : t('show')}
                   </span>
                 </button>
 
@@ -392,12 +393,12 @@ export function SowManagementPage() {
                             </p>
                           </div>
                           <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-500">
-                            Archived
+                            {t('archived')}
                           </span>
                         </div>
                         {sow.archivedAt && (
                           <p className="text-xs text-neutral-400">
-                            Archived {formatDate(sow.archivedAt)}
+                            {t('archivedOn', { date: formatDate(sow.archivedAt) })}
                           </p>
                         )}
                       </Link>
@@ -415,10 +416,10 @@ export function SowManagementPage() {
             {boars.length === 0 ? (
               <div className="py-12 text-center">
                 <p className="text-sm font-medium text-neutral-900">
-                  No boars registered yet
+                  {t('noBoarsRegisteredYet')}
                 </p>
                 <p className="mt-1 text-sm text-neutral-500">
-                  Register a boar so it can be selected when recording a breeding.
+                  {t('noBoarsRegisteredShort')}
                 </p>
                 <Button
                   size="sm"
@@ -426,7 +427,7 @@ export function SowManagementPage() {
                   onClick={() => setBoarModalOpen(true)}
                 >
                   <Plus className="size-4" />
-                  Register Boar
+                  {t('registerBoar')}
                 </Button>
               </div>
             ) : (
@@ -442,9 +443,7 @@ export function SowManagementPage() {
                 </div>
                 {filteredBoars.length === 0 && (
                   <div className="py-12 text-center">
-                    <p className="text-neutral-500">
-                      No boars found matching your search
-                    </p>
+                    <p className="text-neutral-500">{t('noBoarsFoundSearch')}</p>
                   </div>
                 )}
               </>
@@ -458,9 +457,9 @@ export function SowManagementPage() {
                   className="flex w-full items-center gap-2 py-2 text-sm font-medium text-neutral-500 transition-colors hover:text-neutral-700"
                 >
                   <Archive className="size-4" />
-                  Archived Boars ({archivedBoars.length})
+                  {t('archivedBoarsCount', { n: archivedBoars.length })}
                   <span className="ml-auto text-xs">
-                    {showArchivedBoars ? 'Hide' : 'Show'}
+                    {showArchivedBoars ? t('hide') : t('show')}
                   </span>
                 </button>
 
@@ -482,12 +481,12 @@ export function SowManagementPage() {
                             </p>
                           </div>
                           <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-500">
-                            Archived
+                            {t('archived')}
                           </span>
                         </div>
                         {boar.archivedAt && (
                           <p className="text-xs text-neutral-400">
-                            Archived {formatDate(boar.archivedAt)}
+                            {t('archivedOn', { date: formatDate(boar.archivedAt) })}
                           </p>
                         )}
                       </Link>
@@ -503,7 +502,7 @@ export function SowManagementPage() {
       <Modal
         open={sowModalOpen}
         onClose={() => setSowModalOpen(false)}
-        title="Add Sow"
+        title={t('addSow')}
       >
         <SowRegistrationForm onSaved={handleSowSaved} onDone={handleSowDone} />
       </Modal>
@@ -511,7 +510,7 @@ export function SowManagementPage() {
       <Modal
         open={boarModalOpen}
         onClose={() => setBoarModalOpen(false)}
-        title="Register Boar"
+        title={t('registerBoar')}
       >
         <BoarRegistrationForm onSaved={handleBoarSaved} onDone={handleBoarDone} />
       </Modal>

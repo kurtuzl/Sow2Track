@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
@@ -14,7 +15,7 @@ import '../../state/sow_controller.dart';
 Future<void> openAddSowSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Add Sow',
+    title: context.tRead('addSow'),
     child: const _AddSowForm(),
   );
 }
@@ -92,7 +93,7 @@ class _AddSowFormState extends State<_AddSowForm> {
     if (_added.any((n) => n.toLowerCase() == tagId.toLowerCase())) {
       showSnack(
         context,
-        'This Sow ID already exists. Please use a different ID.',
+        context.tRead('sowIdExists'),
         isError: true,
       );
       return null;
@@ -106,8 +107,10 @@ class _AddSowFormState extends State<_AddSowForm> {
           parsed > _maxGestationDays) {
         showSnack(
           context,
-          'Previous Gestation Days must be a whole number between '
-          '$_minGestationDays and $_maxGestationDays.',
+          context.tRead('previousGestationDaysRange', {
+            'min': _minGestationDays,
+            'max': _maxGestationDays,
+          }),
           isError: true,
         );
         return null;
@@ -120,7 +123,7 @@ class _AddSowFormState extends State<_AddSowForm> {
     final breed =
         _breed == _otherBreed ? _otherBreedText.text.trim() : _breed;
     if (_breed == _otherBreed && breed.isEmpty) {
-      showSnack(context, 'Please enter the breed.', isError: true);
+      showSnack(context, context.tRead('pleaseEnterBreed'), isError: true);
       return null;
     }
 
@@ -147,7 +150,7 @@ class _AddSowFormState extends State<_AddSowForm> {
     final tagId = await _create();
     if (tagId == null || !mounted) return;
     Navigator.of(context).pop();
-    showSnack(context, 'Sow added successfully');
+    showSnack(context, context.tRead('sowAddedSuccess'));
   }
 
   Future<void> _saveAndAddAnother() async {
@@ -158,15 +161,25 @@ class _AddSowFormState extends State<_AddSowForm> {
       _saving = false;
     });
     _resetFields();
-    showSnack(context, '$tagId registered! Add the next sow.');
+    showSnack(
+      context,
+      context.tRead('registeredAddNext', {
+        'name': tagId,
+        'type': context.tRead('sow').toLowerCase(),
+      }),
+    );
   }
 
   void _done() {
     if (_added.isNotEmpty) {
       showSnack(
         context,
-        '${_added.length} sow${_added.length > 1 ? 's' : ''} '
-        'registered successfully',
+        context.tRead('multipleRegisteredSuccess', {
+          'count': _added.length,
+          'type': _added.length > 1
+              ? context.tRead('sows').toLowerCase()
+              : context.tRead('sow').toLowerCase(),
+        }),
       );
     }
     Navigator.of(context).pop();
@@ -210,7 +223,7 @@ class _AddSowFormState extends State<_AddSowForm> {
           const SizedBox(height: 24),
           if (_mode == _Mode.single)
             PrimaryButton(
-              label: 'Add Sow',
+              label: context.t('addSow'),
               loading: _saving,
               onPressed: _submitSingle,
             )
@@ -219,7 +232,7 @@ class _AddSowFormState extends State<_AddSowForm> {
               children: [
                 Expanded(
                   child: PrimaryButton(
-                    label: 'Save & Add Another',
+                    label: context.t('saveAndAddAnother'),
                     loading: _saving,
                     onPressed: _saveAndAddAnother,
                   ),
@@ -235,7 +248,7 @@ class _AddSowFormState extends State<_AddSowForm> {
                         width: 1.5,
                       ),
                     ),
-                    child: const Text('Done'),
+                    child: Text(context.t('done')),
                   ),
                 ),
               ],
@@ -289,8 +302,8 @@ class _ModeToggle extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Row(
         children: [
-          seg('Register Single', _Mode.single),
-          seg('Register Multiple', _Mode.multiple),
+          seg(context.t('registerSingle'), _Mode.single),
+          seg(context.t('registerMultiple'), _Mode.multiple),
         ],
       ),
     );
@@ -316,7 +329,7 @@ class _SessionList extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Registered this session (${added.length})',
+            '${context.t('registeredThisSession')} (${added.length})',
             style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -394,18 +407,19 @@ class _SowFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _Label('Sow ID'),
+        _Label('${context.t('sow')} ID'),
         const SizedBox(height: 6),
         TextFormField(
           controller: sowId,
           enabled: enabled,
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(hintText: 'SOW-001'),
-          validator: (v) =>
-              (v == null || v.trim().isEmpty) ? 'Sow ID is required.' : null,
+          validator: (v) => (v == null || v.trim().isEmpty)
+              ? context.tRead('sowIdRequired')
+              : null,
         ),
         const SizedBox(height: 16),
-        const _Label('Breed'),
+        _Label(context.t('breed')),
         const SizedBox(height: 6),
         DropdownButtonFormField<String>(
           initialValue: breed,
@@ -418,20 +432,20 @@ class _SowFields extends StatelessWidget {
         ),
         if (breed == _otherBreed) ...[
           const SizedBox(height: 16),
-          const _Label('Other Breed'),
+          _Label(context.t('otherBreed')),
           const SizedBox(height: 6),
           TextFormField(
             controller: otherBreedText,
             enabled: enabled,
-            decoration: const InputDecoration(hintText: 'Enter breed name'),
+            decoration: InputDecoration(hintText: context.t('enterBreedName')),
             validator: (v) => breed == _otherBreed &&
                     (v == null || v.trim().isEmpty)
-                ? 'Please enter the breed.'
+                ? context.tRead('pleaseEnterBreed')
                 : null,
           ),
         ],
         const SizedBox(height: 16),
-        const _Label.optional('Weight (kg)'),
+        _Label.optional(context.t('weightKg')),
         const SizedBox(height: 6),
         TextFormField(
           controller: weight,
@@ -450,14 +464,14 @@ class _SowFields extends StatelessWidget {
           previousGestationDays: previousGestationDays,
         ),
         const SizedBox(height: 16),
-        const _Label.optional('Notes'),
+        _Label.optional(context.t('notes')),
         const SizedBox(height: 6),
         TextFormField(
           controller: notes,
           enabled: enabled,
           maxLines: 3,
-          decoration: const InputDecoration(
-            hintText: 'Any additional information...',
+          decoration: InputDecoration(
+            hintText: context.t('notesPlaceholder'),
           ),
         ),
       ],
@@ -486,9 +500,9 @@ class _Label extends StatelessWidget {
                 style: style,
                 children: [
                   TextSpan(text: '$text '),
-                  const TextSpan(
-                    text: '(Optional)',
-                    style: TextStyle(
+                  TextSpan(
+                    text: '(${context.t('optional')})',
+                    style: const TextStyle(
                       fontWeight: FontWeight.w400,
                       color: AppColors.neutral500,
                     ),
@@ -593,19 +607,19 @@ class _GestationRecordField extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Standard Gestation',
-                  style: TextStyle(
+                  context.t('standardGestation'),
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
                     color: AppColors.neutral700,
                   ),
                 ),
               ),
-              const Text(
-                '$_standardGestationDays days',
-                style: TextStyle(fontSize: 14, color: AppColors.neutral500),
+              Text(
+                context.t('daysLeftShort', {'n': _standardGestationDays}),
+                style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
               ),
             ],
           ),
@@ -623,9 +637,9 @@ class _GestationRecordField extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                 ),
                 const SizedBox(width: 4),
-                const Text(
-                  'Has Previous Gestation Record',
-                  style: TextStyle(
+                Text(
+                  context.t('hasPreviousGestation'),
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
                     color: AppColors.neutral700,
@@ -636,7 +650,7 @@ class _GestationRecordField extends StatelessWidget {
           ),
           if (hasPreviousGestation) ...[
             const SizedBox(height: 6),
-            const _Label.optional('Previous Gestation Days'),
+            _Label.optional(context.t('previousGestationDays')),
             const SizedBox(height: 6),
             TextFormField(
               controller: previousGestationDays,

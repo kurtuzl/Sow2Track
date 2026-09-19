@@ -2,19 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/snack.dart';
-import '../../services/user_api.dart';
+import '../../state/auth_controller.dart';
 
-/// Figma Make `LanguageSettingsModal` — Phase 2: the picker persists to
-/// Firestore (via `UserApi.updateMe`) instead of the prototype's
-/// localStorage, but selecting a language does NOT yet translate the rest of
-/// the app (that's Phase 3's app-wide i18n system). The sheet's own title/
-/// subtitle still switch language live, exactly like the prototype.
+/// Figma Make `LanguageSettingsModal` — Phase 3a: routes through the shared
+/// [AuthController] (immediate app-wide effect + Firestore persistence via
+/// the unchanged Phase 2 contract) instead of its own local fetch/save.
 Future<void> openLanguageSettingsSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Language Settings',
+    title: context.tRead('languageSettings'),
     child: const _LanguageSettingsForm(),
   );
 }
@@ -39,43 +38,28 @@ class _LanguageSettingsForm extends StatefulWidget {
 }
 
 class _LanguageSettingsFormState extends State<_LanguageSettingsForm> {
-  String _language = 'en';
-  bool _loading = true;
   String? _saving;
 
-  @override
-  void initState() {
-    super.initState();
-    context.read<UserApi>().fetchPreferences().then((prefs) {
-      if (!mounted) return;
-      setState(() {
-        _language = prefs.language;
-        _loading = false;
-      });
-    }).catchError((_) {
-      if (!mounted) return;
-      setState(() => _loading = false);
-    });
-  }
-
   Future<void> _selectLanguage(String code) async {
-    if (code == _language) {
+    final auth = context.read<AuthController>();
+    if (code == auth.language) {
       Navigator.of(context).pop();
       return;
     }
     setState(() => _saving = code);
     try {
-      await context.read<UserApi>().updateMe(language: code);
+      await auth.setLanguage(code);
       if (!mounted) return;
-      setState(() => _language = code);
       Navigator.of(context).pop();
       showSnack(
         context,
-        code == 'en' ? 'Language changed to English' : 'Nabago ang wika sa Tagalog',
+        code == 'en'
+            ? context.tRead('languageChangedToEnglish')
+            : context.tRead('languageChangedToTagalog'),
       );
     } catch (error) {
       if (!mounted) return;
-      showSnack(context, 'Could not change your language.', isError: true);
+      showSnack(context, context.tRead('couldNotChangeLanguage'), isError: true);
     } finally {
       if (mounted) setState(() => _saving = null);
     }
@@ -83,13 +67,12 @@ class _LanguageSettingsFormState extends State<_LanguageSettingsForm> {
 
   @override
   Widget build(BuildContext context) {
+    final language = context.watch<AuthController>().language;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          _language == 'en'
-              ? 'Select your preferred language'
-              : 'Piliin ang iyong gustong wika',
+          context.t('selectLanguage'),
           style: const TextStyle(color: AppColors.neutral600, fontSize: 14),
         ),
         const SizedBox(height: 16),
@@ -97,8 +80,8 @@ class _LanguageSettingsFormState extends State<_LanguageSettingsForm> {
           _LanguageOption(
             name: lang.name,
             nativeName: lang.nativeName,
-            selected: _language == lang.code,
-            enabled: !_loading && _saving == null,
+            selected: language == lang.code,
+            enabled: _saving == null,
             onTap: () => _selectLanguage(lang.code),
           ),
           if (lang != _languages.last) const SizedBox(height: 12),

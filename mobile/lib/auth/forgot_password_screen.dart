@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../core/auth_error_messages.dart';
+import '../i18n/t.dart';
 import '../state/auth_controller.dart';
 import '../shared/widgets/auth_common.dart';
 import '../shared/widgets/auth_error_banner.dart';
@@ -70,9 +71,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   String? _validateEmail(String? value) {
     final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Enter your email';
+    if (text.isEmpty) return context.tRead('enterYourEmail');
     if (!text.contains('@') || !text.contains('.')) {
-      return 'Enter a valid email';
+      return context.tRead('enterValidEmail');
     }
     return null;
   }
@@ -91,21 +92,20 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               children: [
                 const _MailBadge(size: 64, iconSize: 32, circle: false),
                 const SizedBox(height: 20),
-                const Text(
-                  'Reset Password',
+                Text(
+                  context.t('authResetPassword'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.w700,
                     color: AppColors.neutral900,
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  "Enter the email address associated with your Sow2Track "
-                  "account and we'll send you a password reset link.",
+                Text(
+                  context.t('resetPasswordEmailInstructions'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 14,
                     height: 1.6,
                     color: AppColors.neutral600,
@@ -119,7 +119,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               const SizedBox(height: 16),
             ],
             AppTextField(
-              label: 'Email',
+              label: context.t('emailLabel'),
               controller: _email,
               hintText: 'you@example.com',
               keyboardType: TextInputType.emailAddress,
@@ -131,7 +131,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             ),
             const SizedBox(height: 16),
             PrimaryButton(
-              label: 'Send Reset Link',
+              label: context.t('authSendResetLink'),
               loading: _loading,
               onPressed: _submit,
             ),
@@ -158,28 +158,27 @@ class _SentView extends StatelessWidget {
         children: [
           const _MailBadge(size: 80, iconSize: 36, circle: true),
           const SizedBox(height: 24),
-          const Text(
-            'Check Your Email',
+          Text(
+            context.t('checkYourEmailTitle'),
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w700,
               color: AppColors.neutral900,
             ),
           ),
           const SizedBox(height: 12),
-          const Text(
-            "If an account exists with this email, we've sent a password "
-            'reset link.',
+          Text(
+            context.t('resetLinkSentMessage'),
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 14,
               height: 1.6,
               color: AppColors.neutral600,
             ),
           ),
           const SizedBox(height: 32),
-          PrimaryButton(label: 'Back to Sign In', onPressed: onBack),
+          PrimaryButton(label: context.t('backToSignIn'), onPressed: onBack),
         ],
       ),
     );

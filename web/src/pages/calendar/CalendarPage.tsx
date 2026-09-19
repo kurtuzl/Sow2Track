@@ -28,6 +28,7 @@ import {
   tabClasses,
   type CalendarFilterKey,
 } from '../../lib/taskCategories'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding, Sow, Task } from '../../lib/types'
 
 function isDateOverdue(dateStr: string): boolean {
@@ -70,6 +71,7 @@ function buildGrid(year: number, month: number): { date: Date; isCurrentMonth: b
 // both built from live breedings (farrowing-due events) and tasks (due-date
 // events) — no separate calendar-events collection.
 export function CalendarPage() {
+  const { t } = useLanguage()
   const [sows, setSows] = useState<Sow[]>([])
   const [breedings, setBreedings] = useState<Breeding[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
@@ -99,10 +101,10 @@ export function CalendarPage() {
       setTasks(taskList)
       setStatus('ready')
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Could not load calendar data.')
+      setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadCalendarData'))
       setStatus('error')
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -143,28 +145,28 @@ export function CalendarPage() {
       type: 'farrowing',
       date: b.expectedFarrowingDate,
       primary: b.sowNumber,
-      secondary: 'Expected Farrowing',
+      secondary: t('expectedFarrowingTitle'),
       category: 'expected-farrowing',
       sourceId: b.id,
     }),
-    [],
+    [t],
   )
 
   const taskToEvent = useCallback(
-    (t: Task): CalEvent => {
-      const relatedSow = t.sowId ? sows.find((s) => s.id === t.sowId) : null
+    (task: Task): CalEvent => {
+      const relatedSow = task.sowId ? sows.find((s) => s.id === task.sowId) : null
       return {
-        id: `t-${t.id}`,
+        id: `t-${task.id}`,
         type: 'task',
-        date: t.dueDate,
-        primary: relatedSow ? relatedSow.tagId : t.title,
-        secondary: relatedSow ? t.title : categoryConfig(t.category).label,
-        category: t.category || 'general',
-        sourceId: t.id,
-        sowId: t.sowId,
+        date: task.dueDate,
+        primary: relatedSow ? relatedSow.tagId : task.title,
+        secondary: relatedSow ? task.title : t(categoryConfig(task.category).labelKey),
+        category: task.category || 'general',
+        sourceId: task.id,
+        sowId: task.sowId,
       }
     },
-    [sows],
+    [sows, t],
   )
 
   // "expected-farrowing" shows only breeding events; any task-category tab
@@ -243,10 +245,10 @@ export function CalendarPage() {
     try {
       const updated = await taskApi.complete(selTask.id)
       setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
-      toast.success('Task marked as done')
+      toast.success(t('taskMarkedDone'))
       setSelectedEvent(null)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not update the task.')
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateTaskCalendar'))
     } finally {
       setBusy(false)
     }
@@ -270,11 +272,13 @@ export function CalendarPage() {
     try {
       await breedingApi.remove(id)
       setBreedings((prev) => prev.filter((b) => b.id !== id))
-      toast.success('Breeding record deleted')
+      toast.success(t('breedingRecordDeletedShort'))
       setDeletingBreedingId(null)
       setSelectedEvent(null)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not delete the breeding record.')
+      toast.error(
+        error instanceof Error ? error.message : t('couldNotDeleteBreedingRecordCalendar'),
+      )
     } finally {
       setBusy(false)
     }
@@ -284,16 +288,14 @@ export function CalendarPage() {
     <div className="min-h-full bg-neutral-50">
       <div className="flex items-start justify-between gap-6 px-8 py-5">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Gestation Calendar</h1>
-          <p className="mt-0.5 text-sm text-neutral-500">
-            Track upcoming farrowings and task schedules.
-          </p>
+          <h1 className="text-2xl font-bold text-neutral-900">{t('calendarPageTitle')}</h1>
+          <p className="mt-0.5 text-sm text-neutral-500">{t('calendarSubtitle')}</p>
         </div>
         <div className="mt-1 grid flex-shrink-0 grid-cols-3 gap-x-6 gap-y-1.5">
           {CALENDAR_LEGEND.map((l) => (
-            <div key={l.label} className="flex items-center gap-2">
+            <div key={l.labelKey} className="flex items-center gap-2">
               <div className={`size-2.5 flex-shrink-0 rounded-full ${l.dotClass}`} />
-              <span className="text-xs text-neutral-600">{l.label}</span>
+              <span className="text-xs text-neutral-600">{t(l.labelKey)}</span>
             </div>
           ))}
         </div>
@@ -306,7 +308,7 @@ export function CalendarPage() {
               aria-hidden="true"
               className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
             />
-            Loading calendar…
+            {t('loadingCalendar')}
           </div>
         )}
 
@@ -314,7 +316,7 @@ export function CalendarPage() {
           <div className="py-12 text-center">
             <p className="text-sm text-neutral-600">{errorMessage}</p>
             <Button variant="outline" size="sm" className="mt-4" onClick={retry}>
-              Try again
+              {t('tryAgain')}
             </Button>
           </div>
         )}
@@ -331,7 +333,7 @@ export function CalendarPage() {
                       onClick={goToToday}
                       className="rounded-lg border border-emerald-500 px-4 py-1.5 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50"
                     >
-                      Today
+                      {t('today')}
                     </button>
                     <button
                       type="button"
@@ -367,18 +369,28 @@ export function CalendarPage() {
                         activeFilter === tab.key,
                       )}`}
                     >
-                      {tab.label}
+                      {t(tab.labelKey)}
                     </button>
                   ))}
                 </div>
 
                 <div className="mb-0.5 grid grid-cols-7 border-b border-neutral-100">
-                  {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((d) => (
+                  {(
+                    [
+                      'dayAbbrSun',
+                      'dayAbbrMon',
+                      'dayAbbrTue',
+                      'dayAbbrWed',
+                      'dayAbbrThu',
+                      'dayAbbrFri',
+                      'dayAbbrSat',
+                    ] as const
+                  ).map((d) => (
                     <div
                       key={d}
                       className="pb-2.5 text-center text-[11px] font-semibold tracking-wide text-neutral-400"
                     >
-                      {d}
+                      {t(d)}
                     </div>
                   ))}
                 </div>
@@ -439,7 +451,7 @@ export function CalendarPage() {
                           })}
                           {events.length > 3 && (
                             <p className="px-1.5 text-[10px] text-neutral-400">
-                              +{events.length - 3} more
+                              {t('moreCount', { n: events.length - 3 })}
                             </p>
                           )}
                         </div>
@@ -455,7 +467,7 @@ export function CalendarPage() {
                 style={{ maxHeight: 'calc(100vh - 200px)' }}
               >
                 <div className="flex flex-shrink-0 items-center justify-between border-b border-neutral-100 px-5 py-4">
-                  <h3 className="text-base font-semibold text-neutral-900">Upcoming Events</h3>
+                  <h3 className="text-base font-semibold text-neutral-900">{t('upcomingEvents')}</h3>
                   <div ref={filterRef} className="relative">
                     <button
                       type="button"
@@ -465,7 +477,7 @@ export function CalendarPage() {
                           ? 'bg-emerald-50 text-emerald-600'
                           : 'text-neutral-400 hover:bg-neutral-100'
                       }`}
-                      title="Filter events"
+                      title={t('filterEventsTitle')}
                     >
                       <Filter className="size-4" />
                     </button>
@@ -488,7 +500,7 @@ export function CalendarPage() {
                                   : 'text-neutral-700 hover:bg-neutral-50'
                               }`}
                             >
-                              {tab.label}
+                              {t(tab.labelKey)}
                               {isActive && (
                                 <span className="size-1.5 flex-shrink-0 rounded-full bg-emerald-500" />
                               )}
@@ -503,8 +515,8 @@ export function CalendarPage() {
                 <div className="flex-1 overflow-y-auto">
                   {sortedSidebarDates.length === 0 ? (
                     <div className="flex h-40 flex-col items-center justify-center px-6 text-center">
-                      <p className="text-sm font-medium text-neutral-500">No events to show</p>
-                      <p className="mt-1 text-xs text-neutral-400">Try changing the filter.</p>
+                      <p className="text-sm font-medium text-neutral-500">{t('noEventsToShow')}</p>
+                      <p className="mt-1 text-xs text-neutral-400">{t('tryChangingFilter')}</p>
                     </div>
                   ) : (
                     <div className="space-y-4 px-4 py-4">
@@ -535,7 +547,7 @@ export function CalendarPage() {
                                       </p>
                                       <p className="truncate text-xs text-neutral-500">{event.secondary}</p>
                                     </div>
-                                    <span className="flex-shrink-0 text-xs text-neutral-400">All Day</span>
+                                    <span className="flex-shrink-0 text-xs text-neutral-400">{t('allDayLabel')}</span>
                                   </button>
                                 )
                               })}
@@ -554,7 +566,7 @@ export function CalendarPage() {
                       onClick={() => setShowAllSidebar((v) => !v)}
                       className="flex w-full items-center justify-center gap-1 rounded-xl border border-emerald-500 py-2.5 text-sm font-medium text-emerald-600 transition-colors hover:bg-emerald-50"
                     >
-                      {showAllSidebar ? 'Show Less' : 'View All Events'}
+                      {showAllSidebar ? t('showLess') : t('viewAllEvents')}
                       {!showAllSidebar && <ChevronRight className="size-4" />}
                     </button>
                   </div>
@@ -564,9 +576,7 @@ export function CalendarPage() {
 
             <div className="mt-3 flex items-center gap-2">
               <Lightbulb className="size-4 flex-shrink-0 text-neutral-400" />
-              <p className="text-sm text-neutral-400">
-                Tip: Click any event on the calendar or in Upcoming Events to view details.
-              </p>
+              <p className="text-sm text-neutral-400">{t('calendarTip')}</p>
             </div>
           </>
         )}
@@ -588,10 +598,12 @@ export function CalendarPage() {
                       </div>
                       <div>
                         <h3 className="text-base font-semibold text-neutral-900">
-                          {selectedEvent.type === 'farrowing' ? 'Expected Farrowing' : 'Task Details'}
+                          {selectedEvent.type === 'farrowing'
+                            ? t('expectedFarrowingTitle')
+                            : t('taskDetailsTitle')}
                         </h3>
                         <p className={`text-xs font-medium ${cfg.textClass}`}>
-                          {selectedEvent.type === 'farrowing' ? 'Sow in Gestation' : cfg.label}
+                          {selectedEvent.type === 'farrowing' ? t('navHome') : t(cfg.labelKey)}
                         </p>
                       </div>
                     </div>
@@ -629,30 +641,32 @@ export function CalendarPage() {
                               }`}
                             >
                               {selBreeding.pregnancyStatus === 'confirmed'
-                                ? 'Confirmed'
+                                ? t('confirmedStatus')
                                 : selBreeding.pregnancyStatus === 'unsuccessful'
-                                  ? 'Unsuccessful'
-                                  : 'Pending'}
+                                  ? t('unsuccessful')
+                                  : t('pendingStatus')}
                             </span>
                           )}
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">Expected Farrowing</p>
+                            <p className="mb-1 text-xs text-neutral-500">{t('expectedFarrowingTitle')}</p>
                             <p className="text-sm font-semibold text-neutral-900">
                               {formatDate(selBreeding.expectedFarrowingDate)}
                             </p>
                           </div>
                           <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">Gestation Day</p>
+                            <p className="mb-1 text-xs text-neutral-500">{t('gestationDayLabel')}</p>
                             <p className="text-sm font-semibold text-neutral-900">
-                              Day {gestationDay(selBreeding.breedingDate)} of{' '}
-                              {selBreeding.gestationDays ?? 114}
+                              {t('dayXofY', {
+                                day: gestationDay(selBreeding.breedingDate),
+                                total: selBreeding.gestationDays ?? 114,
+                              })}
                             </p>
                           </div>
                           <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
                             <div className="mb-2 flex items-center justify-between text-xs text-neutral-500">
-                              <span>Gestation Progress</span>
+                              <span>{t('gestationProgress')}</span>
                               <span className="font-semibold text-emerald-600">
                                 {gestationProgress(
                                   gestationDay(selBreeding.breedingDate),
@@ -677,14 +691,14 @@ export function CalendarPage() {
 
                         {selBreeding.notes && (
                           <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">Notes</p>
+                            <p className="mb-1 text-xs text-neutral-500">{t('notes')}</p>
                             <p className="text-sm italic text-neutral-700">&quot;{selBreeding.notes}&quot;</p>
                           </div>
                         )}
 
                         {selBreedingSow && (
                           <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1.5 text-xs text-neutral-500">Sow Condition</p>
+                            <p className="mb-1.5 text-xs text-neutral-500">{t('sowConditionLabel')}</p>
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-xs font-medium text-neutral-700">
                                 {selBreedingSow.breed || '—'}
@@ -701,7 +715,7 @@ export function CalendarPage() {
                                     : 'bg-blue-50 text-blue-700'
                                 }`}
                               >
-                                {selBreedingSow.status}
+                                {t(selBreedingSow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
                               </span>
                             </div>
                           </div>
@@ -719,27 +733,27 @@ export function CalendarPage() {
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">Due Date</p>
+                            <p className="mb-1 text-xs text-neutral-500">{t('dueDate')}</p>
                             <p
                               className={`text-sm font-semibold ${taskOverdue ? 'text-red-600' : 'text-neutral-900'}`}
                             >
-                              {taskOverdue ? 'Overdue · ' : ''}
+                              {taskOverdue ? t('overduePrefix') : ''}
                               {formatDate(selTask.dueDate)}
                             </p>
                           </div>
                           <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">Category</p>
-                            <p className={`text-sm font-semibold capitalize ${cfg.textClass}`}>{cfg.label}</p>
+                            <p className="mb-1 text-xs text-neutral-500">{t('categoryLabel')}</p>
+                            <p className={`text-sm font-semibold capitalize ${cfg.textClass}`}>{t(cfg.labelKey)}</p>
                           </div>
                           {selTask.dueTime && (
                             <div className="rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">Time</p>
+                              <p className="mb-1 text-xs text-neutral-500">{t('timeLabel')}</p>
                               <p className="text-sm font-semibold text-neutral-900">{selTask.dueTime}</p>
                             </div>
                           )}
                           {selSow && (
                             <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">Related Sow</p>
+                              <p className="mb-1 text-xs text-neutral-500">{t('relatedSow')}</p>
                               <p className="text-sm font-semibold text-neutral-900">
                                 {selSow.tagId} · {selSow.breed}
                               </p>
@@ -761,7 +775,7 @@ export function CalendarPage() {
                         className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
                       >
                         <Baby className="size-4" />
-                        Farrowed
+                        {t('farrowed')}
                       </button>
                       <div className="flex gap-2">
                         <button
@@ -769,14 +783,14 @@ export function CalendarPage() {
                           onClick={() => setSelectedEvent(null)}
                           className="flex-1 rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
                         >
-                          Close
+                          {t('close')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setDeletingBreedingId(selBreeding.id)}
                           className="flex items-center gap-1.5 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50"
                         >
-                          <Trash2 className="size-4" /> Delete
+                          <Trash2 className="size-4" /> {t('delete')}
                         </button>
                       </div>
                     </div>
@@ -787,7 +801,7 @@ export function CalendarPage() {
                         onClick={() => setSelectedEvent(null)}
                         className="flex-1 rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
                       >
-                        Close
+                        {t('close')}
                       </button>
                       <button
                         type="button"
@@ -797,7 +811,7 @@ export function CalendarPage() {
                         }}
                         className="flex items-center gap-1.5 rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
                       >
-                        <Edit className="size-4" /> Edit
+                        <Edit className="size-4" /> {t('edit')}
                       </button>
                       <button
                         type="button"
@@ -805,7 +819,7 @@ export function CalendarPage() {
                         disabled={busy}
                         className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                       >
-                        <CheckCircle2 className="size-4" /> Mark Done
+                        <CheckCircle2 className="size-4" /> {t('markDone')}
                       </button>
                     </div>
                   ) : (
@@ -815,7 +829,7 @@ export function CalendarPage() {
                         onClick={() => setSelectedEvent(null)}
                         className="w-full rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
                       >
-                        Close
+                        {t('close')}
                       </button>
                     </div>
                   )}
@@ -851,9 +865,9 @@ export function CalendarPage() {
                 <Trash2 className="size-5 text-red-600" />
               </div>
               <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">Delete breeding record?</h3>
+                <h3 className="mb-1 font-semibold text-neutral-900">{t('deleteBreedingRecordQuestion')}</h3>
                 <p className="text-sm leading-relaxed text-neutral-500">
-                  This will permanently remove this gestation record and all its data.
+                  {t('deleteBreedingRecordShortWarning')}
                 </p>
               </div>
             </div>
@@ -863,7 +877,7 @@ export function CalendarPage() {
                 onClick={() => setDeletingBreedingId(null)}
                 className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="button"
@@ -871,7 +885,7 @@ export function CalendarPage() {
                 disabled={busy}
                 className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Delete
+                {t('delete')}
               </button>
             </div>
           </div>

@@ -21,6 +21,8 @@ import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate } from '../../lib/dates'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
+import { useLanguage } from '../../hooks/useLanguage'
+import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Boar, Breeding, HealthAssessment, Sow } from '../../lib/types'
 
 // Parse a date string to a comparable epoch; unparseable / missing values sort
@@ -46,18 +48,19 @@ function compareChronology(a: Breeding, b: Breeding): number {
 
 // Active cycles carry a status badge; completed cycles show their farrowing
 // result instead (matches the Figma `SowDetails` Reproductive History).
-function cycleBadge(breeding: Breeding): { label: string; cls: string } | null {
+function cycleBadge(breeding: Breeding): { labelKey: TranslationKey; cls: string } | null {
   if (breeding.completed) return null
   if (breeding.pregnancyStatus === 'pending')
-    return { label: 'Pending Confirmation', cls: 'bg-amber-50 text-amber-700' }
+    return { labelKey: 'pendingConfirmation', cls: 'bg-amber-50 text-amber-700' }
   if (breeding.pregnancyStatus === 'unsuccessful')
-    return { label: 'Unsuccessful', cls: 'bg-red-50 text-red-700' }
-  return { label: 'In Gestation', cls: 'bg-emerald-50 text-emerald-700' }
+    return { labelKey: 'unsuccessful', cls: 'bg-red-50 text-red-700' }
+  return { labelKey: 'inGestation', cls: 'bg-emerald-50 text-emerald-700' }
 }
 
 export function SowDetailsPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const { t } = useLanguage()
 
   const [sow, setSow] = useState<Sow | null>(null)
   const [breedings, setBreedings] = useState<Breeding[]>([])
@@ -91,11 +94,11 @@ export function SowDetailsPage() {
       setStatus('ready')
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : 'Could not load this sow.',
+        error instanceof Error ? error.message : t('couldNotLoadSow'),
       )
       setStatus('error')
     }
-  }, [id])
+  }, [id, t])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -158,10 +161,10 @@ export function SowDetailsPage() {
     setBusy(true)
     try {
       await sowApi.update(sow.id, { archived: true })
-      toast.success(`${sow.tagId} archived`)
+      toast.success(t('sowArchivedToast', { tag: sow.tagId }))
       navigate('/sows')
     } catch (error) {
-      fail(error, 'Could not archive the sow.')
+      fail(error, t('couldNotArchiveSow'))
       setBusy(false)
       setShowArchiveConfirm(false)
     }
@@ -173,9 +176,9 @@ export function SowDetailsPage() {
     try {
       const updated = await sowApi.update(sow.id, { archived: false })
       setSow(updated)
-      toast.success(`${updated.tagId} restored to active`)
+      toast.success(t('sowRestoredToast', { tag: updated.tagId }))
     } catch (error) {
-      fail(error, 'Could not restore the sow.')
+      fail(error, t('couldNotRestoreSow'))
     } finally {
       setBusy(false)
     }
@@ -186,10 +189,10 @@ export function SowDetailsPage() {
     setBusy(true)
     try {
       await sowApi.remove(sow.id)
-      toast.success('Sow deleted successfully')
+      toast.success(t('sowDeletedSuccess'))
       navigate('/sows')
     } catch (error) {
-      fail(error, 'Could not delete the sow.')
+      fail(error, t('couldNotDeleteSow'))
       setBusy(false)
       setShowDeleteConfirm(false)
     }
@@ -215,9 +218,9 @@ export function SowDetailsPage() {
           className="mb-4 flex items-center gap-2 text-neutral-600 transition-colors hover:text-neutral-900"
         >
           <ArrowLeft className="size-5" />
-          <span>Back</span>
+          <span>{t('back')}</span>
         </button>
-        <p className="text-neutral-500">{errorMessage || 'Sow not found.'}</p>
+        <p className="text-neutral-500">{errorMessage || t('sowNotFound')}</p>
       </div>
     )
   }
@@ -232,7 +235,7 @@ export function SowDetailsPage() {
           className="mb-4 flex items-center gap-2 text-neutral-600 transition-colors hover:text-neutral-900"
         >
           <ArrowLeft className="size-5" />
-          <span>Back</span>
+          <span>{t('back')}</span>
         </button>
 
         <div className="flex items-start justify-between gap-3">
@@ -248,7 +251,7 @@ export function SowDetailsPage() {
               className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
             >
               <Pencil className="size-4" />
-              Edit
+              {t('edit')}
             </button>
 
             {sow.archived ? (
@@ -259,7 +262,7 @@ export function SowDetailsPage() {
                 className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <RotateCcw className="size-4" />
-                Restore
+                {t('restore')}
               </button>
             ) : (
               <button
@@ -268,7 +271,7 @@ export function SowDetailsPage() {
                 className="flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-amber-600"
               >
                 <Archive className="size-4" />
-                Archive
+                {t('archive')}
               </button>
             )}
 
@@ -276,7 +279,7 @@ export function SowDetailsPage() {
               <button
                 type="button"
                 onClick={() => setShowMoreMenu((v) => !v)}
-                aria-label="More actions"
+                aria-label={t('moreActions')}
                 aria-haspopup="menu"
                 aria-expanded={showMoreMenu}
                 className="rounded-xl p-2 text-neutral-600 transition-colors hover:bg-neutral-100"
@@ -298,7 +301,7 @@ export function SowDetailsPage() {
                     className="flex w-full items-center gap-3 px-4 py-3 text-sm text-red-600 transition-colors hover:bg-red-50"
                   >
                     <Trash2 className="size-4" />
-                    Delete Sow
+                    {t('deleteSowMenuItem')}
                   </button>
                 </div>
               )}
@@ -311,7 +314,7 @@ export function SowDetailsPage() {
         <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-8 py-3">
           <Archive className="size-4 flex-shrink-0 text-amber-600" />
           <p className="text-sm font-medium text-amber-800">
-            This sow is archived
+            {t('thisSowIsArchived')}
             {sow.archivedAt ? ` · ${formatDate(sow.archivedAt)}` : ''}
           </p>
         </div>
@@ -320,41 +323,43 @@ export function SowDetailsPage() {
       <div className="space-y-6 px-8 py-6">
         {/* Sow Information */}
         <div className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
-          <h2 className="mb-4 font-semibold text-neutral-900">Sow Information</h2>
+          <h2 className="mb-4 font-semibold text-neutral-900">{t('sowInformation')}</h2>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <div className="mb-1 text-sm text-neutral-500">Registration Date</div>
+              <div className="mb-1 text-sm text-neutral-500">{t('registrationDate')}</div>
               <div className="font-medium text-neutral-900">
                 {formatDate(sow.createdAt)}
               </div>
             </div>
             <div>
-              <div className="mb-1 text-sm text-neutral-500">Weight</div>
+              <div className="mb-1 text-sm text-neutral-500">{t('weight')}</div>
               <div className="font-medium text-neutral-900">
                 {sow.weight ? `${sow.weight} kg` : '—'}
               </div>
             </div>
             <div>
-              <div className="mb-1 text-sm text-neutral-500">Status</div>
-              <div className="font-medium text-neutral-900">{derivedStatus}</div>
+              <div className="mb-1 text-sm text-neutral-500">{t('status')}</div>
+              <div className="font-medium text-neutral-900">
+                {t(derivedStatus === 'In Gestation' ? 'inGestation' : 'openStatus')}
+              </div>
             </div>
             <div>
-              <div className="mb-1 text-sm text-neutral-500">Total Farrowings</div>
+              <div className="mb-1 text-sm text-neutral-500">{t('totalFarrowings')}</div>
               <div className="font-medium text-neutral-900">{totalFarrowings}</div>
             </div>
             <div>
-              <div className="mb-1 text-sm text-neutral-500">Gestation Period</div>
+              <div className="mb-1 text-sm text-neutral-500">{t('gestationPeriod')}</div>
               <div className="font-medium text-neutral-900">
-                {sow.previousGestationDays ?? 114} days
+                {t('daysLeftShort', { n: sow.previousGestationDays ?? 114 })}
               </div>
               <div className="text-xs text-neutral-400">
-                {sow.previousGestationDays != null ? 'Previous Record' : 'Standard'}
+                {sow.previousGestationDays != null ? t('previousRecord') : t('standard')}
               </div>
             </div>
           </div>
           {sow.notes && (
             <div className="mt-4 border-t border-neutral-100 pt-4">
-              <div className="mb-1 text-sm text-neutral-500">Notes</div>
+              <div className="mb-1 text-sm text-neutral-500">{t('notes')}</div>
               <div className="text-neutral-900">{sow.notes}</div>
             </div>
           )}
@@ -362,9 +367,9 @@ export function SowDetailsPage() {
 
         {/* Reproductive History */}
         <div className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
-          <h2 className="mb-4 font-semibold text-neutral-900">Reproductive History</h2>
+          <h2 className="mb-4 font-semibold text-neutral-900">{t('reproductiveHistory')}</h2>
           {reproductiveHistory.length === 0 ? (
-            <p className="text-sm text-neutral-500">No reproductive history recorded</p>
+            <p className="text-sm text-neutral-500">{t('noReproductiveHistory')}</p>
           ) : (
             <div className="space-y-3">
               {reproductiveHistory.map(({ breeding, cycleNumber }) => {
@@ -384,27 +389,27 @@ export function SowDetailsPage() {
                   >
                     <div className="mb-3 flex items-center justify-between">
                       <span className="text-sm font-semibold text-neutral-700">
-                        Cycle #{cycleNumber}
+                        {t('cycleNumber', { n: cycleNumber })}
                       </span>
                       {badge && (
                         <span
                           className={`rounded-full px-2 py-1 text-xs font-medium ${badge.cls}`}
                         >
-                          {badge.label}
+                          {t(badge.labelKey)}
                         </span>
                       )}
                     </div>
 
                     <div className="mb-3 grid grid-cols-2 gap-2">
                       <div>
-                        <div className="text-xs text-neutral-500">Breeding Date</div>
+                        <div className="text-xs text-neutral-500">{t('breedingDate')}</div>
                         <div className="text-sm font-medium text-neutral-900">
                           {formatDate(breeding.breedingDate)}
                         </div>
                       </div>
                       <div>
                         <div className="text-xs text-neutral-500">
-                          Expected Farrowing
+                          {t('expectedFarrowingLabel')}
                         </div>
                         <div className="text-sm font-medium text-neutral-900">
                           {formatDate(breeding.expectedFarrowingDate)}
@@ -415,7 +420,7 @@ export function SowDetailsPage() {
                         <>
                           <div>
                             <div className="text-xs text-neutral-500">
-                              Actual Farrowing
+                              {t('actualFarrowingLabel')}
                             </div>
                             <div className="text-sm font-semibold text-neutral-900">
                               {breeding.farrowingDate
@@ -424,25 +429,25 @@ export function SowDetailsPage() {
                             </div>
                           </div>
                           <div>
-                            <div className="text-xs text-neutral-500">Total Born</div>
+                            <div className="text-xs text-neutral-500">{t('totalBorn')}</div>
                             <div className="text-sm font-bold text-neutral-900">
                               {breeding.totalBorn ?? '—'}
                             </div>
                           </div>
                           <div>
-                            <div className="text-xs text-emerald-600">Born Alive</div>
+                            <div className="text-xs text-emerald-600">{t('bornAlive')}</div>
                             <div className="text-sm font-bold text-emerald-700">
                               {breeding.bornAlive ?? '—'}
                             </div>
                           </div>
                           <div>
-                            <div className="text-xs text-neutral-500">Stillborn</div>
+                            <div className="text-xs text-neutral-500">{t('stillborn')}</div>
                             <div className="text-sm font-semibold text-neutral-700">
                               {breeding.stillborn ?? 0}
                             </div>
                           </div>
                           <div>
-                            <div className="text-xs text-neutral-500">Mummified</div>
+                            <div className="text-xs text-neutral-500">{t('mummified')}</div>
                             <div className="text-sm font-semibold text-neutral-700">
                               {breeding.mummified ?? 0}
                             </div>
@@ -455,7 +460,7 @@ export function SowDetailsPage() {
                       <div className="mb-3">
                         <div className="mb-1 flex items-center justify-between">
                           <span className="text-xs text-neutral-600">
-                            Day {day} of {breeding.gestationDays}
+                            {t('dayXofY', { day, total: breeding.gestationDays })}
                           </span>
                           <span className="text-xs font-semibold text-emerald-600">
                             {progress}%
@@ -473,7 +478,7 @@ export function SowDetailsPage() {
                     {breeding.breedingAttempts.length > 1 && (
                       <div className="mb-3 rounded-xl border border-neutral-100 bg-neutral-50 p-3">
                         <div className="mb-2 text-xs font-semibold text-neutral-600">
-                          Breeding Attempts
+                          {t('breedingAttemptsLabel')}
                         </div>
                         <div className="space-y-1.5">
                           {breeding.breedingAttempts.map((attempt, i) => (
@@ -486,7 +491,10 @@ export function SowDetailsPage() {
                                 <Clock className="size-3.5 flex-shrink-0 text-amber-500" />
                               )}
                               <span className="text-neutral-700">
-                                Attempt {i + 1}: {formatDate(attempt.date)}
+                                {t('attemptLabel', {
+                                  n: i + 1,
+                                  date: formatDate(attempt.date),
+                                })}
                                 {attempt.boarId
                                   ? ` — ${boarLabel(attempt.boarId)}`
                                   : ''}
@@ -510,7 +518,7 @@ export function SowDetailsPage() {
 
                     {(isActive ? breeding.notes : breeding.farrowingNotes) && (
                       <div className="border-t border-neutral-100 pt-2">
-                        <div className="mb-0.5 text-xs text-neutral-500">Notes</div>
+                        <div className="mb-0.5 text-xs text-neutral-500">{t('notes')}</div>
                         <div className="text-sm text-neutral-800">
                           {isActive ? breeding.notes : breeding.farrowingNotes}
                         </div>
@@ -525,7 +533,7 @@ export function SowDetailsPage() {
                         className="flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:bg-neutral-50"
                       >
                         <ClipboardList className="size-3.5 flex-shrink-0 text-neutral-500" />
-                        View Health Assessments
+                        {t('viewHealthAssessments')}
                       </button>
                     </div>
                   </div>
@@ -566,11 +574,10 @@ export function SowDetailsPage() {
               </div>
               <div>
                 <h3 className="mb-1 font-semibold text-neutral-900">
-                  Archive this sow?
+                  {t('archiveSowTitle')}
                 </h3>
                 <p className="text-sm leading-relaxed text-neutral-500">
-                  This sow will be removed from active sow management, but all
-                  records and history will be preserved.
+                  {t('archiveSowDescription')}
                 </p>
               </div>
             </div>
@@ -580,7 +587,7 @@ export function SowDetailsPage() {
                 onClick={() => setShowArchiveConfirm(false)}
                 className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="button"
@@ -588,7 +595,7 @@ export function SowDetailsPage() {
                 disabled={busy}
                 className="flex-1 rounded-xl bg-amber-500 py-3 font-semibold text-white transition-colors hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Archive
+                {t('archive')}
               </button>
             </div>
           </div>
@@ -604,11 +611,10 @@ export function SowDetailsPage() {
               </div>
               <div>
                 <h3 className="mb-1 font-semibold text-neutral-900">
-                  Delete this sow?
+                  {t('deleteSowTitle')}
                 </h3>
                 <p className="text-sm leading-relaxed text-neutral-500">
-                  This sow and all its records and history will be permanently
-                  removed. This cannot be undone.
+                  {t('deleteSowPermanentWarning')}
                 </p>
               </div>
             </div>
@@ -618,7 +624,7 @@ export function SowDetailsPage() {
                 onClick={() => setShowDeleteConfirm(false)}
                 className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="button"
@@ -626,7 +632,7 @@ export function SowDetailsPage() {
                 disabled={busy}
                 className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Delete
+                {t('delete')}
               </button>
             </div>
           </div>

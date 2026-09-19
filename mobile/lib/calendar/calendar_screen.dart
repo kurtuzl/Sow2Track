@@ -6,6 +6,7 @@ import '../core/app_colors.dart';
 import '../core/date_utils.dart';
 import '../core/errors.dart';
 import '../home/widgets/gestation_card.dart';
+import '../i18n/t.dart';
 import '../models/breeding.dart';
 import '../models/task.dart';
 import '../shared/widgets/app_bottom_sheet.dart';
@@ -59,16 +60,25 @@ class _CalendarScreenState extends State<CalendarScreen> {
     setState(() => _current = DateTime(_current.year, _current.month + delta, 1));
   }
 
-  static const List<({String label, CalCategory? value})> _filterOptions = [
-    (label: 'All Events', value: null),
-    (label: 'Expected Farrowing', value: CalCategory.expectedFarrowing),
-    (label: 'General', value: CalCategory.general),
-    (label: 'Feeding', value: CalCategory.feeding),
-    (label: 'Cleaning', value: CalCategory.cleaning),
-    (label: 'Health Monitoring', value: CalCategory.healthMonitoring),
-    (label: 'Farrowing', value: CalCategory.farrowing),
-    (label: 'Assisted Farrowing', value: CalCategory.assistedFarrowing),
-  ];
+  List<({String label, CalCategory? value})> _filterOptions(BuildContext context) => [
+        (label: context.t('allEvents'), value: null),
+        (
+          label: context.t('expectedFarrowingTitle'),
+          value: CalCategory.expectedFarrowing
+        ),
+        (label: context.t(calCategoryConfig(CalCategory.general).labelKey), value: CalCategory.general),
+        (label: context.t(calCategoryConfig(CalCategory.feeding).labelKey), value: CalCategory.feeding),
+        (label: context.t(calCategoryConfig(CalCategory.cleaning).labelKey), value: CalCategory.cleaning),
+        (
+          label: context.t(calCategoryConfig(CalCategory.healthMonitoring).labelKey),
+          value: CalCategory.healthMonitoring
+        ),
+        (label: context.t(calCategoryConfig(CalCategory.farrowing).labelKey), value: CalCategory.farrowing),
+        (
+          label: context.t(calCategoryConfig(CalCategory.assistedFarrowing).labelKey),
+          value: CalCategory.assistedFarrowing
+        ),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -107,9 +117,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
     }
 
     final heading = switch (_filter) {
-      null => 'All Events',
-      CalCategory.expectedFarrowing => 'Expected Farrowing',
-      final f => '${calCategoryConfig(f).label} Events',
+      null => context.t('allEvents'),
+      CalCategory.expectedFarrowing => context.t('expectedFarrowingTitle'),
+      final f => context.t('categoryEventsHeading',
+          {'category': context.t(calCategoryConfig(f).labelKey)}),
     };
 
     return AppScaffold(
@@ -137,7 +148,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: FilterDropdown<CalCategory?>(
                 value: _filter,
-                items: _filterOptions
+                items: _filterOptions(context)
                     .map((o) => (value: o.value, label: o.label))
                     .toList(),
                 onChanged: (v) => setState(() => _filter = v),
@@ -172,7 +183,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     if (event.type == CalEventType.farrowing) {
       showAppBottomSheet<void>(
         context,
-        title: 'Expected Farrowing',
+        title: context.tRead('expectedFarrowingTitle'),
         child: _ExpectedFarrowingSheet(breedingId: event.sourceId),
       );
       return;
@@ -204,7 +215,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     Navigator.of(context).pop();
     try {
       await taskC.toggleCompletion(task);
-      if (mounted) showSnack(context, 'Task marked as done');
+      if (mounted) showSnack(context, context.tRead('taskMarkedDone'));
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     }
@@ -276,9 +287,9 @@ class _CalendarHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Calendar',
-            style: TextStyle(
+          Text(
+            context.t('navCalendar'),
+            style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w700,
               color: AppColors.neutral900,
@@ -358,7 +369,7 @@ class _ErrorBox extends StatelessWidget {
           const SizedBox(height: 12),
           OutlinedButton(
             onPressed: () => onRetry(),
-            child: const Text('Retry'),
+            child: Text(context.t('tryAgain')),
           ),
         ],
       ),

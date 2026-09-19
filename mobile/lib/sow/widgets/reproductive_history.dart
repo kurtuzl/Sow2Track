@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
+import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 
 /// "Reproductive History" card on Sow Details — Figma `SowDetails.tsx`.
@@ -61,9 +62,9 @@ class ReproductiveHistory extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Reproductive History',
-            style: TextStyle(
+          Text(
+            context.t('reproductiveHistory'),
+            style: const TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
               color: AppColors.neutral900,
@@ -71,9 +72,9 @@ class ReproductiveHistory extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           if (breedings.isEmpty)
-            const Text(
-              'No reproductive history recorded',
-              style: TextStyle(fontSize: 14, color: AppColors.neutral500),
+            Text(
+              context.t('noReproductiveHistory'),
+              style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
             )
           else
             for (var i = 0; i < ordered.length; i++) ...[
@@ -114,35 +115,35 @@ class _CycleBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final b = breeding;
     final isActive = !b.completed;
-    final badge = _badge(b);
+    final badge = _badge(context, b);
     final notes = _notes(b).trim();
 
     final cells = <Widget>[
-      _Cell(label: 'Breeding Date', value: formatDate(b.breedingDate)),
+      _Cell(label: context.t('breedingDate'), value: formatDate(b.breedingDate)),
       _Cell(
-        label: 'Expected Farrowing',
+        label: context.t('expectedFarrowingLabel'),
         value: formatDate(b.expectedFarrowingDate),
       ),
       if (!isActive) ...[
         _Cell(
-          label: 'Actual Farrowing',
+          label: context.t('actualFarrowingLabel'),
           value: b.farrowingDate != null ? formatDate(b.farrowingDate) : '—',
           bold: true,
         ),
         _Cell(
-          label: 'Total Born',
+          label: context.t('totalBorn'),
           value: b.totalBorn?.toString() ?? '—',
           bold: true,
         ),
         _Cell(
-          label: 'Born Alive',
+          label: context.t('bornAlive'),
           value: b.bornAlive?.toString() ?? '—',
           bold: true,
           labelColor: AppColors.emerald600,
           valueColor: AppColors.emerald700,
         ),
-        _Cell(label: 'Stillborn', value: '${b.stillborn ?? 0}'),
-        _Cell(label: 'Mummified', value: '${b.mummified ?? 0}'),
+        _Cell(label: context.t('stillborn'), value: '${b.stillborn ?? 0}'),
+        _Cell(label: context.t('mummified'), value: '${b.mummified ?? 0}'),
       ],
     ];
 
@@ -162,7 +163,7 @@ class _CycleBlock extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Cycle #$cycleNumber',
+                  context.t('cycleNumber', {'n': cycleNumber}),
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -203,9 +204,9 @@ class _CycleBlock extends StatelessWidget {
             const SizedBox(height: 8),
             const Divider(height: 1, color: AppColors.neutral100),
             const SizedBox(height: 8),
-            const Text(
-              'Notes',
-              style: TextStyle(fontSize: 12, color: AppColors.neutral500),
+            Text(
+              context.t('notes'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
             ),
             const SizedBox(height: 2),
             Text(
@@ -228,24 +229,24 @@ class _CycleBlock extends StatelessWidget {
 
   String _notes(Breeding b) => b.completed ? (b.farrowingNotes ?? '') : b.notes;
 
-  _Badge? _badge(Breeding b) {
+  _Badge? _badge(BuildContext context, Breeding b) {
     if (b.completed) return null;
     switch (b.pregnancyStatus) {
       case Breeding.statusPending:
-        return const _Badge(
-          'Pending Confirmation',
+        return _Badge(
+          context.t('pendingConfirmation'),
           AppColors.amber700,
           AppColors.amber50,
         );
       case Breeding.statusUnsuccessful:
-        return const _Badge(
-          'Unsuccessful',
+        return _Badge(
+          context.t('unsuccessful'),
           AppColors.red700,
           AppColors.red50,
         );
       default:
-        return const _Badge(
-          'In Gestation',
+        return _Badge(
+          context.t('inGestation'),
           AppColors.emerald700,
           AppColors.emerald50,
         );
@@ -281,15 +282,15 @@ class _ViewAssessmentsButton extends StatelessWidget {
             border: Border.all(color: AppColors.emerald200),
           ),
           padding: const EdgeInsets.symmetric(vertical: 10),
-          child: const Row(
+          child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.monitor_heart_outlined,
+              const Icon(Icons.monitor_heart_outlined,
                   size: 16, color: AppColors.emerald700),
-              SizedBox(width: 8),
+              const SizedBox(width: 8),
               Text(
-                'View Health Assessments',
-                style: TextStyle(
+                context.t('viewHealthAssessments'),
+                style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                   color: AppColors.emerald700,
@@ -389,7 +390,7 @@ class _Progress extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Day $day of $total',
+                context.t('dayXofY', {'day': day, 'total': total}),
                 style: const TextStyle(
                   fontSize: 12,
                   color: AppColors.neutral600,
@@ -440,9 +441,9 @@ class _Attempts extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Breeding Attempts',
-            style: TextStyle(
+          Text(
+            context.t('breedingAttemptsLabel'),
+            style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
               color: AppColors.neutral600,
@@ -493,11 +494,16 @@ class _AttemptRow extends StatelessWidget {
     final rawBoar = (attempt.boarId ?? '').trim();
     final boar =
         boarLabel != null ? boarLabel!(attempt.boarId).trim() : rawBoar;
-    final label = 'Attempt $index: ${formatDate(attempt.date)}'
-        '${boar.isEmpty ? '' : ' — $boar'}';
-    final result = attempt.result.isEmpty
-        ? ''
-        : '${attempt.result[0].toUpperCase()}${attempt.result.substring(1)}';
+    final label = context.t('attemptLabel', {
+          'n': index,
+          'date': formatDate(attempt.date),
+        }) +
+        (boar.isEmpty ? '' : ' — $boar');
+    final result = switch (attempt.result) {
+      Breeding.statusConfirmed => context.t('confirmedLabel'),
+      Breeding.statusUnsuccessful => context.t('unsuccessful'),
+      _ => attempt.result.isEmpty ? '' : context.t('pendingStatus'),
+    };
 
     return Row(
       children: [

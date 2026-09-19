@@ -8,82 +8,86 @@ import 'app_colors.dart';
 /// authoritative risk result; this local copy drives the instant "complete?"
 /// gate and the live risk preview in the assessment sheet.
 
-/// One checklist question: its stored key, its label, and its radio options.
+/// One checklist question: its stored key, its label key, and its radio
+/// options. `labelKey`/option `labelKey`s look up the display text via
+/// `context.t()` at the call site (this module has no BuildContext) — the
+/// `value`s are the stored enum data and are never translated.
 class AssessmentQuestion {
   const AssessmentQuestion({
     required this.key,
-    required this.label,
+    required this.labelKey,
     required this.options,
   });
 
   final String key;
-  final String label;
-  final List<({String value, String label})> options;
+  final String labelKey;
+  final List<({String value, String labelKey})> options;
 }
 
 /// The six questions, in Figma order, with their radio options.
 const List<AssessmentQuestion> assessmentQuestions = [
   AssessmentQuestion(
     key: 'appetite',
-    label: 'Appetite',
+    labelKey: 'qAppetite',
     options: [
-      (value: 'normal', label: 'Normal'),
-      (value: 'reduced', label: 'Reduced'),
-      (value: 'no-appetite', label: 'No appetite'),
+      (value: 'normal', labelKey: 'normal'),
+      (value: 'reduced', labelKey: 'optReduced'),
+      (value: 'no-appetite', labelKey: 'optNoAppetite'),
     ],
   ),
   AssessmentQuestion(
     key: 'activityLevel',
-    label: 'Activity Level',
+    labelKey: 'qActivityLevel',
     options: [
-      (value: 'normal', label: 'Normal'),
-      (value: 'less-active', label: 'Less active'),
-      (value: 'very-inactive', label: 'Very inactive'),
+      (value: 'normal', labelKey: 'normal'),
+      (value: 'less-active', labelKey: 'optLessActive'),
+      (value: 'very-inactive', labelKey: 'optVeryInactive'),
     ],
   ),
   AssessmentQuestion(
     key: 'movement',
-    label: 'Movement',
+    labelKey: 'qMovement',
     options: [
-      (value: 'normal', label: 'Normal'),
-      (value: 'difficulty-walking', label: 'Difficulty walking'),
+      (value: 'normal', labelKey: 'normal'),
+      (value: 'difficulty-walking', labelKey: 'optDifficultyWalking'),
     ],
   ),
   AssessmentQuestion(
     key: 'physicalCondition',
-    label: 'Physical Condition',
+    labelKey: 'qPhysicalCondition',
     options: [
-      (value: 'no-concern', label: 'No visible concern'),
-      (value: 'swelling', label: 'Swelling'),
-      (value: 'wound-or-injury', label: 'Wound or injury'),
+      (value: 'no-concern', labelKey: 'optNoVisibleConcern'),
+      (value: 'swelling', labelKey: 'optSwelling'),
+      (value: 'wound-or-injury', labelKey: 'optWoundOrInjury'),
     ],
   ),
   AssessmentQuestion(
     key: 'behavior',
-    label: 'Behavior',
+    labelKey: 'qBehavior',
     options: [
-      (value: 'normal', label: 'Normal'),
-      (value: 'unusual', label: 'Unusual behavior'),
+      (value: 'normal', labelKey: 'normal'),
+      (value: 'unusual', labelKey: 'optUnusualBehavior'),
     ],
   ),
   AssessmentQuestion(
     key: 'otherSigns',
-    label: 'Other Signs',
+    labelKey: 'qOtherSigns',
     options: [
-      (value: 'none', label: 'None'),
-      (value: 'unusual-discharge', label: 'Unusual discharge'),
-      (value: 'other-concern', label: 'Other concern'),
+      (value: 'none', labelKey: 'optNone'),
+      (value: 'unusual-discharge', labelKey: 'optUnusualDischarge'),
+      (value: 'other-concern', labelKey: 'optOtherConcern'),
     ],
   ),
 ];
 
-/// Human label for one stored answer value (used by the read-only views'
-/// observation grids). Falls back to the raw value.
-String assessmentOptionLabel(String key, String value) {
+/// Translation key for one stored answer value (used by the read-only views'
+/// observation grids). Falls back to the raw value when unrecognised (never
+/// translated in practice, but keeps this total).
+String assessmentOptionLabelKey(String key, String value) {
   for (final q in assessmentQuestions) {
     if (q.key != key) continue;
     for (final o in q.options) {
-      if (o.value == value) return o.label;
+      if (o.value == value) return o.labelKey;
     }
   }
   return value;
@@ -232,8 +236,8 @@ AssessmentRisk calculateAssessmentRisk(AssessmentForm form) {
 /// sheets. Pinned to the Figma Make prototype's inline `RISK_CONFIG` maps.
 class RiskStyle {
   const RiskStyle({
-    required this.label,
-    required this.shortLabel,
+    required this.labelKey,
+    required this.shortLabelKey,
     required this.icon,
     required this.text,
     required this.bg,
@@ -242,12 +246,12 @@ class RiskStyle {
     required this.headerBg,
   });
 
-  /// Full band label — "Normal" / "Needs Monitoring" / "Needs Attention".
-  final String label;
+  /// Full band label key — "Normal" / "Needs Monitoring" / "Needs Attention".
+  final String labelKey;
 
-  /// Compact label for chips / stat cards — "Normal" / "Monitoring" /
+  /// Compact label key for chips / stat cards — "Normal" / "Monitoring" /
   /// "Attention".
-  final String shortLabel;
+  final String shortLabelKey;
   final IconData icon;
   final Color text;
   final Color bg;
@@ -259,8 +263,8 @@ class RiskStyle {
 }
 
 const RiskStyle _lowStyle = RiskStyle(
-  label: 'Normal',
-  shortLabel: 'Normal',
+  labelKey: 'normal',
+  shortLabelKey: 'normalShort',
   icon: Icons.check_circle_outline,
   text: AppColors.emerald700,
   bg: AppColors.emerald50,
@@ -270,8 +274,8 @@ const RiskStyle _lowStyle = RiskStyle(
 );
 
 const RiskStyle _mediumStyle = RiskStyle(
-  label: 'Needs Monitoring',
-  shortLabel: 'Monitoring',
+  labelKey: 'needsMonitoringLabel',
+  shortLabelKey: 'monitoringShort',
   icon: Icons.warning_amber_outlined,
   text: AppColors.amber700,
   bg: AppColors.amber50,
@@ -281,8 +285,8 @@ const RiskStyle _mediumStyle = RiskStyle(
 );
 
 const RiskStyle _highStyle = RiskStyle(
-  label: 'Needs Attention',
-  shortLabel: 'Attention',
+  labelKey: 'needsAttention',
+  shortLabelKey: 'attentionShort',
   icon: Icons.error_outline,
   text: AppColors.red700,
   bg: AppColors.red50,

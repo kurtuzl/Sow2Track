@@ -9,6 +9,7 @@ import { DateField } from '../ui/DateField'
 import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { getTodayString } from '../../lib/dates'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Sow, Task, TaskCategory } from '../../lib/types'
 
 interface CreateTaskModalProps {
@@ -21,6 +22,7 @@ interface CreateTaskModalProps {
 // Figma Make `CreateTaskModal`: title, category, a searchable multi-select of
 // active sows (creates one task per selected sow), description, due date + time.
 export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalProps) {
+  const { t } = useLanguage()
   const activeSows = sows.filter((s) => !s.archived)
 
   const [title, setTitle] = useState('')
@@ -64,8 +66,8 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const nextErrors: { title?: string; dueDate?: string } = {}
-    if (!title.trim()) nextErrors.title = 'Task title is required.'
-    if (!dueDate) nextErrors.dueDate = 'Due date is required.'
+    if (!title.trim()) nextErrors.title = t('taskTitleRequired')
+    if (!dueDate) nextErrors.dueDate = t('dueDateRequired')
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
       return
@@ -89,24 +91,26 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
               selectedSowIds.map((sowId) => taskApi.create({ ...base, sowId })),
             )
       toast.success(
-        created.length > 1 ? `${created.length} tasks created successfully` : 'Task created successfully',
+        created.length > 1
+          ? t('tasksCreatedSuccess', { n: created.length })
+          : t('taskCreatedSuccess'),
       )
       onCreated(created)
       onClose()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not create the task.')
+      toast.error(error instanceof Error ? error.message : t('couldNotCreateTask'))
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <Modal open onClose={onClose} title="Create Task">
+    <Modal open onClose={onClose} title={t('createTask')}>
       <form onSubmit={handleSubmit} className="space-y-5 p-6" noValidate>
         <TextField
           label={
             <>
-              Task Title <span className="text-red-500">*</span>
+              {t('taskTitleLabel')} <span className="text-red-500">*</span>
             </>
           }
           required
@@ -116,7 +120,7 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
             setTitle(e.target.value)
             setErrors((p) => ({ ...p, title: undefined }))
           }}
-          placeholder="Enter task title"
+          placeholder={t('taskTitlePlaceholder')}
         />
 
         <div>
@@ -124,7 +128,7 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
             htmlFor="task-category"
             className="mb-1.5 block text-sm font-medium text-neutral-700"
           >
-            Category
+            {t('categoryLabel')}
           </label>
           <select
             id="task-category"
@@ -134,7 +138,7 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
           >
             {TASK_CATEGORY_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {t(option.labelKey)}
               </option>
             ))}
           </select>
@@ -143,7 +147,7 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
         {/* Related Sows — multi-select */}
         <div ref={dropdownRef} className="relative">
           <label className="mb-1.5 block text-sm font-medium text-neutral-700">
-            Related Sows <span className="font-normal text-neutral-400">(Optional)</span>
+            {t('relatedSowsLabel')} <span className="font-normal text-neutral-400">({t('optional')})</span>
           </label>
 
           <button
@@ -157,8 +161,11 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
           >
             <span className={selectedSowIds.length === 0 ? 'text-neutral-400' : 'text-neutral-900'}>
               {selectedSowIds.length === 0
-                ? 'Select sows'
-                : `${selectedSowIds.length} sow${selectedSowIds.length !== 1 ? 's' : ''} selected`}
+                ? t('selectSowsPlaceholder')
+                : t(
+                    selectedSowIds.length === 1 ? 'sowsSelectedCountOne' : 'sowsSelectedCountMany',
+                    { n: selectedSowIds.length },
+                  )}
             </span>
             <ChevronDown
               className={`size-4 flex-shrink-0 text-neutral-400 transition-transform ${
@@ -182,7 +189,7 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
                       type="button"
                       onClick={() => toggleSow(id)}
                       className="rounded p-0.5 transition-colors hover:bg-emerald-100"
-                      aria-label={`Remove ${sow.tagId}`}
+                      aria-label={t('removeSowAria', { tag: sow.tagId })}
                     >
                       <X className="size-3" />
                     </button>
@@ -201,7 +208,7 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
                     type="text"
                     value={sowSearch}
                     onChange={(e) => setSowSearch(e.target.value)}
-                    placeholder="Search sows..."
+                    placeholder={t('searchSowsPlaceholder')}
                     className="w-full rounded-lg border border-neutral-200 py-1.5 pl-8 pr-3 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:border-transparent"
                   />
                 </div>
@@ -211,21 +218,21 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
                     onClick={selectAll}
                     className="flex-1 rounded-lg bg-emerald-50 py-1.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-100"
                   >
-                    Select All
+                    {t('selectAll')}
                   </button>
                   <button
                     type="button"
                     onClick={clearAll}
                     className="flex-1 rounded-lg bg-neutral-50 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100"
                   >
-                    Clear All
+                    {t('clearAll')}
                   </button>
                 </div>
               </div>
 
               <ul className="max-h-48 overflow-y-auto">
                 {filteredSows.length === 0 ? (
-                  <li className="px-4 py-4 text-center text-xs text-neutral-400">No sows found</li>
+                  <li className="px-4 py-4 text-center text-xs text-neutral-400">{t('noSowsFoundShort')}</li>
                 ) : (
                   filteredSows.map((sow) => {
                     const selected = selectedSowIds.includes(sow.id)
@@ -254,7 +261,7 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
                                 : 'bg-blue-50 text-blue-700'
                             }`}
                           >
-                            {sow.status}
+                            {t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
                           </span>
                         </button>
                       </li>
@@ -267,16 +274,16 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
         </div>
 
         <TextArea
-          label="Description (Optional)"
+          label={t('descriptionOptional')}
           rows={3}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="Add more details..."
+          placeholder={t('addMoreDetailsPlaceholder')}
         />
 
         <div className="grid grid-cols-2 gap-4">
           <DateField
-            label="Due Date *"
+            label={t('dueDateStar')}
             required
             error={errors.dueDate}
             value={dueDate}
@@ -290,7 +297,7 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
               htmlFor="task-due-time"
               className="mb-1.5 block text-sm font-medium text-neutral-700"
             >
-              Time
+              {t('timeLabel')}
             </label>
             <input
               id="task-due-time"
@@ -304,7 +311,9 @@ export function CreateTaskModal({ sows, onClose, onCreated }: CreateTaskModalPro
         </div>
 
         <Button type="submit" fullWidth size="lg" loading={submitting}>
-          {selectedSowIds.length > 1 ? `Create ${selectedSowIds.length} Tasks` : 'Create Task'}
+          {selectedSowIds.length > 1
+            ? t('createTasksCount', { n: selectedSowIds.length })
+            : t('createTask')}
         </Button>
       </form>
     </Modal>

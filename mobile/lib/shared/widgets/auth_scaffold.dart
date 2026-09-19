@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import 'language_toggle.dart';
 
 /// Shared shell for the auth screens: the Figma's emerald-50 -> white vertical
 /// gradient, a scrollable body, and content centred in a `max-w-sm` (384px)
@@ -54,7 +55,14 @@ class AuthScaffold extends StatelessWidget {
                               child: ConstrainedBox(
                                 constraints:
                                     const BoxConstraints(maxWidth: 384),
-                                child: child,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    const LanguageToggle(),
+                                    const SizedBox(height: 16),
+                                    child,
+                                  ],
+                                ),
                               ),
                             ),
                           ],

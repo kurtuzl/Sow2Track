@@ -17,6 +17,8 @@ import { boarApi } from '../../lib/api/boars'
 import { breedingApi } from '../../lib/api/breedings'
 import { formatDate } from '../../lib/dates'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
+import { useLanguage } from '../../hooks/useLanguage'
+import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Boar, Breeding } from '../../lib/types'
 
 // Pink sow badge from the Figma Make `BoarDetails.tsx` (`SOW_BADGE`).
@@ -31,6 +33,7 @@ function timeValue(value: string | null | undefined): number {
 export function BoarDetailsPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const { t } = useLanguage()
 
   const [boar, setBoar] = useState<Boar | null>(null)
   const [breedings, setBreedings] = useState<Breeding[]>([])
@@ -55,11 +58,11 @@ export function BoarDetailsPage() {
       setStatus('ready')
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : 'Could not load this boar.',
+        error instanceof Error ? error.message : t('couldNotLoadBoar'),
       )
       setStatus('error')
     }
-  }, [id])
+  }, [id, t])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -125,10 +128,10 @@ export function BoarDetailsPage() {
     setBusy(true)
     try {
       await boarApi.update(boar.id, { archived: true })
-      toast.success(`${boar.boarNumber} archived`)
+      toast.success(t('boarArchivedToast', { tag: boar.boarNumber }))
       navigate('/sows?tab=boars')
     } catch (error) {
-      fail(error, 'Could not archive the boar.')
+      fail(error, t('couldNotArchiveBoar'))
       setBusy(false)
       setShowArchiveConfirm(false)
     }
@@ -140,9 +143,9 @@ export function BoarDetailsPage() {
     try {
       const updated = await boarApi.update(boar.id, { archived: false })
       setBoar(updated)
-      toast.success(`${updated.boarNumber} restored to active`)
+      toast.success(t('boarRestoredToast', { tag: updated.boarNumber }))
     } catch (error) {
-      fail(error, 'Could not restore the boar.')
+      fail(error, t('couldNotRestoreBoar'))
     } finally {
       setBusy(false)
     }
@@ -153,10 +156,10 @@ export function BoarDetailsPage() {
     setBusy(true)
     try {
       await boarApi.remove(boar.id)
-      toast.success('Boar deleted successfully')
+      toast.success(t('boarDeletedSuccess'))
       navigate('/sows?tab=boars')
     } catch (error) {
-      fail(error, 'Could not delete the boar.')
+      fail(error, t('couldNotDeleteBoar'))
       setBusy(false)
       setShowDeleteConfirm(false)
     }
@@ -182,9 +185,9 @@ export function BoarDetailsPage() {
           className="mb-4 flex items-center gap-2 text-neutral-600 transition-colors hover:text-neutral-900"
         >
           <ArrowLeft className="size-5" />
-          <span>Back</span>
+          <span>{t('back')}</span>
         </button>
-        <p className="text-neutral-500">{errorMessage || 'Boar not found.'}</p>
+        <p className="text-neutral-500">{errorMessage || t('boarNotFound')}</p>
       </div>
     )
   }
@@ -199,7 +202,7 @@ export function BoarDetailsPage() {
           className="mb-4 flex items-center gap-2 text-neutral-600 transition-colors hover:text-neutral-900"
         >
           <ArrowLeft className="size-5" />
-          <span>Back</span>
+          <span>{t('back')}</span>
         </button>
 
         <div className="flex items-start justify-between gap-3">
@@ -217,7 +220,7 @@ export function BoarDetailsPage() {
               className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
             >
               <Pencil className="size-4" />
-              Edit
+              {t('edit')}
             </button>
 
             {boar.archived ? (
@@ -228,7 +231,7 @@ export function BoarDetailsPage() {
                 className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <RotateCcw className="size-4" />
-                Restore
+                {t('restore')}
               </button>
             ) : (
               <button
@@ -237,7 +240,7 @@ export function BoarDetailsPage() {
                 className="flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-amber-600"
               >
                 <Archive className="size-4" />
-                Archive
+                {t('archive')}
               </button>
             )}
 
@@ -245,7 +248,7 @@ export function BoarDetailsPage() {
               <button
                 type="button"
                 onClick={() => setShowMoreMenu((v) => !v)}
-                aria-label="More actions"
+                aria-label={t('moreActions')}
                 aria-haspopup="menu"
                 aria-expanded={showMoreMenu}
                 className="rounded-xl p-2 text-neutral-600 transition-colors hover:bg-neutral-100"
@@ -267,7 +270,7 @@ export function BoarDetailsPage() {
                     className="flex w-full items-center gap-3 px-4 py-3 text-sm text-red-600 transition-colors hover:bg-red-50"
                   >
                     <Trash2 className="size-4" />
-                    Delete Boar
+                    {t('deleteBoarMenuItem')}
                   </button>
                 </div>
               )}
@@ -280,7 +283,7 @@ export function BoarDetailsPage() {
         <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-8 py-3">
           <Archive className="size-4 flex-shrink-0 text-amber-600" />
           <p className="text-sm font-medium text-amber-800">
-            This boar is archived
+            {t('thisBoarIsArchived')}
             {boar.archivedAt ? ` · ${formatDate(boar.archivedAt)}` : ''}
           </p>
         </div>
@@ -289,36 +292,36 @@ export function BoarDetailsPage() {
       <div className="space-y-6 px-8 py-6">
         {/* Boar Information */}
         <div className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
-          <h2 className="mb-4 font-semibold text-neutral-900">Boar Information</h2>
+          <h2 className="mb-4 font-semibold text-neutral-900">{t('boarInformation')}</h2>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <div className="mb-1 text-sm text-neutral-500">Breed</div>
+              <div className="mb-1 text-sm text-neutral-500">{t('breed')}</div>
               <div className="font-medium text-neutral-900">
                 {boar.breed || '—'}
               </div>
             </div>
             <div>
-              <div className="mb-1 text-sm text-neutral-500">Registration Date</div>
+              <div className="mb-1 text-sm text-neutral-500">{t('registrationDate')}</div>
               <div className="font-medium text-neutral-900">
                 {formatDate(boar.registrationDate)}
               </div>
             </div>
             <div>
-              <div className="mb-1 text-sm text-neutral-500">Weight</div>
+              <div className="mb-1 text-sm text-neutral-500">{t('weight')}</div>
               <div className="font-medium text-neutral-900">
                 {boar.weight ? `${boar.weight} kg` : '—'}
               </div>
             </div>
             <div>
               <div className="mb-1 text-sm text-neutral-500">
-                Total Breeding Attempts
+                {t('totalBreedingAttempts')}
               </div>
               <div className="font-medium text-neutral-900">{totalAttempts}</div>
             </div>
           </div>
           {boar.notes && (
             <div className="mt-4 border-t border-neutral-100 pt-4">
-              <div className="mb-1 text-sm text-neutral-500">Notes</div>
+              <div className="mb-1 text-sm text-neutral-500">{t('notes')}</div>
               <div className="text-neutral-900">{boar.notes}</div>
             </div>
           )}
@@ -326,10 +329,10 @@ export function BoarDetailsPage() {
 
         {/* Breeding History */}
         <div className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
-          <h2 className="mb-4 font-semibold text-neutral-900">Breeding History</h2>
+          <h2 className="mb-4 font-semibold text-neutral-900">{t('breedingHistory')}</h2>
           {boarBreedings.length === 0 ? (
             <p className="text-sm text-neutral-500">
-              No breeding history recorded for this boar
+              {t('noBreedingHistoryForBoar')}
             </p>
           ) : (
             <div className="space-y-3">
@@ -355,13 +358,13 @@ export function BoarDetailsPage() {
                         ]
                       : []
 
-                const badge = isActive
+                const badge: { labelKey: TranslationKey; cls: string } = isActive
                   ? br.pregnancyStatus === 'pending'
-                    ? { label: 'Pending Confirmation', cls: 'bg-amber-50 text-amber-700' }
+                    ? { labelKey: 'pendingConfirmation', cls: 'bg-amber-50 text-amber-700' }
                     : br.pregnancyStatus === 'unsuccessful'
-                      ? { label: 'Unsuccessful', cls: 'bg-red-50 text-red-700' }
-                      : { label: 'In Gestation', cls: 'bg-emerald-50 text-emerald-700' }
-                  : { label: 'Farrowed', cls: 'bg-teal-50 text-teal-700' }
+                      ? { labelKey: 'unsuccessful', cls: 'bg-red-50 text-red-700' }
+                      : { labelKey: 'inGestation', cls: 'bg-emerald-50 text-emerald-700' }
+                  : { labelKey: 'farrowed', cls: 'bg-teal-50 text-teal-700' }
 
                 return (
                   <div
@@ -384,33 +387,38 @@ export function BoarDetailsPage() {
                           {br.breed || '—'}
                         </span>
                         <span className="text-sm font-semibold text-neutral-700">
-                          · Cycle #{cycleNumber}
+                          · {t('cycleNumber', { n: cycleNumber })}
                         </span>
                         {displayAttempts.length > 0 && (
                           <span className="text-xs text-neutral-400">
-                            · {displayAttempts.length} attempt
-                            {displayAttempts.length !== 1 ? 's' : ''}
+                            ·{' '}
+                            {t(
+                              displayAttempts.length === 1
+                                ? 'attemptCountInlineOne'
+                                : 'attemptCountInlineMany',
+                              { n: displayAttempts.length },
+                            )}
                           </span>
                         )}
                       </div>
                       <span
                         className={`rounded-full px-2 py-1 text-xs font-medium ${badge.cls}`}
                       >
-                        {badge.label}
+                        {t(badge.labelKey)}
                       </span>
                     </div>
 
                     {/* Core dates grid */}
                     <div className="mb-3 grid grid-cols-2 gap-2">
                       <div>
-                        <div className="text-xs text-neutral-500">Breeding Date</div>
+                        <div className="text-xs text-neutral-500">{t('breedingDate')}</div>
                         <div className="text-sm font-medium text-neutral-900">
                           {formatDate(br.breedingDate)}
                         </div>
                       </div>
                       <div>
                         <div className="text-xs text-neutral-500">
-                          Expected Farrowing
+                          {t('expectedFarrowingLabel')}
                         </div>
                         <div className="text-sm font-medium text-neutral-900">
                           {formatDate(br.expectedFarrowingDate)}
@@ -421,7 +429,7 @@ export function BoarDetailsPage() {
                         <>
                           <div>
                             <div className="text-xs text-neutral-500">
-                              Actual Farrowing
+                              {t('actualFarrowingLabel')}
                             </div>
                             <div className="text-sm font-semibold text-neutral-900">
                               {br.farrowingDate
@@ -430,25 +438,25 @@ export function BoarDetailsPage() {
                             </div>
                           </div>
                           <div>
-                            <div className="text-xs text-neutral-500">Total Born</div>
+                            <div className="text-xs text-neutral-500">{t('totalBorn')}</div>
                             <div className="text-sm font-bold text-neutral-900">
                               {br.totalBorn ?? '—'}
                             </div>
                           </div>
                           <div>
-                            <div className="text-xs text-emerald-600">Born Alive</div>
+                            <div className="text-xs text-emerald-600">{t('bornAlive')}</div>
                             <div className="text-sm font-bold text-emerald-700">
                               {br.bornAlive ?? '—'}
                             </div>
                           </div>
                           <div>
-                            <div className="text-xs text-neutral-500">Stillborn</div>
+                            <div className="text-xs text-neutral-500">{t('stillborn')}</div>
                             <div className="text-sm font-semibold text-neutral-700">
                               {br.stillborn ?? 0}
                             </div>
                           </div>
                           <div>
-                            <div className="text-xs text-neutral-500">Mummified</div>
+                            <div className="text-xs text-neutral-500">{t('mummified')}</div>
                             <div className="text-sm font-semibold text-neutral-700">
                               {br.mummified ?? 0}
                             </div>
@@ -462,7 +470,7 @@ export function BoarDetailsPage() {
                       <div className="mb-3">
                         <div className="mb-1 flex items-center justify-between">
                           <span className="text-xs text-neutral-600">
-                            Day {day} of {br.gestationDays}
+                            {t('dayXofY', { day, total: br.gestationDays })}
                           </span>
                           <span className="text-xs font-semibold text-emerald-600">
                             {progress}%
@@ -481,7 +489,7 @@ export function BoarDetailsPage() {
                     {displayAttempts.length > 0 && (
                       <div className="mb-3 rounded-xl border border-neutral-100 bg-neutral-50 p-3">
                         <div className="mb-2 text-xs font-semibold text-neutral-600">
-                          Breeding Attempts ({displayAttempts.length})
+                          {t('breedingAttemptsWithCount', { n: displayAttempts.length })}
                         </div>
                         <div className="space-y-2">
                           {displayAttempts.map((attempt, i) => (
@@ -497,7 +505,7 @@ export function BoarDetailsPage() {
                                 <Clock className="size-3.5 flex-shrink-0 text-amber-500" />
                               )}
                               <span className="font-medium text-neutral-700">
-                                Attempt {i + 1}: {formatDate(attempt.date)}
+                                {t('attemptLabel', { n: i + 1, date: formatDate(attempt.date) })}
                               </span>
                               <span
                                 className={`ml-auto font-semibold capitalize ${
@@ -519,7 +527,7 @@ export function BoarDetailsPage() {
                     {/* Notes */}
                     {(isActive ? br.notes : br.farrowingNotes) && (
                       <div className="border-t border-neutral-100 pt-2">
-                        <div className="mb-0.5 text-xs text-neutral-500">Notes</div>
+                        <div className="mb-0.5 text-xs text-neutral-500">{t('notes')}</div>
                         <div className="text-sm text-neutral-800">
                           {isActive ? br.notes : br.farrowingNotes}
                         </div>
@@ -553,11 +561,10 @@ export function BoarDetailsPage() {
               </div>
               <div>
                 <h3 className="mb-1 font-semibold text-neutral-900">
-                  Archive this boar?
+                  {t('archiveBoarTitle')}
                 </h3>
                 <p className="text-sm leading-relaxed text-neutral-500">
-                  This boar will be removed from active boar management, but all
-                  records and history will be preserved.
+                  {t('archiveBoarDescription')}
                 </p>
               </div>
             </div>
@@ -567,7 +574,7 @@ export function BoarDetailsPage() {
                 onClick={() => setShowArchiveConfirm(false)}
                 className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="button"
@@ -575,7 +582,7 @@ export function BoarDetailsPage() {
                 disabled={busy}
                 className="flex-1 rounded-xl bg-amber-500 py-3 font-semibold text-white transition-colors hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Archive
+                {t('archive')}
               </button>
             </div>
           </div>
@@ -591,11 +598,10 @@ export function BoarDetailsPage() {
               </div>
               <div>
                 <h3 className="mb-1 font-semibold text-neutral-900">
-                  Delete this boar?
+                  {t('deleteBoarTitle')}
                 </h3>
                 <p className="text-sm leading-relaxed text-neutral-500">
-                  This boar and all its records and history will be permanently
-                  removed. This cannot be undone.
+                  {t('deleteBoarPermanentWarning')}
                 </p>
               </div>
             </div>
@@ -605,7 +611,7 @@ export function BoarDetailsPage() {
                 onClick={() => setShowDeleteConfirm(false)}
                 className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="button"
@@ -613,7 +619,7 @@ export function BoarDetailsPage() {
                 disabled={busy}
                 className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Delete
+                {t('delete')}
               </button>
             </div>
           </div>

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../core/errors.dart';
+import '../i18n/t.dart';
 import '../models/farm.dart';
 import '../shared/widgets/snack.dart';
 import '../state/farm_controller.dart';
@@ -62,16 +63,16 @@ class FarmSelectionScreen extends StatelessWidget {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Select Farm',
-                          style: TextStyle(
+                        Text(
+                          context.t('selectFarmTitle'),
+                          style: const TextStyle(
                             fontSize: 24,
                             fontWeight: FontWeight.w700,
                             color: AppColors.white,
                           ),
                         ),
                         Text(
-                          'Choose a farm to manage',
+                          context.t('chooseAFarmToManage'),
                           style: TextStyle(
                             fontSize: 14,
                             color: AppColors.white.withValues(alpha: 0.85),
@@ -88,9 +89,9 @@ class FarmSelectionScreen extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.all(24),
               children: [
-                const Text(
-                  'YOUR FARMS',
-                  style: TextStyle(
+                Text(
+                  context.t('yourFarmsLabel').toUpperCase(),
+                  style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.neutral500,
@@ -113,7 +114,7 @@ class FarmSelectionScreen extends StatelessWidget {
                     ),
                   ),
                   icon: const Icon(Icons.add, size: 16),
-                  label: const Text('Add New Farm'),
+                  label: Text(context.t('addNewFarm')),
                 ),
               ],
             ),
@@ -169,7 +170,9 @@ class _FarmRow extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    farm.location.isEmpty ? 'Tap to open' : farm.location,
+                    farm.location.isEmpty
+                        ? context.t('tapToOpen')
+                        : farm.location,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 13,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
@@ -17,7 +18,7 @@ import '../../services/user_api.dart';
 Future<void> openNotificationTimingSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Notification Timing',
+    title: context.tRead('notificationTimingLabel'),
     child: const _NotificationTimingForm(),
   );
 }
@@ -55,10 +56,11 @@ class _NotificationTimingFormState extends State<_NotificationTimingForm> {
       await context.read<UserApi>().updateMe(notificationSettings: _settings);
       if (!mounted) return;
       Navigator.of(context).pop();
-      showSnack(context, 'Notification timing saved');
+      showSnack(context, context.tRead('notificationTimingSaved'));
     } catch (error) {
       if (!mounted) return;
-      showSnack(context, 'Could not save notification timing.', isError: true);
+      showSnack(context, context.tRead('couldNotSaveNotificationTiming'),
+          isError: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -70,18 +72,17 @@ class _NotificationTimingFormState extends State<_NotificationTimingForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _TimingRow(
-          label: 'Farrowing Reminder',
-          description: 'Notify before expected farrowing date',
+          label: context.t('farrowingReminderLabel'),
+          description: context.t('notifyBeforeFarrowingDate'),
           child: DropdownButtonFormField<int>(
             initialValue: _settings.farrowingPrepDays,
             isDense: true,
-            items: const [
-              DropdownMenuItem(value: 3, child: Text('3 days before')),
-              DropdownMenuItem(value: 5, child: Text('5 days before')),
-              DropdownMenuItem(value: 7, child: Text('7 days before')),
-              DropdownMenuItem(value: 10, child: Text('10 days before')),
-              DropdownMenuItem(value: 14, child: Text('14 days before')),
-            ],
+            items: [3, 5, 7, 10, 14]
+                .map((n) => DropdownMenuItem(
+                      value: n,
+                      child: Text(context.t('daysBeforeOption', {'n': n})),
+                    ))
+                .toList(),
             onChanged: _loading
                 ? null
                 : (v) => setState(
@@ -91,15 +92,15 @@ class _NotificationTimingFormState extends State<_NotificationTimingForm> {
         ),
         const SizedBox(height: 20),
         _TimingRow(
-          label: 'Task Reminder',
-          description: 'Notify before a task is due',
+          label: context.t('taskReminderLabel'),
+          description: context.t('notifyBeforeTaskDue'),
           child: DropdownButtonFormField<int>(
             initialValue: _settings.taskReminderDays,
             isDense: true,
-            items: const [
-              DropdownMenuItem(value: 1, child: Text('1 day before')),
-              DropdownMenuItem(value: 2, child: Text('2 days before')),
-              DropdownMenuItem(value: 3, child: Text('3 days before')),
+            items: [
+              DropdownMenuItem(value: 1, child: Text(context.t('oneDayBeforeOption'))),
+              DropdownMenuItem(value: 2, child: Text(context.t('daysBeforeOption', {'n': 2}))),
+              DropdownMenuItem(value: 3, child: Text(context.t('daysBeforeOption', {'n': 3}))),
             ],
             onChanged: _loading
                 ? null
@@ -109,19 +110,23 @@ class _NotificationTimingFormState extends State<_NotificationTimingForm> {
           ),
         ),
         const SizedBox(height: 20),
-        const _TimingRow(
-          label: 'Task Overdue',
-          description: 'Notify as soon as a task becomes overdue',
-          child: _ImmediatelyBadge(),
+        _TimingRow(
+          label: context.t('taskOverdueLabel'),
+          description: context.t('notifyAsSoonOverdue'),
+          child: const _ImmediatelyBadge(),
         ),
         const SizedBox(height: 20),
-        const _TimingRow(
-          label: 'Sow Attention',
-          description: 'Notify when a sow is marked as needs attention',
-          child: _ImmediatelyBadge(),
+        _TimingRow(
+          label: context.t('sowAttentionLabel'),
+          description: context.t('notifyWhenSowNeedsAttention'),
+          child: const _ImmediatelyBadge(),
         ),
         const SizedBox(height: 24),
-        PrimaryButton(label: 'Save Settings', loading: _saving, onPressed: _save),
+        PrimaryButton(
+          label: context.t('saveSettingsButton'),
+          loading: _saving,
+          onPressed: _save,
+        ),
       ],
     );
   }
@@ -175,9 +180,9 @@ class _ImmediatelyBadge extends StatelessWidget {
           color: AppColors.neutral100,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: const Text(
-          'Immediately',
-          style: TextStyle(
+        child: Text(
+          context.t('immediatelyLabel'),
+          style: const TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w500,
             color: AppColors.neutral500,

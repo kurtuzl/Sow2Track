@@ -4,6 +4,7 @@ import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
+import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
 
 interface ChangePasswordModalProps {
@@ -14,6 +15,7 @@ interface ChangePasswordModalProps {
 // same Firebase reauthenticate-then-`updatePassword` logic, unchanged.
 export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
   const { changePassword } = useAuth()
+  const { t } = useLanguage()
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -24,18 +26,18 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
   async function handleChangePassword(event: FormEvent) {
     event.preventDefault()
     if (!currentPassword || !newPassword || !confirmPassword) {
-      setPasswordError('All fields are required.')
+      setPasswordError(t('allFieldsRequired'))
       return
     }
     if (newPassword !== confirmPassword) {
-      setPasswordError('New password and confirmation do not match.')
+      setPasswordError(t('passwordsDoNotMatch'))
       return
     }
     setPasswordError(null)
     setChangingPassword(true)
     try {
       await changePassword(currentPassword, newPassword)
-      toast.success('Password changed successfully.')
+      toast.success(t('passwordChangedSuccess'))
       onClose()
     } catch (error) {
       setPasswordError(friendlyAuthError(error))
@@ -45,10 +47,10 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
   }
 
   return (
-    <Modal open onClose={onClose} title="Change Password">
+    <Modal open onClose={onClose} title={t('changePassword')}>
       <form onSubmit={handleChangePassword} className="space-y-4 p-6" noValidate>
         <TextField
-          label="Current Password"
+          label={t('currentPasswordLabel')}
           type="password"
           autoComplete="current-password"
           required
@@ -59,7 +61,7 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
           }}
         />
         <TextField
-          label="New Password"
+          label={t('newPasswordLabel')}
           type="password"
           autoComplete="new-password"
           required
@@ -70,7 +72,7 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
           }}
         />
         <TextField
-          label="Confirm New Password"
+          label={t('confirmNewPasswordLabel')}
           type="password"
           autoComplete="new-password"
           required
@@ -83,7 +85,7 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
         />
 
         <Button type="submit" fullWidth size="lg" loading={changingPassword}>
-          Change Password
+          {t('changePassword')}
         </Button>
       </form>
     </Modal>

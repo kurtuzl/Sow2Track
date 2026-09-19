@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { DateField } from '../ui/DateField'
 import { formatDate, getTodayString } from '../../lib/dates'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
 import type { RebreedInput } from '../../lib/api/breedings'
 
@@ -37,6 +38,7 @@ export function PendingBreedingCard({
   onEdit,
   onDelete,
 }: PendingBreedingCardProps) {
+  const { t } = useLanguage()
   const isUnsuccessful = breeding.pregnancyStatus === 'unsuccessful'
   const attempts = breeding.breedingAttempts.length
   const boarSelectId = useId()
@@ -80,10 +82,12 @@ export function PendingBreedingCard({
             isUnsuccessful ? 'text-red-700' : 'text-amber-700'
           }`}
         >
-          {isUnsuccessful ? 'Breeding Unsuccessful' : 'Pending Pregnancy Confirmation'}
+          {isUnsuccessful ? t('breedingUnsuccessful') : t('pendingPregnancyConfirmation')}
         </span>
         {attempts > 1 && (
-          <span className="ml-auto text-xs text-neutral-500">Attempt {attempts}</span>
+          <span className="ml-auto text-xs text-neutral-500">
+            {t('attemptNumber', { n: attempts })}
+          </span>
         )}
       </div>
 
@@ -98,7 +102,7 @@ export function PendingBreedingCard({
             <button
               type="button"
               onClick={onEdit}
-              aria-label="Edit breeding"
+              aria-label={t('editBreeding')}
               className="rounded-full p-2 text-neutral-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600"
             >
               <Pencil className="size-4" />
@@ -106,7 +110,7 @@ export function PendingBreedingCard({
             <button
               type="button"
               onClick={onDelete}
-              aria-label="Delete breeding"
+              aria-label={t('deleteBreeding')}
               className="rounded-full p-2 text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
             >
               <Trash2 className="size-4" />
@@ -117,10 +121,12 @@ export function PendingBreedingCard({
         <div className="mt-2 space-y-1">
           <div className="flex items-center gap-2 text-sm text-neutral-600">
             <Calendar className="size-4" />
-            <span>Bred on: {formatDate(breeding.breedingDate)}</span>
+            <span>{t('bredOn', { date: formatDate(breeding.breedingDate) })}</span>
           </div>
           {breeding.boarId && (
-            <div className="text-sm text-neutral-500">Boar: {currentBoarLabel}</div>
+            <div className="text-sm text-neutral-500">
+              {t('boarLabel', { name: currentBoarLabel })}
+            </div>
           )}
         </div>
       </div>
@@ -129,11 +135,11 @@ export function PendingBreedingCard({
       {isUnsuccessful && rebreeding && (
         <div className="border-t border-neutral-100 bg-neutral-50 px-4 pb-3 pt-3">
           <p className="mb-3 text-sm font-medium text-neutral-700">
-            Enter new breeding details
+            {t('enterNewBreedingDetails')}
           </p>
           <div className="space-y-3">
             <DateField
-              label="New Breeding Date"
+              label={t('newBreedingDate')}
               required
               value={rebreedDate}
               onChange={setRebreedDate}
@@ -143,7 +149,7 @@ export function PendingBreedingCard({
                 htmlFor={boarSelectId}
                 className="mb-1.5 block text-sm font-medium text-neutral-700"
               >
-                Boar (optional)
+                {t('boarOptional')}
               </label>
               <select
                 id={boarSelectId}
@@ -151,10 +157,10 @@ export function PendingBreedingCard({
                 onChange={(e) => setRebreedBoar(e.target.value)}
                 className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
-                <option value="">Same as before</option>
+                <option value="">{t('sameAsBefore')}</option>
                 {availableBoars.map((boar) => (
                   <option key={boar.id} value={boar.id}>
-                    {boar.boarNumber} — {boar.breed || 'Unknown breed'}
+                    {boar.boarNumber} — {boar.breed || t('unknownBreed')}
                   </option>
                 ))}
               </select>
@@ -166,14 +172,14 @@ export function PendingBreedingCard({
                 disabled={busy}
                 className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
               >
-                Confirm Rebreed
+                {t('confirmRebreed')}
               </button>
               <button
                 type="button"
                 onClick={() => setRebreeding(false)}
                 className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
               >
-                Cancel
+                {t('cancel')}
               </button>
             </div>
           </div>
@@ -190,7 +196,7 @@ export function PendingBreedingCard({
               className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
             >
               <RefreshCw className="size-4" />
-              Rebreed Sow
+              {t('rebreedSow')}
             </button>
           ) : (
             <>
@@ -201,7 +207,7 @@ export function PendingBreedingCard({
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
               >
                 <CheckCircle2 className="size-4" />
-                Confirm Pregnant
+                {t('confirmPregnant')}
               </button>
               <button
                 type="button"
@@ -210,7 +216,7 @@ export function PendingBreedingCard({
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 py-3 text-sm font-medium text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <XCircle className="size-4" />
-                Unsuccessful
+                {t('unsuccessful')}
               </button>
             </>
           )}

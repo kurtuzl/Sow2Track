@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
-import { getMyProfile, updateMyProfile, type Language } from '../../lib/api/users'
+import { useLanguage } from '../../hooks/useLanguage'
+import type { Language } from '../../lib/i18n/translations'
 
 interface LanguageSettingsModalProps {
   onClose: () => void
@@ -13,32 +14,12 @@ const LANGUAGES: { code: Language; name: string; nativeName: string }[] = [
   { code: 'tl', name: 'Tagalog', nativeName: 'Tagalog' },
 ]
 
-// Figma Make `LanguageSettingsModal` — Phase 2: the picker persists to
-// Firestore (via PATCH /api/users/me) instead of the prototype's
-// localStorage, but selecting a language does NOT yet translate the rest of
-// the app (that's Phase 3's app-wide i18n system). The modal's own title/
-// subtitle still switch language live, exactly like the prototype.
+// Figma Make `LanguageSettingsModal` — Phase 3a: routes through the shared
+// `LanguageProvider` (immediate app-wide effect + Firestore persistence via
+// the unchanged Phase 2 contract) instead of its own local fetch/save.
 export function LanguageSettingsModal({ onClose }: LanguageSettingsModalProps) {
-  const [language, setLanguageState] = useState<Language>('en')
-  const [loading, setLoading] = useState(true)
+  const { language, setLanguage, t } = useLanguage()
   const [saving, setSaving] = useState<Language | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    getMyProfile()
-      .then((res) => {
-        if (!cancelled) setLanguageState(res.user.language)
-      })
-      .catch(() => {
-        // Best-effort — fall back to the "en" default already in state.
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   async function handleLanguageChange(code: Language) {
     if (code === language) {
@@ -47,15 +28,14 @@ export function LanguageSettingsModal({ onClose }: LanguageSettingsModalProps) {
     }
     setSaving(code)
     try {
-      await updateMyProfile({ language: code })
-      setLanguageState(code)
+      await setLanguage(code)
       toast.success(
-        code === 'en' ? 'Language changed to English' : 'Nabago ang wika sa Tagalog',
+        code === 'en' ? t('languageChangedToEnglish') : t('languageChangedToTagalog'),
       )
       onClose()
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not change your language.',
+        error instanceof Error ? error.message : t('couldNotChangeLanguage'),
       )
     } finally {
       setSaving(null)
@@ -63,23 +43,15 @@ export function LanguageSettingsModal({ onClose }: LanguageSettingsModalProps) {
   }
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      title={language === 'en' ? 'Language Settings' : 'Setting ng Wika'}
-    >
+    <Modal open onClose={onClose} title={t('languageSettings')}>
       <div className="space-y-3 p-6">
-        <p className="mb-4 text-sm text-neutral-600">
-          {language === 'en'
-            ? 'Select your preferred language'
-            : 'Piliin ang iyong gustong wika'}
-        </p>
+        <p className="mb-4 text-sm text-neutral-600">{t('selectLanguage')}</p>
 
         {LANGUAGES.map((lang) => (
           <button
             key={lang.code}
             type="button"
-            disabled={loading || saving !== null}
+            disabled={saving !== null}
             onClick={() => handleLanguageChange(lang.code)}
             className={`flex w-full items-center justify-between rounded-xl border-2 p-4 transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
               language === lang.code

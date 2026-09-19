@@ -5,6 +5,7 @@ import '../../breeding/sheets/edit_breeding_sheet.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/boar.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/card_icon_button.dart';
@@ -69,16 +70,15 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
       icon: Icons.delete_outline,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
-      title: 'Delete this breeding record?',
-      message: 'This breeding record and all its associated data will be '
-          'permanently removed.',
-      confirmLabel: 'Delete',
+      title: context.tRead('deleteBreedingRecordTitle'),
+      message: context.tRead('deleteBreedingRecordDescription'),
+      confirmLabel: context.tRead('delete'),
       confirmColor: AppColors.red600,
     );
     if (!ok || !mounted) return;
     await _run(
       () => context.read<BreedingController>().deleteBreeding(b.id),
-      'Breeding record deleted',
+      context.tRead('breedingRecordDeletedShort'),
     );
   }
 
@@ -118,8 +118,8 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                 const SizedBox(width: 8),
                 Text(
                   _isUnsuccessful
-                      ? 'Breeding Unsuccessful'
-                      : 'Pending Pregnancy Confirmation',
+                      ? context.t('breedingUnsuccessful')
+                      : context.t('pendingPregnancyConfirmation'),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -129,7 +129,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                 if (attempts > 1) ...[
                   const Spacer(),
                   Text(
-                    'Attempt $attempts',
+                    context.t('attemptNumber', {'n': attempts}),
                     style: const TextStyle(
                       fontSize: 12,
                       color: AppColors.neutral500,
@@ -187,7 +187,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                         size: 16, color: AppColors.neutral600),
                     const SizedBox(width: 8),
                     Text(
-                      'Bred on: ${formatDate(b.breedingDate)}',
+                      context.t('bredOn', {'date': formatDate(b.breedingDate)}),
                       style: const TextStyle(
                         fontSize: 14,
                         color: AppColors.neutral600,
@@ -198,7 +198,9 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                 if (b.boarId.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
-                    'Boar: ${context.watch<BoarController>().labelFor(b.boarId)}',
+                    context.t('boarLabel', {
+                      'name': context.watch<BoarController>().labelFor(b.boarId),
+                    }),
                     style: const TextStyle(
                       fontSize: 14,
                       color: AppColors.neutral500,
@@ -222,7 +224,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                   breedingDate: _rebreedDate,
                   boarId: _selectedBoarId,
                 ),
-                'Rebreeding recorded — awaiting confirmation',
+                context.tRead('rebreedingRecordedAwaitingConfirmation'),
               ),
               onCancel: () => setState(() => _rebreeding = false),
             )
@@ -231,7 +233,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
               child: _isUnsuccessful
                   ? _FullButton(
-                      label: 'Rebreed Sow',
+                      label: context.t('rebreedSow'),
                       icon: Icons.refresh,
                       onPressed: _busy
                           ? null
@@ -245,27 +247,33 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                       children: [
                         Expanded(
                           child: _FullButton(
-                            label: 'Confirm Pregnant',
+                            label: context.t('confirmPregnant'),
                             icon: Icons.check_circle_outline,
                             onPressed: _busy
                                 ? null
                                 : () => _run(
                                       () => c.confirmPregnancy(b.id),
-                                      '${b.sowNumber} pregnancy confirmed',
+                                      context.tRead(
+                                        'pregnancyConfirmedFor',
+                                        {'sow': b.sowNumber},
+                                      ),
                                     ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: _FullButton(
-                            label: 'Unsuccessful',
+                            label: context.t('unsuccessful'),
                             icon: Icons.cancel_outlined,
                             danger: true,
                             onPressed: _busy
                                 ? null
                                 : () => _run(
                                       () => c.markUnsuccessful(b.id),
-                                      '${b.sowNumber} marked unsuccessful',
+                                      context.tRead(
+                                        'markedUnsuccessfulFor',
+                                        {'sow': b.sowNumber},
+                                      ),
                                     ),
                           ),
                         ),
@@ -350,9 +358,9 @@ class _RebreedForm extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Enter new breeding details',
-            style: TextStyle(
+          Text(
+            context.t('enterNewBreedingDetails'),
+            style: const TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w500,
               color: AppColors.neutral700,
@@ -360,15 +368,15 @@ class _RebreedForm extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           DateField(
-            label: 'New Breeding Date',
+            label: context.t('newBreedingDate'),
             value: date,
             enabled: !busy,
             onChanged: onDate,
           ),
           const SizedBox(height: 12),
-          const Text(
-            'Boar (optional)',
-            style: TextStyle(
+          Text(
+            context.t('boarOptional'),
+            style: const TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w500,
               color: AppColors.neutral700,
@@ -378,11 +386,11 @@ class _RebreedForm extends StatelessWidget {
           DropdownButtonFormField<String?>(
             initialValue: selectedBoarId,
             isExpanded: true,
-            decoration: const InputDecoration(hintText: 'Same as before'),
+            decoration: InputDecoration(hintText: context.t('sameAsBefore')),
             items: [
-              const DropdownMenuItem<String?>(
+              DropdownMenuItem<String?>(
                 value: null,
-                child: Text('Same as before'),
+                child: Text(context.t('sameAsBefore')),
               ),
               for (final b in boars)
                 DropdownMenuItem<String?>(
@@ -404,7 +412,7 @@ class _RebreedForm extends StatelessWidget {
                     minimumSize: const Size.fromHeight(44),
                   ),
                   onPressed: busy ? null : onConfirm,
-                  child: const Text('Confirm Rebreed'),
+                  child: Text(context.t('confirmRebreed')),
                 ),
               ),
               const SizedBox(width: 8),
@@ -414,7 +422,7 @@ class _RebreedForm extends StatelessWidget {
                     minimumSize: const Size.fromHeight(44),
                   ),
                   onPressed: busy ? null : onCancel,
-                  child: const Text('Cancel'),
+                  child: Text(context.t('cancel')),
                 ),
               ),
             ],

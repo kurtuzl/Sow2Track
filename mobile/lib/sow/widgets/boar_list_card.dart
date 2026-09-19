@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
+import '../../i18n/t.dart';
 import '../../models/boar.dart';
 
 /// Active-herd card on the Sow & Boar Management "Boars" tab — Figma
@@ -79,11 +80,11 @@ class BoarListCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: _Field(label: 'Registration Date', value: registered),
+                  child: _Field(label: context.t('registrationDate'), value: registered),
                 ),
                 Expanded(
                   child: _Field(
-                    label: 'Weight',
+                    label: context.t('weight'),
                     value: boar.weight.isEmpty ? '—' : '${boar.weight} kg',
                   ),
                 ),
@@ -161,7 +162,7 @@ class ArchivedBoarCard extends StatelessWidget {
               if (archivedAt != null) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'Archived ${formatDate(archivedAt.toIso8601String())}',
+                  context.t('archivedOn', {'date': formatDate(archivedAt.toIso8601String())}),
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.neutral400,
@@ -191,7 +192,7 @@ class _AttemptChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
-        '$count ${count == 1 ? 'attempt' : 'attempts'}',
+        context.t(count == 1 ? 'attemptCountOne' : 'attemptCountMany', {'n': count}),
         style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w500,

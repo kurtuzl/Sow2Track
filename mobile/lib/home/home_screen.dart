@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../breeding/sheets/create_breeding_sheet.dart';
 import '../core/app_colors.dart';
 import '../core/date_utils.dart';
+import '../i18n/t.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/section_header.dart';
 import '../state/breeding_controller.dart';
@@ -93,7 +94,7 @@ class _Body extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (pending.isNotEmpty) ...[
-          const SectionHeader('Awaiting Confirmation'),
+          SectionHeader(context.t('awaitingConfirmation')),
           const SizedBox(height: 12),
           for (final b in pending) ...[
             AwaitingConfirmationCard(breeding: b),
@@ -103,7 +104,7 @@ class _Body extends StatelessWidget {
         ],
         Row(
           children: [
-            const Expanded(child: SectionHeader('Sows in Gestation')),
+            Expanded(child: SectionHeader(context.t('sowsInGestation'))),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 minimumSize: Size.zero,
@@ -117,7 +118,7 @@ class _Body extends StatelessWidget {
               ),
               onPressed: () => openCreateBreedingSheet(context),
               icon: const Icon(Icons.add, size: 16),
-              label: const Text('New Breeding'),
+              label: Text(context.t('newBreeding')),
             ),
           ],
         ),
@@ -164,7 +165,7 @@ class _ErrorBox extends StatelessWidget {
             style: const TextStyle(color: AppColors.red700),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+          OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
         ],
       ),
     );

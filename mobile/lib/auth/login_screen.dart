@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../core/auth_error_messages.dart';
+import '../i18n/t.dart';
 import '../models/user_profile.dart';
 import '../state/auth_controller.dart';
 import '../shared/widgets/auth_common.dart';
@@ -73,11 +74,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   String? _validateIdentifier(String? value) {
     final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Enter your email or username';
+    if (text.isEmpty) return context.tRead('enterYourEmailOrUsername');
     if (!text.contains('@')) {
-      return 'Please sign in with the email address on your account';
+      return context.tRead('signInWithEmailOnAccount');
     }
-    if (!text.contains('.')) return 'Enter a valid email';
+    if (!text.contains('.')) return context.tRead('enterValidEmail');
     return null;
   }
 
@@ -95,9 +96,9 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const AuthHeader(
-              title: 'Welcome Back',
-              subtitle: 'Sign in to Sow2Track',
+            AuthHeader(
+              title: context.t('authWelcomeBack'),
+              subtitle: context.t('authSignInSubtitle'),
             ),
             const SizedBox(height: 32),
             if (bannerMessage != null) ...[
@@ -119,7 +120,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 16),
             AppTextField(
-              label: 'Email or Username',
+              label: context.t('authEmailOrUsername'),
               controller: _identifier,
               hintText: 'you@farm.com or username',
               keyboardType: TextInputType.emailAddress,
@@ -135,8 +136,9 @@ class _LoginScreenState extends State<LoginScreen> {
               textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.password],
               onFieldSubmitted: (_) => _submit(),
-              validator: (value) =>
-                  (value == null || value.isEmpty) ? 'Enter your password' : null,
+              validator: (value) => (value == null || value.isEmpty)
+                  ? context.tRead('enterYourPassword')
+                  : null,
               labelTrailing: _ForgotPasswordLink(
                 onTap: busy
                     ? null
@@ -149,14 +151,14 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 16),
             PrimaryButton(
-              label: 'Sign In',
+              label: context.t('authSignIn'),
               loading: busy,
               onPressed: _submit,
             ),
             const SizedBox(height: 24),
             AuthFooterLink(
-              prompt: "Don't have an account? ",
-              action: 'Sign Up',
+              prompt: context.t('authNoAccount'),
+              action: context.t('authSignUp'),
               onTap: busy ? null : () => context.push('/signup'),
             ),
           ],
@@ -175,9 +177,9 @@ class _ForgotPasswordLink extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: const Text(
-        'Forgot Password?',
-        style: TextStyle(
+      child: Text(
+        context.t('authForgotPassword'),
+        style: const TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.w500,
           color: AppColors.emerald600,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 
 /// Figma Make `HelpSupportModal`, restored to match its sectioned layout —
@@ -12,7 +13,7 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 Future<void> openHelpSupportSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Help & Support',
+    title: context.tRead('helpSupportTitle'),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -23,47 +24,46 @@ Future<void> openHelpSupportSheet(BuildContext context) {
             color: AppColors.emerald50,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: const Text(
-            'Need help with Sow2Track? We are here to assist you with any '
-            'questions or issues you may have.',
-            style: TextStyle(color: AppColors.emerald700, fontSize: 14),
+          child: Text(
+            context.tRead('helpIntro'),
+            style: const TextStyle(color: AppColors.emerald700, fontSize: 14),
           ),
         ),
         const SizedBox(height: 20),
-        const _SectionLabel('Contact Methods'),
+        _SectionLabel(context.tRead('contactMethodsTitle')),
         const SizedBox(height: 10),
-        const _InfoRow(
+        _InfoRow(
           icon: Icons.mail_outline,
           iconBg: AppColors.blue50,
           iconColor: AppColors.blue600,
-          label: 'Email Support',
-          description: 'Contact your system administrator',
+          label: context.tRead('emailSupportLabel'),
+          description: context.tRead('contactSystemAdministrator'),
         ),
         const SizedBox(height: 10),
-        const _InfoRow(
+        _InfoRow(
           icon: Icons.phone_outlined,
           iconBg: AppColors.emerald50,
           iconColor: AppColors.emerald600,
-          label: 'Phone Support',
-          description: 'Contact your system administrator',
+          label: context.tRead('phoneSupportLabel'),
+          description: context.tRead('contactSystemAdministrator'),
         ),
         const SizedBox(height: 20),
-        const _SectionLabel('Resources'),
+        _SectionLabel(context.tRead('resourcesTitle')),
         const SizedBox(height: 10),
-        const _InfoRow(
+        _InfoRow(
           icon: Icons.menu_book_outlined,
           iconBg: AppColors.amber50,
           iconColor: AppColors.amber600,
-          label: 'User Guide',
-          description: 'Documentation is not yet available',
+          label: context.tRead('userGuideLabel'),
+          description: context.tRead('documentationNotAvailable'),
         ),
         const SizedBox(height: 20),
         const Divider(height: 1, color: AppColors.neutral200),
         const SizedBox(height: 16),
-        const Text(
-          'Support hours: Monday - Friday, 9:00 AM - 6:00 PM (PH Time)',
+        Text(
+          context.tRead('supportHoursFooter'),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: AppColors.neutral500),
+          style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
         ),
       ],
     ),

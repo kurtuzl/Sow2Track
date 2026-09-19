@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/models/breeding.dart';
 import 'package:mobile/sow/widgets/reproductive_history.dart';
+import 'package:mobile/state/auth_controller.dart';
+import 'package:provider/provider.dart';
+
+import 'test_helpers/fake_auth.dart';
 
 Breeding _breeding({
   required String id,
@@ -32,14 +36,17 @@ Future<void> _pump(
   void Function(Breeding breeding, int cycleNumber)? onViewAssessments,
 }) {
   return tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: SingleChildScrollView(
-          child: ReproductiveHistory(
-            breedings: breedings,
-            dayOf: (_) => 0,
-            progressOf: (_) => 0,
-            onViewAssessments: onViewAssessments ?? (_, _) {},
+    ChangeNotifierProvider<AuthController>.value(
+      value: fakeAuthController(),
+      child: MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ReproductiveHistory(
+              breedings: breedings,
+              dayOf: (_) => 0,
+              progressOf: (_) => 0,
+              onViewAssessments: onViewAssessments ?? (_, _) {},
+            ),
           ),
         ),
       ),
@@ -48,6 +55,8 @@ Future<void> _pump(
 }
 
 void main() {
+  setUpAll(setUpFirebaseAuthTestMocks);
+
   testWidgets('displays cycles strictly by number descending (#4 -> #1)',
       (tester) async {
     // Scrambled input; cycle numbers come from createdAt order.

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
+import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 
@@ -10,7 +11,7 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 Future<void> openFarrowingRecordSheet(BuildContext context, Breeding breeding) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Farrowing Record',
+    title: context.tRead('farrowingRecordViewTitle'),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -25,14 +26,15 @@ Future<void> openFarrowingRecordSheet(BuildContext context, Breeding breeding) {
         Row(
           children: [
             Expanded(
-              child: _Cell('Farrowing Date',
+              child: _Cell(context.tRead('farrowingDate'),
                   breeding.farrowingDate == null
                       ? '—'
                       : formatDate(breeding.farrowingDate)),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: _Cell('Born Alive', '${breeding.bornAlive ?? '—'}',
+              child: _Cell(
+                  context.tRead('bornAlive'), '${breeding.bornAlive ?? '—'}',
                   highlight: true),
             ),
           ],
@@ -40,13 +42,17 @@ Future<void> openFarrowingRecordSheet(BuildContext context, Breeding breeding) {
         const SizedBox(height: 12),
         Row(
           children: [
-            Expanded(child: _Cell('Total Born', '${breeding.totalBorn ?? '—'}')),
+            Expanded(
+                child: _Cell(context.tRead('totalBorn'),
+                    '${breeding.totalBorn ?? '—'}')),
             const SizedBox(width: 12),
-            Expanded(child: _Cell('Stillborn', '${breeding.stillborn ?? 0}')),
+            Expanded(
+                child: _Cell(
+                    context.tRead('stillborn'), '${breeding.stillborn ?? 0}')),
           ],
         ),
         const SizedBox(height: 12),
-        _Cell('Mummified', '${breeding.mummified ?? 0}'),
+        _Cell(context.tRead('mummified'), '${breeding.mummified ?? 0}'),
         if ((breeding.farrowingNotes ?? '').isNotEmpty) ...[
           const SizedBox(height: 12),
           Container(
@@ -60,8 +66,8 @@ Future<void> openFarrowingRecordSheet(BuildContext context, Breeding breeding) {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Notes',
-                    style: TextStyle(
+                Text(context.tRead('notes'),
+                    style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                         color: AppColors.amber700)),

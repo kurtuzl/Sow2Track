@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/sow.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/primary_button.dart';
@@ -14,7 +15,7 @@ import 'add_sow_sheet.dart';
 Future<void> openEditSowSheet(BuildContext context, Sow sow) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Edit Sow',
+    title: context.tRead('editSow'),
     child: _EditSowForm(sow: sow),
   );
 }
@@ -76,8 +77,10 @@ class _EditSowFormState extends State<_EditSowForm> {
           parsed > maxGestationDays) {
         showSnack(
           context,
-          'Previous Gestation Days must be a whole number between '
-          '$minGestationDays and $maxGestationDays.',
+          context.tRead('previousGestationDaysRange', {
+            'min': minGestationDays,
+            'max': maxGestationDays,
+          }),
           isError: true,
         );
         return;
@@ -90,7 +93,7 @@ class _EditSowFormState extends State<_EditSowForm> {
     final finalBreed =
         _breed == sowOtherBreedOption ? _otherBreedText.text.trim() : _breed;
     if (_breed == sowOtherBreedOption && finalBreed.isEmpty) {
-      showSnack(context, 'Please enter the breed.', isError: true);
+      showSnack(context, context.tRead('pleaseEnterBreed'), isError: true);
       return;
     }
 
@@ -107,7 +110,7 @@ class _EditSowFormState extends State<_EditSowForm> {
           );
       if (!mounted) return;
       Navigator.of(context).pop();
-      showSnack(context, 'Sow updated successfully');
+      showSnack(context, context.tRead('sowUpdatedSuccess'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -139,7 +142,7 @@ class _EditSowFormState extends State<_EditSowForm> {
           ),
           const SizedBox(height: 24),
           PrimaryButton(
-            label: 'Update Sow',
+            label: context.t('updateSow'),
             loading: _saving,
             onPressed: _submit,
           ),

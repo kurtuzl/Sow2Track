@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/boar.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/primary_button.dart';
@@ -15,7 +16,7 @@ import 'add_boar_sheet.dart';
 Future<void> openEditBoarSheet(BuildContext context, Boar boar) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Edit Boar',
+    title: context.tRead('editBoar'),
     child: _EditBoarForm(boar: boar),
   );
 }
@@ -70,7 +71,7 @@ class _EditBoarFormState extends State<_EditBoarForm> {
     final finalBreed =
         _breed == boarOtherBreedOption ? _otherBreedText.text.trim() : _breed;
     if (_breed == boarOtherBreedOption && finalBreed.isEmpty) {
-      showSnack(context, 'Please enter the breed.', isError: true);
+      showSnack(context, context.tRead('pleaseEnterBreed'), isError: true);
       return;
     }
 
@@ -85,7 +86,7 @@ class _EditBoarFormState extends State<_EditBoarForm> {
           );
       if (!mounted) return;
       Navigator.of(context).pop();
-      showSnack(context, 'Boar updated successfully');
+      showSnack(context, context.tRead('boarUpdatedSuccess'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -111,7 +112,7 @@ class _EditBoarFormState extends State<_EditBoarForm> {
           ),
           const SizedBox(height: 24),
           PrimaryButton(
-            label: 'Save Changes',
+            label: context.t('saveChanges'),
             loading: _saving,
             onPressed: _submit,
           ),

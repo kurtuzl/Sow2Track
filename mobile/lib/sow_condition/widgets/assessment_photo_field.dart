@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import '../../i18n/t.dart';
 import 'assessment_common.dart';
 
 /// The "Photos (Optional)" capture field on the Health Assessment checklist —
@@ -34,19 +35,19 @@ class AssessmentPhotoField extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text.rich(
                 TextSpan(
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
                     color: AppColors.neutral700,
                   ),
                   children: [
-                    TextSpan(text: 'Photos '),
+                    TextSpan(text: '${context.t('photosLabel')} '),
                     TextSpan(
-                      text: '(Optional)',
-                      style: TextStyle(
+                      text: '(${context.t('optional')})',
+                      style: const TextStyle(
                         fontWeight: FontWeight.w400,
                         color: AppColors.neutral400,
                       ),
@@ -56,7 +57,7 @@ class AssessmentPhotoField extends StatelessWidget {
               ),
             ),
             Text(
-              '${photos.length}/$maxPhotos photos',
+              context.t('photosCount', {'n': photos.length}),
               style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
@@ -91,10 +92,10 @@ class AssessmentPhotoField extends StatelessWidget {
           ),
         ] else ...[
           const SizedBox(height: 4),
-          const Center(
+          Center(
             child: Text(
-              'Maximum of 5 photos reached',
-              style: TextStyle(fontSize: 12, color: AppColors.neutral400),
+              context.t('maxPhotosReached'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
             ),
           ),
         ],
@@ -182,8 +183,10 @@ class _AddButton extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 loading
-                    ? 'Processing…'
-                    : (firstPhoto ? 'Add Photo' : 'Add Another Photo'),
+                    ? context.t('processingEllipsis')
+                    : (firstPhoto
+                        ? context.t('addPhoto')
+                        : context.t('addAnotherPhoto')),
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,

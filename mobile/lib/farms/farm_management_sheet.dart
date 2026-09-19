@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../core/errors.dart';
+import '../i18n/t.dart';
 import '../models/farm.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
@@ -73,7 +74,7 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
     switch (_view) {
       case _View.add:
         child = _FarmForm(
-          title: 'Add New Farm',
+          title: context.t('addNewFarm'),
           onCancel: () => setState(() => _view = _View.list),
           onSave: (data) async {
             final farms = context.read<FarmController>();
@@ -84,9 +85,11 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
               contactNumber: data.contactNumber,
               description: data.description,
             );
-            if (!mounted) return;
+            if (!context.mounted) return;
             messenger.showSnackBar(
-              SnackBar(content: Text('"${data.name}" added')),
+              SnackBar(
+                  content: Text(
+                      context.tRead('farmCreatedSuccess', {'name': data.name}))),
             );
             setState(() => _view = _View.list);
           },
@@ -94,7 +97,7 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
       case _View.edit:
         final farm = _editing!;
         child = _FarmForm(
-          title: 'Edit Farm',
+          title: context.t('editFarm'),
           initial: (
             name: farm.name,
             location: farm.location,
@@ -115,9 +118,9 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
               contactNumber: data.contactNumber,
               description: data.description,
             );
-            if (!mounted) return;
+            if (!context.mounted) return;
             messenger.showSnackBar(
-              const SnackBar(content: Text('Farm updated')),
+              SnackBar(content: Text(context.tRead('farmUpdatedSuccess'))),
             );
             setState(() {
               _editing = null;
@@ -179,10 +182,11 @@ class _FarmListView extends StatelessWidget {
   Future<void> _switch(BuildContext context, Farm farm) async {
     final messenger = ScaffoldMessenger.of(context);
     final nav = Navigator.of(context);
+    final switchedMessage = context.tRead('switchedToFarm', {'name': farm.name});
     try {
       await context.read<FarmController>().switchFarm(farm.id);
       nav.pop();
-      messenger.showSnackBar(SnackBar(content: Text('Switched to ${farm.name}')));
+      messenger.showSnackBar(SnackBar(content: Text(switchedMessage)));
     } catch (error) {
       messenger.showSnackBar(SnackBar(content: Text(describeError(error))));
     }
@@ -194,17 +198,15 @@ class _FarmListView extends StatelessWidget {
       icon: Icons.warning_amber_rounded,
       iconColor: AppColors.amber600,
       iconBackground: AppColors.amber100,
-      title: 'Archive this farm?',
-      message:
-          'The farm and its data will be archived. You can still switch to '
-          'another farm.',
-      confirmLabel: 'Archive',
+      title: context.tRead('archiveThisFarmTitle'),
+      message: context.tRead('archiveFarmMobileDescription'),
+      confirmLabel: context.tRead('archive'),
       confirmColor: AppColors.amber600,
     );
     if (!ok || !context.mounted) return;
     try {
       await context.read<FarmController>().archiveFarm(farm.id);
-      if (context.mounted) showSnack(context, 'Farm archived');
+      if (context.mounted) showSnack(context, context.tRead('farmArchivedToast'));
     } catch (error) {
       if (context.mounted) {
         showSnack(context, describeError(error), isError: true);
@@ -215,7 +217,7 @@ class _FarmListView extends StatelessWidget {
   Future<void> _restore(BuildContext context, Farm farm) async {
     try {
       await context.read<FarmController>().restoreFarm(farm.id);
-      if (context.mounted) showSnack(context, 'Farm restored');
+      if (context.mounted) showSnack(context, context.tRead('farmRestoredToast'));
     } catch (error) {
       if (context.mounted) {
         showSnack(context, describeError(error), isError: true);
@@ -236,7 +238,7 @@ class _FarmListView extends StatelessWidget {
     if (ok != true || !context.mounted) return;
     try {
       await context.read<FarmController>().deleteFarm(farm.id);
-      if (context.mounted) showSnack(context, 'Farm deleted');
+      if (context.mounted) showSnack(context, context.tRead('farmDeletedToast'));
     } catch (error) {
       if (context.mounted) {
         showSnack(context, describeError(error), isError: true);
@@ -255,8 +257,8 @@ class _FarmListView extends StatelessWidget {
       children: [
         const _DragHandle(),
         _SheetHeader(
-          title: 'Farm Management',
-          subtitle: 'Manage and switch between your farms',
+          title: context.t('farmManagementTitle'),
+          subtitle: context.t('manageFarmsSubtitle'),
           iconSize: 44,
           iconRadius: 16,
           titleFontSize: 17,
@@ -282,11 +284,11 @@ class _FarmListView extends StatelessWidget {
                     ),
                   ),
                   icon: const Icon(Icons.add, size: 20),
-                  label: const Text('Add New Farm'),
+                  label: Text(context.t('addNewFarm')),
                 ),
                 const SizedBox(height: 20),
                 Text(
-                  'Active Farms (${active.length})',
+                  context.t('activeFarmsCount', {'n': active.length}),
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -309,7 +311,7 @@ class _FarmListView extends StatelessWidget {
                 if (archived.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(
-                    'Archived (${archived.length})',
+                    context.t('archivedFarmsCount', {'n': archived.length}),
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -334,16 +336,16 @@ class _FarmListView extends StatelessWidget {
                     color: AppColors.neutral100,
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: const Row(
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.info_outline, size: 16, color: AppColors.neutral400),
-                      SizedBox(width: 12),
+                      const Icon(Icons.info_outline,
+                          size: 16, color: AppColors.neutral400),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'You can add multiple farms and switch between them '
-                          'anytime.',
-                          style: TextStyle(
+                          context.t('addMultipleFarmsHint'),
+                          style: const TextStyle(
                             fontSize: 12,
                             height: 1.5,
                             color: AppColors.neutral500,
@@ -440,15 +442,15 @@ class _ActiveFarmCard extends StatelessWidget {
                               color: AppColors.emerald100,
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.check,
+                                const Icon(Icons.check,
                                     size: 10, color: AppColors.emerald700),
-                                SizedBox(width: 3),
+                                const SizedBox(width: 3),
                                 Text(
-                                  'Current',
-                                  style: TextStyle(
+                                  context.t('current'),
+                                  style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.emerald700,
@@ -463,7 +465,9 @@ class _ActiveFarmCard extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
-                        farm.location.isEmpty ? 'No location set' : farm.location,
+                        farm.location.isEmpty
+                            ? context.t('noLocationSet')
+                            : farm.location,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 12,
@@ -511,7 +515,7 @@ class _ActiveFarmCard extends StatelessWidget {
                     ),
                   ),
                   icon: const Icon(Icons.sync, size: 14),
-                  label: const Text('Switch to'),
+                  label: Text(context.t('switchButton')),
                 ),
               ),
             ),
@@ -633,14 +637,14 @@ class _FarmActionsMenu extends StatelessWidget {
           }
         },
         itemBuilder: (context) => [
-          const PopupMenuItem<String>(
+          PopupMenuItem<String>(
             value: 'edit',
             child: Row(
               children: [
-                Icon(Icons.edit_outlined,
+                const Icon(Icons.edit_outlined,
                     size: 18, color: AppColors.neutral700),
-                SizedBox(width: 12),
-                Text('Edit'),
+                const SizedBox(width: 12),
+                Text(context.tRead('edit')),
               ],
             ),
           ),
@@ -658,7 +662,10 @@ class _FarmActionsMenu extends StatelessWidget {
                   Icon(isArchived ? Icons.restore : Icons.archive_outlined,
                       size: 18, color: color),
                   const SizedBox(width: 12),
-                  Text(isArchived ? 'Restore' : 'Archive',
+                  Text(
+                      isArchived
+                          ? context.tRead('restore')
+                          : context.tRead('archive'),
                       style: TextStyle(color: color)),
                 ],
               );
@@ -667,13 +674,14 @@ class _FarmActionsMenu extends StatelessWidget {
           // Delete does not require archiving first — it is always
           // available; the backend still refuses unless the farm has zero
           // remaining records.
-          const PopupMenuItem<String>(
+          PopupMenuItem<String>(
             value: 'delete',
             child: Row(
               children: [
-                Icon(Icons.delete_outline, size: 18, color: AppColors.red600),
-                SizedBox(width: 12),
-                Text('Delete', style: TextStyle(color: AppColors.red600)),
+                const Icon(Icons.delete_outline, size: 18, color: AppColors.red600),
+                const SizedBox(width: 12),
+                Text(context.tRead('delete'),
+                    style: const TextStyle(color: AppColors.red600)),
               ],
             ),
           ),
@@ -743,24 +751,22 @@ class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
                       size: 20, color: AppColors.red600),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Delete this farm?',
-                        style: TextStyle(
+                        context.t('deleteThisFarmTitle'),
+                        style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
                           color: AppColors.neutral900,
                         ),
                       ),
-                      SizedBox(height: 4),
+                      const SizedBox(height: 4),
                       Text(
-                        'This permanently removes the farm. Only possible when '
-                        'it has no sows, boars, breedings, tasks, or health '
-                        'assessments left. This cannot be undone.',
-                        style: TextStyle(
+                        context.t('deleteFarmLongWarning'),
+                        style: const TextStyle(
                           fontSize: 14,
                           height: 1.4,
                           color: AppColors.neutral500,
@@ -782,9 +788,9 @@ class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'To permanently delete this farm, type the code below:',
-                    style: TextStyle(
+                  Text(
+                    context.t('typeCodeToDeleteFarm'),
+                    style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: AppColors.neutral700,
@@ -824,7 +830,7 @@ class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
                       fontWeight: FontWeight.w600,
                       letterSpacing: 3,
                     ),
-                    decoration: const InputDecoration(hintText: 'Enter code'),
+                    decoration: InputDecoration(hintText: context.t('enterCodePlaceholder')),
                   ),
                 ],
               ),
@@ -835,7 +841,7 @@ class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () => Navigator.pop(context, false),
-                    child: const Text('Cancel'),
+                    child: Text(context.t('cancel')),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -846,7 +852,7 @@ class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
                     ),
                     onPressed:
                         _matches ? () => Navigator.pop(context, true) : null,
-                    child: const Text('Delete Farm'),
+                    child: Text(context.t('deleteFarm')),
                   ),
                 ),
               ],
@@ -905,7 +911,7 @@ class _FarmFormState extends State<_FarmForm> {
 
   Future<void> _save() async {
     if (_name.text.trim().isEmpty) {
-      showSnack(context, 'Farm name is required', isError: true);
+      showSnack(context, context.tRead('farmNameRequired'), isError: true);
       return;
     }
     setState(() => _saving = true);
@@ -932,7 +938,7 @@ class _FarmFormState extends State<_FarmForm> {
         const _DragHandle(),
         _SheetHeader(
           title: widget.title,
-          subtitle: 'Fill in your farm details',
+          subtitle: context.t('fillInFarmDetails'),
           iconSize: 40,
           iconRadius: 12,
           titleFontSize: 18,
@@ -946,16 +952,19 @@ class _FarmFormState extends State<_FarmForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _field('Farm Name', _name, hint: 'e.g. Laguna Farm', required: true),
+                _field(context.t('farmNameLabel'), _name,
+                    hint: context.t('farmNameExamplePlaceholder'), required: true),
                 const SizedBox(height: 16),
-                _field('Location', _location,
-                    hint: 'e.g. Laguna, Philippines', icon: Icons.place_outlined),
+                _field(context.t('locationLabel'), _location,
+                    hint: context.t('locationExamplePlaceholder'),
+                    icon: Icons.place_outlined),
                 const SizedBox(height: 16),
-                _field('Contact Number', _contact,
-                    hint: '+63 912 345 6789', icon: Icons.phone_outlined),
+                _field(context.t('contactNumber'), _contact,
+                    hint: context.t('contactNumberExamplePlaceholder'),
+                    icon: Icons.phone_outlined),
                 const SizedBox(height: 16),
-                _field('Description', _description,
-                    hint: 'Optional farm description',
+                _field(context.t('descriptionLabel'), _description,
+                    hint: context.t('briefDescriptionPlaceholder'),
                     icon: Icons.description_outlined,
                     maxLines: 3),
               ],
@@ -980,7 +989,7 @@ class _FarmFormState extends State<_FarmForm> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  child: const Text('Cancel'),
+                  child: Text(context.t('cancel')),
                 ),
               ),
               const SizedBox(width: 12),
@@ -1003,7 +1012,7 @@ class _FarmFormState extends State<_FarmForm> {
                                 AlwaysStoppedAnimation<Color>(AppColors.white),
                           ),
                         )
-                      : const Text('Save Farm'),
+                      : Text(context.t('saveFarmButton')),
                 ),
               ),
             ],

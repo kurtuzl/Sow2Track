@@ -7,6 +7,7 @@ import {
   updateMyProfile,
   type NotificationSettings,
 } from '../../lib/api/users'
+import { useLanguage } from '../../hooks/useLanguage'
 
 interface NotificationTimingModalProps {
   onClose: () => void
@@ -31,6 +32,7 @@ const SELECT_CLASS =
 // independently. Task Overdue / Sow Attention stay fixed "Immediately",
 // matching the prototype (no control exists there to change them).
 export function NotificationTimingModal({ onClose }: NotificationTimingModalProps) {
+  const { t } = useLanguage()
   const [settings, setSettings] = useState<NotificationSettings>(DEFAULT_SETTINGS)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -56,11 +58,11 @@ export function NotificationTimingModal({ onClose }: NotificationTimingModalProp
     setSaving(true)
     try {
       await updateMyProfile({ notificationSettings: settings })
-      toast.success('Notification timing saved')
+      toast.success(t('notificationTimingSaved'))
       onClose()
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not save notification timing.',
+        error instanceof Error ? error.message : t('couldNotSaveNotificationTiming'),
       )
     } finally {
       setSaving(false)
@@ -68,11 +70,11 @@ export function NotificationTimingModal({ onClose }: NotificationTimingModalProp
   }
 
   return (
-    <Modal open onClose={onClose} title="Notification Timing">
+    <Modal open onClose={onClose} title={t('notificationTimingLabel')}>
       <div className="space-y-6 p-6">
         <div className="border-b border-neutral-100 py-3">
           <div className="mb-1 flex items-center justify-between">
-            <div className="font-medium text-neutral-900">Farrowing Reminder</div>
+            <div className="font-medium text-neutral-900">{t('farrowingReminderLabel')}</div>
             <select
               disabled={loading}
               value={settings.farrowingPrepDays}
@@ -81,19 +83,19 @@ export function NotificationTimingModal({ onClose }: NotificationTimingModalProp
               }
               className={SELECT_CLASS}
             >
-              <option value="3">3 days before</option>
-              <option value="5">5 days before</option>
-              <option value="7">7 days before</option>
-              <option value="10">10 days before</option>
-              <option value="14">14 days before</option>
+              <option value="3">{t('daysBeforeOption', { n: 3 })}</option>
+              <option value="5">{t('daysBeforeOption', { n: 5 })}</option>
+              <option value="7">{t('daysBeforeOption', { n: 7 })}</option>
+              <option value="10">{t('daysBeforeOption', { n: 10 })}</option>
+              <option value="14">{t('daysBeforeOption', { n: 14 })}</option>
             </select>
           </div>
-          <p className="text-sm text-neutral-500">Notify before expected farrowing date</p>
+          <p className="text-sm text-neutral-500">{t('notifyBeforeFarrowingDate')}</p>
         </div>
 
         <div className="border-b border-neutral-100 py-3">
           <div className="mb-1 flex items-center justify-between">
-            <div className="font-medium text-neutral-900">Task Reminder</div>
+            <div className="font-medium text-neutral-900">{t('taskReminderLabel')}</div>
             <select
               disabled={loading}
               value={settings.taskReminderDays}
@@ -102,40 +104,36 @@ export function NotificationTimingModal({ onClose }: NotificationTimingModalProp
               }
               className={SELECT_CLASS}
             >
-              <option value="1">1 day before</option>
-              <option value="2">2 days before</option>
-              <option value="3">3 days before</option>
+              <option value="1">{t('oneDayBeforeOption')}</option>
+              <option value="2">{t('daysBeforeOption', { n: 2 })}</option>
+              <option value="3">{t('daysBeforeOption', { n: 3 })}</option>
             </select>
           </div>
-          <p className="text-sm text-neutral-500">Notify before a task is due</p>
+          <p className="text-sm text-neutral-500">{t('notifyBeforeTaskDue')}</p>
         </div>
 
         <div className="border-b border-neutral-100 py-3">
           <div className="mb-1 flex items-center justify-between">
-            <div className="font-medium text-neutral-900">Task Overdue</div>
+            <div className="font-medium text-neutral-900">{t('taskOverdueLabel')}</div>
             <span className="rounded-lg bg-neutral-100 px-3 py-1.5 text-sm font-medium text-neutral-500">
-              Immediately
+              {t('immediatelyLabel')}
             </span>
           </div>
-          <p className="text-sm text-neutral-500">
-            Notify as soon as a task becomes overdue
-          </p>
+          <p className="text-sm text-neutral-500">{t('notifyAsSoonOverdue')}</p>
         </div>
 
         <div className="py-3">
           <div className="mb-1 flex items-center justify-between">
-            <div className="font-medium text-neutral-900">Sow Attention</div>
+            <div className="font-medium text-neutral-900">{t('sowAttentionLabel')}</div>
             <span className="rounded-lg bg-neutral-100 px-3 py-1.5 text-sm font-medium text-neutral-500">
-              Immediately
+              {t('immediatelyLabel')}
             </span>
           </div>
-          <p className="text-sm text-neutral-500">
-            Notify when a sow is marked as needs attention
-          </p>
+          <p className="text-sm text-neutral-500">{t('notifyWhenSowNeedsAttention')}</p>
         </div>
 
         <Button type="button" fullWidth size="lg" loading={saving} onClick={handleSave}>
-          Save Settings
+          {t('saveSettingsButton')}
         </Button>
       </div>
     </Modal>

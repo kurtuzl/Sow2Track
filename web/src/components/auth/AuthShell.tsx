@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { LanguageToggle } from './LanguageToggle'
 
 interface AuthShellProps {
   children: ReactNode
@@ -14,6 +15,9 @@ export function AuthShell({ children, cardClassName = '' }: AuthShellProps) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-emerald-50 via-white to-emerald-50 px-4">
       <div className="w-full max-w-md">
+        <div className="mb-4 flex justify-center">
+          <LanguageToggle />
+        </div>
         <div
           className={`rounded-2xl border border-neutral-200 bg-white p-8 shadow-xl ${cardClassName}`}
         >

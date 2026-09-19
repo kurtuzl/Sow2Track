@@ -5,6 +5,7 @@ import { TextArea } from '../../components/ui/TextArea'
 import { TextField } from '../../components/ui/TextField'
 import { boarApi } from '../../lib/api/boars'
 import { getTodayString } from '../../lib/dates'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, BoarRegistrationInput } from '../../lib/types'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
@@ -42,6 +43,7 @@ interface BoarRegistrationFormProps {
 
 // Mirrors `SowRegistrationForm` — the Figma Make `AddBoarModal`, both modes.
 export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormProps) {
+  const { t } = useLanguage()
   const [mode, setMode] = useState<Mode>('single')
   const [form, setForm] = useState<BoarRegistrationInput>(EMPTY)
   const [otherBreedText, setOtherBreedText] = useState('')
@@ -71,11 +73,11 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
   async function create(): Promise<Boar | null> {
     const boarNumber = form.boarNumber.trim()
     if (!boarNumber) {
-      toast.error('Boar ID is required.')
+      toast.error(t('boarIdRequired'))
       return null
     }
     if (form.weight !== '' && Number(form.weight) <= 0) {
-      toast.error('Weight must be a positive number.')
+      toast.error(t('weightPositive'))
       return null
     }
 
@@ -84,7 +86,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
     if (
       addedThisSession.some((n) => n.toLowerCase() === boarNumber.toLowerCase())
     ) {
-      toast.error('This Boar ID already exists. Please use a different ID.')
+      toast.error(t('boarIdExists'))
       return null
     }
 
@@ -92,7 +94,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
     // word "Other".
     const breed = form.breed === OTHER_BREED ? otherBreedText.trim() : form.breed
     if (form.breed === OTHER_BREED && !breed) {
-      toast.error('Please enter the breed.')
+      toast.error(t('pleaseEnterBreed'))
       return null
     }
 
@@ -107,7 +109,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
       return boar
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not register the boar.',
+        error instanceof Error ? error.message : t('couldNotRegisterBoar'),
       )
       return null
     } finally {
@@ -120,7 +122,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
     const boar = await create()
     if (!boar) return
     onSaved(boar)
-    toast.success('Boar registered successfully')
+    toast.success(t('boarRegisteredSuccess'))
     onDone()
   }
 
@@ -131,13 +133,19 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
     onSaved(boar)
     setAddedThisSession((prev) => [...prev, boar.boarNumber])
     resetFields()
-    toast.success(`${boar.boarNumber} registered! Add the next boar.`)
+    toast.success(
+      t('registeredAddNext', { name: boar.boarNumber, type: t('boar').toLowerCase() }),
+    )
   }
 
   function handleDone() {
     if (addedThisSession.length > 0) {
       toast.success(
-        `${addedThisSession.length} boar${addedThisSession.length > 1 ? 's' : ''} registered successfully`,
+        t('multipleRegisteredSuccess', {
+          count: addedThisSession.length,
+          type:
+            addedThisSession.length > 1 ? t('boars').toLowerCase() : t('boar').toLowerCase(),
+        }),
       )
     }
     onDone()
@@ -158,7 +166,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
                 : 'bg-white text-neutral-600 hover:bg-neutral-50'
             }`}
           >
-            Register Single
+            {t('registerSingle')}
           </button>
           <button
             type="button"
@@ -170,7 +178,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
                 : 'bg-white text-neutral-600 hover:bg-neutral-50'
             }`}
           >
-            Register Multiple
+            {t('registerMultiple')}
           </button>
         </div>
       </div>
@@ -183,7 +191,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
         {mode === 'multiple' && addedThisSession.length > 0 && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
             <p className="mb-2 text-xs font-semibold text-emerald-700">
-              Registered this session ({addedThisSession.length})
+              {t('registeredThisSession')} ({addedThisSession.length})
             </p>
             <div className="flex flex-wrap gap-2">
               {addedThisSession.map((name, i) => (
@@ -199,7 +207,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
         )}
 
         <TextField
-          label="Boar ID"
+          label={t('boarId')}
           required
           value={form.boarNumber}
           onChange={(e) => update('boarNumber', e.target.value)}
@@ -211,7 +219,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
             htmlFor={breedId}
             className="mb-1.5 block text-sm font-medium text-neutral-700"
           >
-            Breed
+            {t('breed')}
           </label>
           <select
             id={breedId}
@@ -230,19 +238,19 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
 
         {form.breed === OTHER_BREED && (
           <TextField
-            label="Other Breed"
+            label={t('otherBreed')}
             required
             value={otherBreedText}
             onChange={(e) => setOtherBreedText(e.target.value)}
-            placeholder="Enter breed name"
+            placeholder={t('enterBreedName')}
           />
         )}
 
         <TextField
           label={
             <>
-              Weight (kg){' '}
-              <span className="font-normal text-neutral-500">(Optional)</span>
+              {t('weightKg')}{' '}
+              <span className="font-normal text-neutral-500">({t('optional')})</span>
             </>
           }
           type="number"
@@ -254,21 +262,21 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
         />
 
         <TextArea
-          label="Notes (Optional)"
+          label={`${t('notes')} (${t('optional')})`}
           rows={3}
           value={form.notes}
           onChange={(e) => update('notes', e.target.value)}
-          placeholder="Any additional information..."
+          placeholder={t('notesPlaceholder')}
         />
 
         {mode === 'single' ? (
           <Button type="submit" loading={submitting} fullWidth size="lg">
-            Register Boar
+            {t('add')} {t('boar')}
           </Button>
         ) : (
           <div className="flex gap-3">
             <Button type="submit" loading={submitting} fullWidth size="lg">
-              Save &amp; Add Another
+              {t('saveAndAddAnother')}
             </Button>
             <Button
               type="button"
@@ -278,7 +286,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
               disabled={submitting}
               onClick={handleDone}
             >
-              Done
+              {t('done')}
             </Button>
           </div>
         )}

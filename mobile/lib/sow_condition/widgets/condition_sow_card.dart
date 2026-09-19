@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
 import '../../core/date_utils.dart';
+import '../../i18n/t.dart';
 import '../../models/health_assessment.dart';
 import '../../state/health_assessment_controller.dart';
 
@@ -70,7 +71,7 @@ class ConditionSowCard extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             '${breed.isEmpty ? '—' : breed} · '
-                            'Gestation Day $gestationDay',
+                            '${context.t('gestationDayInline', {'day': gestationDay})}',
                             style: const TextStyle(
                               fontSize: 14,
                               color: AppColors.neutral500,
@@ -78,8 +79,8 @@ class ConditionSowCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Expected Farrowing: '
-                            '${formatDate(b.expectedFarrowingDate)}',
+                            context.t('expectedFarrowingInline',
+                                {'date': formatDate(b.expectedFarrowingDate)}),
                             style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.neutral400,
@@ -96,10 +97,10 @@ class ConditionSowCard extends StatelessWidget {
                 // Gestation progress
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Gestation Progress',
-                        style: TextStyle(
+                        context.t('gestationProgress'),
+                        style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.neutral500,
                         ),
@@ -128,7 +129,8 @@ class ConditionSowCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '$gestationDay of ${b.gestationDays} days',
+                  context.t('dayOfTotalDays',
+                      {'day': gestationDay, 'total': b.gestationDays}),
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.neutral400,
@@ -144,13 +146,14 @@ class ConditionSowCard extends StatelessWidget {
                       ),
                       children: [
                         TextSpan(
-                          text:
-                              'Last assessed: ${formatDate(latest.assessmentDate)}',
+                          text: context.t('lastAssessed', {
+                            'date': formatDate(latest.assessmentDate),
+                          }),
                         ),
                         if (row.assessedToday)
-                          const TextSpan(
-                            text: '   ✓ Done today',
-                            style: TextStyle(
+                          TextSpan(
+                            text: '   ✓ ${context.t('doneToday')}',
+                            style: const TextStyle(
                               fontWeight: FontWeight.w500,
                               color: AppColors.emerald600,
                             ),
@@ -207,7 +210,7 @@ class ConditionSowCard extends StatelessWidget {
                     Expanded(
                       child: _SecondaryButton(
                         icon: Icons.visibility_outlined,
-                        label: 'View Assessment',
+                        label: context.t('viewAssessment'),
                         enabled: latest != null,
                         onTap: latest == null ? null : () => onView(latest),
                       ),
@@ -216,7 +219,7 @@ class ConditionSowCard extends StatelessWidget {
                     Expanded(
                       child: _SecondaryButton(
                         icon: Icons.history,
-                        label: 'History',
+                        label: context.t('history'),
                         enabled: latest != null,
                         onTap: latest == null ? null : onHistory,
                       ),
@@ -228,7 +231,9 @@ class ConditionSowCard extends StatelessWidget {
                   icon: latest != null
                       ? Icons.refresh
                       : Icons.assignment_turned_in_outlined,
-                  label: latest != null ? 'Reassess' : 'Start Assessment',
+                  label: latest != null
+                      ? context.t('reassess')
+                      : context.t('startAssessment'),
                   onTap: onAssess,
                 ),
               ],
@@ -247,7 +252,8 @@ class _StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = cfg?.shortLabel ?? 'Not Assessed';
+    final label =
+        cfg != null ? context.t(cfg!.shortLabelKey) : context.t('notAssessed');
     final bg = cfg?.bg ?? AppColors.neutral100;
     final border = cfg?.border ?? AppColors.neutral200;
     final dot = cfg?.dot ?? AppColors.neutral400;

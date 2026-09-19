@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
+import '../../i18n/t.dart';
 import '../../models/sow.dart';
 
 /// Active-herd card on Sow Management — Figma `SowProfile.tsx`
@@ -72,11 +73,11 @@ class SowListCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: _Field(label: 'Registration Date', value: registered),
+                  child: _Field(label: context.t('registrationDate'), value: registered),
                 ),
                 Expanded(
                   child: _Field(
-                    label: 'Weight',
+                    label: context.t('weight'),
                     value: sow.weight.isEmpty ? '—' : '${sow.weight} kg',
                   ),
                 ),
@@ -142,8 +143,8 @@ class ArchivedSowCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const _Chip(
-                    text: 'Archived',
+                  _Chip(
+                    text: context.t('archived'),
                     foreground: AppColors.neutral500,
                     background: AppColors.neutral100,
                   ),
@@ -152,7 +153,7 @@ class ArchivedSowCard extends StatelessWidget {
               if (archivedAt != null) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'Archived ${formatDate(archivedAt.toIso8601String())}',
+                  context.t('archivedOn', {'date': formatDate(archivedAt.toIso8601String())}),
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.neutral400,
@@ -178,18 +179,22 @@ class SowStatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     Color fg;
     Color bg;
+    String label;
     switch (status) {
       case Sow.statusInGestation:
         fg = AppColors.emerald700;
         bg = AppColors.emerald50;
+        label = context.t('inGestation');
       case Sow.statusOpen:
         fg = AppColors.blue700;
         bg = AppColors.blue50;
+        label = context.t('openStatus');
       default:
         fg = AppColors.neutral700;
         bg = AppColors.neutral50;
+        label = status;
     }
-    return _Chip(text: status, foreground: fg, background: bg);
+    return _Chip(text: label, foreground: fg, background: bg);
   }
 }
 

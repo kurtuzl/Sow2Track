@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
+import '../../i18n/t.dart';
 import '../../state/breeding_controller.dart';
 
 /// Home header — Mobile Figma content (the "Welcome back!" greeting + live
@@ -28,9 +29,9 @@ class HomeHero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Welcome back!',
-            style: TextStyle(
+          Text(
+            context.t('welcomeBack'),
+            style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w700,
               color: AppColors.neutral900,
@@ -57,7 +58,7 @@ class HomeHero extends StatelessWidget {
                 Expanded(
                   child: _StatCard(
                     value: c.inGestationCount,
-                    label: 'In Gestation',
+                    label: context.t('inGestation'),
                     background: AppColors.emerald50,
                     border: AppColors.emerald100,
                     valueColor: AppColors.emerald700,
@@ -68,7 +69,7 @@ class HomeHero extends StatelessWidget {
                 Expanded(
                   child: _StatCard(
                     value: c.nearFarrowingCount,
-                    label: 'Near Farrowing',
+                    label: context.t('nearFarrowing'),
                     background: AppColors.amber50,
                     border: AppColors.amber100,
                     valueColor: AppColors.amber700,
@@ -79,7 +80,7 @@ class HomeHero extends StatelessWidget {
                 Expanded(
                   child: _StatCard(
                     value: c.overdueCount,
-                    label: 'Overdue',
+                    label: context.t('overdue'),
                     background: AppColors.red50,
                     border: AppColors.red100,
                     valueColor: AppColors.red700,

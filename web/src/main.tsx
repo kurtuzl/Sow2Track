@@ -5,6 +5,7 @@ import { Toaster } from 'sonner'
 import App from './App.tsx'
 import { FirebaseConfigGate } from './components/FirebaseConfigGate.tsx'
 import { AuthProvider } from './context/AuthProvider.tsx'
+import { LanguageProvider } from './context/LanguageProvider.tsx'
 import './index.css'
 
 const rootElement = document.getElementById('root')
@@ -17,8 +18,10 @@ createRoot(rootElement).render(
     <BrowserRouter>
       <FirebaseConfigGate>
         <AuthProvider>
-          <App />
-          <Toaster richColors position="top-right" closeButton />
+          <LanguageProvider>
+            <App />
+            <Toaster richColors position="top-right" closeButton />
+          </LanguageProvider>
         </AuthProvider>
       </FirebaseConfigGate>
     </BrowserRouter>

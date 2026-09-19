@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
@@ -17,7 +18,7 @@ import '../widgets/task_form_fields.dart';
 Future<void> openCreateTaskSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Create Task',
+    title: context.tRead('createTask'),
     child: const _CreateTaskForm(),
   );
 }
@@ -63,7 +64,9 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
       Navigator.of(context).pop();
       showSnack(
         context,
-        count > 1 ? '$count tasks created successfully' : 'Task created successfully',
+        count > 1
+            ? context.tRead('tasksCreatedSuccess', {'n': count})
+            : context.tRead('taskCreatedSuccess'),
       );
     } catch (error) {
       if (!mounted) return;
@@ -81,18 +84,19 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const TaskFormLabel('Task Title'),
+          TaskFormLabel(context.t('taskTitleLabel')),
           const SizedBox(height: 6),
           TextFormField(
             controller: _title,
             enabled: !_saving,
             textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(hintText: 'Enter task title'),
-            validator: (v) =>
-                (v == null || v.trim().isEmpty) ? 'Enter a task title.' : null,
+            decoration: InputDecoration(hintText: context.t('taskTitlePlaceholder')),
+            validator: (v) => (v == null || v.trim().isEmpty)
+                ? context.t('taskTitleRequired')
+                : null,
           ),
           const SizedBox(height: 16),
-          const TaskFormLabel('Category'),
+          TaskFormLabel(context.t('categoryLabel')),
           const SizedBox(height: 6),
           TaskCategoryDropdown(
             value: _category,
@@ -100,7 +104,7 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             onChanged: (v) => setState(() => _category = v),
           ),
           const SizedBox(height: 16),
-          const TaskFormLabel('Related Sows', optional: true),
+          TaskFormLabel(context.t('relatedSowsLabel'), optional: true),
           const SizedBox(height: 6),
           SowMultiSelect(
             sows: sows,
@@ -109,13 +113,14 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             onChanged: (ids) => setState(() => _sowIds = ids),
           ),
           const SizedBox(height: 16),
-          const TaskFormLabel('Description', optional: true),
+          TaskFormLabel(context.t('descriptionLabel'), optional: true),
           const SizedBox(height: 6),
           TextFormField(
             controller: _description,
             enabled: !_saving,
             maxLines: 3,
-            decoration: const InputDecoration(hintText: 'Add more details...'),
+            decoration:
+                InputDecoration(hintText: context.t('addMoreDetailsPlaceholder')),
           ),
           const SizedBox(height: 16),
           Row(
@@ -123,7 +128,7 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             children: [
               Expanded(
                 child: DateField(
-                  label: 'Due Date',
+                  label: context.t('dueDate'),
                   value: _dueDate,
                   enabled: !_saving,
                   onChanged: (v) => setState(() => _dueDate = v),
@@ -132,7 +137,7 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
               const SizedBox(width: 16),
               Expanded(
                 child: TimeField(
-                  label: 'Time',
+                  label: context.t('timeLabel'),
                   value: _dueTime,
                   enabled: !_saving,
                   onChanged: (v) => setState(() => _dueTime = v),
@@ -143,8 +148,8 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
           const SizedBox(height: 24),
           PrimaryButton(
             label: _sowIds.length > 1
-                ? 'Create ${_sowIds.length} Tasks'
-                : 'Create Task',
+                ? context.t('createTasksCount', {'n': _sowIds.length})
+                : context.t('createTask'),
             loading: _saving,
             onPressed: _submit,
           ),

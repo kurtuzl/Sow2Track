@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/app_logo.dart';
 
@@ -12,7 +13,7 @@ import '../../shared/widgets/app_logo.dart';
 Future<void> openAboutSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
-    title: 'About',
+    title: context.tRead('aboutTitle'),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -28,10 +29,10 @@ Future<void> openAboutSheet(BuildContext context) {
             ),
           ),
         ),
-        const Center(
+        Center(
           child: Text(
-            'Version 1.0.0',
-            style: TextStyle(color: AppColors.neutral600),
+            context.tRead('versionLabel', {'v': '1.0.0'}),
+            style: const TextStyle(color: AppColors.neutral600),
           ),
         ),
         const SizedBox(height: 20),
@@ -41,50 +42,49 @@ Future<void> openAboutSheet(BuildContext context) {
             color: AppColors.neutral50,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: const Text(
-            'A comprehensive application for tracking and managing sow '
-            'gestation, farrowing records, and farm tasks.',
+          child: Text(
+            context.tRead('aboutDescription'),
             textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.neutral700, fontSize: 13),
+            style: const TextStyle(color: AppColors.neutral700, fontSize: 13),
           ),
         ),
         const SizedBox(height: 20),
-        const Text(
-          'Contact Support',
-          style: TextStyle(
+        Text(
+          context.tRead('contactSupportTitle'),
+          style: const TextStyle(
             fontWeight: FontWeight.w600,
             color: AppColors.neutral900,
           ),
         ),
         const SizedBox(height: 10),
-        const Row(
+        Row(
           children: [
-            Icon(Icons.mail_outline, size: 18, color: AppColors.emerald600),
-            SizedBox(width: 10),
+            const Icon(Icons.mail_outline, size: 18, color: AppColors.emerald600),
+            const SizedBox(width: 10),
             Text(
-              'Contact your system administrator',
-              style: TextStyle(color: AppColors.neutral700, fontSize: 13),
+              context.tRead('contactSystemAdministrator'),
+              style: const TextStyle(color: AppColors.neutral700, fontSize: 13),
             ),
           ],
         ),
         const SizedBox(height: 8),
-        const Row(
+        Row(
           children: [
-            Icon(Icons.phone_outlined, size: 18, color: AppColors.emerald600),
-            SizedBox(width: 10),
+            const Icon(Icons.phone_outlined, size: 18, color: AppColors.emerald600),
+            const SizedBox(width: 10),
             Text(
-              'Contact your system administrator',
-              style: TextStyle(color: AppColors.neutral700, fontSize: 13),
+              context.tRead('contactSystemAdministrator'),
+              style: const TextStyle(color: AppColors.neutral700, fontSize: 13),
             ),
           ],
         ),
         const SizedBox(height: 20),
         const Divider(height: 1, color: AppColors.neutral200),
         const SizedBox(height: 16),
-        const Text(
-          '© 2026 Sow2Track. All rights reserved.',
+        Text(
+          context.tRead('copyrightNotice'),
           textAlign: TextAlign.center,
-          style: TextStyle(color: AppColors.neutral500, fontSize: 12),
+          style: const TextStyle(color: AppColors.neutral500, fontSize: 12),
         ),
       ],
     ),

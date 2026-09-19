@@ -7,6 +7,7 @@ import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
 import { formatDate } from '../../lib/dates'
 import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate } from '../../lib/gestation'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow } from '../../lib/types'
 
 const SELECT_CLASS =
@@ -31,6 +32,7 @@ export function EditBreedingModal({
   onClose,
   onUpdated,
 }: EditBreedingModalProps) {
+  const { t } = useLanguage()
   const gestationSelectId = useId()
   const boarSelectId = useId()
   const [breedingDate, setBreedingDate] = useState(breeding.breedingDate)
@@ -55,10 +57,10 @@ export function EditBreedingModal({
 
   function gestationOptionLabel(day: number): string {
     if (sow?.previousGestationDays === day && day !== DEFAULT_GESTATION_DAYS) {
-      return ' (Previous Record)'
+      return ` (${t('previousRecord')})`
     }
-    if (day === DEFAULT_GESTATION_DAYS) return ' (Standard)'
-    if (day === breeding.gestationDays) return ' (Current)'
+    if (day === DEFAULT_GESTATION_DAYS) return ` (${t('standard')})`
+    if (day === breeding.gestationDays) return ` (${t('current')})`
     return ''
   }
 
@@ -85,7 +87,7 @@ export function EditBreedingModal({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (!boarId) {
-      toast.error('Select a boar.')
+      toast.error(t('selectBoarError'))
       return
     }
 
@@ -97,11 +99,11 @@ export function EditBreedingModal({
         boarId,
         notes,
       })
-      toast.success('Breeding updated.')
+      toast.success(t('breedingUpdatedMessage'))
       onUpdated(updated)
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not update the breeding.',
+        error instanceof Error ? error.message : t('couldNotUpdateBreeding'),
       )
     } finally {
       setSubmitting(false)
@@ -109,19 +111,19 @@ export function EditBreedingModal({
   }
 
   return (
-    <Modal open onClose={onClose} title="Edit Breeding">
+    <Modal open onClose={onClose} title={t('editBreedingTitle')}>
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
         <div>
           <span className="mb-1.5 block text-sm font-medium text-neutral-700">
-            Sow
+            {t('sowLabel')}
           </span>
           <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700">
-            {breeding.sowNumber} - {breeding.breed || 'Unknown breed'}
+            {breeding.sowNumber} - {breeding.breed || t('unknownBreed')}
           </div>
         </div>
 
         <DateField
-          label="Breeding Date"
+          label={t('breedingDate')}
           required
           value={breedingDate}
           onChange={setBreedingDate}
@@ -132,7 +134,7 @@ export function EditBreedingModal({
             htmlFor={gestationSelectId}
             className="mb-1.5 block text-sm font-medium text-neutral-700"
           >
-            Gestation Days
+            {t('gestationDaysLabel')}
           </label>
           <select
             id={gestationSelectId}
@@ -142,7 +144,8 @@ export function EditBreedingModal({
           >
             {gestationOptions.map((day) => (
               <option key={day} value={day}>
-                {day} days{gestationOptionLabel(day)}
+                {t('daysLeftShort', { n: day })}
+                {gestationOptionLabel(day)}
               </option>
             ))}
           </select>
@@ -153,7 +156,7 @@ export function EditBreedingModal({
             htmlFor={boarSelectId}
             className="mb-1.5 block text-sm font-medium text-neutral-700"
           >
-            Select Boar
+            {t('selectBoar')}
           </label>
           <select
             id={boarSelectId}
@@ -162,11 +165,11 @@ export function EditBreedingModal({
             onChange={(e) => setBoarId(e.target.value)}
             className={SELECT_CLASS}
           >
-            <option value="">Choose a boar</option>
+            <option value="">{t('chooseBoar')}</option>
             {boarOptions.map((boar) => (
               <option key={boar.id} value={boar.id}>
-                {boar.boarNumber} — {boar.breed || 'Unknown breed'}
-                {boar.archived ? ' (archived)' : ''}
+                {boar.boarNumber} — {boar.breed || t('unknownBreed')}
+                {boar.archived ? ` ${t('archivedTag')}` : ''}
               </option>
             ))}
             {unknownBoar && (
@@ -176,21 +179,21 @@ export function EditBreedingModal({
         </div>
 
         <TextArea
-          label="Notes (Optional)"
+          label={`${t('notes')} (${t('optional')})`}
           rows={3}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Any additional information..."
+          placeholder={t('notesPlaceholder')}
         />
 
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Expected farrowing date:{' '}
+          {t('expectedFarrowingDate')}{' '}
           <span className="font-semibold">{formatDate(efdPreview)}</span>
-          <span className="text-emerald-600"> ({gestationDays} days after breeding)</span>
+          <span className="text-emerald-600"> ({gestationDays} {t('daysAfterBreeding')})</span>
         </div>
 
         <Button type="submit" fullWidth size="lg" loading={submitting}>
-          Update Breeding
+          {t('updateBreeding')}
         </Button>
       </form>
     </Modal>

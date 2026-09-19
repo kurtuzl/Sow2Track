@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
@@ -15,7 +16,7 @@ import '../../state/boar_controller.dart';
 Future<void> openAddBoarSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Add Boar',
+    title: '${context.tRead('add')} ${context.tRead('boar')}',
     child: const _AddBoarForm(),
   );
 }
@@ -82,7 +83,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
     if (_added.any((n) => n.toLowerCase() == boarNumber.toLowerCase())) {
       showSnack(
         context,
-        'This Boar ID already exists. Please use a different ID.',
+        context.tRead('boarIdExists'),
         isError: true,
       );
       return null;
@@ -93,7 +94,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
     final breed =
         _breed == _otherBreed ? _otherBreedText.text.trim() : _breed;
     if (_breed == _otherBreed && breed.isEmpty) {
-      showSnack(context, 'Please enter the breed.', isError: true);
+      showSnack(context, context.tRead('pleaseEnterBreed'), isError: true);
       return null;
     }
 
@@ -119,7 +120,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
     final id = await _create();
     if (id == null || !mounted) return;
     Navigator.of(context).pop();
-    showSnack(context, 'Boar registered successfully');
+    showSnack(context, context.tRead('boarRegisteredSuccess'));
   }
 
   Future<void> _saveAndAddAnother() async {
@@ -130,15 +131,25 @@ class _AddBoarFormState extends State<_AddBoarForm> {
       _saving = false;
     });
     _resetFields();
-    showSnack(context, '$id registered! Add the next boar.');
+    showSnack(
+      context,
+      context.tRead('registeredAddNext', {
+        'name': id,
+        'type': context.tRead('boar').toLowerCase(),
+      }),
+    );
   }
 
   void _done() {
     if (_added.isNotEmpty) {
       showSnack(
         context,
-        '${_added.length} boar${_added.length > 1 ? 's' : ''} '
-        'registered successfully',
+        context.tRead('multipleRegisteredSuccess', {
+          'count': _added.length,
+          'type': _added.length > 1
+              ? context.tRead('boars').toLowerCase()
+              : context.tRead('boar').toLowerCase(),
+        }),
       );
     }
     Navigator.of(context).pop();
@@ -176,7 +187,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
           const SizedBox(height: 24),
           if (_mode == _Mode.single)
             PrimaryButton(
-              label: 'Add Boar',
+              label: '${context.t('add')} ${context.t('boar')}',
               loading: _saving,
               onPressed: _submitSingle,
             )
@@ -185,7 +196,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
               children: [
                 Expanded(
                   child: PrimaryButton(
-                    label: 'Save & Add Another',
+                    label: context.t('saveAndAddAnother'),
                     loading: _saving,
                     onPressed: _saveAndAddAnother,
                   ),
@@ -201,7 +212,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
                         width: 1.5,
                       ),
                     ),
-                    child: const Text('Done'),
+                    child: Text(context.t('done')),
                   ),
                 ),
               ],
@@ -255,8 +266,8 @@ class _ModeToggle extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Row(
         children: [
-          seg('Register Single', _Mode.single),
-          seg('Register Multiple', _Mode.multiple),
+          seg(context.t('registerSingle'), _Mode.single),
+          seg(context.t('registerMultiple'), _Mode.multiple),
         ],
       ),
     );
@@ -282,7 +293,7 @@ class _SessionList extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Registered this session (${added.length})',
+            '${context.t('registeredThisSession')} (${added.length})',
             style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -355,18 +366,19 @@ class BoarFormFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _Label('Boar ID'),
+        _Label(context.t('boarId')),
         const SizedBox(height: 6),
         TextFormField(
           controller: boarId,
           enabled: enabled,
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(hintText: 'BR-001'),
-          validator: (v) =>
-              (v == null || v.trim().isEmpty) ? 'Boar ID is required.' : null,
+          validator: (v) => (v == null || v.trim().isEmpty)
+              ? context.tRead('boarIdRequired')
+              : null,
         ),
         const SizedBox(height: 16),
-        const _Label('Breed'),
+        _Label(context.t('breed')),
         const SizedBox(height: 6),
         DropdownButtonFormField<String>(
           initialValue: breed,
@@ -379,20 +391,20 @@ class BoarFormFields extends StatelessWidget {
         ),
         if (breed == _otherBreed) ...[
           const SizedBox(height: 16),
-          const _Label('Other Breed'),
+          _Label(context.t('otherBreed')),
           const SizedBox(height: 6),
           TextFormField(
             controller: otherBreedText,
             enabled: enabled,
-            decoration: const InputDecoration(hintText: 'Enter breed name'),
+            decoration: InputDecoration(hintText: context.t('enterBreedName')),
             validator: (v) => breed == _otherBreed &&
                     (v == null || v.trim().isEmpty)
-                ? 'Please enter the breed.'
+                ? context.tRead('pleaseEnterBreed')
                 : null,
           ),
         ],
         const SizedBox(height: 16),
-        const _Label.optional('Weight (kg)'),
+        _Label.optional(context.t('weightKg')),
         const SizedBox(height: 6),
         TextFormField(
           controller: weight,
@@ -404,14 +416,14 @@ class BoarFormFields extends StatelessWidget {
           decoration: const InputDecoration(hintText: '200'),
         ),
         const SizedBox(height: 16),
-        const _Label.optional('Notes'),
+        _Label.optional(context.t('notes')),
         const SizedBox(height: 6),
         TextFormField(
           controller: notes,
           enabled: enabled,
           maxLines: 3,
-          decoration: const InputDecoration(
-            hintText: 'Any additional information...',
+          decoration: InputDecoration(
+            hintText: context.t('notesPlaceholder'),
           ),
         ),
       ],
@@ -440,9 +452,9 @@ class _Label extends StatelessWidget {
                 style: style,
                 children: [
                   TextSpan(text: '$text '),
-                  const TextSpan(
-                    text: '(Optional)',
-                    style: TextStyle(
+                  TextSpan(
+                    text: '(${context.t('optional')})',
+                    style: const TextStyle(
                       fontWeight: FontWeight.w400,
                       color: AppColors.neutral500,
                     ),

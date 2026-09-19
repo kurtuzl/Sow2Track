@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../core/errors.dart';
+import '../core/task_categories.dart';
+import '../i18n/t.dart';
 import '../models/task.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
@@ -16,15 +18,11 @@ import 'widgets/task_card.dart';
 enum _Filter { all, missing, completed }
 
 /// Category dropdown options — Figma `Tasks.tsx` (`All Categories` first).
-const List<({String label, TaskCategory? value})> _categoryOptions = [
-  (label: 'All Categories', value: null),
-  (label: 'General', value: TaskCategory.general),
-  (label: 'Feeding', value: TaskCategory.feeding),
-  (label: 'Cleaning', value: TaskCategory.cleaning),
-  (label: 'Health Monitoring', value: TaskCategory.healthMonitoring),
-  (label: 'Farrowing', value: TaskCategory.farrowing),
-  (label: 'Assisted Farrowing', value: TaskCategory.assistedFarrowing),
-];
+List<({String labelKey, TaskCategory? value})> _categoryOptions() => [
+      (labelKey: 'allCategories', value: null),
+      for (final category in taskCategoryOrder)
+        (labelKey: categoryConfig(category).labelKey, value: category),
+    ];
 
 /// Tasks — Figma Make `pages/Tasks.tsx`. Real data via `GET /api/tasks` and the
 /// `/:id/{complete,reopen}` + `PATCH` + `DELETE` actions (Owner-only backend).
@@ -58,7 +56,9 @@ class _TasksScreenState extends State<TasksScreen> {
       if (!mounted) return;
       showSnack(
         context,
-        updated.completed ? 'Task completed' : 'Task marked as incomplete',
+        updated.completed
+            ? context.tRead('taskCompletedMessage')
+            : context.tRead('taskMarkedIncomplete'),
       );
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
@@ -73,10 +73,9 @@ class _TasksScreenState extends State<TasksScreen> {
       icon: Icons.delete_outline,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
-      title: 'Delete this task?',
-      message:
-          'This task and its recorded details will be permanently removed.',
-      confirmLabel: 'Delete',
+      title: context.tRead('deleteThisTaskTitle'),
+      message: context.tRead('deleteTaskWarning'),
+      confirmLabel: context.tRead('delete'),
       confirmColor: AppColors.red600,
     );
     if (!confirmed || !mounted) return;
@@ -84,7 +83,7 @@ class _TasksScreenState extends State<TasksScreen> {
     setState(() => _busy.add(task.id));
     try {
       await c.deleteTask(task.id);
-      if (mounted) showSnack(context, 'Task deleted');
+      if (mounted) showSnack(context, context.tRead('taskDeletedShort'));
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     } finally {
@@ -143,7 +142,7 @@ class _TasksScreenState extends State<TasksScreen> {
       return Padding(
         padding: const EdgeInsets.all(24),
         child: _ErrorBox(
-          message: c.error ?? 'Could not load tasks.',
+          message: c.error ?? context.t('couldNotLoadTasks'),
           onRetry: c.load,
         ),
       );
@@ -194,7 +193,10 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final subtitle = c.initialised
-        ? '${c.activeTasks.length} active, ${c.completedTasks.length} completed'
+        ? context.t('tasksSubtitle', {
+            'active': c.activeTasks.length,
+            'completed': c.completedTasks.length,
+          })
         : ' ';
 
     return Container(
@@ -214,9 +216,9 @@ class _Header extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Tasks',
-                      style: TextStyle(
+                    Text(
+                      context.t('navTasks'),
+                      style: const TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
                         color: AppColors.neutral900,
@@ -247,17 +249,17 @@ class _Header extends StatelessWidget {
                 ),
                 onPressed: () => openCreateTaskSheet(context),
                 icon: const Icon(Icons.add, size: 16),
-                label: const Text('New Task'),
+                label: Text(context.t('newTask')),
               ),
             ],
           ),
           const SizedBox(height: 16),
           Row(
             children: [
-              for (final option in const [
-                (_Filter.all, 'All'),
-                (_Filter.missing, 'Missing'),
-                (_Filter.completed, 'Completed'),
+              for (final option in [
+                (_Filter.all, context.t('filterAll')),
+                (_Filter.missing, context.t('filterMissing')),
+                (_Filter.completed, context.t('filterCompleted')),
               ]) ...[
                 _FilterTab(
                   label: option.$2,
@@ -271,8 +273,8 @@ class _Header extends StatelessWidget {
           const SizedBox(height: 12),
           FilterDropdown<TaskCategory?>(
             value: categoryFilter,
-            items: _categoryOptions
-                .map((o) => (value: o.value, label: o.label))
+            items: _categoryOptions()
+                .map((o) => (value: o.value, label: context.t(o.labelKey)))
                 .toList(),
             onChanged: onCategory,
           ),
@@ -329,16 +331,16 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final (title, subtitle) = switch (filter) {
       _Filter.completed => (
-          'No Completed Tasks',
-          'Tasks you complete will appear here.',
+          context.t('noCompletedTasks'),
+          context.t('completedTasksAppearHere'),
         ),
       _Filter.missing => (
-          'No Missing Tasks',
-          "Great! You're on track with all your tasks.",
+          context.t('noMissingTasks'),
+          context.t('onTrackMissingTasks'),
         ),
       _Filter.all => (
-          'No Tasks Found',
-          'Create a task to get started.',
+          context.t('noTasksFoundTitle'),
+          context.t('createTaskToStart'),
         ),
     };
 
@@ -392,7 +394,7 @@ class _ErrorBox extends StatelessWidget {
             style: const TextStyle(color: AppColors.red700),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+          OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
         ],
       ),
     );

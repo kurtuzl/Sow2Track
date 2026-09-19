@@ -21,11 +21,16 @@ import {
 import { BrandMark } from '../BrandMark'
 import { useAuth } from '../../hooks/useAuth'
 import { useFarm } from '../../hooks/useFarm'
+import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
+import type { TranslationKey } from '../../lib/i18n/translations'
 
 interface NavItem {
   to: string
-  label: string
+  /** Dashboard has no prototype/3c translation yet — it's a disabled,
+   *  unbuilt module — so it keeps a literal label instead of a key. */
+  label?: string
+  labelKey?: TranslationKey
   icon: LucideIcon
   /** Modules not yet built render but are not navigable. */
   enabled: boolean
@@ -34,13 +39,13 @@ interface NavItem {
 // Mirrors the Figma Make sidebar (`src/app/components/Layout.tsx`).
 const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, enabled: false },
-  { to: '/gestation', label: 'Sow in Gestation', icon: PiggyBank, enabled: true },
-  { to: '/sows', label: 'Sow & Boar Management', icon: Archive, enabled: true },
-  { to: '/calendar', label: 'Calendar', icon: Calendar, enabled: true },
-  { to: '/tasks', label: 'Tasks', icon: CheckSquare, enabled: true },
-  { to: '/sow-condition', label: 'Sow Condition', icon: Activity, enabled: true },
-  { to: '/caretaker', label: 'Caretaker', icon: Users, enabled: false },
-  { to: '/settings', label: 'Settings', icon: Settings, enabled: true },
+  { to: '/gestation', labelKey: 'navHome', icon: PiggyBank, enabled: true },
+  { to: '/sows', labelKey: 'navSowBoarManagement', icon: Archive, enabled: true },
+  { to: '/calendar', labelKey: 'navCalendar', icon: Calendar, enabled: true },
+  { to: '/tasks', labelKey: 'navTasks', icon: CheckSquare, enabled: true },
+  { to: '/sow-condition', labelKey: 'navSowCondition', icon: Activity, enabled: true },
+  { to: '/caretaker', labelKey: 'navCaretaker', icon: Users, enabled: false },
+  { to: '/settings', labelKey: 'navSettings', icon: Settings, enabled: true },
 ]
 
 // Farm switcher — Figma Make `Layout.tsx` (owner-only). Lists active farms, the
@@ -48,6 +53,7 @@ const NAV_ITEMS: NavItem[] = [
 function FarmSwitcher() {
   const navigate = useNavigate()
   const { activeFarms, currentFarm, currentFarmId, switchFarm } = useFarm()
+  const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -65,9 +71,9 @@ function FarmSwitcher() {
     if (id === currentFarmId) return
     try {
       await switchFarm(id)
-      toast.success('Farm switched.')
+      toast.success(t('farmSwitched'))
     } catch {
-      toast.error('Could not switch farms.')
+      toast.error(t('couldNotSwitchFarms'))
     }
   }
 
@@ -82,7 +88,7 @@ function FarmSwitcher() {
       >
         <MapPin className="size-3.5 flex-shrink-0 text-emerald-600" />
         <span className="flex-1 truncate text-left text-xs font-semibold text-neutral-700">
-          {currentFarm?.name ?? 'Select Farm'}
+          {currentFarm?.name ?? t('selectFarmPlaceholder')}
         </span>
         <ChevronDown
           className={`size-3.5 flex-shrink-0 text-neutral-400 transition-transform ${
@@ -97,7 +103,7 @@ function FarmSwitcher() {
           className="absolute left-2.5 right-2.5 top-full z-20 mt-1 overflow-hidden rounded-xl border border-neutral-200 bg-white py-1 shadow-lg"
         >
           <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-            Switch Farm
+            {t('switchFarm')}
           </div>
           {activeFarms.map((farm) => (
             <button
@@ -130,7 +136,7 @@ function FarmSwitcher() {
               className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-emerald-600 transition-colors hover:bg-emerald-50"
             >
               <Plus className="size-3.5 flex-shrink-0" />
-              <span>Add New Farm</span>
+              <span>{t('addNewFarm')}</span>
             </button>
             <button
               type="button"
@@ -142,7 +148,7 @@ function FarmSwitcher() {
               className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-neutral-600 transition-colors hover:bg-neutral-50"
             >
               <Building2 className="size-3.5 flex-shrink-0 text-neutral-400" />
-              <span>Manage Farms</span>
+              <span>{t('manageFarms')}</span>
             </button>
           </div>
         </div>
@@ -153,6 +159,7 @@ function FarmSwitcher() {
 
 export function Sidebar() {
   const { user, signOutUser } = useAuth()
+  const { t } = useLanguage()
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -172,7 +179,7 @@ export function Sidebar() {
     setMenuOpen(false)
     try {
       await signOutUser()
-      toast.success('Signed out.')
+      toast.success(t('signedOut'))
       navigate('/login', { replace: true })
     } catch (error) {
       toast.error(friendlyAuthError(error))
@@ -186,7 +193,7 @@ export function Sidebar() {
     <aside className="fixed inset-y-0 left-0 z-30 flex w-60 flex-col border-r border-neutral-200 bg-white">
       {/* Logo */}
       <div className="flex items-center gap-3 border-b border-neutral-100 px-5 py-4">
-        <BrandMark size={36} rounded="xl" subtitle="Owner Portal" />
+        <BrandMark size={36} rounded="xl" subtitle={t('ownerPortal')} />
       </div>
 
       {/* Farm switcher */}
@@ -194,7 +201,8 @@ export function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3">
-        {NAV_ITEMS.map(({ to, label, icon: Icon, enabled }) => {
+        {NAV_ITEMS.map(({ to, label, labelKey, icon: Icon, enabled }) => {
+          const text = labelKey ? t(labelKey) : (label ?? '')
           if (!enabled) {
             return (
               <div
@@ -204,7 +212,7 @@ export function Sidebar() {
                 className="flex cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-neutral-600 opacity-40"
               >
                 <Icon className="size-5 flex-shrink-0 text-neutral-400" />
-                <span className="truncate">{label}</span>
+                <span className="truncate">{text}</span>
               </div>
             )
           }
@@ -230,7 +238,7 @@ export function Sidebar() {
                         : 'text-neutral-400 group-hover:text-neutral-600'
                     }`}
                   />
-                  <span className="truncate">{label}</span>
+                  <span className="truncate">{text}</span>
                   {isActive && (
                     <span className="ml-auto size-1.5 flex-shrink-0 rounded-full bg-emerald-500" />
                   )}
@@ -258,7 +266,7 @@ export function Sidebar() {
               <span className="block truncate text-sm font-semibold text-neutral-900">
                 {user?.displayName || 'Owner'}
               </span>
-              <span className="block text-xs text-neutral-500">Farm Owner</span>
+              <span className="block text-xs text-neutral-500">{t('farmOwner')}</span>
             </span>
             <ChevronDown
               className={`size-4 flex-shrink-0 text-neutral-400 transition-transform ${
@@ -279,7 +287,7 @@ export function Sidebar() {
                 className="flex w-full items-center gap-3 px-4 py-3 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
               >
                 <LogOut className="size-4" />
-                <span>Log Out</span>
+                <span>{t('logOut')}</span>
               </button>
             </div>
           )}

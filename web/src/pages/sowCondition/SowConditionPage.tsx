@@ -18,22 +18,25 @@ import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate, getTodayString } from '../../lib/dates'
 import { gestationDay as gestationDayOf, gestationProgress } from '../../lib/gestation'
+import { useLanguage } from '../../hooks/useLanguage'
+import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, HealthAssessment, RiskLevel, Sow } from '../../lib/types'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
 
-const FILTER_CHIPS: { value: RiskFilter; label: string }[] = [
-  { value: 'all', label: 'All Sows' },
-  { value: 'high', label: 'Needs Attention' },
-  { value: 'medium', label: 'Needs Monitoring' },
-  { value: 'low', label: 'Normal' },
-  { value: 'none', label: 'Not Assessed' },
+const FILTER_CHIPS: { value: RiskFilter; labelKey: TranslationKey }[] = [
+  { value: 'all', labelKey: 'allSowsFilter' },
+  { value: 'high', labelKey: 'needsAttentionFilter' },
+  { value: 'medium', labelKey: 'needsMonitoringFilter' },
+  { value: 'low', labelKey: 'normalFilter' },
+  { value: 'none', labelKey: 'notAssessedFilter' },
 ]
 
 // Figma Make `SowCondition.tsx` — daily health-risk monitoring for every active
 // (confirmed, not completed) gestation. Events come from the real
 // `/api/health-assessments`, `/api/breedings` and `/api/sows` endpoints.
 export function SowConditionPage() {
+  const { t } = useLanguage()
   const navigate = useNavigate()
   const location = useLocation()
   const focusedSowId = (location.state as { sowId?: string } | null)?.sowId
@@ -69,11 +72,11 @@ export function SowConditionPage() {
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : 'Could not load health assessment data.',
+          : t('couldNotLoadHealthAssessmentData'),
       )
       setStatus('error')
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -176,18 +179,16 @@ export function SowConditionPage() {
             className="mb-4 flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
           >
             <ArrowLeft className="size-4" />
-            View All Sows
+            {t('viewAllSows')}
           </button>
         )}
 
         <h1 className="mb-1 text-2xl font-bold text-neutral-900">
           {focusedSowId
-            ? `Health Assessment: ${sowData[0]?.breeding.sowNumber ?? 'Sow'}`
-            : 'Health Risk Assessment'}
+            ? t('healthAssessmentForSow', { sow: sowData[0]?.breeding.sowNumber ?? t('sow') })
+            : t('healthRiskAssessmentTitle')}
         </h1>
-        <p className="text-sm text-neutral-500">
-          Daily condition monitoring and risk evaluation
-        </p>
+        <p className="text-sm text-neutral-500">{t('dailyConditionMonitoring')}</p>
 
         {!focusedSowId && (
           <>
@@ -213,7 +214,7 @@ export function SowConditionPage() {
                     <div
                       className={`mt-1 text-xs font-medium ${cfg.text} opacity-80`}
                     >
-                      {cfg.shortLabel}
+                      {t(cfg.shortLabelKey)}
                     </div>
                   </button>
                 )
@@ -236,7 +237,7 @@ export function SowConditionPage() {
                       : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
                   }`}
                 >
-                  {chip.label}
+                  {t(chip.labelKey)}
                 </button>
               ))}
             </div>
@@ -252,7 +253,7 @@ export function SowConditionPage() {
               aria-hidden="true"
               className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
             />
-            Loading health assessments…
+            {t('loadingHealthAssessments')}
           </div>
         )}
 
@@ -260,7 +261,7 @@ export function SowConditionPage() {
           <div className="py-12 text-center">
             <p className="text-sm text-neutral-600">{errorMessage}</p>
             <Button variant="outline" size="sm" className="mt-4" onClick={retry}>
-              Try again
+              {t('tryAgain')}
             </Button>
           </div>
         )}
@@ -271,10 +272,10 @@ export function SowConditionPage() {
               <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center">
                 <Activity className="mx-auto mb-4 size-16 text-neutral-300" />
                 <p className="mb-2 font-semibold text-neutral-900">
-                  No Sows Found
+                  {t('noSowsFoundTitle')}
                 </p>
                 <p className="text-sm text-neutral-500">
-                  No sows match the current filter.
+                  {t('noSowsMatchFilter')}
                 </p>
               </div>
             ) : (
@@ -301,11 +302,12 @@ export function SowConditionPage() {
                               {breeding.sowNumber}
                             </div>
                             <div className="text-sm text-neutral-500">
-                              {sow?.breed || '—'} · Gestation Day {day}
+                              {sow?.breed || '—'} · {t('gestationDayInline', { day })}
                             </div>
                             <div className="mt-0.5 text-xs text-neutral-400">
-                              Expected Farrowing:{' '}
-                              {formatDate(breeding.expectedFarrowingDate)}
+                              {t('expectedFarrowingInline', {
+                                date: formatDate(breeding.expectedFarrowingDate),
+                              })}
                             </div>
                           </div>
 
@@ -319,14 +321,14 @@ export function SowConditionPage() {
                               <span
                                 className={`text-xs font-semibold ${cfg.text}`}
                               >
-                                {cfg.shortLabel}
+                                {t(cfg.shortLabelKey)}
                               </span>
                             </div>
                           ) : (
                             <div className="flex flex-shrink-0 items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-100 px-3 py-1.5">
                               <span className="size-2 rounded-full bg-neutral-400" />
                               <span className="text-xs font-semibold text-neutral-500">
-                                Not Assessed
+                                {t('notAssessed')}
                               </span>
                             </div>
                           )}
@@ -335,7 +337,7 @@ export function SowConditionPage() {
                         {/* Gestation progress */}
                         <div className="mt-3">
                           <div className="mb-1 flex justify-between text-xs text-neutral-500">
-                            <span>Gestation Progress</span>
+                            <span>{t('gestationProgress')}</span>
                             <span className="font-semibold text-emerald-600">
                               {progress}%
                             </span>
@@ -347,17 +349,16 @@ export function SowConditionPage() {
                             />
                           </div>
                           <div className="mt-1 text-xs text-neutral-400">
-                            {day} of {breeding.gestationDays} days
+                            {t('dayOfTotalDays', { day, total: breeding.gestationDays })}
                           </div>
                         </div>
 
                         {latestAssessment && (
                           <div className="mt-2 text-xs text-neutral-500">
-                            Last assessed:{' '}
-                            {formatDate(latestAssessment.assessmentDate)}
+                            {t('lastAssessed', { date: formatDate(latestAssessment.assessmentDate) })}
                             {hasAssessmentToday && (
                               <span className="ml-2 font-medium text-emerald-600">
-                                ✓ Done today
+                                ✓ {t('doneToday')}
                               </span>
                             )}
                           </div>
@@ -408,7 +409,7 @@ export function SowConditionPage() {
                             }`}
                           >
                             <Eye className="size-3.5" />
-                            View Assessment
+                            {t('viewAssessment')}
                           </button>
                           <button
                             type="button"
@@ -427,7 +428,7 @@ export function SowConditionPage() {
                             }`}
                           >
                             <History className="size-3.5" />
-                            History
+                            {t('history')}
                           </button>
                         </div>
                         <button
@@ -438,12 +439,12 @@ export function SowConditionPage() {
                           {latestAssessment ? (
                             <>
                               <RefreshCw className="size-4" />
-                              Reassess
+                              {t('reassess')}
                             </>
                           ) : (
                             <>
                               <ClipboardCheck className="size-4" />
-                              Start Assessment
+                              {t('startAssessment')}
                             </>
                           )}
                         </button>

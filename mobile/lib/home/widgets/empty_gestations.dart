@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import '../../i18n/t.dart';
 
 /// Figma `Home.tsx` empty state for the confirmed-gestation list.
 class EmptyGestations extends StatelessWidget {
@@ -22,17 +23,17 @@ class EmptyGestations extends StatelessWidget {
           const Icon(Icons.savings_outlined,
               size: 64, color: AppColors.neutral300),
           const SizedBox(height: 16),
-          const Text(
-            'No Active Gestations',
-            style: TextStyle(
+          Text(
+            context.t('noActiveGestations'),
+            style: const TextStyle(
               fontWeight: FontWeight.w600,
               color: AppColors.neutral900,
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Start by creating a new breeding record.',
-            style: TextStyle(fontSize: 14, color: AppColors.neutral500),
+          Text(
+            context.t('recordBreedingToStart'),
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
           ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
@@ -45,7 +46,7 @@ class EmptyGestations extends StatelessWidget {
             ),
             onPressed: onCreate,
             icon: const Icon(Icons.add, size: 16),
-            label: const Text('Create Breeding'),
+            label: Text(context.t('createBreeding')),
           ),
         ],
       ),

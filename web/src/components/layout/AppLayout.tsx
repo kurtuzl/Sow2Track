@@ -4,27 +4,29 @@ import { Topbar } from './Topbar'
 import { FullPageSpinner } from '../FullPageSpinner'
 import { Button } from '../ui/Button'
 import { useFarm } from '../../hooks/useFarm'
+import { useLanguage } from '../../hooks/useLanguage'
+import type { TranslationKey } from '../../lib/i18n/translations'
 
-const SECTION_TITLES: Record<string, string> = {
-  '/gestation': 'Sow in Gestation',
-  '/sows': 'Sow & Boar Management',
-  '/boars': 'Boar Details',
-  '/settings': 'Settings',
+const SECTION_TITLE_KEYS: Record<string, TranslationKey> = {
+  '/gestation': 'navHome',
+  '/sows': 'navSowBoarManagement',
+  '/settings': 'navSettings',
 }
 
-function resolveTitle(pathname: string): string {
-  // A specific sow (`/sows/:id`) shows "Sow Details", matching the Figma prototype.
-  if (/^\/sows\/.+/.test(pathname)) return 'Sow Details'
-  if (/^\/boars\/.+/.test(pathname)) return 'Boar Details'
+function resolveTitleKey(pathname: string): TranslationKey | null {
+  if (/^\/sows\/.+/.test(pathname)) return 'sowDetailsTitle'
+  if (/^\/boars\/.+/.test(pathname)) return 'boarDetailsTitle'
   return (
-    Object.entries(SECTION_TITLES).find(([path]) => pathname.startsWith(path))?.[1] ??
-    'Sow2Track'
+    Object.entries(SECTION_TITLE_KEYS).find(([path]) => pathname.startsWith(path))?.[1] ??
+    null
   )
 }
 
 export function AppLayout() {
   const { pathname } = useLocation()
-  const title = resolveTitle(pathname)
+  const { t } = useLanguage()
+  const titleKey = resolveTitleKey(pathname)
+  const title = titleKey ? t(titleKey) : t('appName')
   const { status, currentFarmId, error, refresh } = useFarm()
 
   return (
@@ -37,14 +39,14 @@ export function AppLayout() {
           style={{ scrollbarWidth: 'none' }}
         >
           {status === 'loading' ? (
-            <FullPageSpinner label="Loading your farm…" />
+            <FullPageSpinner label={t('loadingYourFarm')} />
           ) : status === 'error' ? (
             <div className="flex min-h-full flex-col items-center justify-center gap-4 p-8 text-center">
               <p className="text-sm text-neutral-600">
-                {error ?? 'Could not load your farms.'}
+                {error ?? t('couldNotLoadFarms')}
               </p>
               <Button variant="outline" size="sm" onClick={() => void refresh()}>
-                Try again
+                {t('tryAgain')}
               </Button>
             </div>
           ) : (

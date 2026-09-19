@@ -23,13 +23,13 @@ enum CalCategory {
 /// Pill / dot styling for a [CalCategory] — mirrors `Calendar.tsx` `CAT_CONFIG`.
 class CalCategoryConfig {
   const CalCategoryConfig({
-    required this.label,
+    required this.labelKey,
     required this.pillBackground,
     required this.pillForeground,
     required this.dot,
   });
 
-  final String label;
+  final String labelKey;
   final Color pillBackground;
   final Color pillForeground;
   final Color dot;
@@ -37,43 +37,43 @@ class CalCategoryConfig {
 
 const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.expectedFarrowing: CalCategoryConfig(
-    label: 'Expected Farrowing',
+    labelKey: 'expectedFarrowingTitle',
     pillBackground: AppColors.emerald50,
     pillForeground: AppColors.emerald700,
     dot: AppColors.emerald500,
   ),
   CalCategory.farrowing: CalCategoryConfig(
-    label: 'Farrowing',
+    labelKey: 'categoryFarrowing',
     pillBackground: AppColors.green50,
     pillForeground: AppColors.green700,
     dot: AppColors.green500,
   ),
   CalCategory.feeding: CalCategoryConfig(
-    label: 'Feeding',
+    labelKey: 'categoryFeeding',
     pillBackground: AppColors.blue50,
     pillForeground: AppColors.blue700,
     dot: AppColors.blue500,
   ),
   CalCategory.cleaning: CalCategoryConfig(
-    label: 'Cleaning',
+    labelKey: 'categoryCleaning',
     pillBackground: AppColors.purple50,
     pillForeground: AppColors.purple700,
     dot: AppColors.purple500,
   ),
   CalCategory.healthMonitoring: CalCategoryConfig(
-    label: 'Health Monitoring',
+    labelKey: 'categoryHealthMonitoring',
     pillBackground: AppColors.amber50,
     pillForeground: AppColors.amber700,
     dot: AppColors.amber500,
   ),
   CalCategory.assistedFarrowing: CalCategoryConfig(
-    label: 'Assisted Farrowing',
+    labelKey: 'categoryAssistedFarrowing',
     pillBackground: AppColors.teal50,
     pillForeground: AppColors.teal700,
     dot: AppColors.teal500,
   ),
   CalCategory.general: CalCategoryConfig(
-    label: 'General',
+    labelKey: 'categoryGeneral',
     pillBackground: AppColors.neutral100,
     pillForeground: AppColors.neutral600,
     dot: AppColors.neutral400,
@@ -110,7 +110,9 @@ class CalEvent {
   final CalEventType type;
   final CalCategory category;
 
-  /// Card title. Farrowing: `"<sow> — Expected Farrowing"`. Task: the task title.
+  /// Card title. Farrowing: the sow number alone (the "— Expected Farrowing"
+  /// suffix is appended at render time via `t('expectedFarrowingTitle')`, so
+  /// this stays translation-free and unit-testable). Task: the task title.
   final String title;
 
   /// Sow tag shown as the pink pill, or null.
@@ -150,7 +152,7 @@ List<CalEvent> buildCalendarEvents({
       id: 'breeding-${b.id}',
       type: CalEventType.farrowing,
       category: CalCategory.expectedFarrowing,
-      title: '${b.sowNumber} — Expected Farrowing',
+      title: b.sowNumber,
       sowNumber: b.sowNumber,
       date: b.expectedFarrowingDate,
       sourceId: b.id,

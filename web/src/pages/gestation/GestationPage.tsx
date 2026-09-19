@@ -11,9 +11,11 @@ import { breedingApi, type RebreedInput } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
 import { daysUntilFarrowing } from '../../lib/gestation'
+import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow } from '../../lib/types'
 
 export function GestationPage() {
+  const { t } = useLanguage()
   const [sows, setSows] = useState<Sow[]>([])
   const [boars, setBoars] = useState<Boar[]>([])
   const [breedings, setBreedings] = useState<Breeding[]>([])
@@ -39,11 +41,11 @@ export function GestationPage() {
       setStatus('ready')
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : 'Could not load gestation data.',
+        error instanceof Error ? error.message : t('couldNotLoadGestationData'),
       )
       setStatus('error')
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -134,7 +136,7 @@ export function GestationPage() {
       toast.success(successMessage)
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not update the breeding.',
+        error instanceof Error ? error.message : t('couldNotUpdateBreeding'),
       )
     } finally {
       setBusyId(null)
@@ -142,26 +144,18 @@ export function GestationPage() {
   }
 
   function handleConfirm(id: string) {
-    void runAction(
-      id,
-      () => breedingApi.confirm(id),
-      'Pregnancy confirmed — gestation tracking started.',
-    )
+    void runAction(id, () => breedingApi.confirm(id), t('pregnancyConfirmedMessage'))
   }
 
   function handleUnsuccessful(id: string) {
-    void runAction(
-      id,
-      () => breedingApi.markUnsuccessful(id),
-      'Breeding marked as unsuccessful.',
-    )
+    void runAction(id, () => breedingApi.markUnsuccessful(id), t('breedingMarkedUnsuccessful'))
   }
 
   function handleRebreed(id: string, input: RebreedInput) {
     void runAction(
       id,
       () => breedingApi.rebreed(id, input),
-      'Rebreeding recorded — confirm pregnancy when ready.',
+      t('rebreedingRecordedMessage'),
     )
   }
 
@@ -172,10 +166,10 @@ export function GestationPage() {
     try {
       await breedingApi.remove(id)
       setBreedings((prev) => prev.filter((b) => b.id !== id))
-      toast.success('Breeding record deleted.')
+      toast.success(t('breedingRecordDeleted'))
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not delete the breeding.',
+        error instanceof Error ? error.message : t('couldNotDeleteBreeding'),
       )
     } finally {
       setBusyId(null)
@@ -189,14 +183,12 @@ export function GestationPage() {
       <div className="border-b border-neutral-200 bg-white px-8 pb-6 pt-6">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-neutral-900">Sow in Gestation</h1>
-            <p className="mt-1 text-sm text-neutral-500">
-              Monitor active pregnancies and upcoming farrowings
-            </p>
+            <h1 className="text-2xl font-bold text-neutral-900">{t('navHome')}</h1>
+            <p className="mt-1 text-sm text-neutral-500">{t('gestationPageSubtitle')}</p>
           </div>
           <Button size="sm" onClick={() => setCreateOpen(true)}>
             <Plus className="size-4" />
-            New Breeding
+            {t('newBreeding')}
           </Button>
         </div>
 
@@ -205,15 +197,15 @@ export function GestationPage() {
             <div className="text-2xl font-bold text-emerald-700">
               {counts.inGestation}
             </div>
-            <div className="mt-1 text-sm text-emerald-600">In Gestation</div>
+            <div className="mt-1 text-sm text-emerald-600">{t('inGestation')}</div>
           </div>
           <div className="rounded-2xl border border-amber-100 bg-amber-50 p-4">
             <div className="text-2xl font-bold text-amber-700">{counts.near}</div>
-            <div className="mt-1 text-sm text-amber-600">Near Farrowing</div>
+            <div className="mt-1 text-sm text-amber-600">{t('nearFarrowing')}</div>
           </div>
           <div className="rounded-2xl border border-red-100 bg-red-50 p-4">
             <div className="text-2xl font-bold text-red-700">{counts.overdue}</div>
-            <div className="mt-1 text-sm text-red-600">Overdue</div>
+            <div className="mt-1 text-sm text-red-600">{t('overdue')}</div>
           </div>
         </div>
       </div>
@@ -226,7 +218,7 @@ export function GestationPage() {
               aria-hidden="true"
               className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
             />
-            Loading gestation records…
+            {t('loadingGestationRecords')}
           </div>
         )}
 
@@ -234,7 +226,7 @@ export function GestationPage() {
           <div className="py-12 text-center">
             <p className="text-sm text-neutral-600">{errorMessage}</p>
             <Button variant="outline" size="sm" className="mt-4" onClick={retry}>
-              Try again
+              {t('tryAgain')}
             </Button>
           </div>
         )}
@@ -244,7 +236,7 @@ export function GestationPage() {
             {pending.length > 0 && (
               <section>
                 <h2 className="mb-3 text-lg font-semibold text-neutral-900">
-                  Awaiting Confirmation
+                  {t('awaitingConfirmation')}
                 </h2>
                 <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                   {pending.map((breeding) => (
@@ -266,18 +258,18 @@ export function GestationPage() {
 
             <section>
               <h2 className="mb-3 text-lg font-semibold text-neutral-900">
-                Sows in Gestation
+                {t('sowsInGestation')}
               </h2>
               {confirmed.length === 0 ? (
                 <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center shadow-sm">
                   <PiggyBank className="mx-auto mb-3 size-12 text-neutral-300" />
-                  <p className="font-semibold text-neutral-900">No Active Gestations</p>
+                  <p className="font-semibold text-neutral-900">{t('noActiveGestations')}</p>
                   <p className="mt-1 text-sm text-neutral-500">
-                    Record a breeding to start tracking a gestation.
+                    {t('recordBreedingToStart')}
                   </p>
                   <Button size="sm" className="mt-4" onClick={() => setCreateOpen(true)}>
                     <Plus className="size-4" />
-                    New Breeding
+                    {t('newBreeding')}
                   </Button>
                 </div>
               ) : (
@@ -328,11 +320,10 @@ export function GestationPage() {
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
             <h3 className="mb-1 font-semibold text-neutral-900">
-              Delete this breeding record?
+              {t('deleteBreedingRecordTitle')}
             </h3>
             <p className="text-sm leading-relaxed text-neutral-500">
-              This breeding record and its gestation tracking will be permanently
-              removed.
+              {t('deleteBreedingRecordDescription')}
             </p>
             <div className="mt-4 flex gap-3">
               <button
@@ -340,7 +331,7 @@ export function GestationPage() {
                 onClick={() => setDeletingId(null)}
                 className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="button"
@@ -348,7 +339,7 @@ export function GestationPage() {
                 disabled={busyId === deletingId}
                 className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Delete
+                {t('delete')}
               </button>
             </div>
           </div>

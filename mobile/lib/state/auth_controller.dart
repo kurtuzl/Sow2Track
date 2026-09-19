@@ -2,11 +2,16 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/errors.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/user_api.dart';
+
+/// Local persistence key for the pre-auth (Login/Signup/Forgot Password)
+/// language preference — see [AuthController.language].
+const _languagePrefsKey = 'sow2track_language';
 
 enum AuthStatus { unknown, authenticated, unauthenticated }
 
@@ -20,11 +25,58 @@ enum ProfileStatus { none, loading, ready, error }
 class AuthController extends ChangeNotifier {
   AuthController(this._authService, this._userApi) {
     _sub = _authService.authStateChanges().listen(_onAuthStateChanged);
+    unawaited(_loadStoredLanguage());
   }
 
   final AuthService _authService;
   final UserApi _userApi;
   late final StreamSubscription<User?> _sub;
+
+  /// App-wide language (Phase 3) — `"en"` or `"tl"`. Pre-login screens
+  /// (Login/Signup/Forgot Password) read/write this through a device-local
+  /// cache (`SharedPreferences`) since there is no signed-in user yet to own
+  /// a Firestore doc. Right after a successful login, the authenticated
+  /// user's Firestore `language` (the existing Phase 2 field) is loaded and
+  /// becomes the source of truth — it is also written back to the local
+  /// cache so the pre-auth default matches next time. There is only ever one
+  /// language system: the local cache is a fallback for the pre-auth state,
+  /// never a second competing store.
+  String _language = 'en';
+  String get language => _language;
+
+  Future<void> _loadStoredLanguage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getString(_languagePrefsKey);
+      if (stored == 'tl' || stored == 'en') {
+        _language = stored!;
+        notifyListeners();
+      }
+    } catch (_) {
+      // Best-effort — keep the "en" default.
+    }
+  }
+
+  Future<void> _persistLanguageLocally(String code) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_languagePrefsKey, code);
+    } catch (_) {
+      // Best-effort only.
+    }
+  }
+
+  /// Updates the language immediately in the UI, always persists it to the
+  /// local cache, and — when signed in — also persists it to Firestore via
+  /// the existing Phase 2 contract (`PATCH /api/users/me`).
+  Future<void> setLanguage(String code) async {
+    _language = code;
+    notifyListeners();
+    unawaited(_persistLanguageLocally(code));
+    if (isAuthenticated) {
+      await _userApi.updateMe(language: code);
+    }
+  }
 
   AuthStatus _status = AuthStatus.unknown;
   AuthStatus get status => _status;
@@ -272,6 +324,22 @@ class AuthController extends ChangeNotifier {
     final currentEmail = _authService.currentUser?.email;
     if (currentEmail != null) {
       unawaited(_userApi.updateMe(email: currentEmail).catchError((_) {}));
+    }
+
+    // The signed-in user's Firestore language preference (Phase 2 field) is
+    // the source of truth once authenticated — load it and sync the local
+    // cache so the pre-auth default matches next time too.
+    unawaited(_syncLanguageFromProfile());
+  }
+
+  Future<void> _syncLanguageFromProfile() async {
+    try {
+      final prefs = await _userApi.fetchPreferences();
+      _language = prefs.language;
+      notifyListeners();
+      unawaited(_persistLanguageLocally(prefs.language));
+    } catch (_) {
+      // Best-effort — keep whatever language is already showing.
     }
   }
 

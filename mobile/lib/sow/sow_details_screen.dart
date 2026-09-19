@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/date_utils.dart';
 import '../core/errors.dart';
+import '../i18n/t.dart';
 import '../models/breeding.dart';
 import '../models/sow.dart';
 import '../shared/widgets/confirm_dialog.dart';
@@ -70,7 +71,7 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
     try {
       await context.read<SowController>().restoreSow(sow.id);
       if (!mounted) return;
-      showSnack(context, '${sow.tagId} restored to active');
+      showSnack(context, context.tRead('sowRestoredToast', {'tag': sow.tagId}));
     } catch (error) {
       if (!mounted) return;
       showSnack(context, describeError(error), isError: true);
@@ -83,17 +84,16 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
       icon: Icons.archive_outlined,
       iconColor: AppColors.amber600,
       iconBackground: AppColors.amber100,
-      title: 'Archive this sow?',
-      message: 'This sow will be removed from active sow management, but all '
-          'records and history will be preserved.',
-      confirmLabel: 'Archive',
+      title: context.tRead('archiveSowTitle'),
+      message: context.tRead('archiveSowDescription'),
+      confirmLabel: context.tRead('archive'),
       confirmColor: AppColors.amber500,
     );
     if (!ok || !mounted) return;
     try {
       await context.read<SowController>().archiveSow(sow.id);
       if (!mounted) return;
-      showSnack(context, '${sow.tagId} archived');
+      showSnack(context, context.tRead('sowArchivedToast', {'tag': sow.tagId}));
       context.go('/sow');
     } catch (error) {
       if (!mounted) return;
@@ -107,17 +107,16 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
       icon: Icons.delete_outline,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
-      title: 'Delete this sow?',
-      message: 'This sow and all its records, assessments, and history will be '
-          'permanently removed. This cannot be undone.',
-      confirmLabel: 'Delete',
+      title: context.tRead('deleteSowTitle'),
+      message: context.tRead('deleteSowFullPermanentWarning'),
+      confirmLabel: context.tRead('delete'),
       confirmColor: AppColors.red600,
     );
     if (!ok || !mounted) return;
     try {
       await context.read<SowController>().deleteSow(sow.id);
       if (!mounted) return;
-      showSnack(context, 'Sow deleted successfully');
+      showSnack(context, context.tRead('sowDeletedSuccess'));
       context.go('/sow');
     } catch (error) {
       if (!mounted) return;
@@ -170,7 +169,7 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
           if (sow == null) {
             return _Shell(
               onBack: _back,
-              child: const _ErrorState(message: 'Sow not found'),
+              child: _ErrorState(message: context.t('sowNotFound')),
             );
           }
 
@@ -270,14 +269,14 @@ class _BackButton extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
-      child: const Padding(
-        padding: EdgeInsets.symmetric(vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
-            SizedBox(width: 8),
-            Text('Back', style: TextStyle(color: AppColors.neutral600)),
+            const Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
+            const SizedBox(width: 8),
+            Text(context.t('back'), style: const TextStyle(color: AppColors.neutral600)),
           ],
         ),
       ),
@@ -374,8 +373,10 @@ class _Header extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'This sow is archived'
-                    '${sow.archivedAt != null ? ' · ${formatDate(sow.archivedAt!.toIso8601String())}' : ''}',
+                    context.t('thisSowIsArchived') +
+                        (sow.archivedAt != null
+                            ? ' · ${formatDate(sow.archivedAt!.toIso8601String())}'
+                            : ''),
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w500,
@@ -413,7 +414,7 @@ class _Actions extends StatelessWidget {
       children: [
         _PillButton(
           icon: Icons.edit_outlined,
-          label: 'Edit',
+          label: context.t('edit'),
           color: AppColors.emerald600,
           onTap: onEdit,
         ),
@@ -421,14 +422,14 @@ class _Actions extends StatelessWidget {
         if (archived)
           _PillButton(
             icon: Icons.restore,
-            label: 'Restore',
+            label: context.t('restore'),
             color: AppColors.blue600,
             onTap: onRestore,
           )
         else
           _PillButton(
             icon: Icons.archive_outlined,
-            label: 'Archive',
+            label: context.t('archive'),
             color: AppColors.amber500,
             onTap: onArchive,
           ),
@@ -440,14 +441,17 @@ class _Actions extends StatelessWidget {
           onSelected: (value) {
             if (value == 'delete') onDelete();
           },
-          itemBuilder: (context) => const [
+          itemBuilder: (menuContext) => [
             PopupMenuItem<String>(
               value: 'delete',
               child: Row(
                 children: [
-                  Icon(Icons.delete_outline, size: 18, color: AppColors.red600),
-                  SizedBox(width: 12),
-                  Text('Delete Sow', style: TextStyle(color: AppColors.red600)),
+                  const Icon(Icons.delete_outline, size: 18, color: AppColors.red600),
+                  const SizedBox(width: 12),
+                  Text(
+                    context.tRead('deleteSowMenuItem'),
+                    style: const TextStyle(color: AppColors.red600),
+                  ),
                 ],
               ),
             ),
@@ -525,9 +529,9 @@ class _InfoCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Sow Information',
-            style: TextStyle(
+          Text(
+            context.t('sowInformation'),
+            style: const TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
               color: AppColors.neutral900,
@@ -538,11 +542,11 @@ class _InfoCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: _Kv(label: 'Registration Date', value: registered),
+                child: _Kv(label: context.t('registrationDate'), value: registered),
               ),
               Expanded(
                 child: _Kv(
-                  label: 'Weight',
+                  label: context.t('weight'),
                   value: sow.weight.isEmpty ? '—' : sow.weight,
                 ),
               ),
@@ -552,10 +556,19 @@ class _InfoCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: _Kv(label: 'Status', value: sow.status)),
               Expanded(
                 child: _Kv(
-                  label: 'Total Farrowings',
+                  label: context.t('status'),
+                  value: sow.status == Sow.statusInGestation
+                      ? context.t('inGestation')
+                      : sow.status == Sow.statusOpen
+                          ? context.t('openStatus')
+                          : sow.status,
+                ),
+              ),
+              Expanded(
+                child: _Kv(
+                  label: context.t('totalFarrowings'),
                   value: '$totalFarrowings',
                 ),
               ),
@@ -567,11 +580,14 @@ class _InfoCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _Kv(
-                  label: 'Gestation Period',
-                  value: '${sow.previousGestationDays ?? 114} days',
+                  label: context.t('gestationPeriod'),
+                  value: context.t(
+                    'daysLeftShort',
+                    {'n': sow.previousGestationDays ?? 114},
+                  ),
                   subtitle: sow.previousGestationDays != null
-                      ? 'Previous Record'
-                      : 'Standard',
+                      ? context.t('previousRecord')
+                      : context.t('standard'),
                 ),
               ),
               const Expanded(child: SizedBox.shrink()),
@@ -581,7 +597,7 @@ class _InfoCard extends StatelessWidget {
             const SizedBox(height: 16),
             const Divider(height: 1, color: AppColors.neutral100),
             const SizedBox(height: 12),
-            _Kv(label: 'Notes', value: sow.notes.trim()),
+            _Kv(label: context.t('notes'), value: sow.notes.trim()),
           ],
         ],
       ),
@@ -645,7 +661,7 @@ class _ErrorState extends StatelessWidget {
           ),
           if (onRetry != null) ...[
             const SizedBox(height: 12),
-            OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+            OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
           ],
         ],
       ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
@@ -16,7 +17,7 @@ import '../widgets/task_form_fields.dart';
 Future<void> openEditTaskSheet(BuildContext context, Task task) {
   return showAppBottomSheet<void>(
     context,
-    title: 'Edit Task',
+    title: context.tRead('editTaskModalTitle'),
     child: _EditTaskForm(task: task),
   );
 }
@@ -66,7 +67,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
           );
       if (!mounted) return;
       Navigator.of(context).pop();
-      showSnack(context, 'Task updated successfully');
+      showSnack(context, context.tRead('taskUpdatedSuccess'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -83,26 +84,27 @@ class _EditTaskFormState extends State<_EditTaskForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const TaskFormLabel('Task Title'),
+          TaskFormLabel(context.t('taskTitleLabel')),
           const SizedBox(height: 6),
           TextFormField(
             controller: _title,
             enabled: !_saving,
             textInputAction: TextInputAction.next,
-            decoration:
-                const InputDecoration(hintText: 'e.g., Clean farrowing pens'),
-            validator: (v) =>
-                (v == null || v.trim().isEmpty) ? 'Enter a task title.' : null,
+            decoration: InputDecoration(
+                hintText: context.t('taskTitleExamplePlaceholder')),
+            validator: (v) => (v == null || v.trim().isEmpty)
+                ? context.t('taskTitleRequired')
+                : null,
           ),
           const SizedBox(height: 16),
-          const TaskFormLabel('Description', optional: true),
+          TaskFormLabel(context.t('descriptionLabel'), optional: true),
           const SizedBox(height: 6),
           TextFormField(
             controller: _description,
             enabled: !_saving,
             maxLines: 3,
-            decoration: const InputDecoration(
-              hintText: 'Additional details about this task...',
+            decoration: InputDecoration(
+              hintText: context.t('taskDescriptionPlaceholder'),
             ),
           ),
           const SizedBox(height: 16),
@@ -111,7 +113,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             children: [
               Expanded(
                 child: DateField(
-                  label: 'Due Date',
+                  label: context.t('dueDate'),
                   value: _dueDate,
                   enabled: !_saving,
                   onChanged: (v) => setState(() => _dueDate = v),
@@ -120,7 +122,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
               const SizedBox(width: 16),
               Expanded(
                 child: TimeField(
-                  label: 'Due Time',
+                  label: context.t('dueTimeLabel'),
                   value: _dueTime,
                   enabled: !_saving,
                   onChanged: (v) => setState(() => _dueTime = v),
@@ -129,7 +131,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             ],
           ),
           const SizedBox(height: 16),
-          const TaskFormLabel('Category'),
+          TaskFormLabel(context.t('categoryLabel')),
           const SizedBox(height: 6),
           TaskCategoryDropdown(
             value: _category,
@@ -137,7 +139,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             onChanged: (v) => setState(() => _category = v),
           ),
           const SizedBox(height: 16),
-          const TaskFormLabel('Related Sow', optional: true),
+          TaskFormLabel(context.t('relatedSowLabel'), optional: true),
           const SizedBox(height: 6),
           SowSingleSelect(
             sows: sows,
@@ -147,7 +149,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
           ),
           const SizedBox(height: 24),
           PrimaryButton(
-            label: 'Update Task',
+            label: context.t('updateTask'),
             loading: _saving,
             onPressed: _submit,
           ),

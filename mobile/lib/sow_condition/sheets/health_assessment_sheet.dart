@@ -6,6 +6,7 @@ import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/health_assessment.dart';
 import '../../models/sow.dart';
@@ -98,14 +99,14 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
             ListTile(
               leading: const Icon(Icons.photo_camera_outlined,
                   color: AppColors.neutral700),
-              title: const Text('Take Photo'),
+              title: Text(context.tRead('takePhoto')),
               onTap: () =>
                   Navigator.of(sheetContext).pop(ImageSource.camera),
             ),
             ListTile(
               leading: const Icon(Icons.photo_library_outlined,
                   color: AppColors.neutral700),
-              title: const Text('Choose from Gallery'),
+              title: Text(context.tRead('chooseFromGallery')),
               onTap: () =>
                   Navigator.of(sheetContext).pop(ImageSource.gallery),
             ),
@@ -124,7 +125,7 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
         if (mounted) {
           showSnack(
             context,
-            'That photo is too large. Try a smaller image.',
+            context.tRead('photoTooLargeError'),
             isError: true,
           );
         }
@@ -133,7 +134,7 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
       if (mounted) setState(() => _photos.add(dataUrl));
     } catch (_) {
       if (mounted) {
-        showSnack(context, 'Could not add that photo.', isError: true);
+        showSnack(context, context.tRead('couldNotAddPhoto'), isError: true);
       }
     } finally {
       if (mounted) setState(() => _photoLoading = false);
@@ -167,7 +168,7 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
         _submitting = false;
         _step = _Step.result;
       });
-      showSnack(context, 'Assessment saved to condition history');
+      showSnack(context, context.tRead('assessmentSavedToHistory'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -222,8 +223,8 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
               children: [
                 Text(
                   _step == _Step.checklist
-                      ? 'Health Assessment'
-                      : 'Assessment Result',
+                      ? context.t('healthAssessmentTitle')
+                      : context.t('assessmentResultTitle'),
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
@@ -232,7 +233,8 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${widget.breeding.sowNumber} · Gestation Day $_day',
+                  '${widget.breeding.sowNumber} · '
+                  '${context.t('gestationDayInline', {'day': _day})}',
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.neutral500,
@@ -283,15 +285,16 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Gestation Day $_day',
+                      context.t('gestationDayInline', {'day': _day}),
                       style: const TextStyle(
                         fontSize: 14,
                         color: AppColors.emerald700,
                       ),
                     ),
                     Text(
-                      'Expected Farrowing: '
-                      '${formatDate(widget.breeding.expectedFarrowingDate)}',
+                      context.t('expectedFarrowingInline', {
+                        'date': formatDate(widget.breeding.expectedFarrowingDate),
+                      }),
                       style: const TextStyle(
                         fontSize: 14,
                         color: AppColors.emerald700,
@@ -304,9 +307,9 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  const Text(
-                    'Assessment Date',
-                    style: TextStyle(fontSize: 12, color: AppColors.emerald600),
+                  Text(
+                    context.t('assessmentDate'),
+                    style: const TextStyle(fontSize: 12, color: AppColors.emerald600),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -336,17 +339,17 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
         ],
         const SizedBox(height: 24),
         RichText(
-          text: const TextSpan(
-            style: TextStyle(
+          text: TextSpan(
+            style: const TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w500,
               color: AppColors.neutral700,
             ),
             children: [
-              TextSpan(text: 'Additional Notes '),
+              TextSpan(text: '${context.t('additionalNotesLabel')} '),
               TextSpan(
-                text: '(Optional)',
-                style: TextStyle(
+                text: '(${context.t('optional')})',
+                style: const TextStyle(
                   fontWeight: FontWeight.w400,
                   color: AppColors.neutral400,
                 ),
@@ -359,8 +362,8 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
           controller: _notes,
           enabled: !_submitting,
           maxLines: 3,
-          decoration: const InputDecoration(
-            hintText: 'Any additional observations...',
+          decoration: InputDecoration(
+            hintText: context.t('additionalObservationsPlaceholder'),
           ),
         ),
         const SizedBox(height: 24),
@@ -400,7 +403,7 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
                           AlwaysStoppedAnimation<Color>(AppColors.white),
                     ),
                   )
-                : const Text('Submit Assessment'),
+                : Text(context.t('submitAssessment')),
           ),
         ),
       ],
@@ -437,9 +440,9 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Overall Status',
-                    style: TextStyle(
+                  Text(
+                    context.t('overallStatus'),
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
                       color: AppColors.neutral500,
@@ -447,7 +450,7 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    cfg.label,
+                    context.t(cfg.labelKey),
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w700,
@@ -471,9 +474,10 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: _kv('Sow', saved.sowNumber)),
+                  Expanded(child: _kv(context.t('sow'), saved.sowNumber)),
                   Expanded(
-                    child: _kv('Gestation Day', '${saved.gestationDay}'),
+                    child: _kv(
+                        context.t('gestationDayLabel'), '${saved.gestationDay}'),
                   ),
                 ],
               ),
@@ -483,25 +487,25 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
                 children: [
                   Expanded(
                     child: _kv(
-                      'Assessment Date',
+                      context.t('assessmentDate'),
                       formatDate(saved.assessmentDate),
                     ),
                   ),
-                  Expanded(child: _kv('Submitted By', submittedBy)),
+                  Expanded(child: _kv(context.t('submittedBy'), submittedBy)),
                 ],
               ),
             ],
           ),
         ),
         const SizedBox(height: 20),
-        const AssessmentSectionLabel('Risk Indicators'),
+        AssessmentSectionLabel(context.t('riskIndicatorsLabel')),
         const SizedBox(height: 8),
         RiskIndicators(
           riskLevel: saved.riskLevel,
           indicators: saved.riskIndicators,
         ),
         const SizedBox(height: 20),
-        const AssessmentSectionLabel('Smart Recommendation'),
+        AssessmentSectionLabel(context.t('smartRecommendation')),
         const SizedBox(height: 8),
         RecommendationCard(text: saved.recommendation),
         const SizedBox(height: 24),
@@ -511,7 +515,7 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
             widget.onViewHistory();
           },
           icon: const Icon(Icons.history, size: 16),
-          label: const Text('View History'),
+          label: Text(context.t('viewHistoryButton')),
           style: OutlinedButton.styleFrom(
             foregroundColor: AppColors.emerald700,
             side: const BorderSide(color: AppColors.emerald600, width: 2),
@@ -537,7 +541,7 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
               borderRadius: BorderRadius.circular(12),
             ),
           ),
-          child: const Text('Done'),
+          child: Text(context.t('done')),
         ),
       ],
     );
@@ -604,7 +608,7 @@ class _Question extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Text(
-              question.label,
+              context.t(question.labelKey),
               style: const TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
@@ -617,7 +621,7 @@ class _Question extends StatelessWidget {
         for (var i = 0; i < question.options.length; i++) ...[
           if (i != 0) const SizedBox(height: 8),
           _RadioOption(
-            label: question.options[i].label,
+            label: context.t(question.options[i].labelKey),
             selected: value == question.options[i].value,
             onTap: () => onChanged(question.options[i].value),
           ),

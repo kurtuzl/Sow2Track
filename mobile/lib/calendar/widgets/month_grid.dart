@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import '../../i18n/t.dart';
 
 /// The calendar days for [month] — leading `null`s for the weekday offset of the
 /// 1st, then `1..daysInMonth`. Matches Figma `Calendar.tsx`: no leading/trailing
@@ -69,20 +70,20 @@ class MonthGrid extends StatelessWidget {
       children: [
         Row(
           children: [
-            for (final d in const [
-              'Sun',
-              'Mon',
-              'Tue',
-              'Wed',
-              'Thu',
-              'Fri',
-              'Sat',
+            for (final key in const [
+              'dayAbbrSun',
+              'dayAbbrMon',
+              'dayAbbrTue',
+              'dayAbbrWed',
+              'dayAbbrThu',
+              'dayAbbrFri',
+              'dayAbbrSat',
             ])
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
-                    d,
+                    context.t(key),
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 12,

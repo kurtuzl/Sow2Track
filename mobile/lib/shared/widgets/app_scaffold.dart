@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../farms/farm_management_sheet.dart';
+import '../../i18n/t.dart';
 import '../../state/auth_controller.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/farm_controller.dart';
@@ -122,16 +123,16 @@ class _NotificationBell extends StatelessWidget {
 class _NavDestination {
   const _NavDestination({
     required this.icon,
-    required this.label,
+    required this.labelKey,
     required this.route,
-    this.subtitle,
+    this.subtitleKey,
     this.enabled = false,
   });
 
   final IconData icon;
-  final String label;
+  final String labelKey;
   final String route;
-  final String? subtitle;
+  final String? subtitleKey;
   final bool enabled;
 }
 
@@ -151,45 +152,45 @@ class _AppDrawerState extends State<_AppDrawer> {
   static const _destinations = <_NavDestination>[
     _NavDestination(
       icon: Icons.home_outlined,
-      label: 'Home',
+      labelKey: 'navHome',
       route: '/',
-      subtitle: 'Sow in Gestation',
+      subtitleKey: 'sowsInGestation',
       enabled: true,
     ),
     _NavDestination(
       icon: Icons.savings_outlined,
-      label: 'Sow and Boar Management',
+      labelKey: 'navSowBoarManagement',
       route: '/sow',
       enabled: true,
     ),
     _NavDestination(
       icon: Icons.calendar_today_outlined,
-      label: 'Calendar',
+      labelKey: 'navCalendar',
       route: '/calendar',
-      subtitle: 'Farrowing & task schedule',
+      subtitleKey: 'calendarSubtitle',
       enabled: true,
     ),
     _NavDestination(
       icon: Icons.check_box_outlined,
-      label: 'Tasks',
+      labelKey: 'navTasks',
       route: '/tasks',
       enabled: true,
     ),
     _NavDestination(
       icon: Icons.monitor_heart_outlined,
-      label: 'Sow Condition',
+      labelKey: 'navSowCondition',
       route: '/sow-condition',
-      subtitle: 'Health monitoring',
+      subtitleKey: 'sowConditionSubtitle',
       enabled: true,
     ),
     _NavDestination(
       icon: Icons.group_outlined,
-      label: 'Caretaker',
+      labelKey: 'navCaretaker',
       route: '/caretaker',
     ),
     _NavDestination(
       icon: Icons.settings_outlined,
-      label: 'Settings',
+      labelKey: 'navSettings',
       route: '/settings',
     ),
   ];
@@ -200,10 +201,10 @@ class _AppDrawerState extends State<_AppDrawer> {
       await context.read<FarmController>().switchFarm(farmId);
       if (!mounted) return;
       Navigator.of(context).pop(); // close drawer; stay on the current screen
-      messenger.showSnackBar(const SnackBar(content: Text('Farm switched')));
+      messenger.showSnackBar(SnackBar(content: Text(context.tRead('farmSwitched'))));
     } catch (_) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('Could not switch farms')),
+        SnackBar(content: Text(context.tRead('couldNotSwitchFarms'))),
       );
     }
   }
@@ -296,16 +297,16 @@ class _AppDrawerState extends State<_AppDrawer> {
             ),
           ),
         const PopupMenuDivider(height: 1),
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           value: 'manage',
           height: 44,
           child: Row(
             children: [
-              Icon(Icons.add, size: 16, color: AppColors.emerald600),
-              SizedBox(width: 12),
+              const Icon(Icons.add, size: 16, color: AppColors.emerald600),
+              const SizedBox(width: 12),
               Text(
-                'Add / Manage Farms',
-                style: TextStyle(
+                context.tRead('addOrManageFarms'),
+                style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                   color: AppColors.emerald600,
@@ -343,7 +344,8 @@ class _AppDrawerState extends State<_AppDrawer> {
         : (profile?.displayName.trim().isNotEmpty ?? false)
             ? profile!.displayName.trim()
             : (user?.email?.split('@').first ?? 'User');
-    final roleLabel = profile?.role ?? (auth.roleLoading ? 'Loading…' : '');
+    final roleLabel =
+        profile?.role ?? (auth.roleLoading ? context.t('loadingEllipsis') : '');
     final isOwner = auth.isOwner;
 
     return Drawer(
@@ -380,7 +382,7 @@ class _AppDrawerState extends State<_AppDrawer> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Welcome back',
+                            context.t('welcomeBack'),
                             style: TextStyle(
                               fontSize: 13,
                               color: AppColors.white.withValues(alpha: 0.9),
@@ -407,7 +409,8 @@ class _AppDrawerState extends State<_AppDrawer> {
                             const SizedBox(height: 10),
                             _FarmSwitcherPill(
                               key: _farmPillKey,
-                              label: farm.currentFarm?.name ?? 'Select Farm',
+                              label: farm.currentFarm?.name ??
+                                  context.t('selectFarmPlaceholder'),
                               expanded: _farmExpanded,
                               onTap: () => _showFarmPicker(farm),
                             ),
@@ -444,16 +447,16 @@ class _AppDrawerState extends State<_AppDrawer> {
                   Navigator.of(context).pop();
                   context.read<AuthController>().signOut();
                 },
-                child: const Padding(
+                child: Padding(
                   padding:
-                      EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   child: Row(
                     children: [
-                      Icon(Icons.logout, size: 20, color: AppColors.red600),
-                      SizedBox(width: 16),
+                      const Icon(Icons.logout, size: 20, color: AppColors.red600),
+                      const SizedBox(width: 16),
                       Text(
-                        'Logout',
-                        style: TextStyle(
+                        context.t('logoutLabel'),
+                        style: const TextStyle(
                           fontWeight: FontWeight.w500,
                           color: AppColors.red600,
                         ),
@@ -555,12 +558,12 @@ class _DrawerRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  destination.label,
+                  context.t(destination.labelKey),
                   style: TextStyle(fontWeight: FontWeight.w500, color: fg),
                 ),
-                if (destination.subtitle != null)
+                if (destination.subtitleKey != null)
                   Text(
-                    destination.subtitle!,
+                    context.t(destination.subtitleKey!),
                     style: TextStyle(
                       fontSize: 12,
                       color: fg.withValues(alpha: 0.7),

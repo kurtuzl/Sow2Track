@@ -5,6 +5,7 @@ import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/health_assessment.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/health_assessment_controller.dart';
@@ -76,7 +77,7 @@ class _AssessmentViewState extends State<_AssessmentView> {
         _saving = false;
         _editingAction = false;
       });
-      showSnack(context, 'Action recorded');
+      showSnack(context, context.tRead('actionRecorded'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -141,7 +142,7 @@ class _AssessmentViewState extends State<_AssessmentView> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Health Assessment',
+                                  context.t('healthAssessmentTitle'),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w500,
@@ -151,7 +152,7 @@ class _AssessmentViewState extends State<_AssessmentView> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  cfg.label,
+                                  context.t(cfg.labelKey),
                                   style: const TextStyle(
                                     fontSize: 20,
                                     fontWeight: FontWeight.w700,
@@ -180,7 +181,8 @@ class _AssessmentViewState extends State<_AssessmentView> {
                             _heroMeta(Icons.calendar_today_outlined,
                                 formatDate(a.assessmentDate)),
                             _heroDot(),
-                            _heroMeta(null, 'Gestation Day ${a.gestationDay}'),
+                            _heroMeta(null,
+                                context.t('gestationDayInline', {'day': a.gestationDay})),
                             if (a.submittedByName.isNotEmpty) ...[
                               _heroDot(),
                               _heroMeta(Icons.person_outline, a.submittedByName),
@@ -196,7 +198,7 @@ class _AssessmentViewState extends State<_AssessmentView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const AssessmentSectionLabel('Risk Indicators',
+                        AssessmentSectionLabel(context.t('riskIndicatorsLabel'),
                             uppercase: true),
                         const SizedBox(height: 8),
                         RiskIndicators(
@@ -204,21 +206,21 @@ class _AssessmentViewState extends State<_AssessmentView> {
                           indicators: a.riskIndicators,
                         ),
                         const SizedBox(height: 20),
-                        const AssessmentSectionLabel('Recommendation',
+                        AssessmentSectionLabel(context.t('recommendationLabel'),
                             uppercase: true),
                         const SizedBox(height: 8),
                         RecommendationCard(text: a.recommendation),
                         if (a.photos.isNotEmpty) ...[
                           const SizedBox(height: 20),
                           AssessmentSectionLabel(
-                              'Photos (${a.photos.length})',
+                              context.t('photosCountParen', {'n': a.photos.length}),
                               uppercase: true),
                           const SizedBox(height: 8),
                           AssessmentPhotoGrid(photos: a.photos),
                         ],
                         if (a.notes.trim().isNotEmpty) ...[
                           const SizedBox(height: 20),
-                          const AssessmentSectionLabel('Notes',
+                          AssessmentSectionLabel(context.t('notes'),
                               uppercase: true),
                           const SizedBox(height: 8),
                           Container(
@@ -257,7 +259,7 @@ class _AssessmentViewState extends State<_AssessmentView> {
                               borderRadius: BorderRadius.circular(16),
                             ),
                           ),
-                          child: const Text('Close'),
+                          child: Text(context.t('close')),
                         ),
                       ],
                     ),
@@ -286,10 +288,10 @@ class _AssessmentViewState extends State<_AssessmentView> {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'ACTION TAKEN',
-                  style: TextStyle(
+                  context.t('actionTaken').toUpperCase(),
+                  style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.neutral500,
@@ -307,7 +309,7 @@ class _AssessmentViewState extends State<_AssessmentView> {
                     foregroundColor: AppColors.neutral500,
                   ),
                   icon: const Icon(Icons.edit_outlined, size: 12),
-                  label: const Text('Edit', style: TextStyle(fontSize: 12)),
+                  label: Text(context.t('edit'), style: const TextStyle(fontSize: 12)),
                 ),
             ],
           ),
@@ -318,8 +320,8 @@ class _AssessmentViewState extends State<_AssessmentView> {
               maxLines: 3,
               enabled: !_saving,
               style: const TextStyle(fontSize: 14),
-              decoration: const InputDecoration(
-                hintText: 'Describe actions taken or treatments administered...',
+              decoration: InputDecoration(
+                hintText: context.t('describeActionPlaceholder'),
               ),
             ),
             const SizedBox(height: 10),
@@ -329,7 +331,9 @@ class _AssessmentViewState extends State<_AssessmentView> {
                   child: ElevatedButton.icon(
                     onPressed: _saving ? null : _saveAction,
                     icon: const Icon(Icons.save_outlined, size: 14),
-                    label: Text(_saving ? 'Saving…' : 'Save'),
+                    label: Text(_saving
+                        ? context.t('savingEllipsis')
+                        : context.t('save')),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.emerald600,
                       foregroundColor: AppColors.white,
@@ -357,7 +361,7 @@ class _AssessmentViewState extends State<_AssessmentView> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      child: const Text('Cancel'),
+                      child: Text(context.t('cancel')),
                     ),
                   ),
                 ],
@@ -391,9 +395,9 @@ class _AssessmentViewState extends State<_AssessmentView> {
               ),
             ],
           ] else
-            const Text(
-              'No action recorded yet',
-              style: TextStyle(fontSize: 13, color: AppColors.neutral400),
+            Text(
+              context.t('noActionRecordedYet'),
+              style: const TextStyle(fontSize: 13, color: AppColors.neutral400),
             ),
         ],
       ),

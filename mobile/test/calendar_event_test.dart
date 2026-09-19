@@ -80,7 +80,7 @@ void main() {
       expect(e.type, CalEventType.farrowing);
       expect(e.category, CalCategory.expectedFarrowing);
       expect(e.date, '2026-09-20');
-      expect(e.title, 'SW-001 — Expected Farrowing');
+      expect(e.title, 'SW-001');
       expect(e.sowNumber, 'SW-001');
       expect(e.id, 'breeding-1');
       expect(e.sourceId, '1');

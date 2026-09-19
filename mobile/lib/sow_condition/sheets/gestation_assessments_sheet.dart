@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
+import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/health_assessment.dart';
 import '../../state/health_assessment_controller.dart';
@@ -64,9 +65,9 @@ class _GestationAssessmentsSheet extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Health Assessments',
-                        style: TextStyle(
+                      Text(
+                        context.t('healthAssessmentsTitlePlural'),
+                        style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
                           color: AppColors.neutral900,
@@ -74,7 +75,8 @@ class _GestationAssessmentsSheet extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${breeding.sowNumber} · Cycle #$cycleNumber',
+                        '${breeding.sowNumber} · '
+                        '${context.t('cycleNumber', {'n': cycleNumber})}',
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.neutral500,
@@ -113,25 +115,26 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 56, horizontal: 24),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 56, horizontal: 24),
       child: Column(
         children: [
-          Icon(Icons.favorite_border, size: 48, color: AppColors.neutral300),
-          SizedBox(height: 12),
+          const Icon(Icons.favorite_border,
+              size: 48, color: AppColors.neutral300),
+          const SizedBox(height: 12),
           Text(
-            'No Health Assessments',
-            style: TextStyle(
+            context.t('noHealthAssessmentsTitle'),
+            style: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
               color: AppColors.neutral700,
             ),
           ),
-          SizedBox(height: 4),
+          const SizedBox(height: 4),
           Text(
-            'No assessments recorded for this gestation cycle.',
+            context.t('noHealthAssessmentsForCycle'),
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: AppColors.neutral500),
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
           ),
         ],
       ),
@@ -183,7 +186,7 @@ class _CycleCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Day ${a.gestationDay} of gestation',
+                        context.t('dayOfGestation', {'day': a.gestationDay}),
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.neutral500,
@@ -205,8 +208,8 @@ class _CycleCard extends StatelessWidget {
                 ObservationGrid(assessment: a),
                 if (a.riskIndicators.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  const Text(
-                    'Risk Indicators',
+                  Text(
+                    context.t('riskIndicatorsLabel'),
                     style:
                         TextStyle(fontSize: 12, color: AppColors.neutral500),
                   ),
@@ -237,8 +240,8 @@ class _CycleCard extends StatelessWidget {
                 ],
                 if (a.recommendation.trim().isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  const Text(
-                    'Recommendation',
+                  Text(
+                    context.t('recommendationLabel'),
                     style:
                         TextStyle(fontSize: 12, color: AppColors.neutral500),
                   ),
@@ -264,9 +267,9 @@ class _CycleCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Notes',
-                          style: TextStyle(
+                        Text(
+                          context.t('notes'),
+                          style: const TextStyle(
                               fontSize: 12, color: AppColors.neutral500),
                         ),
                         const SizedBox(height: 4),
@@ -295,9 +298,9 @@ class _CycleCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Action Taken',
-                          style: TextStyle(
+                        Text(
+                          context.t('actionTaken'),
+                          style: const TextStyle(
                               fontSize: 12, color: AppColors.neutral500),
                         ),
                         const SizedBox(height: 4),
@@ -361,7 +364,7 @@ class _CycleCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Photos (${a.photos.length})',
+                          context.t('photosCountParen', {'n': a.photos.length}),
                           style: const TextStyle(
                               fontSize: 12, color: AppColors.neutral500),
                         ),

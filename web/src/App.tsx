@@ -3,6 +3,7 @@ import { AppLayout } from './components/layout/AppLayout'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { PublicOnlyRoute } from './components/PublicOnlyRoute'
 import { FarmProvider } from './context/FarmProvider'
+import { NotificationProvider } from './context/NotificationProvider'
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { SignUpPage } from './pages/auth/SignUpPage'
@@ -40,7 +41,9 @@ export default function App() {
         element={
           <ProtectedRoute>
             <FarmProvider>
-              <AppLayout />
+              <NotificationProvider>
+                <AppLayout />
+              </NotificationProvider>
             </FarmProvider>
           </ProtectedRoute>
         }

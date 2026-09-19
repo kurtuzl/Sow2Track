@@ -5,9 +5,10 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../farms/farm_management_sheet.dart';
 import '../../i18n/t.dart';
+import '../../notifications/notification_center_sheet.dart';
 import '../../state/auth_controller.dart';
-import '../../state/breeding_controller.dart';
 import '../../state/farm_controller.dart';
+import '../../state/notification_controller.dart';
 import 'app_logo.dart';
 
 /// The prototype's app chrome (`Layout.tsx`): a thin white top bar
@@ -78,18 +79,15 @@ class _NotificationBell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Real subset of the Figma badge formula available in Phase 1:
-    // gestations near farrowing (<=7 days) + overdue.
-    final count = context.select<BreedingController, int>(
-      (c) => c.nearFarrowingCount + c.overdueCount,
-    );
+    // Phase 4 — real unread count from the Notification Center (replaces the
+    // Phase 1 "near-farrowing + overdue gestations" placeholder heuristic).
+    final count = context.select<NotificationController, int>((c) => c.unreadCount);
 
     return Stack(
       alignment: Alignment.center,
       children: [
         IconButton(
-          // The notification centre arrives with the Notifications module.
-          onPressed: null,
+          onPressed: () => openNotificationCenterSheet(context),
           icon: const Icon(Icons.notifications_none,
               color: AppColors.neutral700),
         ),

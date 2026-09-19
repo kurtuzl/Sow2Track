@@ -1,0 +1,78 @@
+import { Bell } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useLanguage } from '../../hooks/useLanguage'
+import { useNotifications } from '../../hooks/useNotifications'
+import type { AppNotification } from '../../lib/types'
+import { NotificationPanel } from './NotificationPanel'
+
+// Where tapping a notification takes the Owner — reuses existing routes only
+// (no new screens/deep links added for Phase 4).
+function routeFor(notification: AppNotification): string {
+  switch (notification.type) {
+    case 'farrowingReminder':
+      return notification.sowId ? `/sows/${notification.sowId}` : '/gestation'
+    case 'sowAttention':
+      return notification.sowId ? `/sows/${notification.sowId}` : '/sow-condition'
+    case 'taskReminder':
+    case 'taskOverdue':
+      return '/tasks'
+  }
+}
+
+export function NotificationBell() {
+  const { t } = useLanguage()
+  const { unreadCount, refresh, markRead } = useNotifications()
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const wrapperRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function onClick(event: MouseEvent) {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onClick)
+    return () => document.removeEventListener('mousedown', onClick)
+  }, [open])
+
+  function toggle() {
+    setOpen((v) => {
+      const next = !v
+      if (next) void refresh()
+      return next
+    })
+  }
+
+  function handleSelect(notification: AppNotification) {
+    void markRead(notification.id)
+    setOpen(false)
+    navigate(routeFor(notification))
+  }
+
+  return (
+    <div className="relative" ref={wrapperRef}>
+      <button
+        type="button"
+        aria-label={t('notificationsTitle')}
+        onClick={toggle}
+        className="relative rounded-xl p-2 text-neutral-600 transition-colors hover:bg-neutral-100"
+      >
+        <Bell className="size-5" />
+        {unreadCount > 0 && (
+          <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white">
+            {unreadCount > 9 ? '9+' : unreadCount}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full z-20 mt-2">
+          <NotificationPanel onSelect={handleSelect} />
+        </div>
+      )}
+    </div>
+  )
+}

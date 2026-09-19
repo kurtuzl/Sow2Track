@@ -768,6 +768,25 @@ export const translations = {
     loadingYourFarm: 'Loading your farm…',
     sowDetailsTitle: 'Sow Details',
     boarDetailsTitle: 'Boar Details',
+
+    // App (4): Notifications — in-app only, generated lazily by the backend.
+    // Bodies interpolate plain user data ({sow}/{task}/{days}/{date}) — never
+    // translated further, only inserted as-is (sow numbers/task titles are
+    // user-entered text).
+    notificationsTitle: 'Notifications',
+    noNotificationsTitle: 'No Notifications',
+    noNotificationsMessage: "You're all caught up.",
+    markAllRead: 'Mark all as read',
+    couldNotLoadNotifications: 'Could not load your notifications.',
+    notifFarrowingBodyToday: '{sow} is expected to farrow today.',
+    notifFarrowingBodyOne: '{sow} is expected to farrow in 1 day.',
+    notifFarrowingBodyMany: '{sow} is expected to farrow in {days} days.',
+    notifTaskReminderBodyToday: '"{task}" is due today.',
+    notifTaskReminderBodyOne: '"{task}" is due in 1 day.',
+    notifTaskReminderBodyMany: '"{task}" is due in {days} days.',
+    notifTaskOverdueBody: '"{task}" was due on {date}.',
+    notifSowAttentionBody:
+      '{sow} needs attention — the latest health assessment flagged a high risk.',
   },
   tl: {
     // Prototype: Common
@@ -1534,6 +1553,22 @@ export const translations = {
     loadingYourFarm: 'Nilo-load ang iyong bukid…',
     sowDetailsTitle: 'Detalye ng Inahin',
     boarDetailsTitle: 'Detalye ng Barako',
+
+    // App (4): Notifications
+    notificationsTitle: 'Mga Abiso',
+    noNotificationsTitle: 'Walang Abiso',
+    noNotificationsMessage: 'Wala ka pang abiso sa ngayon.',
+    markAllRead: 'Markahan Lahat na Nabasa',
+    couldNotLoadNotifications: 'Hindi ma-load ang iyong mga abiso.',
+    notifFarrowingBodyToday: 'Inaasahang manganganak si {sow} ngayong araw.',
+    notifFarrowingBodyOne: 'Inaasahang manganganak si {sow} sa loob ng 1 araw.',
+    notifFarrowingBodyMany: 'Inaasahang manganganak si {sow} sa loob ng {days} araw.',
+    notifTaskReminderBodyToday: 'Deadline na ngayong araw ang "{task}".',
+    notifTaskReminderBodyOne: 'Isang araw na lang bago ang deadline ng "{task}".',
+    notifTaskReminderBodyMany: '{days} na araw na lang bago ang deadline ng "{task}".',
+    notifTaskOverdueBody: 'Lampas na sa deadline ang "{task}" noong {date}.',
+    notifSowAttentionBody:
+      'Kailangan ng pansin si {sow} — ang pinakabagong pagsusuri sa kalusugan ay nagpakita ng mataas na panganib.',
   },
 } satisfies Record<Language, Record<string, string>>
 

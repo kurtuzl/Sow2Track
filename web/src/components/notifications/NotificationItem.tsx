@@ -1,0 +1,98 @@
+import { Bell, CalendarClock, CheckCircle2, PiggyBank } from 'lucide-react'
+import { formatDate } from '../../lib/dates'
+import type { AppNotification } from '../../lib/types'
+import { useLanguage } from '../../hooks/useLanguage'
+import type { TranslationKey } from '../../lib/i18n/translations'
+
+// Icon + tint per type — no new colours invented, reuses the app's existing
+// emerald/blue/red/amber palette the same way riskStyles.ts / taskCategories.ts do.
+const TYPE_STYLE: Record<AppNotification['type'], { Icon: typeof Bell; className: string }> = {
+  farrowingReminder: { Icon: PiggyBank, className: 'bg-emerald-50 text-emerald-600' },
+  taskReminder: { Icon: CalendarClock, className: 'bg-blue-50 text-blue-600' },
+  taskOverdue: { Icon: CalendarClock, className: 'bg-red-50 text-red-600' },
+  sowAttention: { Icon: Bell, className: 'bg-amber-50 text-amber-600' },
+}
+
+// Resolves a notification's translated title/body. The sow number / task
+// title embedded in `data` are user-entered content and are only
+// interpolated as-is — never translated.
+function useNotificationText(notification: AppNotification): { title: string; body: string } {
+  const { t } = useLanguage()
+  const { type, data } = notification
+  const days = data.days ?? 0
+
+  const titleKeys: Record<AppNotification['type'], TranslationKey> = {
+    farrowingReminder: 'farrowingReminderLabel',
+    taskReminder: 'taskReminderLabel',
+    taskOverdue: 'taskOverdueLabel',
+    sowAttention: 'sowAttentionLabel',
+  }
+  const title = t(titleKeys[type])
+
+  let body = ''
+  switch (type) {
+    case 'farrowingReminder':
+      body =
+        days <= 0
+          ? t('notifFarrowingBodyToday', { sow: data.sowNumber || '' })
+          : days === 1
+            ? t('notifFarrowingBodyOne', { sow: data.sowNumber || '' })
+            : t('notifFarrowingBodyMany', { sow: data.sowNumber || '', days })
+      break
+    case 'taskReminder':
+      body =
+        days <= 0
+          ? t('notifTaskReminderBodyToday', { task: data.taskTitle || '' })
+          : days === 1
+            ? t('notifTaskReminderBodyOne', { task: data.taskTitle || '' })
+            : t('notifTaskReminderBodyMany', { task: data.taskTitle || '', days })
+      break
+    case 'taskOverdue':
+      body = t('notifTaskOverdueBody', {
+        task: data.taskTitle || '',
+        date: formatDate(data.dueDate),
+      })
+      break
+    case 'sowAttention':
+      body = t('notifSowAttentionBody', { sow: data.sowNumber || '' })
+      break
+  }
+
+  return { title, body }
+}
+
+export function NotificationItem({
+  notification,
+  onSelect,
+}: {
+  notification: AppNotification
+  onSelect: (notification: AppNotification) => void
+}) {
+  const { title, body } = useNotificationText(notification)
+  const { Icon, className } = TYPE_STYLE[notification.type]
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(notification)}
+      className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 ${
+        notification.read ? '' : 'bg-emerald-50/40'
+      }`}
+    >
+      <div className={`flex size-9 flex-shrink-0 items-center justify-center rounded-full ${className}`}>
+        <Icon className="size-4" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium text-neutral-900">{title}</span>
+          {!notification.read && (
+            <span className="size-1.5 flex-shrink-0 rounded-full bg-emerald-600" />
+          )}
+        </div>
+        <p className="mt-0.5 line-clamp-2 text-sm text-neutral-600">{body}</p>
+        <p className="mt-1 text-xs text-neutral-400">{formatDate(notification.createdAt)}</p>
+      </div>
+      {!notification.read && <CheckCircle2 className="mt-1 size-4 flex-shrink-0 text-neutral-300" />}
+    </button>
+  )
+}

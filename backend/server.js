@@ -9,6 +9,7 @@ const boarRoutes = require("./src/routes/boarRoutes");
 const breedingRoutes = require("./src/routes/breedingRoutes");
 const taskRoutes = require("./src/routes/taskRoutes");
 const healthAssessmentRoutes = require("./src/routes/healthAssessmentRoutes");
+const notificationRoutes = require("./src/routes/notificationRoutes");
 
 
 const app = express();
@@ -36,6 +37,7 @@ app.use("/api/boars", boarRoutes);
 app.use("/api/breedings", breedingRoutes);
 app.use("/api/tasks", taskRoutes);
 app.use("/api/health-assessments", healthAssessmentRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 app.get("/", (req, res) => {
   res.json({

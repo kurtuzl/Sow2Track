@@ -319,3 +319,36 @@ export interface HealthAssessmentUpdateInput {
   photos?: string[]
   actionTaken?: string
 }
+
+// ── Notifications (Phase 4) ─────────────────────────────────────────────────
+/**
+ * In-app notification — generated lazily by the backend (`GET
+ * /api/notifications`) from existing breedings/tasks/healthAssessments, never
+ * stored pre-translated. `data` carries only plain values for the UI to
+ * interpolate into the translation for `type` (e.g. `{sow}`, `{days}`) — the
+ * sow number / task title inside it are user data and are never translated,
+ * only inserted as-is.
+ */
+export type NotificationType =
+  | 'farrowingReminder'
+  | 'taskReminder'
+  | 'taskOverdue'
+  | 'sowAttention'
+
+export interface AppNotification {
+  id: string
+  type: NotificationType
+  sowId: string | null
+  breedingId: string | null
+  taskId: string | null
+  healthAssessmentId: string | null
+  data: {
+    sowNumber?: string
+    taskTitle?: string
+    days?: number
+    dueDate?: string
+  }
+  read: boolean
+  readAt: string | null
+  createdAt: string | null
+}

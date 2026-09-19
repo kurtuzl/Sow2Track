@@ -14,7 +14,7 @@ Action Taken                      ✅ (FIGMA)
         ↓
 Settings                          🔨
         ↓
-Notifications                     🔨
+Notifications                     🔨 Phase 4E — Push Notifications: ⏸️ Deferred, not part of the approved Phase 4 scope
         ↓
 Caretaker                         🔨
         ↓
@@ -25,6 +25,27 @@ Dashboard and Analytics           🔨 (FIGMA)
 Final Testing                     🎯
 
 
-
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 WHAT TO UPDATE: TAGALOG LANGAUGE AFTER IMPLEMENTING MA'AM ROSE SUGGESTIONS
+
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+
+
+
+
+
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+✅ Phase 1 — Core Settings
+✅ Phase 2 — Preferences
+✅ Phase 3 — App-wide Language
+✅ Phase 4A–4D + 4F — In-app Notifications
+🔜 Caretaker functionality
+🔜 Phase 4E — Push Notifications
+🟢 Final full-system testing
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

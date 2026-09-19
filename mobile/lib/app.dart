@@ -11,6 +11,7 @@ import 'services/boar_api.dart';
 import 'services/breeding_api.dart';
 import 'services/farm_api.dart';
 import 'services/health_assessment_api.dart';
+import 'services/notification_api.dart';
 import 'services/sow_api.dart';
 import 'services/task_api.dart';
 import 'services/user_api.dart';
@@ -20,6 +21,7 @@ import 'state/boar_controller.dart';
 import 'state/breeding_controller.dart';
 import 'state/farm_controller.dart';
 import 'state/health_assessment_controller.dart';
+import 'state/notification_controller.dart';
 import 'state/sow_controller.dart';
 import 'state/task_controller.dart';
 
@@ -42,12 +44,14 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final TaskApi _taskApi;
   late final HealthAssessmentApi _healthAssessmentApi;
   late final FarmApi _farmApi;
+  late final NotificationApi _notificationApi;
   late final BreedingController _breedingController;
   late final SowController _sowController;
   late final BoarController _boarController;
   late final TaskController _taskController;
   late final HealthAssessmentController _healthAssessmentController;
   late final FarmController _farmController;
+  late final NotificationController _notificationController;
   GoRouter? _router;
 
   /// UID of the account the data controllers currently hold data for. Tracked so
@@ -76,6 +80,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _taskApi = TaskApi(_apiClient);
     _healthAssessmentApi = HealthAssessmentApi(_apiClient);
     _farmApi = FarmApi(_apiClient);
+    _notificationApi = NotificationApi(_apiClient);
     _sowController =
         SowController(sowApi: _sowApi, breedingApi: _breedingApi);
     _breedingController = BreedingController(
@@ -96,6 +101,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     );
     _farmController =
         FarmController(farmApi: _farmApi, onFarmChanged: _handleFarmChanged);
+    _notificationController =
+        NotificationController(notificationApi: _notificationApi);
 
     // When the authenticated Firebase account changes (or signs out), drop the
     // herd / breeding data cached for the previous account so Mobile can never
@@ -117,6 +124,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _breedingController.reset();
     _taskController.reset();
     _healthAssessmentController.reset();
+    _notificationController.reset();
     if (uid != null) {
       _farmController.load();
     }
@@ -134,12 +142,14 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _breedingController.reset();
     _taskController.reset();
     _healthAssessmentController.reset();
+    _notificationController.reset();
 
     _sowController.load();
     _boarController.load();
     _breedingController.load();
     _taskController.load();
     _healthAssessmentController.load();
+    _notificationController.load();
   }
 
   @override
@@ -151,6 +161,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _breedingController.dispose();
     _taskController.dispose();
     _healthAssessmentController.dispose();
+    _notificationController.dispose();
     _authController.dispose();
     _apiClient.close();
     super.dispose();
@@ -173,6 +184,9 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
           value: _healthAssessmentController,
         ),
         ChangeNotifierProvider<FarmController>.value(value: _farmController),
+        ChangeNotifierProvider<NotificationController>.value(
+          value: _notificationController,
+        ),
         Provider<AuthService>.value(value: _authService),
         Provider<UserApi>.value(value: _userApi),
         Provider<SowApi>.value(value: _sowApi),
@@ -181,6 +195,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         Provider<TaskApi>.value(value: _taskApi),
         Provider<HealthAssessmentApi>.value(value: _healthAssessmentApi),
         Provider<FarmApi>.value(value: _farmApi),
+        Provider<NotificationApi>.value(value: _notificationApi),
       ],
       child: Consumer2<AuthController, FarmController>(
         builder: (context, auth, farm, _) {

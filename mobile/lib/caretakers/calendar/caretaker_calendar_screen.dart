@@ -3,8 +3,6 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../calendar/calendar_event.dart';
-import '../../calendar/widgets/month_grid.dart';
-import '../../calendar/widgets/upcoming_events.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
@@ -15,18 +13,28 @@ import '../../shared/widgets/filter_dropdown.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/my_home_controller.dart';
 import '../../state/my_task_controller.dart';
+import '../home/widgets/caretaker_app_bar.dart';
+import '../home/widgets/caretaker_drawer.dart';
 import '../tasks/sheets/complete_task_sheet.dart';
+import 'widgets/caretaker_calendar_event_list.dart';
 import 'widgets/caretaker_expected_farrowing_sheet.dart';
+import 'widgets/caretaker_month_grid.dart';
 import 'widgets/caretaker_task_detail_sheet.dart';
 
-/// Caretaker Calendar — Figma Make `pages/Calendar.tsx`'s caretaker branch,
-/// built on the current (non-Figma) Owner Calendar's working design:
-/// `buildCalendarEvents`/`MonthGrid`/`CalendarEventList` are reused directly
-/// (all three are already generic, dependency-injected, and Caretaker-safe).
+/// Caretaker Calendar — Figma Make `pages/Calendar.tsx`'s caretaker branch is
+/// the visual source of truth. Like every Caretaker page in Figma's
+/// persistent `Layout` shell, this screen carries the SAME app shell as Home
+/// (`CaretakerAppBar` + `CaretakerDrawer` — hamburger, logo, bell, white
+/// header, bottom divider), not a standalone back-arrow screen. The in-body
+/// "Calendar" H1, day-tap selection (ring highlight, "Clear" link, date
+/// heading) all match Figma directly, via the Caretaker-only
+/// `CaretakerMonthGrid`/`CaretakerCalendarEventList` (Owner's `MonthGrid`/
+/// `CalendarEventList` have no selection concept and are left unmodified).
+/// `buildCalendarEvents`/`eventMatchesFilter` (the pure event model) are
+/// still reused directly from Owner's `calendar_event.dart` — unchanged.
 /// Data comes only from `MyTaskController` (Phase 5, rule-B visibility) and
 /// `MyHomeController` (Phase 4, assigned-sow breedings) — never the
-/// farm-wide Owner `TaskController`/`BreedingController`. No day-tap
-/// filtering (matches the current Owner Flutter Calendar, not Figma's).
+/// farm-wide Owner `TaskController`/`BreedingController`.
 class CaretakerCalendarScreen extends StatefulWidget {
   const CaretakerCalendarScreen({super.key});
 
@@ -39,6 +47,10 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
 
   /// `null` == "All Events".
   CalCategory? _filter;
+
+  /// Day-of-month selected on the grid, or null — Figma `Calendar.tsx`'s
+  /// `selectedDay` state.
+  int? _selectedDay;
 
   @override
   void initState() {
@@ -59,7 +71,14 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
   }
 
   void _navigateMonth(int delta) {
-    setState(() => _current = DateTime(_current.year, _current.month + delta, 1));
+    setState(() {
+      _current = DateTime(_current.year, _current.month + delta, 1);
+      _selectedDay = null;
+    });
+  }
+
+  void _toggleDay(int day) {
+    setState(() => _selectedDay = _selectedDay == day ? null : day);
   }
 
   List<({String label, CalCategory? value})> _filterOptions(BuildContext context) => [
@@ -95,10 +114,20 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       tasks: taskC.tasks,
       sows: homeC.sows,
     );
-    final filtered = [
+    final categoryFiltered = [
       for (final e in allEvents)
         if (eventMatchesFilter(e, _filter)) e,
     ]..sort((a, b) => a.date.compareTo(b.date));
+
+    final selectedDate = _selectedDay != null
+        ? DateTime(_current.year, _current.month, _selectedDay!)
+        : null;
+    final displayedEvents = selectedDate == null
+        ? categoryFiltered
+        : [
+            for (final e in categoryFiltered)
+              if (e.date == dateString(selectedDate)) e,
+          ];
 
     final now = nowInManila();
     final todayDay = (now.year == _current.year && now.month == _current.month)
@@ -114,22 +143,28 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       return [for (final c in cats.take(2)) calCategoryConfig(c).dot];
     }
 
-    final heading = switch (_filter) {
-      null => context.t('allEvents'),
+    final categoryLabel = switch (_filter) {
+      null => null,
       CalCategory.expectedFarrowing => context.t('expectedFarrowingTitle'),
-      final f => context.t('categoryEventsHeading', {'category': context.t(calCategoryConfig(f).labelKey)}),
+      final f => context.t(calCategoryConfig(f).labelKey),
     };
+
+    // Figma: `${selectedDayLabel}${filter !== "all" ? " · " + label : ""}`
+    // when a day is selected, else the plain category/"All Events" heading.
+    final heading = selectedDate != null
+        ? (categoryLabel != null
+            ? '${DateFormat('MMMM d, yyyy').format(selectedDate)} · $categoryLabel'
+            : DateFormat('MMMM d, yyyy').format(selectedDate))
+        : switch (_filter) {
+            null => context.t('allEvents'),
+            CalCategory.expectedFarrowing => context.t('expectedFarrowingTitle'),
+            final f => context.t('categoryEventsHeading', {'category': context.t(calCategoryConfig(f).labelKey)}),
+          };
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
-      appBar: AppBar(
-        backgroundColor: AppColors.white,
-        surfaceTintColor: AppColors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        foregroundColor: AppColors.neutral900,
-        title: Text(context.t('navCalendar')),
-      ),
+      appBar: const CaretakerAppBar(),
+      drawer: const CaretakerDrawer(current: CaretakerDestination.calendar),
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
@@ -140,9 +175,11 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
               year: _current.year,
               month: _current.month,
               todayDay: todayDay,
+              selectedDay: _selectedDay,
               dotsForDay: dotsForDay,
               onPrev: () => _navigateMonth(-1),
               onNext: () => _navigateMonth(1),
+              onDayTap: _toggleDay,
             ),
             Container(
               decoration: const BoxDecoration(
@@ -157,7 +194,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
               child: loading
                   ? const Padding(
                       padding: EdgeInsets.symmetric(vertical: 48),
@@ -165,10 +202,11 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
                     )
                   : error != null
                       ? _ErrorBox(message: error, onRetry: _refresh)
-                      : CalendarEventList(
+                      : CaretakerCalendarEventList(
                           heading: heading,
-                          events: filtered,
+                          events: displayedEvents,
                           onTap: (e) => _openDetail(taskC, e),
+                          onClear: selectedDate != null ? () => setState(() => _selectedDay = null) : null,
                         ),
             ),
           ],
@@ -218,24 +256,30 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
   }
 }
 
+/// White header block: "Calendar" H1 (Figma `text-2xl font-bold`), month
+/// nav, weekday row, and the (Caretaker) month grid.
 class _CalendarHeader extends StatelessWidget {
   const _CalendarHeader({
     required this.monthLabel,
     required this.year,
     required this.month,
     required this.todayDay,
+    required this.selectedDay,
     required this.dotsForDay,
     required this.onPrev,
     required this.onNext,
+    required this.onDayTap,
   });
 
   final String monthLabel;
   final int year;
   final int month;
   final int? todayDay;
+  final int? selectedDay;
   final List<Color> Function(int day) dotsForDay;
   final VoidCallback onPrev;
   final VoidCallback onNext;
+  final ValueChanged<int> onDayTap;
 
   @override
   Widget build(BuildContext context) {
@@ -245,10 +289,19 @@ class _CalendarHeader extends StatelessWidget {
         color: AppColors.white,
         border: Border(bottom: BorderSide(color: AppColors.neutral200)),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      padding: const EdgeInsets.fromLTRB(16, 48, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text(
+            context.t('navCalendar'),
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: AppColors.neutral900,
+            ),
+          ),
+          const SizedBox(height: 20),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -265,7 +318,14 @@ class _CalendarHeader extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 20),
-          MonthGrid(year: year, month: month, todayDay: todayDay, dotsForDay: dotsForDay),
+          CaretakerMonthGrid(
+            year: year,
+            month: month,
+            todayDay: todayDay,
+            selectedDay: selectedDay,
+            dotsForDay: dotsForDay,
+            onDayTap: onDayTap,
+          ),
         ],
       ),
     );

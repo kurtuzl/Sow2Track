@@ -47,7 +47,8 @@ class CaretakerTaskCard extends StatelessWidget {
     final card = Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: showRed ? AppColors.red50 : AppColors.white,
+        // Figma `bg-red-50/30` — a translucent tint, not a solid fill.
+        color: showRed ? AppColors.red50.withValues(alpha: 0.3) : AppColors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: showRed ? AppColors.red200 : AppColors.neutral100,
@@ -66,7 +67,7 @@ class CaretakerTaskCard extends StatelessWidget {
               customBorder: const CircleBorder(),
               child: Icon(
                 completed ? Icons.check_circle : Icons.circle_outlined,
-                size: 26,
+                size: 24,
                 color: completed ? AppColors.emerald600 : AppColors.neutral300,
               ),
             ),
@@ -79,7 +80,7 @@ class CaretakerTaskCard extends StatelessWidget {
                 Text(
                   task.title,
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 16,
                     fontWeight: FontWeight.w500,
                     color: completed ? AppColors.neutral500 : AppColors.neutral900,
                     decoration: completed ? TextDecoration.lineThrough : null,
@@ -89,7 +90,7 @@ class CaretakerTaskCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     task.description.trim(),
-                    style: const TextStyle(fontSize: 13, color: AppColors.neutral600),
+                    style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
                   ),
                 ],
                 const SizedBox(height: 8),

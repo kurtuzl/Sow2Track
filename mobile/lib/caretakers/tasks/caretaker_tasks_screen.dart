@@ -9,6 +9,8 @@ import '../../models/task.dart';
 import '../../shared/widgets/filter_dropdown.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/my_task_controller.dart';
+import '../home/widgets/caretaker_app_bar.dart';
+import '../home/widgets/caretaker_drawer.dart';
 import 'sheets/complete_task_sheet.dart';
 import 'widgets/caretaker_task_card.dart';
 
@@ -25,9 +27,10 @@ List<({String labelKey, TaskCategory? value})> _categoryOptions() => [
 /// Caretaker Tasks — Figma Make `pages/Tasks.tsx`'s caretaker branch. Real
 /// data via `GET /api/tasks/mine` and its `/complete`/`reopen` actions
 /// (Caretaker-only backend, rule-B visibility). No New Task / Edit / Delete —
-/// those stay Owner-only. Reached by pushing this screen from
-/// `CaretakerDrawer`'s Tasks row (Caretaker has no GoRouter), so this screen
-/// gets a plain back-button `AppBar` rather than the Home shell's chrome.
+/// those stay Owner-only. Like every Caretaker page in Figma's persistent
+/// `Layout` shell, this screen carries the SAME app shell as Home
+/// (`CaretakerAppBar` + `CaretakerDrawer`), not a standalone back-arrow
+/// screen.
 class CaretakerTasksScreen extends StatefulWidget {
   const CaretakerTasksScreen({super.key});
 
@@ -101,14 +104,8 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
-      appBar: AppBar(
-        backgroundColor: AppColors.white,
-        surfaceTintColor: AppColors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        foregroundColor: AppColors.neutral900,
-        title: Text(context.t('navTasks')),
-      ),
+      appBar: const CaretakerAppBar(),
+      drawer: const CaretakerDrawer(current: CaretakerDestination.tasks),
       body: RefreshIndicator(
         onRefresh: () => c.load(silent: true),
         child: ListView(
@@ -196,7 +193,7 @@ class _Header extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+      padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
       decoration: const BoxDecoration(
         color: AppColors.white,
         border: Border(bottom: BorderSide(color: AppColors.neutral200)),
@@ -205,10 +202,19 @@ class _Header extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
+            context.t('navTasks'),
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: AppColors.neutral900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
             subtitle,
             style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
           Row(
             children: [
               for (final option in [
@@ -267,7 +273,7 @@ class _FilterTab extends StatelessWidget {
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: FontWeight.w500,
             color: active ? AppColors.white : AppColors.neutral600,
           ),
@@ -299,8 +305,13 @@ class _EmptyState extends StatelessWidget {
         ),
     };
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 64, 24, 64),
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 48),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
       child: Column(
         children: [
           const Icon(Icons.check_circle_outline, size: 64, color: AppColors.neutral300),

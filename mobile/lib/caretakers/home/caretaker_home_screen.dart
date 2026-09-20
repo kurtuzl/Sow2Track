@@ -54,7 +54,7 @@ class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
     return Scaffold(
       backgroundColor: AppColors.neutral50,
       appBar: const CaretakerAppBar(),
-      drawer: const CaretakerDrawer(),
+      drawer: const CaretakerDrawer(current: CaretakerDestination.home),
       body: RefreshIndicator(
         onRefresh: () => c.load(silent: true),
         child: ListView(

@@ -81,46 +81,49 @@ class _CaretakerTaskDetail extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.neutral50,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.t('dueLabel'),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.neutral500,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _InfoBox(
+                label: context.t('dueLabel'),
+                child: Text.rich(
+                  TextSpan(
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.neutral900,
+                    ),
+                    children: [
+                      TextSpan(text: formatDate(task.dueDate)),
+                      if (dueTime.isNotEmpty)
+                        TextSpan(
+                          text: ' · $dueTime',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w400,
+                            color: AppColors.neutral500,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 2),
-              Text.rich(
-                TextSpan(
-                  style: const TextStyle(
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _InfoBox(
+                label: context.t('statusLabel'),
+                child: Text(
+                  task.completed ? context.t('filterCompleted') : context.t('taskStatusActive'),
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.neutral900,
+                    color: task.completed ? AppColors.emerald600 : AppColors.blue600,
                   ),
-                  children: [
-                    TextSpan(text: formatDate(task.dueDate)),
-                    if (dueTime.isNotEmpty)
-                      TextSpan(
-                        text: ' · $dueTime',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w400,
-                          color: AppColors.neutral500,
-                        ),
-                      ),
-                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
         const SizedBox(height: 16),
         ElevatedButton.icon(
@@ -136,6 +139,41 @@ class _CaretakerTaskDetail extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The Due / Status "grid-cols-2" boxes — Figma `Calendar.tsx` task-detail
+/// modal (`bg-neutral-50 rounded-xl px-4 py-3`).
+class _InfoBox extends StatelessWidget {
+  const _InfoBox({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppColors.neutral500,
+            ),
+          ),
+          const SizedBox(height: 2),
+          child,
+        ],
+      ),
     );
   }
 }

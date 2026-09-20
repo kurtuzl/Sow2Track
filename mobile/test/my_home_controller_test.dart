@@ -163,6 +163,32 @@ void main() {
     });
   });
 
+  group('MyHomeController.breedings / .sows (Phase 6 — Calendar)', () {
+    test('breedings exposes the raw, unfiltered list — not just confirmedBreedings', () async {
+      final api = _FakeMyHomeApi(
+        sows: [_sow('s1')],
+        breedings: [
+          _breeding('b1', 's1', expectedFarrowingDate: '2026-06-01', pregnancyStatus: 'pending'),
+        ],
+      );
+      final c = MyHomeController(api: api);
+      await c.load();
+
+      // Excluded from confirmedBreedings (not "confirmed"), but still present
+      // in the raw list Calendar's buildCalendarEvents wants.
+      expect(c.confirmedBreedings, isEmpty);
+      expect(c.breedings.map((b) => b.id), ['b1']);
+    });
+
+    test('sows exposes the raw assigned-sows list', () async {
+      final api = _FakeMyHomeApi(sows: [_sow('s1'), _sow('s2')]);
+      final c = MyHomeController(api: api);
+      await c.load();
+
+      expect(c.sows.map((s) => s.id), ['s1', 's2']);
+    });
+  });
+
   group('MyHomeController near-farrowing / overdue', () {
     test('categorises by days remaining exactly like BreedingController', () async {
       final today = nowInManila();

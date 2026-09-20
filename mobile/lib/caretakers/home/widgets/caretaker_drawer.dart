@@ -5,22 +5,23 @@ import '../../../core/app_colors.dart';
 import '../../../i18n/t.dart';
 import '../../../state/auth_controller.dart';
 import '../../../state/my_caretaker_controller.dart';
+import '../../calendar/caretaker_calendar_screen.dart';
 import '../../tasks/caretaker_tasks_screen.dart';
 
 /// Caretaker's own nav drawer — visually matches the Figma `Layout.tsx`
 /// Caretaker branch (and, by extension, Owner's `_AppDrawer` in
 /// `shared/widgets/app_scaffold.dart`, which follows the same Figma pattern):
 /// gradient header, static (non-switchable) farm badge, a nav list, and
-/// Logout. Home and Tasks (Phase 5) are real destinations; Calendar/Sow
-/// Condition/Settings are later, deferred phases, so those rows render
-/// visibly but disabled, matching Owner's own "not built yet" row treatment.
-/// Entirely separate from Owner's private `_AppDrawer`/`_DrawerRow` classes —
-/// nothing here touches that file.
+/// Logout. Row order: Home, Calendar, Tasks, Sow Condition, Settings, Log
+/// Out. Home/Calendar/Tasks are real destinations; Sow Condition/Settings
+/// are later, deferred phases, so those rows render visibly but disabled,
+/// matching Owner's own "not built yet" row treatment. Entirely separate
+/// from Owner's private `_AppDrawer`/`_DrawerRow` classes — nothing here
+/// touches that file.
 class CaretakerDrawer extends StatelessWidget {
   const CaretakerDrawer({super.key});
 
   static const _futureItems = <_CaretakerNavItem>[
-    _CaretakerNavItem(icon: Icons.calendar_today_outlined, labelKey: 'navCalendar'),
     _CaretakerNavItem(
       icon: Icons.monitor_heart_outlined,
       labelKey: 'navSowCondition',
@@ -148,6 +149,20 @@ class CaretakerDrawer extends StatelessWidget {
                   enabled: true,
                   active: true,
                   onTap: () => Navigator.of(context).pop(),
+                ),
+                _CaretakerDrawerRow(
+                  item: const _CaretakerNavItem(
+                    icon: Icons.calendar_today_outlined,
+                    labelKey: 'navCalendar',
+                  ),
+                  enabled: true,
+                  active: false,
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const CaretakerCalendarScreen()),
+                    );
+                  },
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(

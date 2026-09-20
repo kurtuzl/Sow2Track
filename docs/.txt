@@ -16,7 +16,7 @@ Settings                          🔨
         ↓
 Notifications                     🔨 Phase 4E — Push Notifications: ⏸️ Deferred, not part of the approved Phase 4 scope
         ↓
-Caretaker                         🔨
+Caretaker                         ✅ 🔨: Caretaker UI of WEB and Mobile (OWNER)
         ↓
 Admin                             🔨
         ↓

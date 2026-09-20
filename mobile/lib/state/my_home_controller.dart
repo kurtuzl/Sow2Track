@@ -127,6 +127,18 @@ class MyHomeController extends ChangeNotifier {
 
   // ---- derived views (mirror Home.tsx's caretaker branch) ----
 
+  /// The raw, unfiltered breeding list (Phase 6 — Calendar's
+  /// `buildCalendarEvents` wants every non-completed breeding, not just the
+  /// confirmed subset `confirmedBreedings` shows on Home). Mirrors
+  /// `BreedingController.breedings` exactly.
+  List<Breeding> get breedings => _breedings;
+
+  /// The caretaker's assigned sows (Phase 6 — Calendar's `buildCalendarEvents`
+  /// wants the raw list, to resolve a task's sow tag, not just the by-id
+  /// lookup `sowById` already offers). Same underlying `/api/sows/mine` data
+  /// `MyTaskController` independently fetches for its own sow-chip use.
+  List<Sow> get sows => _sows;
+
   Sow? sowById(String id) {
     for (final sow in _sows) {
       if (sow.id == id) return sow;

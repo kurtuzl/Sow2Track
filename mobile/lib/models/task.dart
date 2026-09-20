@@ -41,6 +41,8 @@ class Task {
     this.farmId = '',
     this.assignedTo,
     this.createdAt,
+    this.completionNotes,
+    this.completedBy,
   });
 
   final String id;
@@ -71,6 +73,15 @@ class Task {
   final String? assignedTo;
   final DateTime? createdAt;
 
+  /// Phase 5 — additive, Caretaker-completion-only fields. Null when the task
+  /// has never been completed by a Caretaker (including every Owner-completed
+  /// task, which never sets them). Not surfaced in the Owner UI this phase.
+  final String? completionNotes;
+
+  /// The Firebase uid of whoever completed the task, or null. Distinct from
+  /// [assignedTo] (a `caretakers` doc id) — this is always a raw uid.
+  final String? completedBy;
+
   factory Task.fromJson(Map<String, dynamic> json) => Task(
         id: json['id'] as String? ?? '',
         title: json['title'] as String? ?? '',
@@ -93,5 +104,7 @@ class Task {
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)
             : null,
+        completionNotes: json['completionNotes'] as String?,
+        completedBy: json['completedBy'] as String?,
       );
 }

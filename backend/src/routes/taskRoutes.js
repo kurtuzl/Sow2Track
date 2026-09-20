@@ -6,6 +6,9 @@ const {
   completeTask,
   reopenTask,
   deleteTask,
+  getMyTasks,
+  completeMyTask,
+  reopenMyTask,
 } = require("../controllers/taskController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
@@ -13,7 +16,15 @@ const { resolveFarm } = require("../middleware/farmMiddleware");
 
 const router = express.Router();
 
-// Every task route requires a valid ID token and the Owner role.
+// Caretaker self-service — registered before the Owner-only `router.use`
+// below so it never passes through that gate or `resolveFarm` (mirrors
+// sowRoutes.js's `/mine`). A Caretaker's farm comes from their own caretaker
+// record, not Owner-style farm resolution.
+router.get("/mine", verifyToken, requireRole(["Caretaker"]), getMyTasks);
+router.post("/mine/:id/complete", verifyToken, requireRole(["Caretaker"]), completeMyTask);
+router.post("/mine/:id/reopen", verifyToken, requireRole(["Caretaker"]), reopenMyTask);
+
+// Every task route below requires a valid ID token and the Owner role.
 router.use(verifyToken, requireRole(["Owner"]), resolveFarm);
 
 router.get("/", listTasks);

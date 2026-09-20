@@ -15,6 +15,7 @@ import 'services/farm_api.dart';
 import 'services/health_assessment_api.dart';
 import 'services/my_caretaker_api.dart';
 import 'services/my_home_api.dart';
+import 'services/my_task_api.dart';
 import 'services/notification_api.dart';
 import 'services/sow_api.dart';
 import 'services/task_api.dart';
@@ -28,6 +29,7 @@ import 'state/farm_controller.dart';
 import 'state/health_assessment_controller.dart';
 import 'state/my_caretaker_controller.dart';
 import 'state/my_home_controller.dart';
+import 'state/my_task_controller.dart';
 import 'state/notification_controller.dart';
 import 'state/sow_controller.dart';
 import 'state/task_controller.dart';
@@ -52,6 +54,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final CaretakerApi _caretakerApi;
   late final MyCaretakerApi _myCaretakerApi;
   late final MyHomeApi _myHomeApi;
+  late final MyTaskApi _myTaskApi;
   late final HealthAssessmentApi _healthAssessmentApi;
   late final FarmApi _farmApi;
   late final NotificationApi _notificationApi;
@@ -62,6 +65,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final CaretakerController _caretakerController;
   late final MyCaretakerController _myCaretakerController;
   late final MyHomeController _myHomeController;
+  late final MyTaskController _myTaskController;
   late final HealthAssessmentController _healthAssessmentController;
   late final FarmController _farmController;
   late final NotificationController _notificationController;
@@ -94,6 +98,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _caretakerApi = CaretakerApi(_apiClient);
     _myCaretakerApi = MyCaretakerApi(_apiClient);
     _myHomeApi = MyHomeApi(_apiClient);
+    _myTaskApi = MyTaskApi(_apiClient);
     _healthAssessmentApi = HealthAssessmentApi(_apiClient);
     _farmApi = FarmApi(_apiClient);
     _notificationApi = NotificationApi(_apiClient);
@@ -113,6 +118,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _caretakerController = CaretakerController(caretakerApi: _caretakerApi);
     _myCaretakerController = MyCaretakerController(api: _myCaretakerApi);
     _myHomeController = MyHomeController(api: _myHomeApi);
+    _myTaskController = MyTaskController(api: _myTaskApi, myHomeApi: _myHomeApi);
     _healthAssessmentController = HealthAssessmentController(
       assessmentApi: _healthAssessmentApi,
       breedingApi: _breedingApi,
@@ -145,6 +151,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _caretakerController.reset();
     _myCaretakerController.reset();
     _myHomeController.reset();
+    _myTaskController.reset();
     _healthAssessmentController.reset();
     _notificationController.reset();
     if (uid != null) {
@@ -187,6 +194,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _caretakerController.dispose();
     _myCaretakerController.dispose();
     _myHomeController.dispose();
+    _myTaskController.dispose();
     _healthAssessmentController.dispose();
     _notificationController.dispose();
     _authController.dispose();
@@ -216,6 +224,9 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ChangeNotifierProvider<MyHomeController>.value(
           value: _myHomeController,
         ),
+        ChangeNotifierProvider<MyTaskController>.value(
+          value: _myTaskController,
+        ),
         ChangeNotifierProvider<HealthAssessmentController>.value(
           value: _healthAssessmentController,
         ),
@@ -232,6 +243,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         Provider<CaretakerApi>.value(value: _caretakerApi),
         Provider<MyCaretakerApi>.value(value: _myCaretakerApi),
         Provider<MyHomeApi>.value(value: _myHomeApi),
+        Provider<MyTaskApi>.value(value: _myTaskApi),
         Provider<HealthAssessmentApi>.value(value: _healthAssessmentApi),
         Provider<FarmApi>.value(value: _farmApi),
         Provider<NotificationApi>.value(value: _notificationApi),

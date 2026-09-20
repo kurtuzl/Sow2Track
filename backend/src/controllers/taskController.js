@@ -38,6 +38,10 @@ const serializeTask = (doc) => {
     dueTime: data.dueTime || "09:00",
     completed: Boolean(data.completed),
     completedAt: data.completedAt ?? null,
+    // Additive Phase 5 fields — set only by the Caretaker self-service
+    // complete action below; Owner's own completeTask leaves them null.
+    completionNotes: data.completionNotes ?? null,
+    completedBy: data.completedBy ?? null,
     farmId: data.farmId ?? null,
     ownerId: data.ownerId,
     assignedTo: data.assignedTo ?? null,
@@ -58,6 +62,68 @@ const assertSowInFarm = async (sowId, req) => {
 const assertCaretakerInFarm = async (caretakerId, req) => {
   const snap = await caretakersCollection().doc(caretakerId).get();
   return snap.exists && inFarm(snap.data(), req);
+};
+
+// Resolves the CALLER's own caretaker relationship from their verified
+// Firebase uid — never from a client-supplied id, and never via `resolveFarm`
+// (Owner-only, doesn't run before the `/mine` routes). Only an "active"
+// relationship counts; pending/declined resolve to null. Duplicated per the
+// existing per-controller convention (see sowController.js/
+// healthAssessmentController.js's identical helper).
+const findMyActiveCaretaker = async (req) => {
+  const snap = await caretakersCollection()
+    .where("caretakerUid", "==", req.user.uid)
+    .get();
+  if (snap.empty) return null;
+  const doc = snap.docs[0];
+  return doc.data().status === "active" ? doc : null;
+};
+
+// Pure: true when a task is visible to `caretakerId` — directly assigned to
+// them, or tied to a sow of theirs (`sowIsMine`, resolved by the caller: a
+// Set membership check for the bulk list, a single sow lookup for the
+// complete/reopen actions). Matches the Figma `Tasks.tsx` filter exactly.
+// This one predicate backs both `filterMyTasks` (below) and
+// `resolveMyVisibleTask`, so the same security-relevant rule that decides
+// what a Caretaker can *see* also decides what they can *complete/reopen* —
+// and is unit-testable without a Firestore connection.
+const isTaskVisibleToCaretaker = (taskData, caretakerId, sowIsMine) =>
+  Boolean(taskData) &&
+  (taskData.assignedTo === caretakerId || (Boolean(taskData.sowId) && sowIsMine));
+
+// Pure: tasks already scoped to one farm, filtered to only those visible to
+// `caretakerId` via `isTaskVisibleToCaretaker` (`assignedSowIds` is the set
+// of sow ids assigned to this caretaker). Extracted so `GET /api/tasks/mine`'s
+// filtering is unit-testable without a Firestore connection.
+const filterMyTasks = (taskDocsData, caretakerId, assignedSowIds) =>
+  taskDocsData.filter((t) =>
+    isTaskVisibleToCaretaker(t, caretakerId, Boolean(t.sowId) && assignedSowIds.has(t.sowId))
+  );
+
+// Resolves the caller's active caretaker relationship and verifies a single
+// task both belongs to their farm and is visible to them under the same rule
+// `filterMyTasks`/`GET /api/tasks/mine` use. Returns `{ caretaker, ref, data }`
+// on success or `null` otherwise (caller should respond 404) — used by the
+// Caretaker complete/reopen actions so a Caretaker can never act on an
+// arbitrary task by guessing its id.
+const resolveMyVisibleTask = async (req, taskId) => {
+  const caretaker = await findMyActiveCaretaker(req);
+  if (!caretaker) return null;
+
+  const ref = tasksCollection().doc(taskId);
+  const snap = await ref.get();
+  if (!snap.exists) return null;
+  const data = snap.data();
+  if (data.farmId !== caretaker.data().farmId) return null;
+
+  let sowIsMine = false;
+  if (data.sowId) {
+    const sowSnap = await sowsCollection().doc(data.sowId).get();
+    sowIsMine = sowSnap.exists && sowSnap.data().assignedTo === caretaker.id;
+  }
+
+  if (!isTaskVisibleToCaretaker(data, caretaker.id, sowIsMine)) return null;
+  return { caretaker, ref, data };
 };
 
 // GET /api/tasks — every task in the request's active farm, sorted by due
@@ -292,6 +358,112 @@ const deleteTask = async (req, res) => {
   }
 };
 
+// GET /api/tasks/mine — Phase 5. The signed-in Caretaker's own visible tasks:
+// directly assigned to them, or tied to one of their assigned sows. Never
+// exposes the farm-wide Owner task list — only tasks passing `filterMyTasks`
+// are ever serialized back.
+const getMyTasks = async (req, res) => {
+  try {
+    const caretaker = await findMyActiveCaretaker(req);
+    if (!caretaker) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+    const farmId = caretaker.data().farmId;
+    const caretakerId = caretaker.id;
+
+    const sowsSnap = await sowsCollection().where("farmId", "==", farmId).get();
+    const assignedSowIds = new Set(
+      sowsSnap.docs
+        .filter((doc) => doc.data().assignedTo === caretakerId)
+        .map((doc) => doc.id)
+    );
+
+    const tasksSnap = await tasksCollection().where("farmId", "==", farmId).get();
+    const plain = tasksSnap.docs.map((doc) => ({
+      id: doc.id,
+      assignedTo: doc.data().assignedTo,
+      sowId: doc.data().sowId,
+    }));
+    const myIds = new Set(
+      filterMyTasks(plain, caretakerId, assignedSowIds).map((t) => t.id)
+    );
+
+    const tasks = tasksSnap.docs
+      .filter((doc) => myIds.has(doc.id))
+      .map(serializeTask)
+      .sort((a, b) =>
+        `${a.dueDate}T${a.dueTime}`.localeCompare(`${b.dueDate}T${b.dueTime}`)
+      );
+
+    res.json({ success: true, tasks });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load tasks." });
+  }
+};
+
+// POST /api/tasks/mine/:id/complete — Phase 5. The signed-in Caretaker
+// completes one of their own visible tasks, with optional completion notes.
+// `completedBy` is always the caller's own verified uid — never accepted
+// from the client.
+const completeMyTask = async (req, res) => {
+  try {
+    const resolved = await resolveMyVisibleTask(req, req.params.id);
+    if (!resolved) {
+      return res.status(404).json({ success: false, message: "Task not found." });
+    }
+    const { ref } = resolved;
+    const body = req.body || {};
+    const notes =
+      typeof body.completionNotes === "string" ? body.completionNotes.trim() : "";
+
+    await ref.update({
+      completed: true,
+      completedAt: new Date().toISOString().split("T")[0],
+      completionNotes: notes || null,
+      completedBy: req.user.uid,
+      updatedAt: new Date(),
+    });
+
+    const saved = await ref.get();
+    res.json({ success: true, task: serializeTask(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to complete task." });
+  }
+};
+
+// POST /api/tasks/mine/:id/reopen — Phase 5. The signed-in Caretaker
+// un-completes one of their own visible tasks, matching the Figma direct-
+// toggle behavior. Same visibility check as complete — a Caretaker can never
+// reopen an arbitrary task by guessing its id.
+const reopenMyTask = async (req, res) => {
+  try {
+    const resolved = await resolveMyVisibleTask(req, req.params.id);
+    if (!resolved) {
+      return res.status(404).json({ success: false, message: "Task not found." });
+    }
+    const { ref } = resolved;
+
+    await ref.update({
+      completed: false,
+      completedAt: null,
+      completionNotes: null,
+      completedBy: null,
+      updatedAt: new Date(),
+    });
+
+    const saved = await ref.get();
+    res.json({ success: true, task: serializeTask(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to reopen task." });
+  }
+};
+
 module.exports = {
   listTasks,
   createTask,
@@ -299,4 +471,10 @@ module.exports = {
   completeTask,
   reopenTask,
   deleteTask,
+  getMyTasks,
+  completeMyTask,
+  reopenMyTask,
+  // exported for unit tests (pure functions / no Firestore call)
+  filterMyTasks,
+  isTaskVisibleToCaretaker,
 };

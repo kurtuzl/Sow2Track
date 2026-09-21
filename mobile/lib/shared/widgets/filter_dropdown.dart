@@ -44,9 +44,11 @@ class FilterDropdown<T> extends StatelessWidget {
             for (final item in items)
               DropdownMenuItem<T>(value: item.value, child: Text(item.label)),
           ],
-          onChanged: (v) {
-            if (v != null) onChanged(v);
-          },
+          // `T` is always instantiated nullable at every call site (the
+          // dropdown's "All Categories"/"All Events" option is `value: null`)
+          // — forward every selection, including null, instead of dropping
+          // it. The cast is safe: `v` is always a valid `T` at runtime here.
+          onChanged: (v) => onChanged(v as T),
         ),
       ),
     );

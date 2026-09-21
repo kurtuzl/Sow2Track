@@ -9,10 +9,16 @@ import '../../../shared/widgets/pill.dart';
 
 /// A confirmed-gestation card for the Caretaker Home — visually matches the
 /// Owner `GestationCard` (`home/widgets/gestation_card.dart`) exactly, minus
-/// every Owner-only control (no Edit/Delete, no "Assigned to" row, no
-/// Farrowed button — farrowing-permission enforcement is a later, deferred
-/// phase). No risk-status row: Caretaker Sow Condition is a later, deferred
-/// phase, and Owner's card has no such row either.
+/// every Owner-only control (no Edit/Delete, no "Assigned to" row). No
+/// risk-status row: Caretaker Sow Condition is a later, deferred phase, and
+/// Owner's card has no such row either.
+///
+/// Phase 7 — the "Farrowed" action (Figma `SowGestationCard.tsx`'s
+/// `canFarrow` button: full-width, `bg-blue-50`/`text-blue-700`/`rounded-xl`,
+/// positioned last) is shown only when [canFarrow] is true. The card itself
+/// never decides eligibility — the caller passes `canFarrow` (from
+/// `MyCaretakerController.record?.farrowingAccess`) and the backend is the
+/// only authoritative enforcement (`POST /api/breedings/mine/:id/farrow`).
 class CaretakerGestationCard extends StatelessWidget {
   const CaretakerGestationCard({
     super.key,
@@ -21,6 +27,8 @@ class CaretakerGestationCard extends StatelessWidget {
     required this.gestationDay,
     required this.progressPercent,
     required this.latestAssessment,
+    this.canFarrow = false,
+    this.onFarrowed,
   });
 
   final Breeding breeding;
@@ -28,6 +36,13 @@ class CaretakerGestationCard extends StatelessWidget {
   final int gestationDay;
   final int progressPercent;
   final HealthAssessment? latestAssessment;
+
+  /// Whether the "Farrowed" action should be shown — visibility only; the
+  /// backend enforces the actual permission independently.
+  final bool canFarrow;
+
+  /// Called when "Farrowed" is tapped. Required when [canFarrow] is true.
+  final VoidCallback? onFarrowed;
 
   ({Color fg, Color bg}) _daysPill(int daysRemaining) {
     if (daysRemaining <= 7) return (fg: AppColors.red600, bg: AppColors.red50);
@@ -169,6 +184,28 @@ class CaretakerGestationCard extends StatelessWidget {
                     style: const TextStyle(fontSize: 14, color: AppColors.blue800),
                   ),
                 ],
+              ),
+            ),
+          ],
+          if (canFarrow) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  backgroundColor: AppColors.blue50,
+                  foregroundColor: AppColors.blue700,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                onPressed: onFarrowed,
+                child: Text(context.t('farrowed')),
               ),
             ),
           ],

@@ -37,4 +37,30 @@ class MyHomeApi {
         .map(HealthAssessment.fromJson)
         .toList();
   }
+
+  /// Phase 7 — records a farrowing for one of the caretaker's own farrowable
+  /// breedings (`farrowingAccess` + assigned sow, both re-verified
+  /// server-side regardless of what the UI shows).
+  Future<Breeding> recordFarrowing(
+    String breedingId, {
+    required String farrowingDate,
+    required int totalBorn,
+    required int bornAlive,
+    required int stillborn,
+    required int mummified,
+    String? notes,
+  }) async {
+    final data = await _client.post(
+      '/api/breedings/mine/$breedingId/farrow',
+      body: {
+        'farrowingDate': farrowingDate,
+        'totalBorn': totalBorn,
+        'bornAlive': bornAlive,
+        'stillborn': stillborn,
+        'mummified': mummified,
+        'notes': ?notes,
+      },
+    ) as Map<String, dynamic>;
+    return Breeding.fromJson(data['breeding'] as Map<String, dynamic>);
+  }
 }

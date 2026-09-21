@@ -91,6 +91,9 @@ class _FakeMyHomeApi extends MyHomeApi {
   List<HealthAssessment> assessments;
   Object? failWith;
 
+  String? lastFarrowedBreedingId;
+  Map<String, Object?>? lastFarrowingArgs;
+
   @override
   Future<List<Sow>> mySows() async {
     if (failWith != null) throw failWith!;
@@ -107,6 +110,54 @@ class _FakeMyHomeApi extends MyHomeApi {
   Future<List<HealthAssessment>> myHealthAssessments() async {
     if (failWith != null) throw failWith!;
     return assessments;
+  }
+
+  @override
+  Future<Breeding> recordFarrowing(
+    String breedingId, {
+    required String farrowingDate,
+    required int totalBorn,
+    required int bornAlive,
+    required int stillborn,
+    required int mummified,
+    String? notes,
+  }) async {
+    if (failWith != null) throw failWith!;
+    lastFarrowedBreedingId = breedingId;
+    lastFarrowingArgs = {
+      'farrowingDate': farrowingDate,
+      'totalBorn': totalBorn,
+      'bornAlive': bornAlive,
+      'stillborn': stillborn,
+      'mummified': mummified,
+      'notes': notes,
+    };
+    // Mark the breeding completed in the fake's own backing list, so a
+    // subsequent `load()` (triggered by the controller after this call)
+    // reflects the server's canonical state, matching the real backend.
+    breedings = [
+      for (final b in breedings)
+        if (b.id == breedingId)
+          Breeding.fromJson({
+            'id': b.id,
+            'sowId': b.sowId,
+            'sowNumber': b.sowNumber,
+            'breed': b.breed,
+            'breedingDate': b.breedingDate,
+            'gestationDays': b.gestationDays,
+            'expectedFarrowingDate': b.expectedFarrowingDate,
+            'boarId': b.boarId,
+            'notes': b.notes,
+            'pregnancyStatus': b.pregnancyStatus,
+            'breedingAttempts': const [],
+            'completed': true,
+            'ownerId': b.ownerId,
+            'createdAt': '2026-01-01T00:00:00.000Z',
+          })
+        else
+          b,
+    ];
+    return breedings.firstWhere((b) => b.id == breedingId);
   }
 }
 
@@ -248,6 +299,103 @@ void main() {
 
       expect(c.highRiskCount, 0);
       expect(c.notYetAssessedCount, 0);
+    });
+  });
+
+  group('MyHomeController.recordFarrowing (Phase 7)', () {
+    test('forwards every field to the API and reloads', () async {
+      final api = _FakeMyHomeApi(
+        sows: [_sow('s1')],
+        breedings: [_breeding('b1', 's1', expectedFarrowingDate: '2026-06-01')],
+      );
+      final c = MyHomeController(api: api);
+      await c.load();
+      expect(c.confirmedBreedings.map((b) => b.id), ['b1']);
+
+      final updated = await c.recordFarrowing(
+        'b1',
+        farrowingDate: '2026-06-01',
+        totalBorn: 10,
+        bornAlive: 8,
+        stillborn: 1,
+        mummified: 1,
+        notes: 'Smooth farrowing',
+      );
+
+      expect(api.lastFarrowedBreedingId, 'b1');
+      expect(api.lastFarrowingArgs, {
+        'farrowingDate': '2026-06-01',
+        'totalBorn': 10,
+        'bornAlive': 8,
+        'stillborn': 1,
+        'mummified': 1,
+        'notes': 'Smooth farrowing',
+      });
+      expect(updated.completed, isTrue);
+    });
+
+    test('a completed breeding drops out of confirmedBreedings after reload', () async {
+      final api = _FakeMyHomeApi(
+        sows: [_sow('s1')],
+        breedings: [_breeding('b1', 's1', expectedFarrowingDate: '2026-06-01')],
+      );
+      final c = MyHomeController(api: api);
+      await c.load();
+
+      await c.recordFarrowing(
+        'b1',
+        farrowingDate: '2026-06-01',
+        totalBorn: 10,
+        bornAlive: 10,
+        stillborn: 0,
+        mummified: 0,
+      );
+
+      expect(c.confirmedBreedings, isEmpty);
+      expect(c.breedings.single.completed, isTrue);
+    });
+
+    test('notes omitted passes null through', () async {
+      final api = _FakeMyHomeApi(
+        sows: [_sow('s1')],
+        breedings: [_breeding('b1', 's1', expectedFarrowingDate: '2026-06-01')],
+      );
+      final c = MyHomeController(api: api);
+      await c.load();
+
+      await c.recordFarrowing(
+        'b1',
+        farrowingDate: '2026-06-01',
+        totalBorn: 5,
+        bornAlive: 5,
+        stillborn: 0,
+        mummified: 0,
+      );
+
+      expect(api.lastFarrowingArgs?['notes'], isNull);
+    });
+
+    test('propagates an API error without reloading', () async {
+      final api = _FakeMyHomeApi(
+        sows: [_sow('s1')],
+        breedings: [_breeding('b1', 's1', expectedFarrowingDate: '2026-06-01')],
+      );
+      final c = MyHomeController(api: api);
+      await c.load();
+
+      api.failWith = ApiException('nope', statusCode: 409);
+
+      await expectLater(
+        c.recordFarrowing(
+          'b1',
+          farrowingDate: '2026-06-01',
+          totalBorn: 1,
+          bornAlive: 1,
+          stillborn: 0,
+          mummified: 0,
+        ),
+        throwsA(isA<ApiException>()),
+      );
     });
   });
 

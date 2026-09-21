@@ -190,4 +190,34 @@ class MyHomeController extends ChangeNotifier {
   /// Today's Summary — assigned sows with no assessment logged today.
   int get notYetAssessedCount =>
       _activeBreedings.where((b) => !assessedToday(b.id)).length;
+
+  // ---- mutations ----
+
+  /// Phase 7 — records a farrowing for one of the caretaker's own breedings
+  /// (server-enforced: active caretaker + `farrowingAccess` + sow assigned to
+  /// them). Reloads afterward so the completed breeding drops out of
+  /// [confirmedBreedings]/[breedings] the same way every other mutation in
+  /// this app reflects the server's canonical state. Does not touch any
+  /// Owner controller — this is the Caretaker's own data flow end to end.
+  Future<Breeding> recordFarrowing(
+    String breedingId, {
+    required String farrowingDate,
+    required int totalBorn,
+    required int bornAlive,
+    required int stillborn,
+    required int mummified,
+    String? notes,
+  }) async {
+    final updated = await api.recordFarrowing(
+      breedingId,
+      farrowingDate: farrowingDate,
+      totalBorn: totalBorn,
+      bornAlive: bornAlive,
+      stillborn: stillborn,
+      mummified: mummified,
+      notes: notes,
+    );
+    await load(silent: true);
+    return updated;
+  }
 }

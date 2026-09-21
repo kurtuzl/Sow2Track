@@ -335,6 +335,10 @@ export const translations = {
     couldNotDeleteBoar: 'Could not delete the boar.',
     expectedFarrowingLabel: 'Expected Farrowing',
     actualFarrowingLabel: 'Actual Farrowing',
+    expectedGestationDaysLabel: 'Expected Gestation Days',
+    actualGestationDaysLabel: 'Actual Gestation Days',
+    farrowedByLabel: 'Farrowed By',
+    youLabel: 'You',
     breedingAttemptsLabel: 'Breeding Attempts',
     attemptLabel: 'Attempt {n}: {date}',
     deleteSowPermanentWarning:
@@ -1173,6 +1177,10 @@ export const translations = {
     couldNotDeleteBoar: 'Hindi matanggal ang barako.',
     expectedFarrowingLabel: 'Inaasahang Panganganak',
     actualFarrowingLabel: 'Aktwal na Panganganak',
+    expectedGestationDaysLabel: 'Inaasahang Bilang ng Araw ng Pagbubuntis',
+    actualGestationDaysLabel: 'Aktwal na Bilang ng Araw ng Pagbubuntis',
+    farrowedByLabel: 'Ipinanganak Ni',
+    youLabel: 'Ikaw',
     breedingAttemptsLabel: 'Mga Pagsubok sa Breeding',
     attemptLabel: 'Pagsubok {n}: {date}',
     deleteSowPermanentWarning:

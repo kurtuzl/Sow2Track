@@ -161,6 +161,13 @@ export interface BreedingAttempt {
   result: PregnancyStatus
 }
 
+/** Who recorded a farrowing — derived and stored server-side, never client input. */
+export interface FarrowedBy {
+  role: 'Owner' | 'Caretaker'
+  userId: string
+  name: string
+}
+
 /**
  * A breeding / mating record for a sow. `expectedFarrowingDate` is
  * breedingDate + gestationDays and is authoritative from the backend; the web
@@ -187,6 +194,10 @@ export interface Breeding {
   stillborn?: number | null
   mummified?: number | null
   farrowingNotes?: string
+  /** Who recorded the farrowing — null for legacy records recorded before this field existed. */
+  farrowedBy?: FarrowedBy | null
+  /** Whole days from breedingDate to farrowingDate, computed by the backend. Null while not completed. */
+  actualGestationDays?: number | null
   createdAt: string
   /** The farm this breeding belongs to. */
   farmId?: string

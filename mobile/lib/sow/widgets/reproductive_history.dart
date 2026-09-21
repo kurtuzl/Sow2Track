@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
+import '../../state/auth_controller.dart';
 
 /// "Reproductive History" card on Sow Details — Figma `SowDetails.tsx`.
 /// One block per breeding cycle. The "Cycle #" label is the chronological cycle
@@ -117,6 +119,7 @@ class _CycleBlock extends StatelessWidget {
     final isActive = !b.completed;
     final badge = _badge(context, b);
     final notes = _notes(b).trim();
+    final myUid = context.watch<AuthController>().user?.uid;
 
     final cells = <Widget>[
       _Cell(label: context.t('breedingDate'), value: formatDate(b.breedingDate)),
@@ -124,12 +127,31 @@ class _CycleBlock extends StatelessWidget {
         label: context.t('expectedFarrowingLabel'),
         value: formatDate(b.expectedFarrowingDate),
       ),
+      _Cell(
+        label: context.t('expectedGestationDaysLabel'),
+        value: context.t('daysLeftShort', {'n': b.gestationDays}),
+      ),
       if (!isActive) ...[
         _Cell(
           label: context.t('actualFarrowingLabel'),
           value: b.farrowingDate != null ? formatDate(b.farrowingDate) : '—',
           bold: true,
         ),
+        _Cell(
+          label: context.t('actualGestationDaysLabel'),
+          value: b.actualGestationDays != null
+              ? context.t('daysLeftShort', {'n': b.actualGestationDays!})
+              : '—',
+          bold: true,
+        ),
+        if (b.farrowedBy != null)
+          _Cell(
+            label: context.t('farrowedByLabel'),
+            value: b.farrowedBy!.userId == myUid
+                ? context.t('youLabel')
+                : '${b.farrowedBy!.name} (${b.farrowedBy!.role})',
+            bold: true,
+          ),
         _Cell(
           label: context.t('totalBorn'),
           value: b.totalBorn?.toString() ?? '—',

@@ -63,6 +63,41 @@ void main() {
     expect(breeding.isConfirmed, isTrue);
     expect(breeding.breedingAttempts.single.result, 'confirmed');
     expect(breeding.totalBorn, isNull);
+    expect(breeding.farrowedBy, isNull);
+    expect(breeding.actualGestationDays, isNull);
+  });
+
+  test('Breeding.fromJson parses a structured farrowedBy and actualGestationDays',
+      () {
+    final breeding = Breeding.fromJson({
+      'id': 'b-2',
+      'sowId': 'sow-1',
+      'sowNumber': 'SW-001',
+      'breed': 'Landrace',
+      'breedingDate': '2026-01-01',
+      'gestationDays': 114,
+      'expectedFarrowingDate': '2026-04-25',
+      'boarId': 'BR-101',
+      'notes': '',
+      'pregnancyStatus': 'confirmed',
+      'breedingAttempts': const [],
+      'completed': true,
+      'ownerId': 'owner-1',
+      'farrowingDate': '2026-04-24',
+      'actualGestationDays': 113,
+      'farrowedBy': const {
+        'role': 'Caretaker',
+        'userId': 'caretaker-uid-1',
+        'name': 'Maria Santos',
+      },
+      'createdAt': '2026-01-01T00:00:00.000Z',
+    });
+
+    expect(breeding.actualGestationDays, 113);
+    expect(breeding.farrowedBy, isNotNull);
+    expect(breeding.farrowedBy!.role, 'Caretaker');
+    expect(breeding.farrowedBy!.userId, 'caretaker-uid-1');
+    expect(breeding.farrowedBy!.name, 'Maria Santos');
   });
 
   group('Breeding.compareChronology', () {

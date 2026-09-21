@@ -12,6 +12,10 @@ Breeding _breeding({
   required String breedingDate,
   String? createdAt,
   bool completed = true,
+  int gestationDays = 114,
+  String? farrowingDate,
+  int? actualGestationDays,
+  Map<String, dynamic>? farrowedBy,
 }) =>
     Breeding.fromJson({
       'id': id,
@@ -19,7 +23,7 @@ Breeding _breeding({
       'sowNumber': 'SW-001',
       'breed': 'Landrace',
       'breedingDate': breedingDate,
-      'gestationDays': 114,
+      'gestationDays': gestationDays,
       'expectedFarrowingDate': '',
       'boarId': 'BR-1',
       'notes': '',
@@ -28,6 +32,9 @@ Breeding _breeding({
       'completed': completed,
       'ownerId': 'owner-1',
       'createdAt': ?createdAt,
+      'farrowingDate': farrowingDate,
+      'actualGestationDays': actualGestationDays,
+      'farrowedBy': farrowedBy,
     });
 
 Future<void> _pump(
@@ -205,5 +212,72 @@ void main() {
     await tester.ensureVisible(buttons.last);
     await tester.tap(buttons.last);
     expect(calls, [('newer', 2), ('older', 1)]);
+  });
+
+  testWidgets(
+      'shows Expected Gestation Days for an active cycle, and adds Actual '
+      'Gestation Days once completed', (tester) async {
+    await _pump(tester, [
+      _breeding(
+        id: 'active',
+        breedingDate: '2026-01-01',
+        completed: false,
+        gestationDays: 120,
+      ),
+    ]);
+    expect(find.text('120 days'), findsOneWidget);
+    expect(find.text('Actual Gestation Days'), findsNothing);
+  });
+
+  testWidgets('shows both Expected and Actual Gestation Days for a completed '
+      'cycle', (tester) async {
+    await _pump(tester, [
+      _breeding(
+        id: 'done',
+        breedingDate: '2026-01-01',
+        completed: true,
+        gestationDays: 114,
+        farrowingDate: '2026-04-25',
+        actualGestationDays: 110,
+      ),
+    ]);
+    expect(find.text('Expected Gestation Days'), findsOneWidget);
+    expect(find.text('114 days'), findsOneWidget);
+    expect(find.text('Actual Gestation Days'), findsOneWidget);
+    expect(find.text('110 days'), findsOneWidget);
+  });
+
+  testWidgets(
+      'hides Farrowed By entirely for a legacy completed record with no '
+      'farrowedBy data', (tester) async {
+    await _pump(tester, [
+      _breeding(
+        id: 'legacy',
+        breedingDate: '2026-01-01',
+        completed: true,
+        farrowingDate: '2026-04-25',
+      ),
+    ]);
+    expect(find.text('Farrowed By'), findsNothing);
+  });
+
+  testWidgets(
+      'shows Farrowed By as "Name (Role)" when the recorder is not the '
+      'current viewer', (tester) async {
+    await _pump(tester, [
+      _breeding(
+        id: 'recorded',
+        breedingDate: '2026-01-01',
+        completed: true,
+        farrowingDate: '2026-04-25',
+        farrowedBy: const {
+          'role': 'Caretaker',
+          'userId': 'caretaker-uid-1',
+          'name': 'Maria Santos',
+        },
+      ),
+    ]);
+    expect(find.text('Farrowed By'), findsOneWidget);
+    expect(find.text('Maria Santos (Caretaker)'), findsOneWidget);
   });
 }

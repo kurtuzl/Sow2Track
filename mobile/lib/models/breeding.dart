@@ -22,6 +22,23 @@ class BreedingAttempt {
       );
 }
 
+/// Who recorded a farrowing — derived and stored server-side, never client
+/// input. Mirrors backend `buildFarrowedBy`.
+class FarrowedBy {
+  const FarrowedBy({required this.role, required this.userId, required this.name});
+
+  /// `"Owner"` or `"Caretaker"`.
+  final String role;
+  final String userId;
+  final String name;
+
+  factory FarrowedBy.fromJson(Map<String, dynamic> json) => FarrowedBy(
+        role: json['role'] as String? ?? '',
+        userId: json['userId'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+      );
+}
+
 /// Mirrors `breedingController.serializeBreeding` for
 /// `GET/POST/PATCH /api/breedings` and the
 /// `/:id/{confirm,unsuccessful,rebreed,farrow}` actions.
@@ -47,6 +64,8 @@ class Breeding {
     this.stillborn,
     this.mummified,
     this.farrowingNotes,
+    this.farrowedBy,
+    this.actualGestationDays,
     this.createdAt,
   });
 
@@ -76,6 +95,14 @@ class Breeding {
   final int? stillborn;
   final int? mummified;
   final String? farrowingNotes;
+
+  /// Who recorded the farrowing — null for legacy records recorded before
+  /// this field existed.
+  final FarrowedBy? farrowedBy;
+
+  /// Whole days from breedingDate to farrowingDate, computed by the backend.
+  /// Null while not completed.
+  final int? actualGestationDays;
 
   final DateTime? createdAt;
 
@@ -133,6 +160,10 @@ class Breeding {
         stillborn: (json['stillborn'] as num?)?.toInt(),
         mummified: (json['mummified'] as num?)?.toInt(),
         farrowingNotes: json['farrowingNotes'] as String?,
+        farrowedBy: json['farrowedBy'] is Map<String, dynamic>
+            ? FarrowedBy.fromJson(json['farrowedBy'] as Map<String, dynamic>)
+            : null,
+        actualGestationDays: (json['actualGestationDays'] as num?)?.toInt(),
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)
             : null,

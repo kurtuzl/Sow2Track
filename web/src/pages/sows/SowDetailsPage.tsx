@@ -22,6 +22,7 @@ import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate } from '../../lib/dates'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
+import { useAuth } from '../../hooks/useAuth'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Boar, Breeding, HealthAssessment, Sow } from '../../lib/types'
 
@@ -61,6 +62,7 @@ export function SowDetailsPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const { t } = useLanguage()
+  const { user } = useAuth()
 
   const [sow, setSow] = useState<Sow | null>(null)
   const [breedings, setBreedings] = useState<Breeding[]>([])
@@ -415,6 +417,14 @@ export function SowDetailsPage() {
                           {formatDate(breeding.expectedFarrowingDate)}
                         </div>
                       </div>
+                      <div>
+                        <div className="text-xs text-neutral-500">
+                          {t('expectedGestationDaysLabel')}
+                        </div>
+                        <div className="text-sm font-medium text-neutral-900">
+                          {t('daysLeftShort', { n: breeding.gestationDays })}
+                        </div>
+                      </div>
 
                       {!isActive && (
                         <>
@@ -428,6 +438,28 @@ export function SowDetailsPage() {
                                 : '—'}
                             </div>
                           </div>
+                          <div>
+                            <div className="text-xs text-neutral-500">
+                              {t('actualGestationDaysLabel')}
+                            </div>
+                            <div className="text-sm font-semibold text-neutral-900">
+                              {breeding.actualGestationDays != null
+                                ? t('daysLeftShort', { n: breeding.actualGestationDays })
+                                : '—'}
+                            </div>
+                          </div>
+                          {breeding.farrowedBy && (
+                            <div>
+                              <div className="text-xs text-neutral-500">
+                                {t('farrowedByLabel')}
+                              </div>
+                              <div className="text-sm font-semibold text-neutral-900">
+                                {breeding.farrowedBy.userId === user?.uid
+                                  ? t('youLabel')
+                                  : `${breeding.farrowedBy.name} (${breeding.farrowedBy.role})`}
+                              </div>
+                            </div>
+                          )}
                           <div>
                             <div className="text-xs text-neutral-500">{t('totalBorn')}</div>
                             <div className="text-sm font-bold text-neutral-900">

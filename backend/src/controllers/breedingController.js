@@ -131,6 +131,11 @@ const serializeBreeding = (doc) => {
     stillborn: data.stillborn ?? null,
     mummified: data.mummified ?? null,
     farrowingNotes: data.farrowingNotes ?? "",
+    farrowedBy: data.farrowedBy ?? null,
+    actualGestationDays:
+      data.completed && data.farrowingDate
+        ? actualGestationDays(data.breedingDate, data.farrowingDate)
+        : null,
     farmId: data.farmId ?? null,
     ownerId: data.ownerId,
     createdAt: toISO(data.createdAt),
@@ -203,6 +208,17 @@ const actualGestationDays = (breedingDate, farrowingDate) => {
   const end = new Date(`${farrowingDate}T00:00:00Z`);
   return Math.round((end.getTime() - start.getTime()) / 86400000);
 };
+
+// Pure: builds the structured farrowedBy actor persisted on a farrowing
+// record. `role` is fixed by which authenticated route called this (never
+// client input); `uid` is req.user.uid; `profile` is req.userProfile — the
+// users/{uid} doc already resolved by requireRole for both the Owner and
+// Caretaker farrow routes, so no extra Firestore read is needed here.
+const buildFarrowedBy = (role, uid, profile) => ({
+  role,
+  userId: uid,
+  name: profile?.displayName || profile?.email || role,
+});
 
 // Recompute the effective sow.previousGestationDays from her completed
 // farrowing history. Called after any change that can affect which farrowing
@@ -628,6 +644,7 @@ const farrowBreeding = async (req, res) => {
     await owned.ref.update({
       completed: true,
       ...value,
+      farrowedBy: buildFarrowedBy("Owner", req.user.uid, req.userProfile),
       updatedAt: new Date(),
     });
 
@@ -673,6 +690,7 @@ const deleteFarrowingRecord = async (req, res) => {
       stillborn: null,
       mummified: null,
       farrowingNotes: "",
+      farrowedBy: null,
       updatedAt: new Date(),
     });
 
@@ -722,6 +740,7 @@ const farrowMyBreeding = async (req, res) => {
     await ref.update({
       completed: true,
       ...value,
+      farrowedBy: buildFarrowedBy("Caretaker", req.user.uid, req.userProfile),
       updatedAt: new Date(),
     });
 
@@ -762,4 +781,7 @@ module.exports = {
   // exported for unit tests (pure functions — no Firestore call)
   filterMyBreedings,
   isFarrowableByCaretaker,
+  actualGestationDays,
+  buildFarrowedBy,
+  serializeBreeding,
 };

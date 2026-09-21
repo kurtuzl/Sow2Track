@@ -48,6 +48,70 @@ const findMyActiveCaretaker = async (req) => {
 const filterMyAssessments = (assessmentDocsData, mySowIds) =>
   assessmentDocsData.filter((a) => mySowIds.has(a.sowId));
 
+// Pure: true when `caretaker` may create/update a health assessment for the
+// sow behind `breedingData`/`sowData` — same farm, sow assigned to them.
+// Unlike farrowing, there is no separate access flag: any active caretaker
+// may assess any of their own assigned sows, matching the Tasks/Calendar
+// scoping (`isTaskVisibleToCaretaker`), not the farrowingAccess-gated
+// `isFarrowableByCaretaker`. Exported for unit tests (no Firestore call).
+const isAssessableByCaretaker = (breedingData, sowData, caretaker) =>
+  Boolean(breedingData) &&
+  Boolean(sowData) &&
+  Boolean(caretaker) &&
+  breedingData.farmId === caretaker.farmId &&
+  sowData.assignedTo === caretaker.id;
+
+// Resolves the caller's active caretaker relationship and verifies a single
+// breeding both belongs to their farm and is for a sow assigned to them (see
+// `isAssessableByCaretaker`). Returns `{ caretaker, breeding }` on success or
+// `null` otherwise (caller should respond 404) — a Caretaker can never create
+// an assessment against an arbitrary breeding by guessing its id, and a
+// client-supplied caretakerId is never accepted or trusted.
+const resolveMyAssessableBreeding = async (req, breedingId) => {
+  const caretakerDoc = await findMyActiveCaretaker(req);
+  if (!caretakerDoc) return null;
+  const caretaker = {
+    id: caretakerDoc.id,
+    farmId: caretakerDoc.data().farmId,
+  };
+
+  const breedingSnap = await breedingsCollection().doc(breedingId).get();
+  if (!breedingSnap.exists) return null;
+  const breeding = breedingSnap.data();
+
+  const sowSnap = await sowsCollection().doc(breeding.sowId).get();
+  const sowData = sowSnap.exists ? sowSnap.data() : null;
+
+  if (!isAssessableByCaretaker(breeding, sowData, caretaker)) return null;
+  return { caretaker, breeding };
+};
+
+// Resolves the caller's active caretaker relationship and verifies a single
+// existing health assessment both belongs to their farm and is for a sow
+// assigned to them — the same scoping `filterMyAssessments` enforces for
+// listing, reused here for a single-record edit. Returns `{ caretaker, ref,
+// data }` on success or `null` otherwise (caller should respond 404).
+const resolveMyOwnedAssessment = async (req, assessmentId) => {
+  const caretakerDoc = await findMyActiveCaretaker(req);
+  if (!caretakerDoc) return null;
+  const caretaker = {
+    id: caretakerDoc.id,
+    farmId: caretakerDoc.data().farmId,
+  };
+
+  const ref = assessmentsCollection().doc(assessmentId);
+  const snap = await ref.get();
+  if (!snap.exists) return null;
+  const data = snap.data();
+  if (data.farmId !== caretaker.farmId) return null;
+
+  const sowSnap = await sowsCollection().doc(data.sowId).get();
+  const sowData = sowSnap.exists ? sowSnap.data() : null;
+  if (!sowData || sowData.assignedTo !== caretaker.id) return null;
+
+  return { caretaker, ref, data };
+};
+
 // "Name • Role" credit line for Action Taken — same name resolution as
 // submittedByName, plus the caller's role (roleMiddleware's req.userProfile),
 // matching the Figma prototype's format. Recomputed fresh every time
@@ -218,6 +282,174 @@ const getMyHealthAssessments = async (req, res) => {
       success: false,
       message: "Failed to load your assigned health assessments.",
     });
+  }
+};
+
+// POST /api/health-assessments/mine — Caretaker-only. Creates a new health
+// assessment against an active (confirmed, not completed) breeding for one of
+// the caller's own assigned sows. Identical validation and risk calculation
+// to createAssessment — nothing here re-implements or duplicates that logic.
+// `submittedBy`/`submittedByName` already generically capture the actual
+// actor's identity (no new structured field needed, unlike farrowedBy).
+// `ownerId`/`farmId` are inherited from the breeding so the assessment stays
+// visible/editable through the Owner's existing farm-scoped checks exactly
+// as if the Owner had recorded it themselves.
+const createMyAssessment = async (req, res) => {
+  try {
+    const body = req.body || {};
+
+    if (!body.breedingId || typeof body.breedingId !== "string") {
+      return res
+        .status(400)
+        .json({ success: false, message: "breedingId is required." });
+    }
+
+    const resolved = await resolveMyAssessableBreeding(req, body.breedingId);
+    if (!resolved) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Breeding not found." });
+    }
+    const { breeding } = resolved;
+
+    if (breeding.completed) {
+      return res.status(409).json({
+        success: false,
+        message: "This gestation is already completed.",
+      });
+    }
+    if (breeding.pregnancyStatus !== "confirmed") {
+      return res.status(409).json({
+        success: false,
+        message: "Health assessments are only for confirmed gestations.",
+      });
+    }
+
+    const form = {};
+    for (const key of FIELD_KEYS) {
+      if (!validField(key, body[key])) {
+        return res.status(400).json({
+          success: false,
+          message: `${key} must be one of: ${ASSESSMENT_FIELDS[key].join(", ")}.`,
+        });
+      }
+      form[key] = body[key];
+    }
+
+    const photos = parsePhotos(body.photos);
+    if (photos.error) {
+      return res.status(400).json({ success: false, message: photos.error });
+    }
+
+    const actionTaken =
+      typeof body.actionTaken === "string" ? body.actionTaken.trim() : "";
+
+    const today = manilaToday();
+    const risk = calculateAssessmentRisk(form);
+    const now = new Date();
+
+    const docRef = await assessmentsCollection().add({
+      breedingId: body.breedingId,
+      sowId: breeding.sowId,
+      sowNumber: breeding.sowNumber || "",
+      assessmentDate: today.string,
+      gestationDay: gestationDayFor(breeding.breedingDate, today.midnightMs),
+      ...form,
+      notes: typeof body.notes === "string" ? body.notes.trim() : "",
+      photos: photos.value,
+      riskLevel: risk.riskLevel,
+      riskIndicators: risk.riskIndicators,
+      recommendation: risk.recommendation,
+      actionTaken,
+      actionTakenBy: actionTaken ? actionByLabel(req) : "",
+      submittedBy: req.user.uid,
+      submittedByName: req.user.name || req.user.email || "Caretaker",
+      farmId: breeding.farmId,
+      ownerId: breeding.ownerId,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const saved = await docRef.get();
+    res
+      .status(201)
+      .json({ success: true, assessment: serializeAssessment(saved) });
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to save health assessment." });
+  }
+};
+
+// PATCH /api/health-assessments/mine/:id — Caretaker-only. Edits the
+// checklist answers / notes / photos / Action Taken of an assessment for one
+// of the caller's own assigned sows. Identical validation and risk
+// recalculation to updateAssessment — nothing here re-implements or
+// duplicates that logic.
+const updateMyAssessment = async (req, res) => {
+  try {
+    const resolved = await resolveMyOwnedAssessment(req, req.params.id);
+    if (!resolved) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Health assessment not found." });
+    }
+    const owned = resolved;
+
+    const body = req.body || {};
+    const updates = { updatedAt: new Date() };
+    const mergedForm = {};
+
+    for (const key of FIELD_KEYS) {
+      if (body[key] !== undefined) {
+        if (!validField(key, body[key])) {
+          return res.status(400).json({
+            success: false,
+            message: `${key} must be one of: ${ASSESSMENT_FIELDS[key].join(
+              ", "
+            )}.`,
+          });
+        }
+        updates[key] = body[key];
+        mergedForm[key] = body[key];
+      } else {
+        mergedForm[key] = owned.data[key];
+      }
+    }
+
+    if (body.notes !== undefined) {
+      updates.notes = typeof body.notes === "string" ? body.notes.trim() : "";
+    }
+
+    if (body.photos !== undefined) {
+      const photos = parsePhotos(body.photos);
+      if (photos.error) {
+        return res.status(400).json({ success: false, message: photos.error });
+      }
+      updates.photos = photos.value;
+    }
+
+    if (body.actionTaken !== undefined) {
+      const trimmed =
+        typeof body.actionTaken === "string" ? body.actionTaken.trim() : "";
+      updates.actionTaken = trimmed;
+      updates.actionTakenBy = trimmed ? actionByLabel(req) : "";
+    }
+
+    const risk = calculateAssessmentRisk(mergedForm);
+    updates.riskLevel = risk.riskLevel;
+    updates.riskIndicators = risk.riskIndicators;
+    updates.recommendation = risk.recommendation;
+
+    await owned.ref.update(updates);
+    const saved = await owned.ref.get();
+    res.json({ success: true, assessment: serializeAssessment(saved) });
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to update health assessment." });
   }
 };
 
@@ -415,6 +647,9 @@ module.exports = {
   updateAssessment,
   deleteAssessment,
   getMyHealthAssessments,
-  // exported for unit tests (pure function — no Firestore call)
+  createMyAssessment,
+  updateMyAssessment,
+  // exported for unit tests (pure functions — no Firestore call)
   filterMyAssessments,
+  isAssessableByCaretaker,
 };

@@ -63,4 +63,63 @@ class MyHomeApi {
     ) as Map<String, dynamic>;
     return Breeding.fromJson(data['breeding'] as Map<String, dynamic>);
   }
+
+  /// Phase 8 — creates a new health assessment for one of the caretaker's own
+  /// assigned sows' active breedings (re-verified server-side regardless of
+  /// what the UI shows). Mirrors [HealthAssessmentApi.create]'s parameters.
+  Future<HealthAssessment> createMyAssessment({
+    required String breedingId,
+    required String appetite,
+    required String activityLevel,
+    required String movement,
+    required String physicalCondition,
+    required String behavior,
+    required String otherSigns,
+    String? notes,
+    List<String>? photos,
+    String? actionTaken,
+  }) async {
+    final data = await _client.post('/api/health-assessments/mine', body: {
+      'breedingId': breedingId,
+      'appetite': appetite,
+      'activityLevel': activityLevel,
+      'movement': movement,
+      'physicalCondition': physicalCondition,
+      'behavior': behavior,
+      'otherSigns': otherSigns,
+      'notes': ?notes,
+      'photos': ?photos,
+      'actionTaken': ?actionTaken,
+    }) as Map<String, dynamic>;
+    return HealthAssessment.fromJson(data['assessment'] as Map<String, dynamic>);
+  }
+
+  /// Phase 8 — edits an existing health assessment for one of the caretaker's
+  /// own assigned sows (re-verified server-side). Mirrors
+  /// [HealthAssessmentApi.update]'s parameters.
+  Future<HealthAssessment> updateMyAssessment(
+    String id, {
+    String? appetite,
+    String? activityLevel,
+    String? movement,
+    String? physicalCondition,
+    String? behavior,
+    String? otherSigns,
+    String? notes,
+    List<String>? photos,
+    String? actionTaken,
+  }) async {
+    final data = await _client.patch('/api/health-assessments/mine/$id', body: {
+      'appetite': ?appetite,
+      'activityLevel': ?activityLevel,
+      'movement': ?movement,
+      'physicalCondition': ?physicalCondition,
+      'behavior': ?behavior,
+      'otherSigns': ?otherSigns,
+      'notes': ?notes,
+      'photos': ?photos,
+      'actionTaken': ?actionTaken,
+    }) as Map<String, dynamic>;
+    return HealthAssessment.fromJson(data['assessment'] as Map<String, dynamic>);
+  }
 }

@@ -29,6 +29,7 @@ import 'state/farm_controller.dart';
 import 'state/health_assessment_controller.dart';
 import 'state/my_caretaker_controller.dart';
 import 'state/my_home_controller.dart';
+import 'state/my_sow_condition_controller.dart';
 import 'state/my_task_controller.dart';
 import 'state/notification_controller.dart';
 import 'state/sow_controller.dart';
@@ -65,6 +66,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final CaretakerController _caretakerController;
   late final MyCaretakerController _myCaretakerController;
   late final MyHomeController _myHomeController;
+  late final MySowConditionController _mySowConditionController;
   late final MyTaskController _myTaskController;
   late final HealthAssessmentController _healthAssessmentController;
   late final FarmController _farmController;
@@ -118,6 +120,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _caretakerController = CaretakerController(caretakerApi: _caretakerApi);
     _myCaretakerController = MyCaretakerController(api: _myCaretakerApi);
     _myHomeController = MyHomeController(api: _myHomeApi);
+    _mySowConditionController = MySowConditionController(api: _myHomeApi);
     _myTaskController = MyTaskController(api: _myTaskApi, myHomeApi: _myHomeApi);
     _healthAssessmentController = HealthAssessmentController(
       assessmentApi: _healthAssessmentApi,
@@ -151,6 +154,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _caretakerController.reset();
     _myCaretakerController.reset();
     _myHomeController.reset();
+    _mySowConditionController.reset();
     _myTaskController.reset();
     _healthAssessmentController.reset();
     _notificationController.reset();
@@ -194,6 +198,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _caretakerController.dispose();
     _myCaretakerController.dispose();
     _myHomeController.dispose();
+    _mySowConditionController.dispose();
     _myTaskController.dispose();
     _healthAssessmentController.dispose();
     _notificationController.dispose();
@@ -223,6 +228,9 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ),
         ChangeNotifierProvider<MyHomeController>.value(
           value: _myHomeController,
+        ),
+        ChangeNotifierProvider<MySowConditionController>.value(
+          value: _mySowConditionController,
         ),
         ChangeNotifierProvider<MyTaskController>.value(
           value: _myTaskController,

@@ -1,0 +1,249 @@
+import 'package:flutter/foundation.dart';
+
+import '../core/date_utils.dart';
+import '../core/errors.dart';
+import '../models/breeding.dart';
+import '../models/health_assessment.dart';
+import '../models/sow.dart';
+import '../services/my_home_api.dart';
+
+/// Load state of the Caretaker Sow Condition data.
+enum MyConditionLoadStatus { idle, loading, ready, error }
+
+/// One row on the Caretaker Sow Condition screen: an active (confirmed, not
+/// completed) gestation for one of the caretaker's own assigned sows, with
+/// its latest assessment. Mirrors Owner's `ConditionRow`
+/// (`state/health_assessment_controller.dart`) — duplicated rather than
+/// imported so the Caretaker keeps its own separate state stack, matching
+/// `MyHomeController` vs `BreedingController`.
+class MyConditionRow {
+  const MyConditionRow({
+    required this.breeding,
+    required this.sow,
+    required this.latest,
+    required this.assessedToday,
+    required this.assessmentCount,
+  });
+
+  final Breeding breeding;
+  final Sow? sow;
+  final HealthAssessment? latest;
+  final bool assessedToday;
+  final int assessmentCount;
+}
+
+/// Phase 8 — owns the Caretaker's own Sow Condition / Health Assessment data.
+/// All data is real, already scoped server-side to the caller's own assigned
+/// sows: `GET /api/health-assessments/mine`, `GET /api/breedings/mine`,
+/// `GET /api/sows/mine` (all Caretaker-only, resolved from the Firebase ID
+/// token — never a client-supplied caretakerId). Mirrors the Owner
+/// `HealthAssessmentController`'s derived views/gestation maths exactly;
+/// never touches that file.
+class MySowConditionController extends ChangeNotifier {
+  MySowConditionController({required this.api});
+
+  final MyHomeApi api;
+
+  MyConditionLoadStatus _status = MyConditionLoadStatus.idle;
+  MyConditionLoadStatus get status => _status;
+
+  bool _initialised = false;
+  bool get initialised => _initialised;
+
+  String? _error;
+  String? get error => _error;
+
+  List<HealthAssessment> _assessments = const [];
+  List<Breeding> _breedings = const [];
+  List<Sow> _sows = const [];
+
+  List<HealthAssessment> get assessments => _assessments;
+  List<Breeding> get breedings => _breedings;
+  List<Sow> get sows => _sows;
+
+  Future<void> load({bool silent = false}) async {
+    if (!silent) {
+      _status = MyConditionLoadStatus.loading;
+      _error = null;
+      notifyListeners();
+    }
+    try {
+      final results = await Future.wait([
+        api.myHealthAssessments(),
+        api.myBreedings(),
+        api.mySows(),
+      ]);
+      _assessments = results[0] as List<HealthAssessment>;
+      _breedings = results[1] as List<Breeding>;
+      _sows = results[2] as List<Sow>;
+      _initialised = true;
+      _status = MyConditionLoadStatus.ready;
+      _error = null;
+    } catch (error) {
+      _error = describeError(error);
+      _status = MyConditionLoadStatus.error;
+    }
+    notifyListeners();
+  }
+
+  Future<void> ensureLoaded() async {
+    if (_initialised) return;
+    await load();
+  }
+
+  /// Drops every cached record and load state. Called by the composition root
+  /// whenever the authenticated Firebase account changes (or signs out) so
+  /// one account's data can never linger in memory for another.
+  void reset() {
+    if (!_initialised &&
+        _assessments.isEmpty &&
+        _breedings.isEmpty &&
+        _sows.isEmpty &&
+        _status == MyConditionLoadStatus.idle) {
+      return;
+    }
+    _assessments = const [];
+    _breedings = const [];
+    _sows = const [];
+    _initialised = false;
+    _status = MyConditionLoadStatus.idle;
+    _error = null;
+    notifyListeners();
+  }
+
+  // ---- lookups ----
+
+  Sow? sowById(String? id) {
+    if (id == null) return null;
+    for (final sow in _sows) {
+      if (sow.id == id) return sow;
+    }
+    return null;
+  }
+
+  /// Every assessment for one gestation cycle, newest first.
+  List<HealthAssessment> assessmentsForBreeding(String breedingId) {
+    final rows =
+        _assessments.where((a) => a.breedingId == breedingId).toList();
+    rows.sort((a, b) => b.assessmentDate.compareTo(a.assessmentDate));
+    return rows;
+  }
+
+  // ---- derived views (mirror Owner HealthAssessmentController) ----
+
+  /// Active (confirmed, not completed) gestations only. An unset
+  /// `pregnancyStatus` is treated as confirmed. `myBreedings()` is already
+  /// scoped server-side to this caretaker's own assigned sows.
+  List<Breeding> get _visibleBreedings => _breedings.where((b) {
+        if (b.completed) return false;
+        if (b.pregnancyStatus.isNotEmpty &&
+            b.pregnancyStatus != Breeding.statusConfirmed) {
+          return false;
+        }
+        return true;
+      }).toList();
+
+  static const Map<String, int> _riskRank = {'high': 0, 'medium': 1, 'low': 2};
+
+  List<MyConditionRow> get rows {
+    final today = todayString();
+    final list = _visibleBreedings.map((breeding) {
+      final forBreeding = assessmentsForBreeding(breeding.id);
+      return MyConditionRow(
+        breeding: breeding,
+        sow: sowById(breeding.sowId),
+        latest: forBreeding.isEmpty ? null : forBreeding.first,
+        assessedToday: forBreeding.any((a) => a.assessmentDate == today),
+        assessmentCount: forBreeding.length,
+      );
+    }).toList();
+
+    list.sort((a, b) {
+      final ra = a.latest == null ? 3 : (_riskRank[a.latest!.riskLevel] ?? 3);
+      final rb = b.latest == null ? 3 : (_riskRank[b.latest!.riskLevel] ?? 3);
+      return ra.compareTo(rb);
+    });
+    return list;
+  }
+
+  /// Latest-assessment risk-band tallies across the visible rows.
+  ({int low, int medium, int high, int none}) get counts {
+    var low = 0, medium = 0, high = 0, none = 0;
+    for (final row in rows) {
+      switch (row.latest?.riskLevel) {
+        case 'low':
+          low++;
+        case 'medium':
+          medium++;
+        case 'high':
+          high++;
+        default:
+          none++;
+      }
+    }
+    return (low: low, medium: medium, high: high, none: none);
+  }
+
+  // ---- client-side gestation maths (Philippine time), same as
+  //      HealthAssessmentController / MyHomeController ----
+
+  int gestationDay(Breeding b) {
+    final start = parseDate(b.breedingDate);
+    if (start == null) return 0;
+    final days = calendarDaysBetween(start, nowInManila());
+    return days < 0 ? 0 : days;
+  }
+
+  int progressPercent(Breeding b) {
+    if (b.gestationDays <= 0) return 0;
+    final pct = (gestationDay(b) / b.gestationDays * 100).round();
+    if (pct < 0) return 0;
+    return pct > 100 ? 100 : pct;
+  }
+
+  // ---- mutations: call the API, then silently reload so the UI reflects the
+  //      server's canonical state. Errors propagate to the caller. The
+  //      backend independently re-verifies farm/assigned-sow scoping on every
+  //      submit regardless of what this cached data shows. ----
+
+  Future<HealthAssessment> createAssessment({
+    required String breedingId,
+    required String appetite,
+    required String activityLevel,
+    required String movement,
+    required String physicalCondition,
+    required String behavior,
+    required String otherSigns,
+    String? notes,
+    List<String>? photos,
+    String? actionTaken,
+  }) async {
+    final trimmed = (notes ?? '').trim();
+    final trimmedAction = (actionTaken ?? '').trim();
+    final saved = await api.createMyAssessment(
+      breedingId: breedingId,
+      appetite: appetite,
+      activityLevel: activityLevel,
+      movement: movement,
+      physicalCondition: physicalCondition,
+      behavior: behavior,
+      otherSigns: otherSigns,
+      notes: trimmed.isEmpty ? null : trimmed,
+      photos: (photos != null && photos.isNotEmpty) ? photos : null,
+      actionTaken: trimmedAction.isEmpty ? null : trimmedAction,
+    );
+    await load(silent: true);
+    return saved;
+  }
+
+  /// Action Taken — the always-editable block in the View/History sheets.
+  /// Only `actionTaken` is ever sent from the Caretaker's own sheets.
+  Future<HealthAssessment> updateAssessment(
+    String id, {
+    String? actionTaken,
+  }) async {
+    final saved = await api.updateMyAssessment(id, actionTaken: actionTaken?.trim());
+    await load(silent: true);
+    return saved;
+  }
+}

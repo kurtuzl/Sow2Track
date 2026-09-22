@@ -1,16 +1,32 @@
-import { Bell, CalendarClock, CheckCircle2, PiggyBank } from 'lucide-react'
+import {
+  Bell,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
+  LogOut,
+  MailX,
+  PiggyBank,
+  Users,
+} from 'lucide-react'
 import { formatDate } from '../../lib/dates'
 import type { AppNotification } from '../../lib/types'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
 
 // Icon + tint per type — no new colours invented, reuses the app's existing
-// emerald/blue/red/amber palette the same way riskStyles.ts / taskCategories.ts do.
+// emerald/blue/red/amber palette the same way riskStyles.ts / taskCategories.ts
+// do. Phase 11 adds purple for the Owner-notify-on-Caretaker-action types and
+// pink for Farrowing Recorded, matching the Figma spec's icon/colour choices.
 const TYPE_STYLE: Record<AppNotification['type'], { Icon: typeof Bell; className: string }> = {
   farrowingReminder: { Icon: PiggyBank, className: 'bg-emerald-50 text-emerald-600' },
   taskReminder: { Icon: CalendarClock, className: 'bg-blue-50 text-blue-600' },
   taskOverdue: { Icon: CalendarClock, className: 'bg-red-50 text-red-600' },
   sowAttention: { Icon: Bell, className: 'bg-amber-50 text-amber-600' },
+  caretakerJoined: { Icon: Users, className: 'bg-purple-50 text-purple-600' },
+  invitationDeclined: { Icon: MailX, className: 'bg-purple-50 text-purple-600' },
+  caretakerLeaveRequested: { Icon: LogOut, className: 'bg-purple-50 text-purple-600' },
+  taskCompleted: { Icon: ClipboardCheck, className: 'bg-blue-50 text-blue-600' },
+  farrowingRecorded: { Icon: PiggyBank, className: 'bg-pink-50 text-pink-700' },
 }
 
 // Resolves a notification's translated title/body. The sow number / task
@@ -26,6 +42,11 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     taskReminder: 'taskReminderLabel',
     taskOverdue: 'taskOverdueLabel',
     sowAttention: 'sowAttentionLabel',
+    caretakerJoined: 'caretakerJoinedLabel',
+    invitationDeclined: 'invitationDeclinedLabel',
+    caretakerLeaveRequested: 'caretakerLeaveRequestedLabel',
+    taskCompleted: 'taskCompletedLabel',
+    farrowingRecorded: 'farrowingRecordedLabel',
   }
   const title = t(titleKeys[type])
 
@@ -54,7 +75,40 @@ function useNotificationText(notification: AppNotification): { title: string; bo
       })
       break
     case 'sowAttention':
-      body = t('notifSowAttentionBody', { sow: data.sowNumber || '' })
+      // Phase 11 — riskLevel is absent on any notification generated before
+      // this change; treat that as "high" (the only band that existed then).
+      body =
+        data.riskLevel === 'medium'
+          ? t('notifSowAttentionBodyMedium', { sow: data.sowNumber || '' })
+          : t('notifSowAttentionBody', { sow: data.sowNumber || '' })
+      break
+    // Phase 11 — Owner-notify-on-Caretaker-action bodies.
+    case 'caretakerJoined':
+      body = t('notifCaretakerJoinedBody', { name: data.caretakerName || '' })
+      break
+    case 'invitationDeclined':
+      body = t('notifInvitationDeclinedBody', { name: data.caretakerName || '' })
+      break
+    case 'caretakerLeaveRequested':
+      body = t('notifCaretakerLeaveRequestedBody', {
+        name: data.caretakerName || '',
+        sows: data.assignedSowCount ?? 0,
+        tasks: data.activeTaskCount ?? 0,
+      })
+      break
+    case 'taskCompleted':
+      body = t('notifTaskCompletedBody', {
+        name: data.caretakerName || '',
+        task: data.taskTitle || '',
+      })
+      break
+    case 'farrowingRecorded':
+      body = t('notifFarrowingRecordedBody', {
+        name: data.caretakerName || '',
+        sow: data.sowNumber || '',
+        bornAlive: data.bornAlive ?? 0,
+        totalBorn: data.totalBorn ?? 0,
+      })
       break
   }
 

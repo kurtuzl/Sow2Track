@@ -14,6 +14,7 @@ const {
   isValidEmail,
   inFarm,
   pickUnlinkedCaretaker,
+  buildOwnerNotification,
 } = require("../src/controllers/caretakerController");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
@@ -80,4 +81,54 @@ test("pickUnlinkedCaretaker — tolerates Firestore Timestamp-shaped invitedAt (
   const older = { id: "c1", invitedAt: asTimestamp(1000) };
   const newer = { id: "c2", invitedAt: asTimestamp(2000) };
   assert.equal(pickUnlinkedCaretaker([older, newer]), newer);
+});
+
+// ── Phase 11 — Owner-notify-on-Caretaker-action ─────────────────────────────
+
+test("buildOwnerNotification — caretakerJoined", () => {
+  const result = buildOwnerNotification("caretakerJoined", { caretakerName: "Maria Santos" });
+  assert.deepEqual(result, {
+    type: "caretakerJoined",
+    sowId: null,
+    breedingId: null,
+    taskId: null,
+    healthAssessmentId: null,
+    data: { caretakerName: "Maria Santos" },
+  });
+});
+
+test("buildOwnerNotification — invitationDeclined", () => {
+  const result = buildOwnerNotification("invitationDeclined", { caretakerName: "Maria Santos" });
+  assert.equal(result.type, "invitationDeclined");
+  assert.deepEqual(result.data, { caretakerName: "Maria Santos" });
+});
+
+test("buildOwnerNotification — caretakerLeaveRequested carries the sow/task counts", () => {
+  const result = buildOwnerNotification("caretakerLeaveRequested", {
+    caretakerName: "Maria Santos",
+    assignedSowCount: 3,
+    activeTaskCount: 2,
+  });
+  assert.equal(result.type, "caretakerLeaveRequested");
+  assert.deepEqual(result.data, {
+    caretakerName: "Maria Santos",
+    assignedSowCount: 3,
+    activeTaskCount: 2,
+  });
+});
+
+test("buildOwnerNotification — caretakerLeaveRequested defaults missing counts to 0", () => {
+  const result = buildOwnerNotification("caretakerLeaveRequested", { caretakerName: "Maria" });
+  assert.deepEqual(result.data, { caretakerName: "Maria", assignedSowCount: 0, activeTaskCount: 0 });
+});
+
+test("buildOwnerNotification — missing caretakerName falls back to an empty string, never throws", () => {
+  const result = buildOwnerNotification("caretakerJoined", {});
+  assert.deepEqual(result.data, { caretakerName: "" });
+});
+
+test("buildOwnerNotification — unknown type returns null (this controller only builds its own 3 types)", () => {
+  assert.equal(buildOwnerNotification("taskCompleted", { caretakerName: "Maria" }), null);
+  assert.equal(buildOwnerNotification("farrowingRecorded", { caretakerName: "Maria" }), null);
+  assert.equal(buildOwnerNotification("somethingElse", {}), null);
 });

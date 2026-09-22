@@ -3,6 +3,7 @@ const { db } = require("../config/firebase");
 const tasksCollection = () => db.collection("tasks");
 const sowsCollection = () => db.collection("sows");
 const caretakersCollection = () => db.collection("caretakers");
+const notificationsCollection = () => db.collection("notifications");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -405,6 +406,47 @@ const getMyTasks = async (req, res) => {
   }
 };
 
+// ── Phase 11 — Owner-notify-on-Caretaker-action ─────────────────────────────
+// One-shot action-event notification for the Owner, written inline at the
+// moment the caretaker's own task-completion commits — the inverse of the
+// Caretaker-as-recipient notifications in notificationController.js. Not
+// idempotent by design (no eventKey-as-doc-id dedup): completing a task is a
+// one-shot event, and a legitimately reopened-then-completed-again task
+// should notify again. `ownerId`/`farmId` always come from the already-
+// resolved caretaker record — never a client-supplied value. Duplicated
+// (rather than imported) per this project's per-controller convention — see
+// caretakerController.js's identical-shaped helper.
+
+/** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
+ *  data} notification payload for a completed task. Exported for tests. */
+const buildOwnerNotification = (type, fields) => {
+  if (type !== "taskCompleted") return null;
+  return {
+    type,
+    sowId: fields.sowId ?? null,
+    breedingId: null,
+    taskId: fields.taskId ?? null,
+    healthAssessmentId: null,
+    data: { caretakerName: fields.caretakerName || "", taskTitle: fields.taskTitle || "" },
+  };
+};
+
+const notifyOwner = async (ownerId, farmId, type, fields) => {
+  const notification = buildOwnerNotification(type, fields);
+  if (!notification) return;
+  await notificationsCollection().add({
+    ownerId,
+    farmId,
+    ...notification,
+    read: false,
+    readAt: null,
+    createdAt: new Date(),
+  });
+};
+
+const actingCaretakerName = (req) =>
+  req.userProfile?.displayName || req.userProfile?.email || "Caretaker";
+
 // POST /api/tasks/mine/:id/complete — Phase 5. The signed-in Caretaker
 // completes one of their own visible tasks, with optional completion notes.
 // `completedBy` is always the caller's own verified uid — never accepted
@@ -415,7 +457,7 @@ const completeMyTask = async (req, res) => {
     if (!resolved) {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
-    const { ref } = resolved;
+    const { caretaker, ref, data } = resolved;
     const body = req.body || {};
     const notes =
       typeof body.completionNotes === "string" ? body.completionNotes.trim() : "";
@@ -427,6 +469,19 @@ const completeMyTask = async (req, res) => {
       completedBy: req.user.uid,
       updatedAt: new Date(),
     });
+
+    // Phase 11 — notify the Owner. Never blocks the caretaker's own complete
+    // response if it fails.
+    try {
+      await notifyOwner(caretaker.data().ownerId, caretaker.data().farmId, "taskCompleted", {
+        caretakerName: actingCaretakerName(req),
+        taskTitle: data.title,
+        sowId: data.sowId ?? null,
+        taskId: req.params.id,
+      });
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
 
     const saved = await ref.get();
     res.json({ success: true, task: serializeTask(saved) });
@@ -477,4 +532,5 @@ module.exports = {
   // exported for unit tests (pure functions / no Firestore call)
   filterMyTasks,
   isTaskVisibleToCaretaker,
+  buildOwnerNotification,
 };

@@ -4,6 +4,7 @@ const caretakersCollection = () => db.collection("caretakers");
 const tasksCollection = () => db.collection("tasks");
 const sowsCollection = () => db.collection("sows");
 const farmsCollection = () => db.collection("farms");
+const notificationsCollection = () => db.collection("notifications");
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -281,6 +282,64 @@ const serializeCaretakerForSelf = async (doc) => {
   return { ...base, farmName: farmSnap.exists ? farmSnap.data().farmName ?? null : null };
 };
 
+// ── Phase 11 — Owner-notify-on-Caretaker-action ─────────────────────────────
+// One-shot action-event notifications for the Owner, written inline at the
+// moment a Caretaker action commits — the inverse of the Caretaker-as-
+// recipient notifications in notificationController.js. Not idempotent by
+// design (no eventKey-as-doc-id dedup): unlike that file's reminder-style
+// notifications, which are regenerated on every poll, these fire once per
+// real action — a genuinely repeated action (e.g. a second invitation cycle)
+// is a new, legitimate event that should notify again. `ownerId`/`farmId`
+// always come from the caller's own already-resolved caretaker record —
+// never a client-supplied value.
+
+// Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
+// data} notification payload for the Caretaker-action types this controller
+// triggers. No Firestore access — unit-testable directly. Exported for
+// tests only.
+const buildOwnerNotification = (type, fields) => {
+  const base = { sowId: null, breedingId: null, taskId: null, healthAssessmentId: null };
+  switch (type) {
+    case "caretakerJoined":
+    case "invitationDeclined":
+      return { type, ...base, data: { caretakerName: fields.caretakerName || "" } };
+    case "caretakerLeaveRequested":
+      return {
+        type,
+        ...base,
+        data: {
+          caretakerName: fields.caretakerName || "",
+          assignedSowCount: fields.assignedSowCount ?? 0,
+          activeTaskCount: fields.activeTaskCount ?? 0,
+        },
+      };
+    default:
+      return null;
+  }
+};
+
+// Firestore write for buildOwnerNotification's payload. Always inserts a new
+// document with an auto-generated id — see the "not idempotent by design"
+// note above.
+const notifyOwner = async (ownerId, farmId, type, fields) => {
+  const notification = buildOwnerNotification(type, fields);
+  if (!notification) return;
+  await notificationsCollection().add({
+    ownerId,
+    farmId,
+    ...notification,
+    read: false,
+    readAt: null,
+    createdAt: new Date(),
+  });
+};
+
+// "Name • fallback to email • fallback to role" — same derivation as
+// breedingController.js's buildFarrowedBy, duplicated per this project's
+// per-controller convention.
+const actingCaretakerName = (req) =>
+  req.userProfile?.displayName || req.userProfile?.email || "Caretaker";
+
 // Shared by getMyCaretakerRecord/acceptInvitation/declineInvitation — the
 // caller's own linked doc, or null. Accept/decline never do the
 // link-by-email fallback themselves: by the time either is reachable from the
@@ -347,6 +406,17 @@ const acceptInvitation = async (req, res) => {
 
     const now = new Date();
     await doc.ref.update({ status: "active", joinedAt: now, updatedAt: now });
+
+    // Phase 11 — notify the Owner. Never blocks the caretaker's own accept
+    // response if it fails.
+    try {
+      await notifyOwner(doc.data().ownerId, doc.data().farmId, "caretakerJoined", {
+        caretakerName: actingCaretakerName(req),
+      });
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+
     const saved = await doc.ref.get();
     res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
   } catch (error) {
@@ -376,6 +446,17 @@ const declineInvitation = async (req, res) => {
 
     const now = new Date();
     await doc.ref.update({ status: "declined", updatedAt: now });
+
+    // Phase 11 — notify the Owner. Never blocks the caretaker's own decline
+    // response if it fails.
+    try {
+      await notifyOwner(doc.data().ownerId, doc.data().farmId, "invitationDeclined", {
+        caretakerName: actingCaretakerName(req),
+      });
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+
     const saved = await doc.ref.get();
     res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
   } catch (error) {
@@ -417,6 +498,32 @@ const requestLeaveFarm = async (req, res) => {
       leaveRequest: { status: "pending", requestedAt: now },
       updatedAt: now,
     });
+
+    // Phase 11 — notify the Owner, including the same assigned-sow/active-
+    // task counts the caller's own confirm dialog already showed them.
+    // Mirrors removeCaretaker's existing "directly assigned" counting
+    // convention below, not the fuller Phase 5 task-visibility scan — kept
+    // simple and consistent with that established precedent. Never blocks
+    // the caretaker's own request response if it fails.
+    try {
+      const farmSows = await sowsCollection().where("farmId", "==", doc.data().farmId).get();
+      const assignedSowCount = farmSows.docs.filter(
+        (s) => s.data().assignedTo === doc.id
+      ).length;
+      const farmTasks = await tasksCollection().where("farmId", "==", doc.data().farmId).get();
+      const activeTaskCount = farmTasks.docs.filter(
+        (t) => t.data().assignedTo === doc.id && !t.data().completed
+      ).length;
+
+      await notifyOwner(doc.data().ownerId, doc.data().farmId, "caretakerLeaveRequested", {
+        caretakerName: actingCaretakerName(req),
+        assignedSowCount,
+        activeTaskCount,
+      });
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+
     const saved = await doc.ref.get();
     res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
   } catch (error) {
@@ -474,4 +581,5 @@ module.exports = {
   isValidEmail,
   inFarm,
   pickUnlinkedCaretaker,
+  buildOwnerNotification,
 };

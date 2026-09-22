@@ -7,16 +7,24 @@ import type { AppNotification } from '../../lib/types'
 import { NotificationPanel } from './NotificationPanel'
 
 // Where tapping a notification takes the Owner — reuses existing routes only
-// (no new screens/deep links added for Phase 4).
+// (no new screens/deep links added for Phase 4; Phase 11 adds cases for the
+// five new Owner-notify-on-Caretaker-action types, still reusing only
+// existing routes).
 function routeFor(notification: AppNotification): string {
   switch (notification.type) {
     case 'farrowingReminder':
+    case 'farrowingRecorded':
       return notification.sowId ? `/sows/${notification.sowId}` : '/gestation'
     case 'sowAttention':
       return notification.sowId ? `/sows/${notification.sowId}` : '/sow-condition'
     case 'taskReminder':
     case 'taskOverdue':
+    case 'taskCompleted':
       return '/tasks'
+    case 'caretakerJoined':
+    case 'invitationDeclined':
+    case 'caretakerLeaveRequested':
+      return '/caretaker'
   }
 }
 

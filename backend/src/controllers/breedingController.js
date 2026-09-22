@@ -11,6 +11,7 @@ const COLLECTION = "breedings";
 const SOWS = "sows";
 const BOARS = "boars";
 const CARETAKERS = "caretakers";
+const NOTIFICATIONS = "notifications";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // A document belongs to the request's active farm. farmId is the scoping
@@ -712,6 +713,50 @@ const deleteFarrowingRecord = async (req, res) => {
   }
 };
 
+// ── Phase 11 — Owner-notify-on-Caretaker-action ─────────────────────────────
+// One-shot action-event notification for the Owner, written inline at the
+// moment the caretaker's own farrowing record commits — the inverse of the
+// Caretaker-as-recipient notifications in notificationController.js. Not
+// idempotent by design (no eventKey-as-doc-id dedup): recording a farrowing
+// is a one-shot event. `ownerId` comes from the breeding's own existing
+// `ownerId` field (set by the Owner at breeding creation — the same field
+// every Owner-scoped `inFarm` check already reads), `farmId` from the
+// already-resolved caretaker record — never a client-supplied value.
+// Duplicated (rather than imported) per this project's per-controller
+// convention — see caretakerController.js's identical-shaped helper.
+
+/** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
+ *  data} notification payload for a recorded farrowing. Exported for tests. */
+const buildOwnerNotification = (type, fields) => {
+  if (type !== "farrowingRecorded") return null;
+  return {
+    type,
+    sowId: fields.sowId ?? null,
+    breedingId: fields.breedingId ?? null,
+    taskId: null,
+    healthAssessmentId: null,
+    data: {
+      caretakerName: fields.caretakerName || "",
+      sowNumber: fields.sowNumber || "",
+      bornAlive: fields.bornAlive ?? 0,
+      totalBorn: fields.totalBorn ?? 0,
+    },
+  };
+};
+
+const notifyOwner = async (ownerId, farmId, type, fields) => {
+  const notification = buildOwnerNotification(type, fields);
+  if (!notification) return;
+  await db.collection(NOTIFICATIONS).add({
+    ownerId,
+    farmId,
+    ...notification,
+    read: false,
+    readAt: null,
+    createdAt: new Date(),
+  });
+};
+
 // POST /api/breedings/mine/:id/farrow — Phase 7. The signed-in Caretaker
 // records a farrowing for one of their own farrowable breedings (active
 // caretaker + farrowingAccess granted + sow assigned to them). Reuses the
@@ -737,12 +782,29 @@ const farrowMyBreeding = async (req, res) => {
       return res.status(400).json({ success: false, message: error });
     }
 
+    const farrowedBy = buildFarrowedBy("Caretaker", req.user.uid, req.userProfile);
+
     await ref.update({
       completed: true,
       ...value,
-      farrowedBy: buildFarrowedBy("Caretaker", req.user.uid, req.userProfile),
+      farrowedBy,
       updatedAt: new Date(),
     });
+
+    // Phase 11 — notify the Owner. Never blocks the caretaker's own farrow
+    // response if it fails.
+    try {
+      await notifyOwner(data.ownerId, caretaker.farmId, "farrowingRecorded", {
+        caretakerName: farrowedBy.name,
+        sowId: data.sowId,
+        breedingId: req.params.id,
+        sowNumber: data.sowNumber,
+        bornAlive: value.bornAlive,
+        totalBorn: value.totalBorn,
+      });
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
 
     // This is now the sow's most recent completed cycle.
     await syncPreviousGestationDays(data.sowId, caretaker.farmId);
@@ -784,4 +846,5 @@ module.exports = {
   actualGestationDays,
   buildFarrowedBy,
   serializeBreeding,
+  buildOwnerNotification,
 };

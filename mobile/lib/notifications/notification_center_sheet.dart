@@ -46,6 +46,7 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
   String? _routeFor(AppNotification notification) {
     switch (notification.type) {
       case AppNotificationType.farrowingReminder:
+      case AppNotificationType.farrowingRecorded:
         return notification.sowId != null ? '/sow/${notification.sowId}' : '/';
       case AppNotificationType.sowAttention:
         return notification.sowId != null
@@ -53,7 +54,12 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
             : '/sow-condition';
       case AppNotificationType.taskReminder:
       case AppNotificationType.taskOverdue:
+      case AppNotificationType.taskCompleted:
         return '/tasks';
+      case AppNotificationType.caretakerJoined:
+      case AppNotificationType.invitationDeclined:
+      case AppNotificationType.caretakerLeaveRequested:
+        return '/caretaker';
       case null:
         return null;
     }
@@ -202,6 +208,49 @@ class _NotificationRow extends StatelessWidget {
           foreground: AppColors.red600,
         );
       case AppNotificationType.sowAttention:
+        return notification.riskLevel == 'medium'
+            ? (
+                icon: Icons.monitor_heart_outlined,
+                background: AppColors.amber50,
+                foreground: AppColors.amber600,
+              )
+            : (
+                icon: Icons.monitor_heart_outlined,
+                background: AppColors.red50,
+                foreground: AppColors.red600,
+              );
+      // Phase 11 — Owner-notify-on-Caretaker-action, icons/colors matching
+      // the Figma spec exactly (Users/MailX/LogOut/ClipboardList/PiggyBank).
+      case AppNotificationType.caretakerJoined:
+        return (
+          icon: Icons.people_outline,
+          background: AppColors.purple50,
+          foreground: AppColors.purple600,
+        );
+      case AppNotificationType.invitationDeclined:
+        return (
+          icon: Icons.mark_email_read_outlined,
+          background: AppColors.purple50,
+          foreground: AppColors.purple600,
+        );
+      case AppNotificationType.caretakerLeaveRequested:
+        return (
+          icon: Icons.logout,
+          background: AppColors.purple50,
+          foreground: AppColors.purple600,
+        );
+      case AppNotificationType.taskCompleted:
+        return (
+          icon: Icons.assignment_turned_in_outlined,
+          background: AppColors.blue50,
+          foreground: AppColors.blue600,
+        );
+      case AppNotificationType.farrowingRecorded:
+        return (
+          icon: Icons.savings_outlined,
+          background: AppColors.pink50,
+          foreground: AppColors.pink700,
+        );
       case null:
         return (
           icon: Icons.notifications_none,
@@ -220,6 +269,17 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.taskOverdue:
         return context.t('taskOverdueLabel');
       case AppNotificationType.sowAttention:
+        return context.t('sowAttentionLabel');
+      case AppNotificationType.caretakerJoined:
+        return context.t('caretakerJoinedLabel');
+      case AppNotificationType.invitationDeclined:
+        return context.t('invitationDeclinedLabel');
+      case AppNotificationType.caretakerLeaveRequested:
+        return context.t('caretakerLeaveRequestedLabel');
+      case AppNotificationType.taskCompleted:
+        return context.t('taskCompletedLabel');
+      case AppNotificationType.farrowingRecorded:
+        return context.t('farrowingRecordedLabel');
       case null:
         return context.t('sowAttentionLabel');
     }
@@ -244,6 +304,38 @@ class _NotificationRow extends StatelessWidget {
           'date': _formatDueDate(notification.dueDate),
         });
       case AppNotificationType.sowAttention:
+        // Phase 11 — riskLevel is absent on any notification generated before
+        // this change; treat that as "high" (the only band that existed then).
+        return notification.riskLevel == 'medium'
+            ? context.t('notifSowAttentionBodyMedium', {'sow': notification.sowNumber ?? ''})
+            : context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
+      // Phase 11 — Owner-notify-on-Caretaker-action bodies.
+      case AppNotificationType.caretakerJoined:
+        return context.t('notifCaretakerJoinedBody', {
+          'name': notification.caretakerName ?? '',
+        });
+      case AppNotificationType.invitationDeclined:
+        return context.t('notifInvitationDeclinedBody', {
+          'name': notification.caretakerName ?? '',
+        });
+      case AppNotificationType.caretakerLeaveRequested:
+        return context.t('notifCaretakerLeaveRequestedBody', {
+          'name': notification.caretakerName ?? '',
+          'sows': notification.assignedSowCount,
+          'tasks': notification.activeTaskCount,
+        });
+      case AppNotificationType.taskCompleted:
+        return context.t('notifTaskCompletedBody', {
+          'name': notification.caretakerName ?? '',
+          'task': notification.taskTitle ?? '',
+        });
+      case AppNotificationType.farrowingRecorded:
+        return context.t('notifFarrowingRecordedBody', {
+          'name': notification.caretakerName ?? '',
+          'sow': notification.sowNumber ?? '',
+          'bornAlive': notification.bornAlive,
+          'totalBorn': notification.totalBorn,
+        });
       case null:
         return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
     }

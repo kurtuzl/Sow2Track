@@ -16,6 +16,7 @@ const {
   actualGestationDays,
   buildFarrowedBy,
   serializeBreeding,
+  buildOwnerNotification,
 } = require("../src/controllers/breedingController");
 
 // A fake Firestore doc snapshot — serializeBreeding only ever calls .id and
@@ -194,4 +195,45 @@ test("serializeBreeding — an active (incomplete) record returns actualGestatio
   });
 
   assert.equal(serializeBreeding(doc).actualGestationDays, null);
+});
+
+// ── Phase 11 — Owner-notify-on-Caretaker-action ─────────────────────────────
+
+test("buildOwnerNotification — farrowingRecorded carries caretakerName, sowNumber, litter counts", () => {
+  const result = buildOwnerNotification("farrowingRecorded", {
+    caretakerName: "Maria Santos",
+    sowId: "sow-1",
+    breedingId: "breeding-1",
+    sowNumber: "SW-001",
+    bornAlive: 8,
+    totalBorn: 10,
+  });
+  assert.deepEqual(result, {
+    type: "farrowingRecorded",
+    sowId: "sow-1",
+    breedingId: "breeding-1",
+    taskId: null,
+    healthAssessmentId: null,
+    data: { caretakerName: "Maria Santos", sowNumber: "SW-001", bornAlive: 8, totalBorn: 10 },
+  });
+});
+
+test("buildOwnerNotification — missing litter counts default to 0, never throws", () => {
+  const result = buildOwnerNotification("farrowingRecorded", {
+    caretakerName: "Maria",
+    sowId: "sow-1",
+    breedingId: "breeding-1",
+    sowNumber: "SW-001",
+  });
+  assert.deepEqual(result.data, {
+    caretakerName: "Maria",
+    sowNumber: "SW-001",
+    bornAlive: 0,
+    totalBorn: 0,
+  });
+});
+
+test("buildOwnerNotification — unknown type returns null (this controller only builds farrowingRecorded)", () => {
+  assert.equal(buildOwnerNotification("caretakerJoined", {}), null);
+  assert.equal(buildOwnerNotification("taskCompleted", {}), null);
 });

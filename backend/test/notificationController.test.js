@@ -224,7 +224,7 @@ test("evaluateTaskNotification — respects the caller's taskReminderDays", () =
   assert.ok(evaluateTaskNotification(task, "task-1", wide, "2026-01-01"));
 });
 
-test("evaluateSowAttention — fires only for high risk", () => {
+test("evaluateSowAttention — fires for high or medium risk, not low (Phase 11 — extended from high-only)", () => {
   const high = evaluateSowAttention(
     { riskLevel: "high", sowId: "sow-1", sowNumber: "SW-001", breedingId: "b1" },
     "assessment-1",
@@ -232,12 +232,16 @@ test("evaluateSowAttention — fires only for high risk", () => {
   );
   assert.ok(high);
   assert.equal(high.eventKey, "sowAttention_assessment-1");
-  assert.deepEqual(high.notification.data, { sowNumber: "SW-001" });
+  assert.deepEqual(high.notification.data, { sowNumber: "SW-001", riskLevel: "high" });
 
-  assert.equal(
-    evaluateSowAttention({ riskLevel: "medium", sowId: "sow-1" }, "assessment-1", SETTINGS),
-    null,
+  const medium = evaluateSowAttention(
+    { riskLevel: "medium", sowId: "sow-1", sowNumber: "SW-001" },
+    "assessment-1",
+    SETTINGS,
   );
+  assert.ok(medium);
+  assert.deepEqual(medium.notification.data, { sowNumber: "SW-001", riskLevel: "medium" });
+
   assert.equal(
     evaluateSowAttention({ riskLevel: "low", sowId: "sow-1" }, "assessment-1", SETTINGS),
     null,

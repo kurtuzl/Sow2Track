@@ -26,6 +26,23 @@ void main() {
       expect(AppNotificationType.fromWire('somethingElse'), isNull);
       expect(AppNotificationType.fromWire(null), isNull);
     });
+
+    test('maps each Phase 11 Owner-notify-on-Caretaker-action type', () {
+      expect(AppNotificationType.fromWire('caretakerJoined'), AppNotificationType.caretakerJoined);
+      expect(
+        AppNotificationType.fromWire('invitationDeclined'),
+        AppNotificationType.invitationDeclined,
+      );
+      expect(
+        AppNotificationType.fromWire('caretakerLeaveRequested'),
+        AppNotificationType.caretakerLeaveRequested,
+      );
+      expect(AppNotificationType.fromWire('taskCompleted'), AppNotificationType.taskCompleted);
+      expect(
+        AppNotificationType.fromWire('farrowingRecorded'),
+        AppNotificationType.farrowingRecorded,
+      );
+    });
   });
 
   group('AppNotification.fromJson', () {
@@ -85,6 +102,47 @@ void main() {
       expect(notification.sowNumber, isNull);
       expect(notification.days, 0);
       expect(notification.read, isFalse);
+    });
+
+    test('sowAttention carries riskLevel (Phase 11 — high or medium)', () {
+      final notification = AppNotification.fromJson({
+        'id': 'n1',
+        'type': 'sowAttention',
+        'sowId': 'sow-1',
+        'data': {'sowNumber': 'SW-001', 'riskLevel': 'medium'},
+      });
+      expect(notification.riskLevel, 'medium');
+    });
+
+    test('caretakerLeaveRequested carries caretakerName and the sow/task counts', () {
+      final notification = AppNotification.fromJson({
+        'id': 'n1',
+        'type': 'caretakerLeaveRequested',
+        'data': {'caretakerName': 'Maria Santos', 'assignedSowCount': 3, 'activeTaskCount': 2},
+      });
+      expect(notification.type, AppNotificationType.caretakerLeaveRequested);
+      expect(notification.caretakerName, 'Maria Santos');
+      expect(notification.assignedSowCount, 3);
+      expect(notification.activeTaskCount, 2);
+    });
+
+    test('farrowingRecorded carries caretakerName, sowNumber, and litter counts', () {
+      final notification = AppNotification.fromJson({
+        'id': 'n1',
+        'type': 'farrowingRecorded',
+        'sowId': 'sow-1',
+        'breedingId': 'breeding-1',
+        'data': {
+          'caretakerName': 'Maria Santos',
+          'sowNumber': 'SW-001',
+          'bornAlive': 8,
+          'totalBorn': 10,
+        },
+      });
+      expect(notification.caretakerName, 'Maria Santos');
+      expect(notification.sowNumber, 'SW-001');
+      expect(notification.bornAlive, 8);
+      expect(notification.totalBorn, 10);
     });
   });
 

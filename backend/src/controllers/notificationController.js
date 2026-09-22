@@ -133,10 +133,15 @@ const evaluateTaskNotification = (task, taskId, settings, today) => {
   };
 };
 
-/** Sow Attention Alerts — one per health assessment flagged "high" risk. */
+/** Sow Attention Alerts — one per health assessment flagged "high" or
+ *  "medium" risk (Phase 11 — extended from high-only so a Caretaker's
+ *  medium-risk assessment also reaches the Owner, matching the Figma spec;
+ *  this applies identically to Owner-created assessments too, since the rule
+ *  was never caretaker-specific). `data.riskLevel` lets the client render
+ *  distinct high/medium copy. */
 const evaluateSowAttention = (assessment, assessmentId, settings) => {
   if (!settings.sowAttentionAlerts) return null;
-  if (assessment.riskLevel !== "high") return null;
+  if (assessment.riskLevel !== "high" && assessment.riskLevel !== "medium") return null;
 
   return {
     eventKey: `sowAttention_${assessmentId}`,
@@ -146,7 +151,7 @@ const evaluateSowAttention = (assessment, assessmentId, settings) => {
       breedingId: assessment.breedingId ?? null,
       taskId: null,
       healthAssessmentId: assessmentId,
-      data: { sowNumber: assessment.sowNumber || "" },
+      data: { sowNumber: assessment.sowNumber || "", riskLevel: assessment.riskLevel },
     },
   };
 };

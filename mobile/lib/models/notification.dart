@@ -1,13 +1,20 @@
 /// The four notification types generated in Phase 4 (lazy/on-demand, no
-/// background scheduler — see the Phase 4 checkpoint report). Caretaker
-/// Activity is not one of these: the Caretaker feature doesn't exist yet
-/// anywhere in the backend, so Phase 2's `caretakerActivity` preference stays
-/// a no-op.
+/// background scheduler — see the Phase 4 checkpoint report), plus five
+/// Phase 11 Owner-notify-on-Caretaker-action types (one-shot action events,
+/// not regenerated on poll — see `notificationController.js`'s Phase 11
+/// section). Caretaker Activity is not one of these: no real activity-log
+/// data source exists anywhere in the backend, so Phase 2's
+/// `caretakerActivity` preference stays a no-op.
 enum AppNotificationType {
   farrowingReminder('farrowingReminder'),
   taskReminder('taskReminder'),
   taskOverdue('taskOverdue'),
-  sowAttention('sowAttention');
+  sowAttention('sowAttention'),
+  caretakerJoined('caretakerJoined'),
+  invitationDeclined('invitationDeclined'),
+  caretakerLeaveRequested('caretakerLeaveRequested'),
+  taskCompleted('taskCompleted'),
+  farrowingRecorded('farrowingRecorded');
 
   const AppNotificationType(this.wire);
 
@@ -64,6 +71,19 @@ class AppNotification {
   String? get taskTitle => data['taskTitle'] as String?;
   int get days => (data['days'] as num?)?.toInt() ?? 0;
   String? get dueDate => data['dueDate'] as String?;
+
+  /// Phase 11 — "high" or "medium", set on `sowAttention` notifications so
+  /// the client can render distinct copy per band (was implicitly "high"
+  /// only before Phase 11 extended the backend to also cover medium).
+  String? get riskLevel => data['riskLevel'] as String?;
+
+  /// Phase 11 — the acting Caretaker's display name, set on all five
+  /// Owner-notify-on-Caretaker-action types.
+  String? get caretakerName => data['caretakerName'] as String?;
+  int get assignedSowCount => (data['assignedSowCount'] as num?)?.toInt() ?? 0;
+  int get activeTaskCount => (data['activeTaskCount'] as num?)?.toInt() ?? 0;
+  int get bornAlive => (data['bornAlive'] as num?)?.toInt() ?? 0;
+  int get totalBorn => (data['totalBorn'] as num?)?.toInt() ?? 0;
 
   factory AppNotification.fromJson(Map<String, dynamic> json) => AppNotification(
         id: json['id'] as String? ?? '',

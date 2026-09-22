@@ -387,6 +387,14 @@ export type NotificationType =
   | 'taskReminder'
   | 'taskOverdue'
   | 'sowAttention'
+  // Phase 11 — Owner-notify-on-Caretaker-action (one-shot action events, not
+  // regenerated on poll — see backend notificationController.js's Phase 11
+  // section).
+  | 'caretakerJoined'
+  | 'invitationDeclined'
+  | 'caretakerLeaveRequested'
+  | 'taskCompleted'
+  | 'farrowingRecorded'
 
 export interface AppNotification {
   id: string
@@ -400,6 +408,14 @@ export interface AppNotification {
     taskTitle?: string
     days?: number
     dueDate?: string
+    /** Phase 11 — "high" | "medium", set on sowAttention notifications. */
+    riskLevel?: string
+    /** Phase 11 — set on all five Owner-notify-on-Caretaker-action types. */
+    caretakerName?: string
+    assignedSowCount?: number
+    activeTaskCount?: number
+    bornAlive?: number
+    totalBorn?: number
   }
   read: boolean
   readAt: string | null

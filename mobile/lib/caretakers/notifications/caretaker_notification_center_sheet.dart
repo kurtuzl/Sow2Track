@@ -61,6 +61,15 @@ class _CaretakerNotificationCenterSheetState
       case AppNotificationType.taskReminder:
       case AppNotificationType.taskOverdue:
         return const CaretakerTasksScreen();
+      // Phase 11 — Owner-notify-on-Caretaker-action types only ever appear in
+      // an Owner's own notification list (GET /api/notifications), never a
+      // Caretaker's (GET /api/notifications/mine) — unreachable here in
+      // practice, but the switch must stay exhaustive.
+      case AppNotificationType.caretakerJoined:
+      case AppNotificationType.invitationDeclined:
+      case AppNotificationType.caretakerLeaveRequested:
+      case AppNotificationType.taskCompleted:
+      case AppNotificationType.farrowingRecorded:
       case null:
         return null;
     }
@@ -206,6 +215,13 @@ class _NotificationRow extends StatelessWidget {
           foreground: AppColors.red600,
         );
       case AppNotificationType.sowAttention:
+      // Phase 11 — Owner-notify types are unreachable in a Caretaker's own
+      // list (see _screenFor's comment); fall back to the generic style.
+      case AppNotificationType.caretakerJoined:
+      case AppNotificationType.invitationDeclined:
+      case AppNotificationType.caretakerLeaveRequested:
+      case AppNotificationType.taskCompleted:
+      case AppNotificationType.farrowingRecorded:
       case null:
         return (
           icon: Icons.notifications_none,
@@ -224,6 +240,12 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.taskOverdue:
         return context.t('taskOverdueLabel');
       case AppNotificationType.sowAttention:
+      // Phase 11 — Owner-notify types are unreachable here; see above.
+      case AppNotificationType.caretakerJoined:
+      case AppNotificationType.invitationDeclined:
+      case AppNotificationType.caretakerLeaveRequested:
+      case AppNotificationType.taskCompleted:
+      case AppNotificationType.farrowingRecorded:
       case null:
         return context.t('sowAttentionLabel');
     }
@@ -248,6 +270,15 @@ class _NotificationRow extends StatelessWidget {
           'date': _formatDueDate(notification.dueDate),
         });
       case AppNotificationType.sowAttention:
+        return notification.riskLevel == 'medium'
+            ? context.t('notifSowAttentionBodyMedium', {'sow': notification.sowNumber ?? ''})
+            : context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
+      // Phase 11 — Owner-notify types are unreachable here; see above.
+      case AppNotificationType.caretakerJoined:
+      case AppNotificationType.invitationDeclined:
+      case AppNotificationType.caretakerLeaveRequested:
+      case AppNotificationType.taskCompleted:
+      case AppNotificationType.farrowingRecorded:
       case null:
         return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
     }

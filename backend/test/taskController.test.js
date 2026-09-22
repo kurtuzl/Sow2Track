@@ -19,6 +19,7 @@ const assert = require("node:assert/strict");
 const {
   filterMyTasks,
   isTaskVisibleToCaretaker,
+  buildOwnerNotification,
 } = require("../src/controllers/taskController");
 
 test("isTaskVisibleToCaretaker — true when directly assigned to the caretaker", () => {
@@ -95,4 +96,42 @@ test("filterMyTasks — excludes unassigned tasks with no related sow", () => {
   const tasks = [{ id: "t1", assignedTo: null, sowId: null }];
   const result = filterMyTasks(tasks, "caretaker-1", new Set());
   assert.deepEqual(result, []);
+});
+
+// ── Phase 11 — Owner-notify-on-Caretaker-action ─────────────────────────────
+
+test("buildOwnerNotification — taskCompleted carries caretakerName, taskTitle, sowId, taskId", () => {
+  const result = buildOwnerNotification("taskCompleted", {
+    caretakerName: "Maria Santos",
+    taskTitle: "Morning Feed Check",
+    sowId: "sow-1",
+    taskId: "task-1",
+  });
+  assert.deepEqual(result, {
+    type: "taskCompleted",
+    sowId: "sow-1",
+    breedingId: null,
+    taskId: "task-1",
+    healthAssessmentId: null,
+    data: { caretakerName: "Maria Santos", taskTitle: "Morning Feed Check" },
+  });
+});
+
+test("buildOwnerNotification — taskCompleted with no sow (general task) leaves sowId null", () => {
+  const result = buildOwnerNotification("taskCompleted", {
+    caretakerName: "Maria",
+    taskTitle: "General task",
+    taskId: "task-1",
+  });
+  assert.equal(result.sowId, null);
+});
+
+test("buildOwnerNotification — missing fields fall back to empty strings, never throws", () => {
+  const result = buildOwnerNotification("taskCompleted", {});
+  assert.deepEqual(result.data, { caretakerName: "", taskTitle: "" });
+});
+
+test("buildOwnerNotification — unknown type returns null (this controller only builds taskCompleted)", () => {
+  assert.equal(buildOwnerNotification("caretakerJoined", {}), null);
+  assert.equal(buildOwnerNotification("farrowingRecorded", {}), null);
 });

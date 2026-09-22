@@ -791,6 +791,20 @@ export const translations = {
     notifTaskOverdueBody: '"{task}" was due on {date}.',
     notifSowAttentionBody:
       '{sow} needs attention — the latest health assessment flagged a high risk.',
+    notifSowAttentionBodyMedium:
+      '{sow} is being monitored — the latest health assessment flagged some indicators to watch.',
+    caretakerJoinedLabel: 'Caretaker Joined',
+    invitationDeclinedLabel: 'Invitation Declined',
+    caretakerLeaveRequestedLabel: 'Leave Request',
+    taskCompletedLabel: 'Task Completed',
+    farrowingRecordedLabel: 'Farrowing Recorded',
+    notifCaretakerJoinedBody: '{name} accepted your invitation and joined the farm.',
+    notifInvitationDeclinedBody: '{name} has declined your farm invitation.',
+    notifCaretakerLeaveRequestedBody:
+      '{name} has requested to leave the farm. {sows} assigned sow(s) • {tasks} active task(s).',
+    notifTaskCompletedBody: '{name} completed "{task}".',
+    notifFarrowingRecordedBody:
+      '{name} recorded the farrowing of {sow}. Born alive: {bornAlive}, Total born: {totalBorn}.',
 
     // App (5): Caretaker Management (Owner-side only). Caretaker-side accept/
     // decline, caretaker logins, leave-request review, and sow assignment are
@@ -1632,6 +1646,20 @@ export const translations = {
     notifTaskOverdueBody: 'Lampas na sa deadline ang "{task}" noong {date}.',
     notifSowAttentionBody:
       'Kailangan ng pansin si {sow} — ang pinakabagong pagsusuri sa kalusugan ay nagpakita ng mataas na panganib.',
+    notifSowAttentionBodyMedium:
+      'Sinusubaybayan si {sow} — ang pinakabagong pagsusuri sa kalusugan ay nagpakita ng ilang senyales na dapat bantayan.',
+    caretakerJoinedLabel: 'Sumali ang Tagapag-alaga',
+    invitationDeclinedLabel: 'Tinanggihan ang Imbitasyon',
+    caretakerLeaveRequestedLabel: 'Kahilingang Umalis',
+    taskCompletedLabel: 'Natapos ang Gawain',
+    farrowingRecordedLabel: 'Naitala ang Panganganak',
+    notifCaretakerJoinedBody: 'Tinanggap ni {name} ang iyong imbitasyon at sumali sa sakahan.',
+    notifInvitationDeclinedBody: 'Tinanggihan ni {name} ang imbitasyon mo sa sakahan.',
+    notifCaretakerLeaveRequestedBody:
+      'Humiling si {name} na umalis sa sakahan. {sows} itinalagang inahin • {tasks} aktibong gawain.',
+    notifTaskCompletedBody: 'Natapos ni {name} ang "{task}".',
+    notifFarrowingRecordedBody:
+      'Naitala ni {name} ang panganganak ni {sow}. Buhay na biik: {bornAlive}, Kabuuang biik: {totalBorn}.',
 
     // App (5): Pamamahala ng Tagapag-alaga (Owner-side lamang)
     caretakersPageSubtitle: 'Mag-imbita at pamahalaan ang mga tagapag-alaga para sa bukid na ito.',

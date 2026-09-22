@@ -7,6 +7,8 @@ const breedingsCollection = () => db.collection("breedings");
 const tasksCollection = () => db.collection("tasks");
 const healthAssessmentsCollection = () => db.collection("healthAssessments");
 const usersCollection = () => db.collection("users");
+const caretakersCollection = () => db.collection("caretakers");
+const sowsCollection = () => db.collection("sows");
 
 // Phase 4 — In-app Notifications (lazy/on-demand generation, no background
 // scheduler — see the Phase 4 checkpoint report). `GET /api/notifications`
@@ -304,14 +306,349 @@ const markAllNotificationsRead = async (req, res) => {
   }
 };
 
+// ── Phase 10 — Caretaker notifications ──────────────────────────────────────
+//
+// Independent, parallel path alongside the Owner functions above — nothing
+// above this line is modified. Same lazy/on-demand generation pattern
+// (GET /api/notifications/mine both generates and returns), but scoped to the
+// caller's own assigned sows / Phase 5 task visibility rule instead of an
+// entire farm, and stored as separate documents (a distinct `my*` eventKey
+// namespace, keyed by `caretakerId` instead of `ownerId`) so a Caretaker and
+// their Owner each have independent read state for the same underlying
+// event. Identity is always resolved from the caller's verified Firebase
+// uid — never a client-supplied caretakerId/farmId/ownerId.
+
+// Resolves the CALLER's own active caretaker relationship — never from a
+// client-supplied id, and never via `resolveFarm` (Owner-only, doesn't run
+// before the `/mine` routes). Duplicated per the existing per-controller
+// convention (see taskController.js/sowController.js/
+// healthAssessmentController.js/caretakerController.js's identical helper).
+const findMyActiveCaretaker = async (req) => {
+  const snap = await caretakersCollection()
+    .where("caretakerUid", "==", req.user.uid)
+    .get();
+  if (snap.empty) return null;
+  const doc = snap.docs[0];
+  return doc.data().status === "active" ? doc : null;
+};
+
+// The exact same visibility rule as taskController.js's
+// isTaskVisibleToCaretaker, duplicated per this project's per-controller
+// convention rather than imported across controllers.
+const isTaskVisibleToCaretaker = (taskData, caretakerId, sowIsMine) =>
+  Boolean(taskData) &&
+  (taskData.assignedTo === caretakerId || (Boolean(taskData.sowId) && sowIsMine));
+
+/** Farrowing Reminder — same rule as evaluateFarrowingReminder, plus: the
+ *  breeding's sow must be assigned to this caretaker. Exported for unit
+ *  testing without a Firestore connection. */
+const evaluateMyFarrowingReminder = (
+  breeding,
+  breedingId,
+  settings,
+  today,
+  caretakerId,
+  sowIsMine
+) => {
+  if (!sowIsMine) return null;
+  if (!settings.farrowingReminders) return null;
+  if (breeding.completed) return null;
+  if (breeding.pregnancyStatus !== "confirmed") return null;
+  if (!breeding.expectedFarrowingDate) return null;
+
+  const prepDays = Number(settings.farrowingPrepDays) || 7;
+  const daysUntil = daysBetween(today, breeding.expectedFarrowingDate);
+  if (daysUntil === null || daysUntil < 0 || daysUntil > prepDays) return null;
+
+  return {
+    eventKey: `myFarrowingReminder_${caretakerId}_${breedingId}`,
+    notification: {
+      type: "farrowingReminder",
+      sowId: breeding.sowId ?? null,
+      breedingId,
+      taskId: null,
+      healthAssessmentId: null,
+      data: { sowNumber: breeding.sowNumber || "", days: daysUntil },
+    },
+  };
+};
+
+/** Task Reminder — same rule as evaluateTaskNotification's reminder branch,
+ *  plus: the task must be visible to this caretaker (Phase 5 rule). A
+ *  separate function from Task Overdue per the approved plan (Owner combines
+ *  both in one function; the Caretaker path keeps them distinct). */
+const evaluateMyTaskReminder = (task, taskId, settings, today, caretakerId, visible) => {
+  if (!visible) return null;
+  if (!settings.taskReminders) return null;
+  if (task.completed) return null;
+  if (!task.dueDate) return null;
+
+  const daysUntil = daysBetween(today, task.dueDate);
+  if (daysUntil === null || daysUntil < 0) return null;
+
+  const reminderDays = Number(settings.taskReminderDays) || 1;
+  if (daysUntil > reminderDays) return null;
+
+  return {
+    eventKey: `myTaskReminder_${caretakerId}_${taskId}`,
+    notification: {
+      type: "taskReminder",
+      sowId: task.sowId ?? null,
+      breedingId: null,
+      taskId,
+      healthAssessmentId: null,
+      data: { taskTitle: task.title || "", days: daysUntil },
+    },
+  };
+};
+
+/** Task Overdue — same rule as evaluateTaskNotification's overdue branch,
+ *  plus: the task must be visible to this caretaker (Phase 5 rule). */
+const evaluateMyTaskOverdue = (task, taskId, settings, today, caretakerId, visible) => {
+  if (!visible) return null;
+  if (!settings.taskReminders) return null;
+  if (task.completed) return null;
+  if (!task.dueDate) return null;
+
+  const daysUntil = daysBetween(today, task.dueDate);
+  if (daysUntil === null || daysUntil >= 0) return null;
+
+  return {
+    eventKey: `myTaskOverdue_${caretakerId}_${taskId}`,
+    notification: {
+      type: "taskOverdue",
+      sowId: task.sowId ?? null,
+      breedingId: null,
+      taskId,
+      healthAssessmentId: null,
+      data: { taskTitle: task.title || "", dueDate: task.dueDate },
+    },
+  };
+};
+
+/** Sow Attention — same rule as evaluateSowAttention, plus: the assessed sow
+ *  must be assigned to this caretaker. Reuses the risk level already stored
+ *  on the assessment (computed once, by calculateAssessmentRisk, at
+ *  create/update time) — no risk logic is duplicated here. */
+const evaluateMySowAttention = (assessment, assessmentId, settings, caretakerId, sowIsMine) => {
+  if (!sowIsMine) return null;
+  if (!settings.sowAttentionAlerts) return null;
+  if (assessment.riskLevel !== "high") return null;
+
+  return {
+    eventKey: `mySowAttention_${caretakerId}_${assessmentId}`,
+    notification: {
+      type: "sowAttention",
+      sowId: assessment.sowId ?? null,
+      breedingId: assessment.breedingId ?? null,
+      taskId: null,
+      healthAssessmentId: assessmentId,
+      data: { sowNumber: assessment.sowNumber || "" },
+    },
+  };
+};
+
+// Idempotent create for a Caretaker's own notification — same eventKey-as-
+// doc-id idempotency as upsertNotification above, but keyed by `caretakerId`
+// instead of `ownerId` so it can never collide with (or be matched by a
+// query for) an Owner's own notification for the same underlying event.
+const upsertMyNotification = async (caretakerId, farmId, eventKey, notification) => {
+  const ref = notificationsCollection().doc(eventKey);
+  const existing = await ref.get();
+  if (existing.exists) return;
+  await ref.set({
+    eventKey,
+    caretakerId,
+    farmId,
+    ...notification,
+    read: false,
+    readAt: null,
+    createdAt: new Date(),
+  });
+};
+
+const generateMyFarrowingReminders = async (caretaker, settings, today, assignedSowIds) => {
+  const snap = await breedingsCollection().where("farmId", "==", caretaker.farmId).get();
+  for (const doc of snap.docs) {
+    const data = doc.data();
+    const sowIsMine = Boolean(data.sowId) && assignedSowIds.has(data.sowId);
+    const result = evaluateMyFarrowingReminder(
+      data,
+      doc.id,
+      settings,
+      today,
+      caretaker.id,
+      sowIsMine
+    );
+    if (result) {
+      await upsertMyNotification(caretaker.id, caretaker.farmId, result.eventKey, result.notification);
+    }
+  }
+};
+
+const generateMyTaskNotifications = async (caretaker, settings, today, assignedSowIds) => {
+  const snap = await tasksCollection().where("farmId", "==", caretaker.farmId).get();
+  for (const doc of snap.docs) {
+    const data = doc.data();
+    const visible = isTaskVisibleToCaretaker(
+      data,
+      caretaker.id,
+      Boolean(data.sowId) && assignedSowIds.has(data.sowId)
+    );
+    const reminder = evaluateMyTaskReminder(data, doc.id, settings, today, caretaker.id, visible);
+    if (reminder) {
+      await upsertMyNotification(caretaker.id, caretaker.farmId, reminder.eventKey, reminder.notification);
+    }
+    const overdue = evaluateMyTaskOverdue(data, doc.id, settings, today, caretaker.id, visible);
+    if (overdue) {
+      await upsertMyNotification(caretaker.id, caretaker.farmId, overdue.eventKey, overdue.notification);
+    }
+  }
+};
+
+const generateMySowAttentionAlerts = async (caretaker, settings, assignedSowIds) => {
+  const snap = await healthAssessmentsCollection().where("farmId", "==", caretaker.farmId).get();
+  for (const doc of snap.docs) {
+    const data = doc.data();
+    const sowIsMine = Boolean(data.sowId) && assignedSowIds.has(data.sowId);
+    const result = evaluateMySowAttention(data, doc.id, settings, caretaker.id, sowIsMine);
+    if (result) {
+      await upsertMyNotification(caretaker.id, caretaker.farmId, result.eventKey, result.notification);
+    }
+  }
+};
+
+// GET /api/notifications/mine — Caretaker-only self-service. Generates any
+// notifications now due for the caller's own assigned sows / visible tasks
+// (same lazy/on-demand pattern as GET /api/notifications), then returns
+// them, newest first.
+const getMyNotifications = async (req, res) => {
+  try {
+    const caretakerDoc = await findMyActiveCaretaker(req);
+    if (!caretakerDoc) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+    const caretaker = { id: caretakerDoc.id, farmId: caretakerDoc.data().farmId };
+
+    const userSnap = await usersCollection().doc(req.user.uid).get();
+    const settings = {
+      ...DEFAULT_NOTIFICATION_SETTINGS,
+      ...((userSnap.exists && userSnap.data().notificationSettings) || {}),
+    };
+
+    const sowsSnap = await sowsCollection().where("farmId", "==", caretaker.farmId).get();
+    const assignedSowIds = new Set(
+      sowsSnap.docs
+        .filter((d) => d.data().assignedTo === caretaker.id)
+        .map((d) => d.id)
+    );
+
+    const today = manilaTodayString();
+    await generateMyFarrowingReminders(caretaker, settings, today, assignedSowIds);
+    await generateMyTaskNotifications(caretaker, settings, today, assignedSowIds);
+    await generateMySowAttentionAlerts(caretaker, settings, assignedSowIds);
+
+    const snap = await notificationsCollection()
+      .where("caretakerId", "==", caretaker.id)
+      .get();
+    const notifications = snap.docs
+      .map(serializeNotification)
+      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+
+    const unreadCount = notifications.filter((n) => !n.read).length;
+
+    res.json({ success: true, notifications, unreadCount });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load notifications." });
+  }
+};
+
+// POST /api/notifications/mine/:id/read — Caretaker-only self-service.
+const markMyNotificationRead = async (req, res) => {
+  try {
+    const caretakerDoc = await findMyActiveCaretaker(req);
+    if (!caretakerDoc) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+
+    const ref = notificationsCollection().doc(req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data().caretakerId !== caretakerDoc.id) {
+      return res.status(404).json({ success: false, message: "Notification not found." });
+    }
+
+    if (!snap.data().read) {
+      await ref.update({ read: true, readAt: new Date() });
+    }
+
+    const saved = await ref.get();
+    res.json({ success: true, notification: serializeNotification(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to update notification." });
+  }
+};
+
+// POST /api/notifications/mine/read-all — Caretaker-only self-service.
+const markAllMyNotificationsRead = async (req, res) => {
+  try {
+    const caretakerDoc = await findMyActiveCaretaker(req);
+    if (!caretakerDoc) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+
+    const snap = await notificationsCollection()
+      .where("caretakerId", "==", caretakerDoc.id)
+      .get();
+    const unread = snap.docs.filter((doc) => !doc.data().read);
+
+    const now = new Date();
+    let batch = db.batch();
+    let pending = 0;
+    for (const doc of unread) {
+      batch.update(doc.ref, { read: true, readAt: now });
+      pending += 1;
+      if (pending >= 400) {
+        await batch.commit();
+        batch = db.batch();
+        pending = 0;
+      }
+    }
+    if (pending > 0) await batch.commit();
+
+    res.json({ success: true, updated: unread.length });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to mark notifications as read." });
+  }
+};
+
 module.exports = {
   listNotifications,
   markNotificationRead,
   markAllNotificationsRead,
+  getMyNotifications,
+  markMyNotificationRead,
+  markAllMyNotificationsRead,
   // Exported for unit tests only (backend/test/notificationController.test.js).
   evaluateFarrowingReminder,
   evaluateTaskNotification,
   evaluateSowAttention,
+  evaluateMyFarrowingReminder,
+  evaluateMyTaskReminder,
+  evaluateMyTaskOverdue,
+  evaluateMySowAttention,
+  isTaskVisibleToCaretaker,
   daysBetween,
   manilaTodayString,
   inFarm,

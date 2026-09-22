@@ -17,6 +17,11 @@ const {
   evaluateFarrowingReminder,
   evaluateTaskNotification,
   evaluateSowAttention,
+  evaluateMyFarrowingReminder,
+  evaluateMyTaskReminder,
+  evaluateMyTaskOverdue,
+  evaluateMySowAttention,
+  isTaskVisibleToCaretaker,
   daysBetween,
   manilaTodayString,
   inFarm,
@@ -252,4 +257,171 @@ test("evaluateSowAttention — same event key regardless of how many times it is
   const first = evaluateSowAttention(data, "assessment-1", SETTINGS);
   const second = evaluateSowAttention(data, "assessment-1", SETTINGS);
   assert.equal(first.eventKey, second.eventKey);
+});
+
+// ── Phase 10 — Caretaker notifications ──────────────────────────────────────
+// Firestore-orchestration (generateMy*/getMyNotifications/farm-scoping via
+// `.where("farmId", ...)`) is covered by the manual verification checklist in
+// the implementation report, matching this file's existing convention for the
+// Owner generate*/list functions above.
+
+test("isTaskVisibleToCaretaker — visible when directly assigned", () => {
+  assert.equal(
+    isTaskVisibleToCaretaker({ assignedTo: "caretaker-1", sowId: null }, "caretaker-1", false),
+    true,
+  );
+});
+
+test("isTaskVisibleToCaretaker — visible when tied to one of the caretaker's assigned sows", () => {
+  assert.equal(
+    isTaskVisibleToCaretaker({ assignedTo: null, sowId: "sow-1" }, "caretaker-1", true),
+    true,
+  );
+});
+
+test("isTaskVisibleToCaretaker — not visible for another caretaker's unrelated task", () => {
+  assert.equal(
+    isTaskVisibleToCaretaker({ assignedTo: "caretaker-2", sowId: null }, "caretaker-1", false),
+    false,
+  );
+});
+
+test("evaluateMyFarrowingReminder — fires only when the sow is assigned to this caretaker", () => {
+  const breeding = {
+    completed: false,
+    pregnancyStatus: "confirmed",
+    expectedFarrowingDate: "2026-01-08",
+    sowId: "sow-1",
+    sowNumber: "SW-001",
+  };
+  const mine = evaluateMyFarrowingReminder(
+    breeding, "breeding-1", SETTINGS, "2026-01-01", "caretaker-1", true,
+  );
+  assert.ok(mine);
+  assert.equal(mine.eventKey, "myFarrowingReminder_caretaker-1_breeding-1");
+  assert.equal(mine.notification.type, "farrowingReminder");
+  assert.deepEqual(mine.notification.data, { sowNumber: "SW-001", days: 7 });
+
+  const notMine = evaluateMyFarrowingReminder(
+    breeding, "breeding-1", SETTINGS, "2026-01-01", "caretaker-1", false,
+  );
+  assert.equal(notMine, null);
+});
+
+test("evaluateMyFarrowingReminder — event key differs from the Owner's own eventKey for the same breeding", () => {
+  const breeding = {
+    completed: false,
+    pregnancyStatus: "confirmed",
+    expectedFarrowingDate: "2026-01-08",
+    sowId: "sow-1",
+  };
+  const owner = evaluateFarrowingReminder(breeding, "breeding-1", SETTINGS, "2026-01-01");
+  const mine = evaluateMyFarrowingReminder(
+    breeding, "breeding-1", SETTINGS, "2026-01-01", "caretaker-1", true,
+  );
+  assert.notEqual(owner.eventKey, mine.eventKey);
+});
+
+test("evaluateMyFarrowingReminder — respects prep window and preference like the Owner path", () => {
+  const tooEarly = {
+    completed: false, pregnancyStatus: "confirmed", expectedFarrowingDate: "2026-01-20", sowId: "sow-1",
+  };
+  assert.equal(
+    evaluateMyFarrowingReminder(tooEarly, "b1", SETTINGS, "2026-01-01", "caretaker-1", true),
+    null,
+  );
+  const off = { ...SETTINGS, farrowingReminders: false };
+  const inWindow = {
+    completed: false, pregnancyStatus: "confirmed", expectedFarrowingDate: "2026-01-02", sowId: "sow-1",
+  };
+  assert.equal(
+    evaluateMyFarrowingReminder(inWindow, "b1", off, "2026-01-01", "caretaker-1", true),
+    null,
+  );
+});
+
+test("evaluateMyTaskReminder — fires only when visible to this caretaker", () => {
+  const task = { completed: false, dueDate: "2026-01-02", title: "Feed sows", sowId: null };
+  const visible = evaluateMyTaskReminder(task, "task-1", SETTINGS, "2026-01-01", "caretaker-1", true);
+  assert.ok(visible);
+  assert.equal(visible.eventKey, "myTaskReminder_caretaker-1_task-1");
+  assert.equal(visible.notification.type, "taskReminder");
+
+  const notVisible = evaluateMyTaskReminder(task, "task-1", SETTINGS, "2026-01-01", "caretaker-1", false);
+  assert.equal(notVisible, null);
+});
+
+test("evaluateMyTaskReminder — never fires for an already-overdue task (that's evaluateMyTaskOverdue's job)", () => {
+  const overdueTask = { completed: false, dueDate: "2025-12-30", title: "T", sowId: null };
+  assert.equal(
+    evaluateMyTaskReminder(overdueTask, "task-1", SETTINGS, "2026-01-01", "caretaker-1", true),
+    null,
+  );
+});
+
+test("evaluateMyTaskOverdue — fires only when visible to this caretaker and past due", () => {
+  const task = { completed: false, dueDate: "2025-12-30", title: "Feed sows", sowId: null };
+  const visible = evaluateMyTaskOverdue(task, "task-1", SETTINGS, "2026-01-01", "caretaker-1", true);
+  assert.ok(visible);
+  assert.equal(visible.eventKey, "myTaskOverdue_caretaker-1_task-1");
+  assert.equal(visible.notification.type, "taskOverdue");
+
+  const notVisible = evaluateMyTaskOverdue(task, "task-1", SETTINGS, "2026-01-01", "caretaker-1", false);
+  assert.equal(notVisible, null);
+});
+
+test("evaluateMyTaskOverdue — never fires for a not-yet-due task", () => {
+  const upcoming = { completed: false, dueDate: "2026-01-02", title: "T", sowId: null };
+  assert.equal(
+    evaluateMyTaskOverdue(upcoming, "task-1", SETTINGS, "2026-01-01", "caretaker-1", true),
+    null,
+  );
+});
+
+test("evaluateMyTaskReminder/evaluateMyTaskOverdue — disabled preference silences both", () => {
+  const off = { ...SETTINGS, taskReminders: false };
+  assert.equal(
+    evaluateMyTaskReminder(
+      { completed: false, dueDate: "2026-01-01", title: "T", sowId: null },
+      "task-1", off, "2026-01-01", "caretaker-1", true,
+    ),
+    null,
+  );
+  assert.equal(
+    evaluateMyTaskOverdue(
+      { completed: false, dueDate: "2025-12-01", title: "T", sowId: null },
+      "task-1", off, "2026-01-01", "caretaker-1", true,
+    ),
+    null,
+  );
+});
+
+test("evaluateMySowAttention — fires only for high risk on a sow assigned to this caretaker", () => {
+  const data = { riskLevel: "high", sowId: "sow-1", sowNumber: "SW-001" };
+  const mine = evaluateMySowAttention(data, "assessment-1", SETTINGS, "caretaker-1", true);
+  assert.ok(mine);
+  assert.equal(mine.eventKey, "mySowAttention_caretaker-1_assessment-1");
+  assert.equal(mine.notification.type, "sowAttention");
+
+  const notMine = evaluateMySowAttention(data, "assessment-1", SETTINGS, "caretaker-1", false);
+  assert.equal(notMine, null);
+
+  const notHighRisk = evaluateMySowAttention(
+    { riskLevel: "medium", sowId: "sow-1" }, "assessment-1", SETTINGS, "caretaker-1", true,
+  );
+  assert.equal(notHighRisk, null);
+});
+
+test("evaluateMySowAttention — event key differs from the Owner's own eventKey for the same assessment", () => {
+  const data = { riskLevel: "high", sowId: "sow-1", sowNumber: "SW-001" };
+  const owner = evaluateSowAttention(data, "assessment-1", SETTINGS);
+  const mine = evaluateMySowAttention(data, "assessment-1", SETTINGS, "caretaker-1", true);
+  assert.notEqual(owner.eventKey, mine.eventKey);
+});
+
+test("evaluateMySowAttention — different caretakers get different, independent event keys for the same assessment", () => {
+  const data = { riskLevel: "high", sowId: "sow-1", sowNumber: "SW-001" };
+  const a = evaluateMySowAttention(data, "assessment-1", SETTINGS, "caretaker-1", true);
+  const b = evaluateMySowAttention(data, "assessment-1", SETTINGS, "caretaker-2", true);
+  assert.notEqual(a.eventKey, b.eventKey);
 });

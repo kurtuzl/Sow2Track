@@ -1,0 +1,336 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_colors.dart';
+import '../../i18n/t.dart';
+import '../../models/notification.dart';
+import '../../state/my_notification_controller.dart';
+import '../sow_condition/caretaker_sow_condition_screen.dart';
+import '../tasks/caretaker_tasks_screen.dart';
+
+/// Phase 10 — Caretaker's own in-app Notification Center. Opens as a bottom
+/// sheet from `CaretakerAppBar`'s bell. Visually and behaviorally matches
+/// Owner's `_NotificationCenterSheet`
+/// (`notifications/notification_center_sheet.dart`) exactly — same four
+/// types, same lazy/on-demand refresh, same layout/unread treatment/mark-read
+/// mechanics. Duplicated rather than reused because Owner's sheet navigates
+/// via GoRouter (`context.push`/`context.go` to `/tasks`, `/sow-condition`,
+/// `/sow/:id`), none of which exist in the Caretaker's plain-`Navigator`
+/// shell — this version pushes `CaretakerTasksScreen`/
+/// `CaretakerSowConditionScreen` directly instead, matching
+/// `caretaker_drawer.dart`'s own navigation pattern. There is no per-sow
+/// detail screen on the Caretaker side, so Farrowing Reminder/Sow Attention
+/// taps land on the general Sow Condition screen, not a specific sow.
+Future<void> openCaretakerNotificationCenterSheet(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.white,
+    barrierColor: Colors.black.withValues(alpha: 0.6),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (_) => const _CaretakerNotificationCenterSheet(),
+  );
+}
+
+class _CaretakerNotificationCenterSheet extends StatefulWidget {
+  const _CaretakerNotificationCenterSheet();
+
+  @override
+  State<_CaretakerNotificationCenterSheet> createState() =>
+      _CaretakerNotificationCenterSheetState();
+}
+
+class _CaretakerNotificationCenterSheetState
+    extends State<_CaretakerNotificationCenterSheet> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<MyNotificationController>().load(silent: true);
+    });
+  }
+
+  Widget? _screenFor(AppNotification notification) {
+    switch (notification.type) {
+      case AppNotificationType.farrowingReminder:
+      case AppNotificationType.sowAttention:
+        return const CaretakerSowConditionScreen();
+      case AppNotificationType.taskReminder:
+      case AppNotificationType.taskOverdue:
+        return const CaretakerTasksScreen();
+      case null:
+        return null;
+    }
+  }
+
+  void _onSelect(AppNotification notification) {
+    context.read<MyNotificationController>().markRead(notification.id);
+    final screen = _screenFor(notification);
+    Navigator.of(context).pop();
+    if (screen == null) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final c = context.watch<MyNotificationController>();
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: media.size.height * 0.85),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _header(context, c),
+          Flexible(child: _body(context, c)),
+        ],
+      ),
+    );
+  }
+
+  Widget _header(BuildContext context, MyNotificationController c) {
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 16, 8, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              context.t('notificationsTitle'),
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: AppColors.neutral900,
+              ),
+            ),
+          ),
+          if (c.unreadCount > 0)
+            TextButton(
+              onPressed: () => c.markAllRead(),
+              child: Text(context.t('markAllRead')),
+            ),
+          IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close, size: 20, color: AppColors.neutral600),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, MyNotificationController c) {
+    if (c.status == MyNotificationLoadStatus.loading && !c.initialised) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 48),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (c.status == MyNotificationLoadStatus.error && !c.initialised) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          c.error ?? context.t('couldNotLoadNotifications'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: AppColors.red600),
+        ),
+      );
+    }
+    if (c.notifications.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 56, horizontal: 24),
+        child: Column(
+          children: [
+            const Icon(Icons.notifications_none,
+                size: 48, color: AppColors.neutral300),
+            const SizedBox(height: 12),
+            Text(
+              context.t('noNotificationsTitle'),
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppColors.neutral700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              context.t('noNotificationsMessage'),
+              style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.separated(
+      shrinkWrap: true,
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
+      itemCount: c.notifications.length,
+      separatorBuilder: (_, _) =>
+          const Divider(height: 1, color: AppColors.neutral100),
+      itemBuilder: (context, i) =>
+          _NotificationRow(notification: c.notifications[i], onTap: _onSelect),
+    );
+  }
+}
+
+class _NotificationRow extends StatelessWidget {
+  const _NotificationRow({required this.notification, required this.onTap});
+
+  final AppNotification notification;
+  final ValueChanged<AppNotification> onTap;
+
+  ({IconData icon, Color background, Color foreground}) _style() {
+    switch (notification.type) {
+      case AppNotificationType.farrowingReminder:
+        return (
+          icon: Icons.savings_outlined,
+          background: AppColors.emerald50,
+          foreground: AppColors.emerald600,
+        );
+      case AppNotificationType.taskReminder:
+        return (
+          icon: Icons.event_outlined,
+          background: AppColors.blue50,
+          foreground: AppColors.blue600,
+        );
+      case AppNotificationType.taskOverdue:
+        return (
+          icon: Icons.event_busy_outlined,
+          background: AppColors.red50,
+          foreground: AppColors.red600,
+        );
+      case AppNotificationType.sowAttention:
+      case null:
+        return (
+          icon: Icons.notifications_none,
+          background: AppColors.amber50,
+          foreground: AppColors.amber600,
+        );
+    }
+  }
+
+  String _title(BuildContext context) {
+    switch (notification.type) {
+      case AppNotificationType.farrowingReminder:
+        return context.t('farrowingReminderLabel');
+      case AppNotificationType.taskReminder:
+        return context.t('taskReminderLabel');
+      case AppNotificationType.taskOverdue:
+        return context.t('taskOverdueLabel');
+      case AppNotificationType.sowAttention:
+      case null:
+        return context.t('sowAttentionLabel');
+    }
+  }
+
+  String _body(BuildContext context) {
+    final days = notification.days;
+    switch (notification.type) {
+      case AppNotificationType.farrowingReminder:
+        final sow = notification.sowNumber ?? '';
+        if (days <= 0) return context.t('notifFarrowingBodyToday', {'sow': sow});
+        if (days == 1) return context.t('notifFarrowingBodyOne', {'sow': sow});
+        return context.t('notifFarrowingBodyMany', {'sow': sow, 'days': days});
+      case AppNotificationType.taskReminder:
+        final task = notification.taskTitle ?? '';
+        if (days <= 0) return context.t('notifTaskReminderBodyToday', {'task': task});
+        if (days == 1) return context.t('notifTaskReminderBodyOne', {'task': task});
+        return context.t('notifTaskReminderBodyMany', {'task': task, 'days': days});
+      case AppNotificationType.taskOverdue:
+        return context.t('notifTaskOverdueBody', {
+          'task': notification.taskTitle ?? '',
+          'date': _formatDueDate(notification.dueDate),
+        });
+      case AppNotificationType.sowAttention:
+      case null:
+        return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
+    }
+  }
+
+  String _formatDueDate(String? value) {
+    if (value == null) return '';
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) return value;
+    return DateFormat('MM/dd/yyyy').format(parsed);
+  }
+
+  String _formatCreatedAt(DateTime? value) {
+    if (value == null) return '';
+    return DateFormat('MM/dd/yyyy').format(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = _style();
+    return InkWell(
+      onTap: () => onTap(notification),
+      child: Container(
+        color: notification.read ? null : AppColors.emerald50.withValues(alpha: 0.4),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: style.background,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(style.icon, size: 18, color: style.foreground),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _title(context),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.neutral900,
+                          ),
+                        ),
+                      ),
+                      if (!notification.read)
+                        Container(
+                          width: 8,
+                          height: 8,
+                          margin: const EdgeInsets.only(left: 8, top: 4),
+                          decoration: const BoxDecoration(
+                            color: AppColors.emerald600,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _body(context),
+                    style: const TextStyle(fontSize: 13, color: AppColors.neutral600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _formatCreatedAt(notification.createdAt),
+                    style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

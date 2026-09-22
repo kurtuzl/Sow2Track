@@ -15,6 +15,7 @@ import 'services/farm_api.dart';
 import 'services/health_assessment_api.dart';
 import 'services/my_caretaker_api.dart';
 import 'services/my_home_api.dart';
+import 'services/my_notification_api.dart';
 import 'services/my_task_api.dart';
 import 'services/notification_api.dart';
 import 'services/sow_api.dart';
@@ -29,6 +30,7 @@ import 'state/farm_controller.dart';
 import 'state/health_assessment_controller.dart';
 import 'state/my_caretaker_controller.dart';
 import 'state/my_home_controller.dart';
+import 'state/my_notification_controller.dart';
 import 'state/my_sow_condition_controller.dart';
 import 'state/my_task_controller.dart';
 import 'state/notification_controller.dart';
@@ -59,6 +61,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final HealthAssessmentApi _healthAssessmentApi;
   late final FarmApi _farmApi;
   late final NotificationApi _notificationApi;
+  late final MyNotificationApi _myNotificationApi;
   late final BreedingController _breedingController;
   late final SowController _sowController;
   late final BoarController _boarController;
@@ -68,6 +71,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final MyHomeController _myHomeController;
   late final MySowConditionController _mySowConditionController;
   late final MyTaskController _myTaskController;
+  late final MyNotificationController _myNotificationController;
   late final HealthAssessmentController _healthAssessmentController;
   late final FarmController _farmController;
   late final NotificationController _notificationController;
@@ -104,6 +108,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _healthAssessmentApi = HealthAssessmentApi(_apiClient);
     _farmApi = FarmApi(_apiClient);
     _notificationApi = NotificationApi(_apiClient);
+    _myNotificationApi = MyNotificationApi(_apiClient);
     _sowController =
         SowController(sowApi: _sowApi, breedingApi: _breedingApi);
     _breedingController = BreedingController(
@@ -122,6 +127,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _myHomeController = MyHomeController(api: _myHomeApi);
     _mySowConditionController = MySowConditionController(api: _myHomeApi);
     _myTaskController = MyTaskController(api: _myTaskApi, myHomeApi: _myHomeApi);
+    _myNotificationController = MyNotificationController(api: _myNotificationApi);
     _healthAssessmentController = HealthAssessmentController(
       assessmentApi: _healthAssessmentApi,
       breedingApi: _breedingApi,
@@ -156,6 +162,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _myHomeController.reset();
     _mySowConditionController.reset();
     _myTaskController.reset();
+    _myNotificationController.reset();
     _healthAssessmentController.reset();
     _notificationController.reset();
     if (uid != null) {
@@ -200,6 +207,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _myHomeController.dispose();
     _mySowConditionController.dispose();
     _myTaskController.dispose();
+    _myNotificationController.dispose();
     _healthAssessmentController.dispose();
     _notificationController.dispose();
     _authController.dispose();
@@ -235,6 +243,9 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ChangeNotifierProvider<MyTaskController>.value(
           value: _myTaskController,
         ),
+        ChangeNotifierProvider<MyNotificationController>.value(
+          value: _myNotificationController,
+        ),
         ChangeNotifierProvider<HealthAssessmentController>.value(
           value: _healthAssessmentController,
         ),
@@ -252,6 +263,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         Provider<MyCaretakerApi>.value(value: _myCaretakerApi),
         Provider<MyHomeApi>.value(value: _myHomeApi),
         Provider<MyTaskApi>.value(value: _myTaskApi),
+        Provider<MyNotificationApi>.value(value: _myNotificationApi),
         Provider<HealthAssessmentApi>.value(value: _healthAssessmentApi),
         Provider<FarmApi>.value(value: _farmApi),
         Provider<NotificationApi>.value(value: _notificationApi),

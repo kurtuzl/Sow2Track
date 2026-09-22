@@ -109,6 +109,45 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
     }
   }
 
+  Future<void> _approveLeave(CaretakerController c, Caretaker caretaker) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      icon: Icons.person_remove_outlined,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: context.tRead('approveLeaveRequestTitle'),
+      message: context.tRead('approveLeaveRequestWarning', {'email': caretaker.email}),
+      confirmLabel: context.tRead('approveButton'),
+      confirmColor: AppColors.red600,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _busy.add(caretaker.id));
+    try {
+      // Approving IS the existing removal action — it already unassigns
+      // every task/sow and deletes the relationship, a superset of what
+      // "leaving" requires.
+      await c.remove(caretaker.id);
+      if (mounted) showSnack(context, context.tRead('leaveRequestApprovedMessage'));
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(caretaker.id));
+    }
+  }
+
+  Future<void> _declineLeave(CaretakerController c, Caretaker caretaker) async {
+    setState(() => _busy.add(caretaker.id));
+    try {
+      await c.declineLeaveRequest(caretaker.id);
+      if (mounted) showSnack(context, context.tRead('leaveRequestDeclinedMessage'));
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(caretaker.id));
+    }
+  }
+
   Future<void> _toggleFarrowingAccess(
     CaretakerController c,
     Caretaker caretaker,
@@ -213,6 +252,8 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
                 onAssignTask: () =>
                     openAssignExistingTaskSheet(context, caretaker),
                 onAssignSows: () => openAssignSowsSheet(context, caretaker),
+                onApproveLeave: () => _approveLeave(c, caretaker),
+                onDeclineLeave: () => _declineLeave(c, caretaker),
               ),
               const SizedBox(height: 12),
             ],

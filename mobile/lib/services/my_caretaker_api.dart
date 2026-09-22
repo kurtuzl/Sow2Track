@@ -20,6 +20,16 @@ class MyCaretakerApi {
   Future<Caretaker> decline() =>
       _one(_client.post('/api/caretakers/me/decline'));
 
+  /// Phase 9 — requests to leave the current farm. Only sets a pending
+  /// leaveRequest on the caller's own record; the Owner must approve or
+  /// decline before anything else changes.
+  Future<Caretaker> requestLeave() =>
+      _one(_client.post('/api/caretakers/me/leave'));
+
+  /// Phase 9 — cancels the caller's own pending leave request.
+  Future<Caretaker> cancelLeaveRequest() =>
+      _one(_client.delete('/api/caretakers/me/leave'));
+
   Future<Caretaker> _one(Future<dynamic> request) async {
     final data = await request as Map<String, dynamic>;
     return Caretaker.fromJson(data['caretaker'] as Map<String, dynamic>);

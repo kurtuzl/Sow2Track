@@ -31,6 +31,12 @@ class CaretakerApi {
 
   Future<void> delete(String id) => _client.delete('/api/caretakers/$id');
 
+  /// Phase 9 — declines a caretaker's pending leave request; they remain
+  /// active. Approving one is the existing [delete] above (it already
+  /// unassigns every task/sow and removes the relationship).
+  Future<Caretaker> declineLeaveRequest(String id) =>
+      _one(_client.post('/api/caretakers/$id/leave/decline'));
+
   Future<Caretaker> _one(Future<dynamic> request) async {
     final data = await request as Map<String, dynamic>;
     return Caretaker.fromJson(data['caretaker'] as Map<String, dynamic>);

@@ -1,0 +1,320 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/errors.dart';
+import '../../i18n/t.dart';
+import '../../settings/sheets/about_sheet.dart';
+import '../../settings/sheets/account_settings_sheet.dart';
+import '../../settings/sheets/change_password_sheet.dart';
+import '../../settings/sheets/help_support_sheet.dart';
+import '../../settings/sheets/language_settings_sheet.dart';
+import '../../settings/sheets/notification_settings_sheet.dart';
+import '../../shared/widgets/confirm_dialog.dart';
+import '../../shared/widgets/snack.dart';
+import '../../state/auth_controller.dart';
+import '../../state/my_caretaker_controller.dart';
+import '../../state/my_home_controller.dart';
+import '../../state/my_task_controller.dart';
+import '../home/widgets/caretaker_app_bar.dart';
+import '../home/widgets/caretaker_drawer.dart';
+import 'widgets/farm_membership_card.dart';
+
+/// Caretaker Settings — Figma Make `pages/Settings.tsx`'s caretaker branch:
+/// Account, Preferences, Support (all identical to Owner's — the six sheets
+/// behind them are already role-agnostic and reused directly, unmodified),
+/// then the Caretaker-only Farm Membership section, then Log Out. The Farms
+/// (Farm Management) section is Owner-only and never appears here. Carries
+/// the same app shell as every other Caretaker page (`CaretakerAppBar` +
+/// `CaretakerDrawer`), not Owner's `AppScaffold`.
+class CaretakerSettingsScreen extends StatefulWidget {
+  const CaretakerSettingsScreen({super.key});
+
+  @override
+  State<CaretakerSettingsScreen> createState() =>
+      _CaretakerSettingsScreenState();
+}
+
+class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
+  bool _leaveBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<AuthController>().refreshProfile();
+      final myCaretaker = context.read<MyCaretakerController>();
+      if (myCaretaker.status == MyCaretakerLoadStatus.idle) myCaretaker.load();
+      final home = context.read<MyHomeController>();
+      if (!home.initialised) home.load();
+      final tasks = context.read<MyTaskController>();
+      if (!tasks.initialised) tasks.load();
+    });
+  }
+
+  Future<void> _logout(BuildContext context) =>
+      context.read<AuthController>().signOut();
+
+  Future<void> _requestLeave(int sowCount, int taskCount) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      icon: Icons.logout,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: context.tRead('requestToLeaveFarmTitle'),
+      message: context.tRead('requestToLeaveFarmMessage', {
+        'sows': sowCount,
+        'tasks': taskCount,
+      }),
+      confirmLabel: context.tRead('sendRequestButton'),
+      confirmColor: AppColors.red600,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _leaveBusy = true);
+    try {
+      await context.read<MyCaretakerController>().requestLeave();
+      if (mounted) showSnack(context, context.tRead('leaveRequestSentMessage'));
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _leaveBusy = false);
+    }
+  }
+
+  Future<void> _cancelRequest() async {
+    setState(() => _leaveBusy = true);
+    try {
+      await context.read<MyCaretakerController>().cancelLeaveRequest();
+      if (mounted) showSnack(context, context.tRead('leaveRequestCancelledMessage'));
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _leaveBusy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final myCaretaker = context.watch<MyCaretakerController>();
+    final home = context.watch<MyHomeController>();
+    final tasks = context.watch<MyTaskController>();
+    final record = myCaretaker.record;
+
+    return Scaffold(
+      backgroundColor: AppColors.neutral50,
+      appBar: const CaretakerAppBar(),
+      drawer: const CaretakerDrawer(current: CaretakerDestination.settings),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text(
+            context.t('navSettings'),
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.bold,
+              color: AppColors.neutral900,
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          _SectionLabel(context.t('accountSectionTitle')),
+          _SettingsCard(
+            rows: [
+              _SettingsRowSpec(
+                icon: Icons.person_outline,
+                label: context.t('accountSettingsRowLabel'),
+                description: context.t('accountSettingsRowDesc'),
+                onTap: () => openAccountSettingsSheet(context),
+              ),
+              _SettingsRowSpec(
+                icon: Icons.lock_outline,
+                label: context.t('changePassword'),
+                description: context.t('changePasswordRowDesc'),
+                onTap: () => openChangePasswordSheet(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          _SectionLabel(context.t('preferencesSectionTitle')),
+          _SettingsCard(
+            rows: [
+              _SettingsRowSpec(
+                icon: Icons.language_outlined,
+                label: context.t('languageSettings'),
+                description: context.t('languageSettingsRowDesc'),
+                onTap: () => openLanguageSettingsSheet(context),
+              ),
+              _SettingsRowSpec(
+                icon: Icons.notifications_outlined,
+                label: context.t('notificationSettingsRowLabel'),
+                description: context.t('notificationSettingsRowDesc'),
+                onTap: () => openNotificationSettingsSheet(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          _SectionLabel(context.t('supportSectionTitle')),
+          _SettingsCard(
+            rows: [
+              _SettingsRowSpec(
+                icon: Icons.help_outline,
+                label: context.t('helpSupportRowLabel'),
+                description: context.t('helpSupportRowDesc'),
+                onTap: () => openHelpSupportSheet(context),
+              ),
+              _SettingsRowSpec(
+                icon: Icons.info_outline,
+                label: context.t('aboutRowLabel'),
+                description: context.t('aboutRowDesc'),
+                onTap: () => openAboutSheet(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          _SectionLabel(context.t('farmMembershipSectionTitle')),
+          if (record != null)
+            FarmMembershipCard(
+              farmName: record.farmName,
+              leaveRequest: record.leaveRequest,
+              busy: _leaveBusy,
+              onRequestLeave: () =>
+                  _requestLeave(home.sows.length, tasks.activeTasks.length),
+              onCancelRequest: _cancelRequest,
+            ),
+          const SizedBox(height: 24),
+
+          _SectionLabel(context.t('sessionSectionTitle')),
+          _SettingsCard(
+            rows: [
+              _SettingsRowSpec(
+                icon: Icons.logout,
+                label: context.t('logOut'),
+                description: context.t('signOutOfAccount'),
+                danger: true,
+                onTap: () => _logout(context),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Text(
+          text.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.4,
+            color: AppColors.neutral500,
+          ),
+        ),
+      );
+}
+
+class _SettingsRowSpec {
+  const _SettingsRowSpec({
+    required this.icon,
+    required this.label,
+    required this.description,
+    required this.onTap,
+    this.danger = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final String description;
+  final VoidCallback onTap;
+  final bool danger;
+}
+
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({required this.rows});
+  final List<_SettingsRowSpec> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.neutral100),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: AppColors.neutral100),
+            _SettingsRow(spec: rows[i]),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({required this.spec});
+  final _SettingsRowSpec spec;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = spec.danger ? AppColors.red600 : AppColors.neutral900;
+    final iconBg = spec.danger ? AppColors.red50 : AppColors.emerald50;
+    final iconFg = spec.danger ? AppColors.red600 : AppColors.emerald600;
+
+    return InkWell(
+      onTap: spec.onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: Icon(spec.icon, size: 20, color: iconFg),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    spec.label,
+                    style: TextStyle(fontWeight: FontWeight.w500, color: fg),
+                  ),
+                  Text(
+                    spec.description,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: spec.danger
+                          ? AppColors.red500
+                          : AppColors.neutral500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!spec.danger)
+              const Icon(Icons.chevron_right,
+                  size: 20, color: AppColors.neutral400),
+          ],
+        ),
+      ),
+    );
+  }
+}

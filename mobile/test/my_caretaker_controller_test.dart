@@ -10,6 +10,7 @@ Future<String?> _noToken() async => null;
 Caretaker _caretaker({
   String status = 'pending',
   String? farmName = 'Green Valley Farm',
+  Map<String, dynamic>? leaveRequest,
 }) =>
     Caretaker.fromJson({
       'id': 'c1',
@@ -21,6 +22,7 @@ Caretaker _caretaker({
       'joinedAt': status == 'active' ? '2026-01-02T00:00:00.000Z' : null,
       'farmId': 'farm-1',
       'farmName': farmName,
+      'leaveRequest': leaveRequest,
       'createdAt': '2026-01-01T00:00:00.000Z',
     });
 
@@ -31,9 +33,13 @@ class _FakeMyCaretakerApi extends MyCaretakerApi {
   Object? fetchError;
   bool failAccept = false;
   bool failDecline = false;
+  bool failRequestLeave = false;
+  bool failCancelLeave = false;
   int fetchCalls = 0;
   int acceptCalls = 0;
   int declineCalls = 0;
+  int requestLeaveCalls = 0;
+  int cancelLeaveCalls = 0;
 
   @override
   Future<Caretaker> fetchMine() async {
@@ -59,6 +65,26 @@ class _FakeMyCaretakerApi extends MyCaretakerApi {
     if (failDecline) throw ApiException('nope');
     record = null;
     return _caretaker(status: 'declined');
+  }
+
+  @override
+  Future<Caretaker> requestLeave() async {
+    requestLeaveCalls += 1;
+    if (failRequestLeave) throw ApiException('nope');
+    record = _caretaker(
+      status: 'active',
+      farmName: record?.farmName,
+      leaveRequest: {'status': 'pending', 'requestedAt': '2026-01-03T00:00:00.000Z'},
+    );
+    return record!;
+  }
+
+  @override
+  Future<Caretaker> cancelLeaveRequest() async {
+    cancelLeaveCalls += 1;
+    if (failCancelLeave) throw ApiException('nope');
+    record = _caretaker(status: 'active', farmName: record?.farmName);
+    return record!;
   }
 }
 
@@ -120,6 +146,49 @@ void main() {
       expect(controller.record, isNull);
       expect(controller.status, MyCaretakerLoadStatus.idle);
       expect(api.declineCalls, 1);
+    });
+  });
+
+  group('MyCaretakerController.requestLeave (Phase 9)', () {
+    test('sets a pending leaveRequest on the record in place', () async {
+      final api = _FakeMyCaretakerApi(record: _caretaker(status: 'active'));
+      final controller = MyCaretakerController(api: api);
+      await controller.load();
+      expect(controller.record?.leaveRequest, isNull);
+
+      await controller.requestLeave();
+
+      expect(controller.record?.leaveRequest?.isPending, isTrue);
+      expect(api.requestLeaveCalls, 1);
+    });
+
+    test('propagates an API error without changing the record', () async {
+      final api = _FakeMyCaretakerApi(record: _caretaker(status: 'active'))
+        ..failRequestLeave = true;
+      final controller = MyCaretakerController(api: api);
+      await controller.load();
+
+      await expectLater(controller.requestLeave(), throwsA(isA<ApiException>()));
+      expect(controller.record?.leaveRequest, isNull);
+    });
+  });
+
+  group('MyCaretakerController.cancelLeaveRequest (Phase 9)', () {
+    test('clears the pending leaveRequest on the record in place', () async {
+      final api = _FakeMyCaretakerApi(
+        record: _caretaker(
+          status: 'active',
+          leaveRequest: {'status': 'pending', 'requestedAt': '2026-01-03T00:00:00.000Z'},
+        ),
+      );
+      final controller = MyCaretakerController(api: api);
+      await controller.load();
+      expect(controller.record?.leaveRequest?.isPending, isTrue);
+
+      await controller.cancelLeaveRequest();
+
+      expect(controller.record?.leaveRequest, isNull);
+      expect(api.cancelLeaveCalls, 1);
     });
   });
 

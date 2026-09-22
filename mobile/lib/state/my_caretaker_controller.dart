@@ -66,6 +66,20 @@ class MyCaretakerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Phase 9 — requests to leave the current farm. Updates the record in
+  /// place (its `leaveRequest` becomes pending) — no reload needed.
+  Future<void> requestLeave() async {
+    _record = await api.requestLeave();
+    notifyListeners();
+  }
+
+  /// Phase 9 — cancels the caller's own pending leave request. Updates the
+  /// record in place (`leaveRequest` clears back to null).
+  Future<void> cancelLeaveRequest() async {
+    _record = await api.cancelLeaveRequest();
+    notifyListeners();
+  }
+
   /// Drops cached state on sign-out / account switch, mirroring every other
   /// controller in the app.
   void reset() {

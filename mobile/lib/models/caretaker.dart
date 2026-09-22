@@ -21,6 +21,28 @@ enum CaretakerStatus {
   }
 }
 
+/// A caretaker's outstanding request to leave the farm (Phase 9) — present
+/// only while `status == "pending"`. Cleared to null by the Owner (approve,
+/// which removes the whole relationship, or decline) or by the caretaker
+/// cancelling it themselves.
+class LeaveRequest {
+  const LeaveRequest({required this.status, required this.requestedAt});
+
+  /// Currently always `"pending"` — the record is cleared to null rather
+  /// than transitioned to an "approved"/"declined" terminal state.
+  final String status;
+  final DateTime? requestedAt;
+
+  bool get isPending => status == 'pending';
+
+  factory LeaveRequest.fromJson(Map<String, dynamic> json) => LeaveRequest(
+        status: json['status'] as String? ?? '',
+        requestedAt: json['requestedAt'] is String
+            ? DateTime.tryParse(json['requestedAt'] as String)
+            : null,
+      );
+}
+
 /// Mirrors `caretakerController.serializeCaretaker` for
 /// `GET/POST /api/caretakers` and the `/:id/resend` + `PATCH` actions.
 class Caretaker {
@@ -34,6 +56,7 @@ class Caretaker {
     required this.joinedAt,
     this.farmId = '',
     this.farmName,
+    this.leaveRequest,
     this.createdAt,
   });
 
@@ -42,6 +65,9 @@ class Caretaker {
   final String email;
   final CaretakerStatus status;
   final bool farrowingAccess;
+
+  /// Phase 9 — null unless the caretaker has an outstanding leave request.
+  final LeaveRequest? leaveRequest;
 
   final DateTime? invitedAt;
   final DateTime? joinedAt;
@@ -71,6 +97,9 @@ class Caretaker {
             : null,
         farmId: json['farmId'] as String? ?? '',
         farmName: json['farmName'] as String?,
+        leaveRequest: json['leaveRequest'] is Map<String, dynamic>
+            ? LeaveRequest.fromJson(json['leaveRequest'] as Map<String, dynamic>)
+            : null,
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)
             : null,

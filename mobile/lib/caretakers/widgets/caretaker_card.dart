@@ -134,6 +134,8 @@ class ActiveCaretakerCard extends StatelessWidget {
     required this.onCreateTask,
     required this.onAssignTask,
     required this.onAssignSows,
+    this.onApproveLeave,
+    this.onDeclineLeave,
   });
 
   final Caretaker caretaker;
@@ -148,6 +150,14 @@ class ActiveCaretakerCard extends StatelessWidget {
   final VoidCallback onCreateTask;
   final VoidCallback onAssignTask;
   final VoidCallback onAssignSows;
+
+  /// Phase 9 — only called when [caretaker] has a pending leave request.
+  /// Approving reuses the existing removal action ([onRemove]'s controller
+  /// method); this callback is a distinct, differently-labelled trigger for
+  /// the same outcome so the card can show "Approve" instead of "Remove"
+  /// while a request is pending.
+  final VoidCallback? onApproveLeave;
+  final VoidCallback? onDeclineLeave;
 
   @override
   Widget build(BuildContext context) {
@@ -217,6 +227,14 @@ class ActiveCaretakerCard extends StatelessWidget {
             context.t('assignedSowsCount', {'n': assignedSowCount}),
             style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
           ),
+          if (caretaker.leaveRequest?.isPending ?? false) ...[
+            const SizedBox(height: 12),
+            _PendingLeaveBanner(
+              busy: busy,
+              onApprove: onApproveLeave,
+              onDecline: onDeclineLeave,
+            ),
+          ],
           const SizedBox(height: 8),
           Row(
             children: [
@@ -254,6 +272,82 @@ class ActiveCaretakerCard extends StatelessWidget {
               onPressed: busy ? null : onRemove,
               child: Text(context.t('removeCaretaker')),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Phase 9 — the amber "wants to leave the farm" banner + Approve/Decline
+/// row shown on an active caretaker's card while their leave request is
+/// pending.
+class _PendingLeaveBanner extends StatelessWidget {
+  const _PendingLeaveBanner({
+    required this.busy,
+    required this.onApprove,
+    required this.onDecline,
+  });
+
+  final bool busy;
+  final VoidCallback? onApprove;
+  final VoidCallback? onDecline;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.amber50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.amber200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.info_outline, size: 16, color: AppColors.amber700),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  context.t('leaveRequestPendingOwnerLabel'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.amber700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.neutral700,
+                    side: const BorderSide(color: AppColors.neutral300),
+                  ),
+                  onPressed: busy ? null : onDecline,
+                  child: Text(context.t('declineButton')),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.emerald700,
+                    side: const BorderSide(color: AppColors.emerald600),
+                  ),
+                  onPressed: busy ? null : onApprove,
+                  child: Text(context.t('approveButton')),
+                ),
+              ),
+            ],
           ),
         ],
       ),

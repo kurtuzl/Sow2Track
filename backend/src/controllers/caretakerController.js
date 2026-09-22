@@ -44,8 +44,11 @@ const pickUnlinkedCaretaker = (candidates) => {
 };
 
 // Shape returned to clients. `status` is "pending" | "active" | "declined"
-// (accept/decline). `leaveRequest` isn't part of this shape yet — leave-farm
-// is a later, deferred phase.
+// (accept/decline). `leaveRequest` (Phase 9) is `{ status: "pending",
+// requestedAt }` while the caretaker has an outstanding request to leave the
+// farm, or `null` otherwise — cleared by either Owner action (approve, which
+// removes the whole relationship via the existing removeCaretaker, or
+// decline) or by the caretaker cancelling it themselves.
 const serializeCaretaker = (doc) => {
   const data = doc.data();
   return {
@@ -55,6 +58,12 @@ const serializeCaretaker = (doc) => {
     email: data.email,
     status: data.status || "pending",
     farrowingAccess: Boolean(data.farrowingAccess),
+    leaveRequest: data.leaveRequest
+      ? {
+          status: data.leaveRequest.status,
+          requestedAt: toISO(data.leaveRequest.requestedAt),
+        }
+      : null,
     invitedAt: toISO(data.invitedAt),
     joinedAt: toISO(data.joinedAt),
     createdAt: toISO(data.createdAt),
@@ -215,6 +224,38 @@ const removeCaretaker = async (req, res) => {
   }
 };
 
+// POST /api/caretakers/:id/leave/decline — Phase 9. Owner declines a pending
+// leave request: the request is cleared and the caretaker remains active.
+// Farm-scoped, same as every other Owner-side caretaker action. Approving a
+// request is deliberately NOT a separate endpoint — it reuses the existing
+// DELETE /api/caretakers/:id (removeCaretaker) above, which already
+// unassigns every task/sow and removes the relationship, a superset of what
+// "leaving" requires.
+const declineLeaveRequest = async (req, res) => {
+  try {
+    const ref = caretakersCollection().doc(req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists || !inFarm(snap.data(), req)) {
+      return res.status(404).json({ success: false, message: "Caretaker not found." });
+    }
+    if (snap.data().leaveRequest?.status !== "pending") {
+      return res.status(409).json({
+        success: false,
+        message: "There is no pending leave request to decline.",
+      });
+    }
+
+    await ref.update({ leaveRequest: null, updatedAt: new Date() });
+    const saved = await ref.get();
+    res.json({ success: true, caretaker: serializeCaretaker(saved) });
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to decline the leave request." });
+  }
+};
+
 // GET /api/caretakers/me — a signed-in Caretaker looks up their own
 // relationship record(s), independent of farm resolution (their farm comes
 // FROM this record, not the other way around — there is no Owner-style
@@ -343,15 +384,91 @@ const declineInvitation = async (req, res) => {
   }
 };
 
+// POST /api/caretakers/me/leave — Phase 9. The caller requests to leave
+// their own active farm. Only sets a pending leaveRequest on their own
+// record — it never removes them itself; the Owner must act (approve, via
+// the existing removeCaretaker, or decline, via declineLeaveRequest) before
+// anything else changes. Only an active caretaker (not pending/declined) may
+// request to leave, and only one request may be pending at a time.
+const requestLeaveFarm = async (req, res) => {
+  try {
+    const doc = await findMyLinkedCaretakerDoc(req.user.uid);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        message: "No caretaker relationship found for this account.",
+      });
+    }
+    if (doc.data().status !== "active") {
+      return res.status(409).json({
+        success: false,
+        message: "Only an active caretaker can request to leave the farm.",
+      });
+    }
+    if (doc.data().leaveRequest?.status === "pending") {
+      return res.status(409).json({
+        success: false,
+        message: "A leave request is already pending.",
+      });
+    }
+
+    const now = new Date();
+    await doc.ref.update({
+      leaveRequest: { status: "pending", requestedAt: now },
+      updatedAt: now,
+    });
+    const saved = await doc.ref.get();
+    res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to request to leave the farm." });
+  }
+};
+
+// DELETE /api/caretakers/me/leave — Phase 9. The caller cancels their own
+// pending leave request. They remain an active caretaker on the farm.
+const cancelLeaveRequest = async (req, res) => {
+  try {
+    const doc = await findMyLinkedCaretakerDoc(req.user.uid);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        message: "No caretaker relationship found for this account.",
+      });
+    }
+    if (doc.data().leaveRequest?.status !== "pending") {
+      return res.status(409).json({
+        success: false,
+        message: "There is no pending leave request to cancel.",
+      });
+    }
+
+    const now = new Date();
+    await doc.ref.update({ leaveRequest: null, updatedAt: now });
+    const saved = await doc.ref.get();
+    res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to cancel the leave request." });
+  }
+};
+
 module.exports = {
   listCaretakers,
   inviteCaretaker,
   resendInvitation,
   updateCaretaker,
   removeCaretaker,
+  declineLeaveRequest,
   getMyCaretakerRecord,
   acceptInvitation,
   declineInvitation,
+  requestLeaveFarm,
+  cancelLeaveRequest,
   // exported for unit tests (pure functions — no Firestore call)
   normalizeEmail,
   isValidEmail,

@@ -108,4 +108,11 @@ class CaretakerController extends ChangeNotifier {
     await caretakerApi.delete(id);
     await load(silent: true);
   }
+
+  /// Phase 9 — declines a pending leave request. The caretaker stays active.
+  /// Approving one is [remove] above (the existing removal path).
+  Future<void> declineLeaveRequest(String id) async {
+    await caretakerApi.declineLeaveRequest(id);
+    await load(silent: true);
+  }
 }

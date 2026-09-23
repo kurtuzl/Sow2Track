@@ -16,6 +16,10 @@ export interface CaretakerApi {
   resend(id: string): Promise<Caretaker>
   updateFarrowingAccess(id: string, value: boolean): Promise<Caretaker>
   remove(id: string): Promise<void>
+  /** Owner declines a pending leave request — the caretaker stays active.
+   *  Approving a request is deliberately not a separate call: it reuses
+   *  `remove` above (`DELETE /api/caretakers/:id`), the same as the backend. */
+  declineLeaveRequest(id: string): Promise<Caretaker>
 }
 
 export const caretakerApi: CaretakerApi = {
@@ -45,5 +49,12 @@ export const caretakerApi: CaretakerApi = {
   },
   async remove(id) {
     await apiRequest<null>(`/api/caretakers/${id}`, { method: 'DELETE' })
+  },
+  async declineLeaveRequest(id) {
+    const res = await apiRequest<{ caretaker: Caretaker }>(
+      `/api/caretakers/${id}/leave/decline`,
+      { method: 'POST' },
+    )
+    return res.caretaker
   },
 }

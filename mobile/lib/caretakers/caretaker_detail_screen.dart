@@ -1,0 +1,681 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../core/app_colors.dart';
+import '../core/errors.dart';
+import '../core/task_categories.dart';
+import '../i18n/t.dart';
+import '../models/caretaker.dart';
+import '../models/sow.dart';
+import '../models/task.dart';
+import '../shared/widgets/confirm_dialog.dart';
+import '../shared/widgets/snack.dart';
+import '../state/caretaker_controller.dart';
+import '../state/sow_controller.dart';
+import '../state/task_controller.dart';
+import '../state/auth_controller.dart';
+import '../tasks/sheets/edit_task_sheet.dart';
+import 'sheets/assign_existing_task_sheet.dart';
+import 'sheets/assign_sows_sheet.dart';
+import 'sheets/create_task_for_caretaker_sheet.dart';
+
+/// Figma `Caretaker.tsx`'s "Caretaker Details" — pushed (not a modal, per
+/// Figma Mobile's own full-screen detail view): profile summary, a 3-stat
+/// grid, Assigned Sows, Active Tasks (mark done / edit / delete inline), and
+/// Task History. Built entirely from the `SowController`/`TaskController`
+/// data already loaded elsewhere — reading live via Provider so any mutation
+/// (from here or from the list screen) is reflected immediately.
+class CaretakerDetailScreen extends StatelessWidget {
+  const CaretakerDetailScreen({super.key, required this.caretakerId});
+
+  final String caretakerId;
+
+  @override
+  Widget build(BuildContext context) {
+    final caretaker = context.watch<CaretakerController>().byId(caretakerId);
+    if (caretaker == null) {
+      // The caretaker was removed (e.g. leave request approved from here) —
+      // pop back to the list rather than show a stale/empty screen.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+      });
+      return const Scaffold(body: SizedBox.shrink());
+    }
+
+    final sows = context.watch<SowController>().sows;
+    final tasks = context.watch<TaskController>().tasks;
+    final ownerUid = context.watch<AuthController>().user?.uid;
+
+    final assignedSows =
+        sows.where((s) => !s.archived && s.assignedTo == caretaker.id).toList();
+    final caretakerTasks = tasks.where((t) => t.assignedTo == caretaker.id).toList();
+    final activeTasks = caretakerTasks.where((t) => !t.completed).toList();
+    final completedTasks = caretakerTasks.where((t) => t.completed).toList()
+      ..sort((a, b) =>
+          (b.completedAt ?? b.dueDate).compareTo(a.completedAt ?? a.dueDate));
+
+    return Scaffold(
+      backgroundColor: AppColors.neutral50,
+      appBar: AppBar(
+        title: Text(caretaker.name),
+        actions: [
+          IconButton(
+            onPressed: () => _remove(context, caretaker),
+            icon: const Icon(Icons.person_remove_outlined, color: AppColors.red600),
+            tooltip: context.t('removeCaretaker'),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _ProfileCard(caretaker: caretaker),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: _StatCard(
+                  value: '${assignedSows.length}',
+                  label: context.t('assignedSowsLabel'),
+                  background: AppColors.neutral100,
+                  valueColor: AppColors.neutral900,
+                  labelColor: AppColors.neutral500,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _StatCard(
+                  value: '${activeTasks.length}',
+                  label: context.t('activeTasksLabel'),
+                  background: AppColors.amber50,
+                  valueColor: AppColors.amber700,
+                  labelColor: AppColors.amber600,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _StatCard(
+                  value: '${completedTasks.length}',
+                  label: context.t('completedTasksLabel'),
+                  background: AppColors.emerald50,
+                  valueColor: AppColors.emerald700,
+                  labelColor: AppColors.emerald600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                context.t('assignedSowsLabel'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.neutral700),
+              ),
+              TextButton.icon(
+                onPressed: () => openAssignSowsSheet(context, caretaker),
+                icon: const Icon(Icons.edit_outlined, size: 14),
+                label: Text(context.t('editButton')),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (assignedSows.isEmpty)
+            _EmptyBox(text: context.t('noSowsAssignedTitle'))
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final sow in assignedSows) _SowTile(sow: sow),
+              ],
+            ),
+
+          const SizedBox(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                context.t('activeTasksCountHeader', {'n': activeTasks.length}),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.neutral700),
+              ),
+              Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: () => openAssignExistingTaskSheet(context, caretaker),
+                    icon: const Icon(Icons.assignment_outlined, size: 14),
+                    label: Text(context.t('assignTaskButton')),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => openCreateTaskForCaretakerSheet(context, caretaker),
+                    icon: const Icon(Icons.add, size: 14),
+                    label: Text(context.t('newTaskButton')),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (activeTasks.isEmpty)
+            _EmptyBox(text: context.t('noActiveTasksMessage'))
+          else
+            for (final task in activeTasks) ...[
+              _ActiveTaskTile(
+                task: task,
+                sows: sows,
+                onMarkDone: () => _toggleDone(context, task),
+                onEdit: () => openEditTaskSheet(context, task),
+                onDelete: () => _deleteTask(context, task.id),
+              ),
+              const SizedBox(height: 8),
+            ],
+
+          const SizedBox(height: 12),
+          Text(
+            context.t('taskHistoryCountHeader', {'n': completedTasks.length}),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.neutral700),
+          ),
+          const SizedBox(height: 8),
+          if (completedTasks.isEmpty)
+            _EmptyBox(text: context.t('noCompletedTasks'))
+          else
+            for (final task in completedTasks) ...[
+              _CompletedTaskTile(
+                task: task,
+                sows: sows,
+                ownerUid: ownerUid,
+                onDelete: () => _deleteTask(context, task.id),
+              ),
+              const SizedBox(height: 8),
+            ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _remove(BuildContext context, Caretaker caretaker) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      icon: Icons.person_remove_outlined,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: context.tRead('removeCaretakerTitle'),
+      message: context.tRead('removeCaretakerWarning', {'email': caretaker.email}),
+      confirmLabel: context.tRead('removeCaretaker'),
+      confirmColor: AppColors.red600,
+    );
+    if (!confirmed || !context.mounted) return;
+    try {
+      await context.read<CaretakerController>().remove(caretaker.id);
+      if (!context.mounted) return;
+      Navigator.of(context).pop();
+      showSnack(context, context.tRead('caretakerRemovedMessage'));
+    } catch (error) {
+      if (!context.mounted) return;
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  Future<void> _toggleDone(BuildContext context, Task task) async {
+    try {
+      await context.read<TaskController>().toggleCompletion(task);
+      if (!context.mounted) return;
+      showSnack(context, context.tRead('markDone'));
+    } catch (error) {
+      if (!context.mounted) return;
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  Future<void> _deleteTask(BuildContext context, String id) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      icon: Icons.delete_outline,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: context.tRead('deleteTaskTitle'),
+      message: context.tRead('deleteTaskWarning'),
+      confirmLabel: context.tRead('delete'),
+      confirmColor: AppColors.red600,
+    );
+    if (!confirmed || !context.mounted) return;
+    try {
+      await context.read<TaskController>().deleteTask(id);
+    } catch (error) {
+      if (!context.mounted) return;
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+}
+
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard({required this.caretaker});
+
+  final Caretaker caretaker;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.emerald50,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.emerald100),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: AppColors.emerald100,
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.emerald200, width: 2),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              caretaker.name.isNotEmpty ? caretaker.name[0].toUpperCase() : '?',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.emerald700),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  caretaker.name,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.neutral900),
+                ),
+                const SizedBox(height: 2),
+                Text(caretaker.email, style: const TextStyle(fontSize: 13, color: AppColors.neutral600)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.emerald100,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        context.t('activeChip'),
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+                      ),
+                    ),
+                    if (caretaker.farrowingAccess)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.blue50,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.child_friendly_outlined, size: 11, color: AppColors.blue700),
+                            const SizedBox(width: 4),
+                            Text(
+                              context.t('farrowingAccessLabel'),
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.blue700),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (caretaker.joinedAt != null)
+                      Text(
+                        context.t('joinedOnLabel', {'date': DateFormat('MM/dd/yyyy').format(caretaker.joinedAt!.toLocal())}),
+                        style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({
+    required this.value,
+    required this.label,
+    required this.background,
+    required this.valueColor,
+    required this.labelColor,
+  });
+
+  final String value;
+  final String label;
+  final Color background;
+  final Color valueColor;
+  final Color labelColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        children: [
+          Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: valueColor)),
+          const SizedBox(height: 2),
+          Text(label, style: TextStyle(fontSize: 11, color: labelColor), textAlign: TextAlign.center),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyBox extends StatelessWidget {
+  const _EmptyBox({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.neutral100,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      alignment: Alignment.center,
+      child: Text(text, style: const TextStyle(fontSize: 13, color: AppColors.neutral400)),
+    );
+  }
+}
+
+class _SowTile extends StatelessWidget {
+  const _SowTile({required this.sow});
+
+  final Sow sow;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 110,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral100),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: AppColors.pink50,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: AppColors.pink100),
+            ),
+            child: Text(
+              sow.tagId,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.pink700),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(sow.breed, style: const TextStyle(fontSize: 11, color: AppColors.neutral500)),
+          const SizedBox(height: 2),
+          Text(
+            sow.status,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: sow.isInGestation ? AppColors.emerald700 : AppColors.blue700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActiveTaskTile extends StatelessWidget {
+  const _ActiveTaskTile({
+    required this.task,
+    required this.sows,
+    required this.onMarkDone,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Task task;
+  final List<Sow> sows;
+  final VoidCallback onMarkDone;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    Sow? relatedSow;
+    for (final s in sows) {
+      if (s.id == task.sowId) {
+        relatedSow = s;
+        break;
+      }
+    }
+    final due = DateTime.tryParse(task.dueDate);
+    final today = DateTime.now();
+    final overdue = due != null &&
+        DateTime(due.year, due.month, due.day)
+            .isBefore(DateTime(today.year, today.month, today.day));
+    final cfg = categoryConfig(task.category);
+    final dueTimeSuffix =
+        task.dueTime.isNotEmpty ? context.t('atTime', {'time': task.dueTime}) : '';
+    final formattedDueDate =
+        due != null ? DateFormat('MM/dd/yyyy').format(due) : task.dueDate;
+    final dueLine =
+        (overdue ? context.t('overduePrefix') : '') + formattedDueDate + dueTimeSuffix;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: overdue ? AppColors.red50 : AppColors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: overdue ? AppColors.red200 : AppColors.neutral100),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.circle_outlined, size: 18, color: AppColors.neutral300),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(task.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral900)),
+                if (task.description.trim().isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(task.description, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+                ],
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: cfg.background,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: cfg.border),
+                      ),
+                      child: Text(
+                        context.t(cfg.labelKey),
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cfg.foreground),
+                      ),
+                    ),
+                    if (relatedSow != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.pink50,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: AppColors.pink100),
+                        ),
+                        child: Text(
+                          relatedSow.tagId,
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.pink700),
+                        ),
+                      ),
+                    Text(
+                      dueLine,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: overdue ? FontWeight.w600 : FontWeight.normal,
+                        color: overdue ? AppColors.red600 : AppColors.neutral400,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Column(
+            children: [
+              IconButton(
+                onPressed: onMarkDone,
+                icon: const Icon(Icons.check_circle_outline, size: 18, color: AppColors.emerald600),
+                tooltip: context.t('markDone'),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              ),
+              IconButton(
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit_outlined, size: 16, color: AppColors.blue600),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              ),
+              IconButton(
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete_outline, size: 16, color: AppColors.red600),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CompletedTaskTile extends StatelessWidget {
+  const _CompletedTaskTile({
+    required this.task,
+    required this.sows,
+    required this.ownerUid,
+    required this.onDelete,
+  });
+
+  final Task task;
+  final List<Sow> sows;
+  final String? ownerUid;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    Sow? relatedSow;
+    for (final s in sows) {
+      if (s.id == task.sowId) {
+        relatedSow = s;
+        break;
+      }
+    }
+    final byOwner = task.completedBy != null && task.completedBy == ownerUid;
+    final label = task.completedBy == null
+        ? context.t('completedLabel')
+        : (byOwner ? context.t('completedByOwnerLabel') : context.t('completedByCaretakerLabel'));
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral100),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.check_circle, size: 18, color: AppColors.emerald500),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  task.title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.neutral500,
+                    decoration: TextDecoration.lineThrough,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (relatedSow != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.pink50,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: AppColors.pink100),
+                        ),
+                        child: Text(
+                          relatedSow.tagId,
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.pink700),
+                        ),
+                      ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: byOwner ? AppColors.blue50 : AppColors.emerald50,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: byOwner ? AppColors.blue700 : AppColors.emerald700,
+                        ),
+                      ),
+                    ),
+                    if (task.completedAt != null)
+                      Text(
+                        DateFormat('MM/dd/yyyy').format(DateTime.parse(task.completedAt!)),
+                        style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: onDelete,
+            icon: const Icon(Icons.delete_outline, size: 16, color: AppColors.neutral300),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          ),
+        ],
+      ),
+    );
+  }
+}

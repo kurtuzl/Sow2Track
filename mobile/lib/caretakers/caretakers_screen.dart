@@ -8,21 +8,30 @@ import '../models/caretaker.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
+import '../state/auth_controller.dart';
 import '../state/caretaker_controller.dart';
+import '../state/health_assessment_controller.dart';
+import '../state/notification_controller.dart';
 import '../state/sow_controller.dart';
+import '../state/task_controller.dart';
+import 'caretaker_detail_screen.dart';
 import 'sheets/assign_existing_task_sheet.dart';
 import 'sheets/assign_sows_sheet.dart';
 import 'sheets/create_task_for_caretaker_sheet.dart';
 import 'sheets/invite_caretaker_sheet.dart';
+import 'sheets/leave_request_review_sheet.dart';
 import 'widgets/caretaker_card.dart';
+import 'widgets/leave_request_card.dart';
+import 'widgets/recent_activity_card.dart';
 
-/// Owner-side Caretaker management — invite, view pending invitations, resend,
-/// cancel, view team members (active caretakers), toggle farrowing access,
-/// remove, and create/assign tasks for a caretaker. Real data via
-/// `/api/caretakers` (Owner-only backend). No caretaker will realistically
-/// ever reach "active" this phase (no Caretaker-side accept flow yet — a
-/// later, deferred phase), so the Team Members section will usually be empty;
-/// that's expected, not a bug.
+/// Owner-side Caretaker management — Figma `Caretaker.tsx`'s structure:
+/// Header -> Recent Activity -> Pending Invitations (hidden when empty) ->
+/// Leave Requests (hidden when empty) -> Team Members. Real data via
+/// `/api/caretakers` (Owner-only backend); Recent Activity and Leave
+/// Requests are read entirely from data this app already loads elsewhere
+/// (notifications, health assessments, sows, tasks) — see
+/// `RecentActivityCard` for exactly which fields and why no new backend
+/// endpoint was needed.
 class CaretakersScreen extends StatefulWidget {
   const CaretakersScreen({super.key});
 
@@ -41,6 +50,12 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
       if (!c.initialised) c.load();
       final sows = context.read<SowController>();
       if (!sows.initialised) sows.load();
+      final tasks = context.read<TaskController>();
+      if (!tasks.initialised) tasks.load();
+      final notifications = context.read<NotificationController>();
+      if (!notifications.initialised) notifications.load();
+      final assessments = context.read<HealthAssessmentController>();
+      if (!assessments.initialised) assessments.load();
     });
   }
 
@@ -109,45 +124,6 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
     }
   }
 
-  Future<void> _approveLeave(CaretakerController c, Caretaker caretaker) async {
-    final confirmed = await showConfirmDialog(
-      context,
-      icon: Icons.person_remove_outlined,
-      iconColor: AppColors.red600,
-      iconBackground: AppColors.red100,
-      title: context.tRead('approveLeaveRequestTitle'),
-      message: context.tRead('approveLeaveRequestWarning', {'email': caretaker.email}),
-      confirmLabel: context.tRead('approveButton'),
-      confirmColor: AppColors.red600,
-    );
-    if (!confirmed || !mounted) return;
-
-    setState(() => _busy.add(caretaker.id));
-    try {
-      // Approving IS the existing removal action — it already unassigns
-      // every task/sow and deletes the relationship, a superset of what
-      // "leaving" requires.
-      await c.remove(caretaker.id);
-      if (mounted) showSnack(context, context.tRead('leaveRequestApprovedMessage'));
-    } catch (error) {
-      if (mounted) showSnack(context, describeError(error), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy.remove(caretaker.id));
-    }
-  }
-
-  Future<void> _declineLeave(CaretakerController c, Caretaker caretaker) async {
-    setState(() => _busy.add(caretaker.id));
-    try {
-      await c.declineLeaveRequest(caretaker.id);
-      if (mounted) showSnack(context, context.tRead('leaveRequestDeclinedMessage'));
-    } catch (error) {
-      if (mounted) showSnack(context, describeError(error), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy.remove(caretaker.id));
-    }
-  }
-
   Future<void> _toggleFarrowingAccess(
     CaretakerController c,
     Caretaker caretaker,
@@ -163,10 +139,20 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
     }
   }
 
+  void _openDetail(Caretaker caretaker) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => CaretakerDetailScreen(caretakerId: caretaker.id)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.watch<CaretakerController>();
     final sows = context.watch<SowController>();
+    final tasks = context.watch<TaskController>();
+    final notifications = context.watch<NotificationController>();
+    final assessments = context.watch<HealthAssessmentController>();
+    final ownerUid = context.watch<AuthController>().user?.uid;
 
     return AppScaffold(
       currentRoute: '/caretaker',
@@ -176,7 +162,7 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
           padding: EdgeInsets.zero,
           children: [
             _Header(controller: c),
-            _body(c, sows),
+            _body(c, sows, tasks, notifications, assessments, ownerUid),
           ],
         ),
       ),
@@ -187,7 +173,22 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
       .where((s) => !s.archived && s.assignedTo == caretaker.id)
       .length;
 
-  Widget _body(CaretakerController c, SowController sows) {
+  int _activeTaskCount(TaskController tasks, Caretaker caretaker) => tasks.tasks
+      .where((t) => t.assignedTo == caretaker.id && !t.completed)
+      .length;
+
+  int _completedTaskCount(TaskController tasks, Caretaker caretaker) => tasks.tasks
+      .where((t) => t.assignedTo == caretaker.id && t.completed)
+      .length;
+
+  Widget _body(
+    CaretakerController c,
+    SowController sows,
+    TaskController tasks,
+    NotificationController notifications,
+    HealthAssessmentController assessments,
+    String? ownerUid,
+  ) {
     if (!c.initialised && c.status == CaretakerLoadStatus.loading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 64),
@@ -204,19 +205,23 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
       );
     }
 
+    final leaveRequests =
+        c.active.where((cr) => cr.leaveRequest?.isPending ?? false).toList();
+
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SectionTitle(context.t('pendingInvitationsTitle')),
-          const SizedBox(height: 12),
-          if (c.pending.isEmpty)
-            _EmptyState(
-              title: context.t('noPendingInvitationsTitle'),
-              subtitle: context.t('noPendingInvitationsDesc'),
-            )
-          else
+          RecentActivityCard(
+            notifications: notifications.notifications,
+            healthAssessments: assessments.assessments,
+            ownerUid: ownerUid,
+          ),
+          if (c.pending.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            _SectionTitle(context.t('pendingInvitationsTitle')),
+            const SizedBox(height: 12),
             for (final caretaker in c.pending) ...[
               PendingCaretakerCard(
                 caretaker: caretaker,
@@ -230,6 +235,26 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
               ),
               const SizedBox(height: 12),
             ],
+          ],
+          if (leaveRequests.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            _SectionTitle(context.t('leaveRequestsTitle')),
+            const SizedBox(height: 12),
+            for (final caretaker in leaveRequests) ...[
+              LeaveRequestCard(
+                caretaker: caretaker,
+                assignedSowCount: _assignedSowCount(sows, caretaker),
+                activeTaskCount: _activeTaskCount(tasks, caretaker),
+                onView: () => openLeaveRequestReviewSheet(
+                  context,
+                  caretaker: caretaker,
+                  assignedSowCount: _assignedSowCount(sows, caretaker),
+                  activeTaskCount: _activeTaskCount(tasks, caretaker),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+          ],
           const SizedBox(height: 20),
           _SectionTitle(context.t('teamMembersTitle')),
           const SizedBox(height: 12),
@@ -243,7 +268,11 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
               ActiveCaretakerCard(
                 caretaker: caretaker,
                 busy: _busy.contains(caretaker.id),
-                assignedSowCount: _assignedSowCount(sows, caretaker),
+                assignedSows: sows.sows
+                    .where((s) => !s.archived && s.assignedTo == caretaker.id)
+                    .toList(),
+                activeTaskCount: _activeTaskCount(tasks, caretaker),
+                completedTaskCount: _completedTaskCount(tasks, caretaker),
                 onToggleFarrowingAccess: (v) =>
                     _toggleFarrowingAccess(c, caretaker, v),
                 onRemove: () => _remove(c, caretaker),
@@ -252,8 +281,15 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
                 onAssignTask: () =>
                     openAssignExistingTaskSheet(context, caretaker),
                 onAssignSows: () => openAssignSowsSheet(context, caretaker),
-                onApproveLeave: () => _approveLeave(c, caretaker),
-                onDeclineLeave: () => _declineLeave(c, caretaker),
+                onViewDetails: () => _openDetail(caretaker),
+                onReviewLeaveRequest: (caretaker.leaveRequest?.isPending ?? false)
+                    ? () => openLeaveRequestReviewSheet(
+                          context,
+                          caretaker: caretaker,
+                          assignedSowCount: _assignedSowCount(sows, caretaker),
+                          activeTaskCount: _activeTaskCount(tasks, caretaker),
+                        )
+                    : null,
               ),
               const SizedBox(height: 12),
             ],

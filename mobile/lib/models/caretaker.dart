@@ -50,6 +50,7 @@ class Caretaker {
     required this.id,
     required this.ownerId,
     required this.email,
+    required this.name,
     required this.status,
     required this.farrowingAccess,
     required this.invitedAt,
@@ -63,6 +64,11 @@ class Caretaker {
   final String id;
   final String ownerId;
   final String email;
+
+  /// The caretaker's own account display name once linked — falls back to
+  /// [email] server-side (`serializeCaretaker`), so this is never empty.
+  /// Always equal to [email] for a still-pending invitation.
+  final String name;
   final CaretakerStatus status;
   final bool farrowingAccess;
 
@@ -87,6 +93,7 @@ class Caretaker {
         id: json['id'] as String? ?? '',
         ownerId: json['ownerId'] as String? ?? '',
         email: json['email'] as String? ?? '',
+        name: (json['name'] as String?) ?? (json['email'] as String? ?? ''),
         status: CaretakerStatus.fromWire(json['status'] as String?),
         farrowingAccess: json['farrowingAccess'] as bool? ?? false,
         invitedAt: json['invitedAt'] is String

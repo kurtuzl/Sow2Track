@@ -1,49 +1,74 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Mail, PiggyBank, Plus, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react'
+import { Trash2, UserPlus, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { InviteCaretakerModal } from '../../components/caretakers/InviteCaretakerModal'
 import { CreateCaretakerTaskModal } from '../../components/caretakers/CreateCaretakerTaskModal'
 import { AssignTaskModal } from '../../components/caretakers/AssignTaskModal'
 import { AssignSowsModal } from '../../components/caretakers/AssignSowsModal'
+import { PendingInvitationCard } from '../../components/caretakers/PendingInvitationCard'
+import { RecentActivityCard } from '../../components/caretakers/RecentActivityCard'
+import { LeaveRequestCard } from '../../components/caretakers/LeaveRequestCard'
+import { LeaveRequestReviewModal } from '../../components/caretakers/LeaveRequestReviewModal'
+import { TeamMemberCard } from '../../components/caretakers/TeamMemberCard'
+import { CaretakerDetailModal } from '../../components/caretakers/CaretakerDetailModal'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { sowApi } from '../../lib/api/sows'
-import { formatDate } from '../../lib/dates'
+import { taskApi } from '../../lib/api/tasks'
+import { notificationApi } from '../../lib/api/notifications'
+import { healthAssessmentApi } from '../../lib/api/healthAssessments'
+import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Caretaker, Sow } from '../../lib/types'
+import type { AppNotification, Caretaker, HealthAssessment, Sow, Task } from '../../lib/types'
 
 /**
  * Owner-side Caretaker management (Figma `CaretakerManagement` screen, Owner
- * half only). The Caretaker-side experience — caretaker dashboards, leave
- * requests, etc. — is a separate, later phase and has no route or UI here.
+ * half only). Matches Figma's structure: header → a two-column top area on
+ * `xl` screens (Recent Activity left; Pending Invitations + Leave Requests
+ * right) → a full-width, responsive Team Members grid.
  *
- * Sow assignment (`Sow.assignedTo`, Phase 3) and task assignment
- * (`Task.assignedTo`) are both handled here — see `AssignSowsModal` /
- * `CreateCaretakerTaskModal` / `AssignTaskModal`. Unlike task assignment, sow
- * assignment is only offered on *active* caretakers (the backend rejects a
- * pending/declined caretaker), since accepting an invitation is real now.
+ * All data — caretakers, sows, tasks, notifications, health assessments —
+ * comes from endpoints this app already exposes; Recent Activity and the
+ * Leave Request review flow are read entirely from that same data (see
+ * `RecentActivityCard` and `LeaveRequestReviewModal` for exactly which
+ * fields each one reads and why no new backend endpoint was needed).
  */
 export function CaretakersPage() {
   const { t } = useLanguage()
+  const { user } = useAuth()
   const [caretakers, setCaretakers] = useState<Caretaker[]>([])
   const [sows, setSows] = useState<Sow[]>([])
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [healthAssessments, setHealthAssessments] = useState<HealthAssessment[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
   const [showInvite, setShowInvite] = useState(false)
-  const [resendingId, setResendingId] = useState<string | null>(null)
   const [cancelingId, setCancelingId] = useState<string | null>(null)
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [taskModalFor, setTaskModalFor] = useState<Caretaker | null>(null)
   const [assignModalFor, setAssignModalFor] = useState<Caretaker | null>(null)
   const [assignSowsModalFor, setAssignSowsModalFor] = useState<Caretaker | null>(null)
+  const [reviewingLeaveFor, setReviewingLeaveFor] = useState<Caretaker | null>(null)
+  const [detailFor, setDetailFor] = useState<Caretaker | null>(null)
 
   const loadData = useCallback(async () => {
     try {
-      const [caretakerList, sowList] = await Promise.all([caretakerApi.list(), sowApi.list()])
+      const [caretakerList, sowList, taskList, notificationRes, assessmentList] =
+        await Promise.all([
+          caretakerApi.list(),
+          sowApi.list(),
+          taskApi.list(),
+          notificationApi.list(),
+          healthAssessmentApi.list(),
+        ])
       setCaretakers(caretakerList)
       setSows(sowList)
+      setTasks(taskList)
+      setNotifications(notificationRes.notifications)
+      setHealthAssessments(assessmentList)
       setStatus('ready')
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadCaretakers'))
@@ -63,21 +88,37 @@ export function CaretakersPage() {
 
   const pending = useMemo(() => caretakers.filter((c) => c.status === 'pending'), [caretakers])
   const active = useMemo(() => caretakers.filter((c) => c.status === 'active'), [caretakers])
+  const leaveRequests = useMemo(
+    () => active.filter((c) => c.leaveRequest?.status === 'pending'),
+    [active],
+  )
+
+  function assignedSowCount(caretaker: Caretaker): number {
+    return sows.filter((s) => !s.archived && s.assignedTo === caretaker.id).length
+  }
+
+  function activeTaskCount(caretaker: Caretaker): number {
+    return tasks.filter((tsk) => tsk.assignedTo === caretaker.id && !tsk.completed).length
+  }
+
+  function completedTaskCount(caretaker: Caretaker): number {
+    return tasks.filter((tsk) => tsk.assignedTo === caretaker.id && tsk.completed).length
+  }
 
   function handleInvited(caretaker: Caretaker) {
     setCaretakers((prev) => [caretaker, ...prev])
   }
 
-  async function handleResend(id: string) {
-    setResendingId(id)
+  async function handleResend(caretaker: Caretaker) {
+    setBusyId(caretaker.id)
     try {
-      const updated = await caretakerApi.resend(id)
-      setCaretakers((prev) => prev.map((c) => (c.id === id ? updated : c)))
+      const updated = await caretakerApi.resend(caretaker.id)
+      setCaretakers((prev) => prev.map((c) => (c.id === caretaker.id ? updated : c)))
       toast.success(t('invitationResentMessage'))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotResendInvitation'))
     } finally {
-      setResendingId(null)
+      setBusyId(null)
     }
   }
 
@@ -119,8 +160,23 @@ export function CaretakersPage() {
     })
   }
 
-  function assignedSowCount(caretaker: Caretaker): number {
-    return sows.filter((s) => !s.archived && s.assignedTo === caretaker.id).length
+  function handleTaskCreated(task: Task) {
+    setTasks((prev) => [task, ...prev])
+  }
+
+  function handleTasksAssigned(updated: Task[]) {
+    setTasks((prev) => {
+      const byId = new Map(updated.map((tsk) => [tsk.id, tsk]))
+      return prev.map((tsk) => byId.get(tsk.id) ?? tsk)
+    })
+  }
+
+  function handleTaskChanged(updated: Task) {
+    setTasks((prev) => prev.map((tsk) => (tsk.id === updated.id ? updated : tsk)))
+  }
+
+  function handleTaskDeleted(id: string) {
+    setTasks((prev) => prev.filter((tsk) => tsk.id !== id))
   }
 
   async function handleRemove() {
@@ -130,6 +186,7 @@ export function CaretakersPage() {
     try {
       await caretakerApi.remove(id)
       setCaretakers((prev) => prev.filter((c) => c.id !== id))
+      if (detailFor?.id === id) setDetailFor(null)
       toast.success(t('caretakerRemovedMessage'))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotRemoveCaretaker'))
@@ -137,6 +194,17 @@ export function CaretakersPage() {
       setBusyId(null)
       setRemovingId(null)
     }
+  }
+
+  function handleLeaveApproved(id: string) {
+    setCaretakers((prev) => prev.filter((c) => c.id !== id))
+    setReviewingLeaveFor(null)
+    if (detailFor?.id === id) setDetailFor(null)
+  }
+
+  function handleLeaveDeclined(updated: Caretaker) {
+    setCaretakers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
+    setReviewingLeaveFor(null)
   }
 
   return (
@@ -176,169 +244,91 @@ export function CaretakersPage() {
 
         {status === 'ready' && (
           <>
-            <section>
-              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                {t('pendingInvitationsTitle')}
-              </h2>
-              {pending.length === 0 ? (
-                <div className="rounded-2xl border border-neutral-100 bg-white p-6 text-center text-sm text-neutral-400 shadow-sm">
-                  {t('noPendingInvitations')}
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-neutral-100 bg-white shadow-sm">
-                  {pending.map((caretaker, idx) => (
-                    <div
-                      key={caretaker.id}
-                      className={`flex flex-wrap items-center gap-3 p-4 ${
-                        idx !== pending.length - 1 ? 'border-b border-neutral-100' : ''
-                      }`}
-                    >
-                      <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-amber-50">
-                        <Mail className="size-5 text-amber-600" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate font-medium text-neutral-900">
-                            {caretaker.email}
-                          </span>
-                          <span className="flex-shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
-                            {t('pendingStatusLabel')}
-                          </span>
-                        </div>
-                        {caretaker.invitedAt && (
-                          <div className="mt-0.5 text-xs text-neutral-500">
-                            {t('invitedLabel', { date: formatDate(caretaker.invitedAt) })}
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex flex-shrink-0 flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setTaskModalFor(caretaker)}
-                          className="flex items-center gap-1 rounded-lg border border-emerald-300 px-3 py-1.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-50"
-                        >
-                          <Plus className="size-3.5" />
-                          {t('createTask')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAssignModalFor(caretaker)}
-                          className="flex items-center gap-1 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
-                        >
-                          <ShieldCheck className="size-3.5" />
-                          {t('assignTask')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleResend(caretaker.id)}
-                          disabled={resendingId === caretaker.id}
-                          className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {t('resendInvitation')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCancelingId(caretaker.id)}
-                          className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 transition-colors hover:bg-red-50"
-                        >
-                          {t('cancel')}
-                        </button>
-                      </div>
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+              <RecentActivityCard
+                notifications={notifications}
+                healthAssessments={healthAssessments}
+                ownerUid={user?.uid}
+              />
+
+              <div className="space-y-6">
+                {pending.length > 0 && (
+                  <section>
+                    <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                      {t('pendingInvitationsTitle')}
+                    </h3>
+                    <div className="space-y-3">
+                      {pending.map((caretaker) => (
+                        <PendingInvitationCard
+                          key={caretaker.id}
+                          caretaker={caretaker}
+                          busy={busyId === caretaker.id}
+                          onResend={() => void handleResend(caretaker)}
+                          onCancel={() => setCancelingId(caretaker.id)}
+                          onCreateTask={() => setTaskModalFor(caretaker)}
+                          onAssignTask={() => setAssignModalFor(caretaker)}
+                        />
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )}
-            </section>
+                  </section>
+                )}
+
+                {leaveRequests.length > 0 && (
+                  <section>
+                    <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                      {t('leaveRequestsTitle')}
+                    </h3>
+                    <div className="space-y-3">
+                      {leaveRequests.map((caretaker) => (
+                        <LeaveRequestCard
+                          key={caretaker.id}
+                          caretaker={caretaker}
+                          assignedSowCount={assignedSowCount(caretaker)}
+                          activeTaskCount={activeTaskCount(caretaker)}
+                          onView={() => setReviewingLeaveFor(caretaker)}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {pending.length === 0 && leaveRequests.length === 0 && (
+                  <div className="rounded-2xl border border-neutral-100 bg-white p-6 text-center text-sm text-neutral-400 shadow-sm">
+                    {t('noPendingOrLeaveRequests')}
+                  </div>
+                )}
+              </div>
+            </div>
 
             <section>
-              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+              <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-neutral-500">
                 {t('teamMembersTitle')}
-              </h2>
+              </h3>
               {active.length === 0 ? (
-                <div className="rounded-2xl border border-neutral-100 bg-white p-6 text-center text-sm text-neutral-400 shadow-sm">
-                  {t('noActiveCaretakers')}
+                <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center">
+                  <Users className="mx-auto mb-4 size-16 text-neutral-300" />
+                  <p className="text-neutral-500">{t('noActiveCaretakers')}</p>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-neutral-100 bg-white shadow-sm">
-                  {active.map((caretaker, idx) => (
-                    <div
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                  {active.map((caretaker) => (
+                    <TeamMemberCard
                       key={caretaker.id}
-                      className={`flex flex-wrap items-center gap-3 p-4 ${
-                        idx !== active.length - 1 ? 'border-b border-neutral-100' : ''
-                      }`}
-                    >
-                      <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50">
-                        <Users className="size-5 text-emerald-600" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate font-medium text-neutral-900">
-                            {caretaker.email}
-                          </span>
-                          <span className="flex-shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                            {t('activeStatusLabel')}
-                          </span>
-                        </div>
-                        <div className="mt-1.5 flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleFarrowingAccess(caretaker)}
-                            disabled={busyId === caretaker.id}
-                            role="switch"
-                            aria-checked={caretaker.farrowingAccess}
-                            className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${
-                              caretaker.farrowingAccess ? 'bg-emerald-600' : 'bg-neutral-300'
-                            }`}
-                          >
-                            <span
-                              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform duration-200 ${
-                                caretaker.farrowingAccess ? 'translate-x-4' : 'translate-x-1'
-                              }`}
-                            />
-                          </button>
-                          <span className="text-xs text-neutral-500">
-                            {t('farrowingAccessLabel')}
-                          </span>
-                        </div>
-                        <div className="mt-1 text-xs text-neutral-500">
-                          {t('assignedSowsCount', { n: assignedSowCount(caretaker) })}
-                        </div>
-                      </div>
-                      <div className="flex flex-shrink-0 flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setTaskModalFor(caretaker)}
-                          className="flex items-center gap-1 rounded-lg border border-emerald-300 px-3 py-1.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-50"
-                        >
-                          <Plus className="size-3.5" />
-                          {t('createTask')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAssignModalFor(caretaker)}
-                          className="flex items-center gap-1 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
-                        >
-                          <ShieldCheck className="size-3.5" />
-                          {t('assignTask')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAssignSowsModalFor(caretaker)}
-                          className="flex items-center gap-1 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
-                        >
-                          <PiggyBank className="size-3.5" />
-                          {t('assignSows')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRemovingId(caretaker.id)}
-                          title={t('delete')}
-                          className="rounded-lg p-1.5 text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
-                      </div>
-                    </div>
+                      caretaker={caretaker}
+                      assignedSows={sows.filter(
+                        (s) => !s.archived && s.assignedTo === caretaker.id,
+                      )}
+                      activeTaskCount={activeTaskCount(caretaker)}
+                      completedTaskCount={completedTaskCount(caretaker)}
+                      busy={busyId === caretaker.id}
+                      onToggleFarrowingAccess={() => void handleToggleFarrowingAccess(caretaker)}
+                      onAssignSows={() => setAssignSowsModalFor(caretaker)}
+                      onRemove={() => setRemovingId(caretaker.id)}
+                      onAssignTask={() => setAssignModalFor(caretaker)}
+                      onCreateTask={() => setTaskModalFor(caretaker)}
+                      onReviewLeaveRequest={() => setReviewingLeaveFor(caretaker)}
+                      onViewDetails={() => setDetailFor(caretaker)}
+                    />
                   ))}
                 </div>
               )}
@@ -356,7 +346,10 @@ export function CaretakersPage() {
           caretaker={taskModalFor}
           sows={sows}
           onClose={() => setTaskModalFor(null)}
-          onCreated={() => setTaskModalFor(null)}
+          onCreated={(task) => {
+            handleTaskCreated(task)
+            setTaskModalFor(null)
+          }}
         />
       )}
 
@@ -364,7 +357,10 @@ export function CaretakersPage() {
         <AssignTaskModal
           caretaker={assignModalFor}
           onClose={() => setAssignModalFor(null)}
-          onAssigned={() => setAssignModalFor(null)}
+          onAssigned={(updated) => {
+            handleTasksAssigned(updated)
+            setAssignModalFor(null)
+          }}
         />
       )}
 
@@ -375,6 +371,33 @@ export function CaretakersPage() {
           caretakers={caretakers}
           onClose={() => setAssignSowsModalFor(null)}
           onAssigned={handleSowsAssigned}
+        />
+      )}
+
+      {reviewingLeaveFor && (
+        <LeaveRequestReviewModal
+          caretaker={reviewingLeaveFor}
+          assignedSowCount={assignedSowCount(reviewingLeaveFor)}
+          activeTaskCount={activeTaskCount(reviewingLeaveFor)}
+          onClose={() => setReviewingLeaveFor(null)}
+          onApproved={handleLeaveApproved}
+          onDeclined={handleLeaveDeclined}
+        />
+      )}
+
+      {detailFor && (
+        <CaretakerDetailModal
+          caretaker={detailFor}
+          ownerUid={user?.uid}
+          sows={sows}
+          tasks={tasks}
+          onClose={() => setDetailFor(null)}
+          onTaskChanged={handleTaskChanged}
+          onTaskDeleted={handleTaskDeleted}
+          onAssignSows={() => setAssignSowsModalFor(detailFor)}
+          onAssignTask={() => setAssignModalFor(detailFor)}
+          onCreateTask={() => setTaskModalFor(detailFor)}
+          onRemove={() => setRemovingId(detailFor.id)}
         />
       )}
 

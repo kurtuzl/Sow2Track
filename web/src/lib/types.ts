@@ -243,6 +243,13 @@ export interface Task {
    *  `null` when unassigned. Not gated to "active" caretakers — see
    *  `Caretaker` doc comment. */
   assignedTo: string | null
+  /** The Firebase Auth uid that completed this task — the caller's own uid
+   *  when a Caretaker completes it via `/api/tasks/mine/:id/complete`, or
+   *  `null` when completed by the Owner (the Owner's own `/complete` route
+   *  never sets it) or not yet completed. Already sent by the backend; only
+   *  used by the Caretaker Detail view's "Completed by Owner/Caretaker"
+   *  label. */
+  completedBy?: string | null
 }
 
 /** Fields captured by the "Create Task" form. */
@@ -272,11 +279,20 @@ export interface TaskUpdateInput {
 // ── Caretaker Management (Owner-side only) ──────────────────────────────────
 
 /**
- * Caretaker relationship status. No caretaker reaches "active" in this
- * phase — there is no Caretaker-side accept flow yet (deferred to a later
- * phase), so every invited caretaker stays "pending".
+ * Caretaker relationship status: `pending` until the invited Caretaker
+ * accepts or declines, `active` once accepted. (`declined` also exists on
+ * the backend but is never surfaced in this list — a declined invitation is
+ * simply not shown.)
  */
 export type CaretakerStatus = 'pending' | 'active'
+
+/** A caretaker's outstanding request to leave the farm — present only while
+ *  `status === 'pending'`. Cleared by the Owner (approve, via the existing
+ *  `remove`, or decline) or by the caretaker cancelling it themselves. */
+export interface CaretakerLeaveRequest {
+  status: 'pending'
+  requestedAt: string | null
+}
 
 /**
  * An Owner's invited caretaker for a farm (Firestore `caretakers`). `id` is
@@ -289,7 +305,13 @@ export interface Caretaker {
   farmId: string
   ownerId: string
   email: string
+  /** The caretaker's own account display name once linked (falls back to
+   *  `email` server-side — see `serializeCaretaker` — so this is never
+   *  empty). Always equal to `email` for a still-pending invitation, since
+   *  there is no linked account yet to read a name from. */
+  name: string
   status: CaretakerStatus
+  leaveRequest: CaretakerLeaveRequest | null
   /** Whether this caretaker may record a farrowing for their assigned sows.
    *  Owner-editable; nothing enforces it yet (no Caretaker-side actions exist). */
   farrowingAccess: boolean

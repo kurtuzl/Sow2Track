@@ -5,6 +5,7 @@ const tasksCollection = () => db.collection("tasks");
 const sowsCollection = () => db.collection("sows");
 const farmsCollection = () => db.collection("farms");
 const notificationsCollection = () => db.collection("notifications");
+const usersCollection = () => db.collection("users");
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -50,13 +51,26 @@ const pickUnlinkedCaretaker = (candidates) => {
 // farm, or `null` otherwise — cleared by either Owner action (approve, which
 // removes the whole relationship via the existing removeCaretaker, or
 // decline) or by the caretaker cancelling it themselves.
-const serializeCaretaker = (doc) => {
+// `name` is the caretaker's own account display name, resolved from
+// `users/{caretakerUid}.displayName` for a linked (accepted) caretaker —
+// falling back to `email` when not yet linked (pending invitations have no
+// account to look up) or when that account has no displayName set. One extra
+// read per caretaker with a caretakerUid; acceptable at this list size and
+// avoids any schema/endpoint change (mirrors the existing
+// `actingCaretakerName` fallback used for Phase 11's notification copy).
+const serializeCaretaker = async (doc) => {
   const data = doc.data();
+  let name = data.email;
+  if (data.caretakerUid) {
+    const userSnap = await usersCollection().doc(data.caretakerUid).get();
+    name = (userSnap.exists && userSnap.data().displayName) || data.email;
+  }
   return {
     id: doc.id,
     farmId: data.farmId ?? null,
     ownerId: data.ownerId,
     email: data.email,
+    name,
     status: data.status || "pending",
     farrowingAccess: Boolean(data.farrowingAccess),
     leaveRequest: data.leaveRequest
@@ -80,9 +94,9 @@ const listCaretakers = async (req, res) => {
       .where("farmId", "==", req.farmId)
       .get();
 
-    const caretakers = snapshot.docs
-      .map(serializeCaretaker)
-      .sort((a, b) => (b.invitedAt || "").localeCompare(a.invitedAt || ""));
+    const caretakers = (await Promise.all(snapshot.docs.map(serializeCaretaker))).sort(
+      (a, b) => (b.invitedAt || "").localeCompare(a.invitedAt || "")
+    );
 
     res.json({ success: true, caretakers });
   } catch (error) {
@@ -132,7 +146,7 @@ const inviteCaretaker = async (req, res) => {
     });
 
     const saved = await ref.get();
-    res.status(201).json({ success: true, caretaker: serializeCaretaker(saved) });
+    res.status(201).json({ success: true, caretaker: await serializeCaretaker(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to send invitation." });
@@ -157,7 +171,7 @@ const resendInvitation = async (req, res) => {
     const now = new Date();
     await ref.update({ invitedAt: now, updatedAt: now });
     const saved = await ref.get();
-    res.json({ success: true, caretaker: serializeCaretaker(saved) });
+    res.json({ success: true, caretaker: await serializeCaretaker(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to resend invitation." });
@@ -182,7 +196,7 @@ const updateCaretaker = async (req, res) => {
 
     await ref.update(updates);
     const saved = await ref.get();
-    res.json({ success: true, caretaker: serializeCaretaker(saved) });
+    res.json({ success: true, caretaker: await serializeCaretaker(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to update caretaker." });
@@ -248,7 +262,7 @@ const declineLeaveRequest = async (req, res) => {
 
     await ref.update({ leaveRequest: null, updatedAt: new Date() });
     const saved = await ref.get();
-    res.json({ success: true, caretaker: serializeCaretaker(saved) });
+    res.json({ success: true, caretaker: await serializeCaretaker(saved) });
   } catch (error) {
     console.error(error);
     res
@@ -276,7 +290,7 @@ const declineLeaveRequest = async (req, res) => {
 // since the /api/farms routes stay Owner-only. This is one extra read on the
 // caller's own behalf, not a new client-facing farms endpoint.
 const serializeCaretakerForSelf = async (doc) => {
-  const base = serializeCaretaker(doc);
+  const base = await serializeCaretaker(doc);
   if (!base.farmId) return { ...base, farmName: null };
   const farmSnap = await farmsCollection().doc(base.farmId).get();
   return { ...base, farmName: farmSnap.exists ? farmSnap.data().farmName ?? null : null };

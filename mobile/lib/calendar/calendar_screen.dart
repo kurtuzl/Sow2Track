@@ -14,6 +14,7 @@ import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/filter_dropdown.dart';
 import '../shared/widgets/snack.dart';
 import '../state/breeding_controller.dart';
+import '../state/caretaker_controller.dart';
 import '../state/task_controller.dart';
 import '../tasks/sheets/edit_task_sheet.dart';
 import 'calendar_event.dart';
@@ -38,14 +39,20 @@ class _CalendarScreenState extends State<CalendarScreen> {
   /// `null` == "All Events".
   CalCategory? _filter;
 
+  /// Day-of-month selected on the grid, or null — Figma `Calendar.tsx`'s
+  /// `selectedDay` state. Mirrors `_CaretakerCalendarScreenState._selectedDay`.
+  int? _selectedDay;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final tasks = context.read<TaskController>();
       final breedings = context.read<BreedingController>();
+      final caretakers = context.read<CaretakerController>();
       if (!tasks.initialised) tasks.load();
       if (!breedings.initialised) breedings.load();
+      if (!caretakers.initialised) caretakers.load();
     });
   }
 
@@ -53,11 +60,19 @@ class _CalendarScreenState extends State<CalendarScreen> {
     await Future.wait([
       context.read<TaskController>().load(silent: true),
       context.read<BreedingController>().load(),
+      context.read<CaretakerController>().load(silent: true),
     ]);
   }
 
   void _navigateMonth(int delta) {
-    setState(() => _current = DateTime(_current.year, _current.month + delta, 1));
+    setState(() {
+      _current = DateTime(_current.year, _current.month + delta, 1);
+      _selectedDay = null;
+    });
+  }
+
+  void _toggleDay(int day) {
+    setState(() => _selectedDay = _selectedDay == day ? null : day);
   }
 
   List<({String label, CalCategory? value})> _filterOptions(BuildContext context) => [
@@ -84,6 +99,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Widget build(BuildContext context) {
     final taskC = context.watch<TaskController>();
     final breedingC = context.watch<BreedingController>();
+    final caretakerC = context.watch<CaretakerController>();
 
     final loading =
         (!taskC.initialised && taskC.status == TaskLoadStatus.loading) ||
@@ -96,10 +112,20 @@ class _CalendarScreenState extends State<CalendarScreen> {
       tasks: taskC.tasks,
       sows: taskC.sows,
     );
-    final filtered = [
+    final categoryFiltered = [
       for (final e in allEvents)
         if (eventMatchesFilter(e, _filter)) e,
     ]..sort((a, b) => a.date.compareTo(b.date));
+
+    final selectedDate = _selectedDay != null
+        ? DateTime(_current.year, _current.month, _selectedDay!)
+        : null;
+    final filtered = selectedDate == null
+        ? categoryFiltered
+        : [
+            for (final e in categoryFiltered)
+              if (e.date == dateString(selectedDate)) e,
+          ];
 
     final now = nowInManila();
     final todayDay =
@@ -116,12 +142,22 @@ class _CalendarScreenState extends State<CalendarScreen> {
       return [for (final c in cats.take(2)) calCategoryConfig(c).dot];
     }
 
-    final heading = switch (_filter) {
-      null => context.t('allEvents'),
+    final categoryLabel = switch (_filter) {
+      null => null,
       CalCategory.expectedFarrowing => context.t('expectedFarrowingTitle'),
-      final f => context.t('categoryEventsHeading',
-          {'category': context.t(calCategoryConfig(f).labelKey)}),
+      final f => context.t(calCategoryConfig(f).labelKey),
     };
+
+    final heading = selectedDate != null
+        ? (categoryLabel != null
+            ? '${DateFormat('MMMM d, yyyy').format(selectedDate)} · $categoryLabel'
+            : DateFormat('MMMM d, yyyy').format(selectedDate))
+        : switch (_filter) {
+            null => context.t('allEvents'),
+            CalCategory.expectedFarrowing => context.t('expectedFarrowingTitle'),
+            final f => context.t('categoryEventsHeading',
+                {'category': context.t(calCategoryConfig(f).labelKey)}),
+          };
 
     return AppScaffold(
       currentRoute: '/calendar',
@@ -135,9 +171,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
               year: _current.year,
               month: _current.month,
               todayDay: todayDay,
+              selectedDay: _selectedDay,
               dotsForDay: dotsForDay,
               onPrev: () => _navigateMonth(-1),
               onNext: () => _navigateMonth(1),
+              onDayTap: _toggleDay,
             ),
             Container(
               decoration: const BoxDecoration(
@@ -167,6 +205,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
                           heading: heading,
                           events: filtered,
                           onTap: (e) => _openDetail(taskC, breedingC, e),
+                          onClear: selectedDate != null
+                              ? () => setState(() => _selectedDay = null)
+                              : null,
+                          assigneeName: (e) => caretakerC.byId(e.assignedTo)?.name,
                         ),
             ),
           ],
@@ -262,18 +304,22 @@ class _CalendarHeader extends StatelessWidget {
     required this.year,
     required this.month,
     required this.todayDay,
+    required this.selectedDay,
     required this.dotsForDay,
     required this.onPrev,
     required this.onNext,
+    required this.onDayTap,
   });
 
   final String monthLabel;
   final int year;
   final int month;
   final int? todayDay;
+  final int? selectedDay;
   final List<Color> Function(int day) dotsForDay;
   final VoidCallback onPrev;
   final VoidCallback onNext;
+  final ValueChanged<int> onDayTap;
 
   @override
   Widget build(BuildContext context) {
@@ -316,7 +362,9 @@ class _CalendarHeader extends StatelessWidget {
             year: year,
             month: month,
             todayDay: todayDay,
+            selectedDay: selectedDay,
             dotsForDay: dotsForDay,
+            onDayTap: onDayTap,
           ),
         ],
       ),

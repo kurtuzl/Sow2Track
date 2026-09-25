@@ -43,6 +43,9 @@ class Task {
     this.createdAt,
     this.completionNotes,
     this.completedBy,
+    this.completedByName,
+    this.completedByRole,
+    this.createdBy,
   });
 
   final String id;
@@ -82,6 +85,23 @@ class Task {
   /// [assignedTo] (a `caretakers` doc id) — this is always a raw uid.
   final String? completedBy;
 
+  /// Display name of whoever actually completed the task, resolved
+  /// server-side from [completedBy] (or the task's owner when null) — NEVER
+  /// a proxy via [assignedTo]. Null while not completed, or when the account
+  /// behind that uid can't be resolved (fall back to [completedByRole]-based
+  /// generic copy in that case, never guess a name).
+  final String? completedByName;
+
+  /// `"owner"` | `"caretaker"` | null — who completed the task, independent
+  /// of whether a name could be resolved. Null while not completed.
+  final String? completedByRole;
+
+  /// The uid of whoever created this task — the Owner's own uid for a task
+  /// created via the Owner's own create route, or a Caretaker's own uid for
+  /// one they created themselves. Null for tasks created before this field
+  /// existed.
+  final String? createdBy;
+
   factory Task.fromJson(Map<String, dynamic> json) => Task(
         id: json['id'] as String? ?? '',
         title: json['title'] as String? ?? '',
@@ -106,5 +126,8 @@ class Task {
             : null,
         completionNotes: json['completionNotes'] as String?,
         completedBy: json['completedBy'] as String?,
+        completedByName: json['completedByName'] as String?,
+        completedByRole: json['completedByRole'] as String?,
+        createdBy: json['createdBy'] as String?,
       );
 }

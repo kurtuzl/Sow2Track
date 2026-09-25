@@ -60,7 +60,13 @@ class _CaretakerNotificationCenterSheetState
         return const CaretakerSowConditionScreen();
       case AppNotificationType.taskReminder:
       case AppNotificationType.taskOverdue:
-        return const CaretakerTasksScreen();
+      case AppNotificationType.taskAssigned:
+        // Carries only the taskId — CaretakerTasksScreen re-resolves the
+        // task's CURRENT completed/overdue state from its own already-loaded
+        // list and picks the matching filter tab itself, rather than
+        // trusting whatever status the notification implied when it was
+        // created.
+        return CaretakerTasksScreen(initialOpenTaskId: notification.taskId);
       // Phase 11 — Owner-notify-on-Caretaker-action types only ever appear in
       // an Owner's own notification list (GET /api/notifications), never a
       // Caretaker's (GET /api/notifications/mine) — unreachable here in
@@ -214,6 +220,12 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.red50,
           foreground: AppColors.red600,
         );
+      case AppNotificationType.taskAssigned:
+        return (
+          icon: Icons.assignment_ind_outlined,
+          background: AppColors.emerald50,
+          foreground: AppColors.emerald600,
+        );
       case AppNotificationType.sowAttention:
       // Phase 11 — Owner-notify types are unreachable in a Caretaker's own
       // list (see _screenFor's comment); fall back to the generic style.
@@ -239,6 +251,8 @@ class _NotificationRow extends StatelessWidget {
         return context.t('taskReminderLabel');
       case AppNotificationType.taskOverdue:
         return context.t('taskOverdueLabel');
+      case AppNotificationType.taskAssigned:
+        return context.t('taskAssignedLabel');
       case AppNotificationType.sowAttention:
       // Phase 11 — Owner-notify types are unreachable here; see above.
       case AppNotificationType.caretakerJoined:
@@ -269,6 +283,8 @@ class _NotificationRow extends StatelessWidget {
           'task': notification.taskTitle ?? '',
           'date': _formatDueDate(notification.dueDate),
         });
+      case AppNotificationType.taskAssigned:
+        return context.t('notifTaskAssignedBody', {'task': notification.taskTitle ?? ''});
       case AppNotificationType.sowAttention:
         return notification.riskLevel == 'medium'
             ? context.t('notifSowAttentionBodyMedium', {'sow': notification.sowNumber ?? ''})

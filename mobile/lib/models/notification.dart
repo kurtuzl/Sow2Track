@@ -14,7 +14,11 @@ enum AppNotificationType {
   invitationDeclined('invitationDeclined'),
   caretakerLeaveRequested('caretakerLeaveRequested'),
   taskCompleted('taskCompleted'),
-  farrowingRecorded('farrowingRecorded');
+  farrowingRecorded('farrowingRecorded'),
+  // Owner-assigns-task-to-Caretaker (see taskController.js's
+  // `notifyCaretaker`) — a one-shot action event, not regenerated on poll,
+  // surfaced only in the Caretaker's own notification center.
+  taskAssigned('taskAssigned');
 
   const AppNotificationType(this.wire);
 

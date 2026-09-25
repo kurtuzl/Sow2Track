@@ -191,7 +191,7 @@ export function EditTaskModal({
             <option value="">{t('unassignedLabel')}</option>
             {caretakers.map((caretaker) => (
               <option key={caretaker.id} value={caretaker.id}>
-                {caretaker.email}
+                {caretaker.name}
               </option>
             ))}
           </select>

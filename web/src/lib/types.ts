@@ -250,6 +250,25 @@ export interface Task {
    *  used by the Caretaker Detail view's "Completed by Owner/Caretaker"
    *  label. */
   completedBy?: string | null
+  /** Optional note the Caretaker attached when completing this task via the
+   *  completion-notes sheet. Already sent by the backend
+   *  (`taskController.serializeTask`); `null` for an Owner-completed or
+   *  not-yet-completed task. */
+  completionNotes?: string | null
+  /** Display name of whoever actually completed the task, resolved
+   *  server-side from `completedBy` (or `ownerId` when null) — NEVER a proxy
+   *  via `assignedTo`. `null` while not completed, or when the account behind
+   *  that uid can't be resolved (fall back to `completedByRole`-based generic
+   *  copy in that case, never guess a name). */
+  completedByName?: string | null
+  /** `'owner' | 'caretaker' | null` — who completed the task, independent of
+   *  whether a name could be resolved. `null` while not completed. */
+  completedByRole?: 'owner' | 'caretaker' | null
+  /** The uid of whoever created this task — the Owner's own uid for a task
+   *  created via the Owner's own `POST /api/tasks`, or a Caretaker's own uid
+   *  for one created via `POST /api/tasks/mine`. `null` for tasks created
+   *  before this field existed. */
+  createdBy?: string | null
 }
 
 /** Fields captured by the "Create Task" form. */

@@ -1,0 +1,156 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../core/date_utils.dart';
+import '../../../core/errors.dart';
+import '../../../i18n/t.dart';
+import '../../../models/task.dart';
+import '../../../shared/widgets/app_bottom_sheet.dart';
+import '../../../shared/widgets/date_field.dart';
+import '../../../shared/widgets/primary_button.dart';
+import '../../../shared/widgets/snack.dart';
+import '../../../shared/widgets/time_field.dart';
+import '../../../state/my_task_controller.dart';
+import '../../../tasks/widgets/task_form_fields.dart';
+
+/// The Caretaker's own "Create Task" sheet — visually mirrors Owner's
+/// `CreateTaskModal`/`create_task_sheet.dart` but with NO assignee picker at
+/// all: the backend's `POST /api/tasks/mine` always forces `assignedTo`/
+/// `createdBy` to the caller's own identity server-side, so there is nothing
+/// for this form to even offer. The "Related Sow" picker is limited to the
+/// caller's own assigned sows (`MyTaskController.sows`, from the
+/// Caretaker-safe `MyHomeApi.mySows()`), matching the server-side sow-
+/// ownership check `createMyTask` enforces.
+Future<Task?> openCreateMyTaskSheet(BuildContext context) {
+  return showAppBottomSheet<Task?>(
+    context,
+    title: context.tRead('createTask'),
+    child: const _CreateMyTaskForm(),
+  );
+}
+
+class _CreateMyTaskForm extends StatefulWidget {
+  const _CreateMyTaskForm();
+
+  @override
+  State<_CreateMyTaskForm> createState() => _CreateMyTaskFormState();
+}
+
+class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _title = TextEditingController();
+  final _description = TextEditingController();
+
+  TaskCategory _category = TaskCategory.general;
+  String? _sowId;
+  String _dueDate = todayString();
+  String _dueTime = '09:00';
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      final created = await context.read<MyTaskController>().create(
+            title: _title.text.trim(),
+            dueDate: _dueDate,
+            dueTime: _dueTime,
+            category: _category,
+            description: _description.text,
+            sowId: _sowId,
+          );
+      if (!mounted) return;
+      Navigator.of(context).pop(created);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sows = context.watch<MyTaskController>().sows;
+
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TaskFormLabel(context.t('taskTitleLabel')),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: _title,
+            enabled: !_saving,
+            textInputAction: TextInputAction.next,
+            decoration: InputDecoration(hintText: context.t('taskTitlePlaceholder')),
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? context.t('taskTitleRequired') : null,
+          ),
+          const SizedBox(height: 16),
+          TaskFormLabel(context.t('categoryLabel')),
+          const SizedBox(height: 6),
+          TaskCategoryDropdown(
+            value: _category,
+            enabled: !_saving,
+            onChanged: (v) => setState(() => _category = v),
+          ),
+          const SizedBox(height: 16),
+          TaskFormLabel(context.t('relatedSowsLabel'), optional: true),
+          const SizedBox(height: 6),
+          SowSingleSelect(
+            sows: sows,
+            value: _sowId,
+            enabled: !_saving,
+            onChanged: (v) => setState(() => _sowId = v),
+          ),
+          const SizedBox(height: 16),
+          TaskFormLabel(context.t('descriptionLabel'), optional: true),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: _description,
+            enabled: !_saving,
+            maxLines: 3,
+            decoration: InputDecoration(hintText: context.t('addMoreDetailsPlaceholder')),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: DateField(
+                  label: context.t('dueDate'),
+                  value: _dueDate,
+                  enabled: !_saving,
+                  onChanged: (v) => setState(() => _dueDate = v),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: TimeField(
+                  label: context.t('timeLabel'),
+                  value: _dueTime,
+                  enabled: !_saving,
+                  onChanged: (v) => setState(() => _dueTime = v),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          PrimaryButton(
+            label: context.t('createTask'),
+            loading: _saving,
+            onPressed: _submit,
+          ),
+        ],
+      ),
+    );
+  }
+}

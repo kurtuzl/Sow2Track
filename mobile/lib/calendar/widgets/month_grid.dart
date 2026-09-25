@@ -27,6 +27,8 @@ class MonthGrid extends StatelessWidget {
     required this.month,
     required this.todayDay,
     required this.dotsForDay,
+    this.selectedDay,
+    this.onDayTap,
   });
 
   final int year;
@@ -38,6 +40,13 @@ class MonthGrid extends StatelessWidget {
 
   /// Up to two dot colours for [day] (unfiltered — all categories).
   final List<Color> Function(int day) dotsForDay;
+
+  /// Day-of-month currently selected, or null when nothing is selected.
+  final int? selectedDay;
+
+  /// Non-null enables Figma `Calendar.tsx`'s day-tap selection (ring
+  /// highlight); omitted, cells render as plain, non-interactive squares.
+  final ValueChanged<int>? onDayTap;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +68,9 @@ class MonthGrid extends StatelessWidget {
                   : _DayCell(
                       day: day,
                       isToday: day == todayDay,
+                      isSelected: day == selectedDay,
                       dots: dotsForDay(day),
+                      onTap: onDayTap == null ? null : () => onDayTap!(day),
                     ),
             ),
         ],
@@ -106,55 +117,75 @@ class _DayCell extends StatelessWidget {
   const _DayCell({
     required this.day,
     required this.isToday,
+    required this.isSelected,
     required this.dots,
+    required this.onTap,
   });
 
   final int day;
   final bool isToday;
+  final bool isSelected;
   final List<Color> dots;
+  final VoidCallback? onTap;
+
+  /// Tailwind `emerald-400` — Figma's selected-day ring colour. Matches
+  /// `CaretakerMonthGrid`'s `_emerald400` (one-off accent, not in [AppColors]).
+  static const _emerald400 = Color(0xFF34D399);
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.all(1),
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      decoration: BoxDecoration(
-        color: isToday ? AppColors.emerald600 : null,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '$day',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: isToday ? AppColors.white : AppColors.neutral900,
+    // Figma: `today` takes precedence over `isSelected` when a day is both.
+    final showSelectedRing = isSelected && !isToday;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        margin: const EdgeInsets.all(1),
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        decoration: BoxDecoration(
+          color: isToday
+              ? AppColors.emerald600
+              : (showSelectedRing ? AppColors.emerald100 : null),
+          borderRadius: BorderRadius.circular(8),
+          border: showSelectedRing ? Border.all(color: _emerald400, width: 2) : null,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$day',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: isToday
+                    ? AppColors.white
+                    : (showSelectedRing ? AppColors.emerald700 : AppColors.neutral900),
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          SizedBox(
-            height: 6,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (final color in dots)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 1),
-                    child: Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: isToday ? color.withValues(alpha: 0.8) : color,
-                        shape: BoxShape.circle,
+            const SizedBox(height: 4),
+            SizedBox(
+              height: 6,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (final color in dots)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 1),
+                      child: Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: isToday ? color.withValues(alpha: 0.8) : color,
+                          shape: BoxShape.circle,
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

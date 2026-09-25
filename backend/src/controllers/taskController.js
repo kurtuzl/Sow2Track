@@ -4,6 +4,7 @@ const tasksCollection = () => db.collection("tasks");
 const sowsCollection = () => db.collection("sows");
 const caretakersCollection = () => db.collection("caretakers");
 const notificationsCollection = () => db.collection("notifications");
+const usersCollection = () => db.collection("users");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -25,10 +26,45 @@ const toISO = (value) =>
 const inFarm = (data, req) =>
   data && data.farmId === req.farmId && data.ownerId === req.user.uid;
 
+// Pure: decides WHOSE identity to resolve for "Completed by" — never
+// `assignedTo`. `completedBy` is always the caller's own verified uid at the
+// moment they completed it (set only by completeMyTask); Owner's own
+// completeTask leaves it null. So a null `completedBy` on a completed task
+// means the Owner completed it via their own route, and the Owner's identity
+// is `ownerId` (also always a verified uid, never client-supplied). An
+// assignee is not proof of who actually completed the task — deliberately
+// not consulted here. Returns null for a not-yet-completed task. Exported
+// for unit testing without a Firestore connection.
+const resolveCompletedByIdentity = (data) => {
+  if (!data || !data.completed) return null;
+  if (data.completedBy) return { uid: data.completedBy, role: "caretaker" };
+  return { uid: data.ownerId, role: "owner" };
+};
+
+// Resolves a Firebase uid to a display name via `users/{uid}` — the same
+// source `serializeCaretaker`/`serializeCaretakerForSelf` already use for
+// `.name`/`.ownerName` (caretakerController.js). `cache` is a plain Map the
+// caller shares across one request/list so the same uid (e.g. the farm's
+// Owner, repeated across many completed tasks) is only ever read once.
+const resolveUserName = async (uid, cache) => {
+  if (!uid) return null;
+  if (cache.has(uid)) return cache.get(uid);
+  const snap = await usersCollection().doc(uid).get();
+  const name = snap.exists ? snap.data().displayName || snap.data().email || null : null;
+  cache.set(uid, name);
+  return name;
+};
+
 // Shape returned to clients — matches the Task type used by the Sow2Track Web
-// UI (web/src/lib/types.ts).
-const serializeTask = (doc) => {
+// UI (web/src/lib/types.ts). `nameCache` is an optional Map shared by the
+// caller across a whole list response (see listTasks/getMyTasks) to avoid a
+// repeat `users/{uid}` read per task for the same completer/owner.
+const serializeTask = async (doc, nameCache = new Map()) => {
   const data = doc.data();
+  const completed = Boolean(data.completed);
+  const identity = resolveCompletedByIdentity(data);
+  const completedByName = identity ? await resolveUserName(identity.uid, nameCache) : null;
+
   return {
     id: doc.id,
     title: data.title || "",
@@ -37,12 +73,23 @@ const serializeTask = (doc) => {
     sowId: data.sowId ?? null,
     dueDate: data.dueDate,
     dueTime: data.dueTime || "09:00",
-    completed: Boolean(data.completed),
+    completed,
     completedAt: data.completedAt ?? null,
     // Additive Phase 5 fields — set only by the Caretaker self-service
     // complete action below; Owner's own completeTask leaves them null.
     completionNotes: data.completionNotes ?? null,
     completedBy: data.completedBy ?? null,
+    // Resolved server-side from the actual completer's own uid (`completedBy`,
+    // or `ownerId` when null) — never a proxy via `assignedTo`. `null` when
+    // the account behind that uid can't be resolved (e.g. deleted); clients
+    // should fall back to a generic "Completed by Owner/Caretaker" label
+    // keyed off `completedByRole` rather than guessing a name.
+    completedByName,
+    completedByRole: identity?.role ?? null,
+    // Set only by the Caretaker self-service create action (createMyTask);
+    // null for every task created via the Owner's own createTask, which
+    // still works exactly as before.
+    createdBy: data.createdBy ?? null,
     farmId: data.farmId ?? null,
     ownerId: data.ownerId,
     assignedTo: data.assignedTo ?? null,
@@ -135,11 +182,10 @@ const listTasks = async (req, res) => {
       .where("farmId", "==", req.farmId)
       .get();
 
-    const tasks = snapshot.docs
-      .map(serializeTask)
-      .sort((a, b) =>
-        `${a.dueDate}T${a.dueTime}`.localeCompare(`${b.dueDate}T${b.dueTime}`)
-      );
+    const nameCache = new Map();
+    const tasks = (await Promise.all(snapshot.docs.map((doc) => serializeTask(doc, nameCache)))).sort(
+      (a, b) => `${a.dueDate}T${a.dueTime}`.localeCompare(`${b.dueDate}T${b.dueTime}`)
+    );
 
     res.json({ success: true, tasks });
   } catch (error) {
@@ -206,12 +252,27 @@ const createTask = async (req, res) => {
       farmId: req.farmId,
       ownerId: req.user.uid,
       assignedTo,
+      createdBy: req.user.uid,
       createdAt: now,
       updatedAt: now,
     });
 
+    // Notify the newly assigned Caretaker, if any. Never blocks the Owner's
+    // own create response if it fails.
+    if (assignedTo) {
+      try {
+        await notifyCaretaker(assignedTo, req.farmId, "taskAssigned", {
+          taskId: docRef.id,
+          taskTitle: title,
+          sowId,
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+
     const saved = await docRef.get();
-    res.status(201).json({ success: true, task: serializeTask(saved) });
+    res.status(201).json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to create task." });
@@ -287,9 +348,27 @@ const updateTask = async (req, res) => {
       }
     }
 
+    const previousAssignedTo = snap.data().assignedTo ?? null;
     await ref.update(updates);
+
+    // Notify the newly assigned Caretaker only on an actual assignment
+    // change (new assignment or reassignment to someone else) — never on an
+    // unrelated edit, and never twice for the same assignment. Never blocks
+    // the Owner's own update response if it fails.
+    if (shouldNotifyAssignment(previousAssignedTo, updates.assignedTo)) {
+      try {
+        await notifyCaretaker(updates.assignedTo, req.farmId, "taskAssigned", {
+          taskId: req.params.id,
+          taskTitle: updates.title ?? snap.data().title,
+          sowId: updates.sowId !== undefined ? updates.sowId : snap.data().sowId ?? null,
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+
     const saved = await ref.get();
-    res.json({ success: true, task: serializeTask(saved) });
+    res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to update task." });
@@ -312,14 +391,18 @@ const completeTask = async (req, res) => {
     });
 
     const saved = await ref.get();
-    res.json({ success: true, task: serializeTask(saved) });
+    res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to complete task." });
   }
 };
 
-// POST /api/tasks/:id/reopen — mark a completed task incomplete again. Farm-scoped.
+// POST /api/tasks/:id/reopen — mark a completed task incomplete again.
+// Farm-scoped. Works regardless of who completed it (Owner or Caretaker) —
+// clears ALL completion metadata (completedAt/completedBy/completionNotes),
+// matching reopenMyTask below, so a later completion never inherits a stale
+// completer identity or notes from a previous completion cycle.
 const reopenTask = async (req, res) => {
   try {
     const ref = tasksCollection().doc(req.params.id);
@@ -331,11 +414,13 @@ const reopenTask = async (req, res) => {
     await ref.update({
       completed: false,
       completedAt: null,
+      completionNotes: null,
+      completedBy: null,
       updatedAt: new Date(),
     });
 
     const saved = await ref.get();
-    res.json({ success: true, task: serializeTask(saved) });
+    res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to reopen task." });
@@ -392,12 +477,14 @@ const getMyTasks = async (req, res) => {
       filterMyTasks(plain, caretakerId, assignedSowIds).map((t) => t.id)
     );
 
-    const tasks = tasksSnap.docs
-      .filter((doc) => myIds.has(doc.id))
-      .map(serializeTask)
-      .sort((a, b) =>
-        `${a.dueDate}T${a.dueTime}`.localeCompare(`${b.dueDate}T${b.dueTime}`)
-      );
+    const nameCache = new Map();
+    const tasks = (
+      await Promise.all(
+        tasksSnap.docs
+          .filter((doc) => myIds.has(doc.id))
+          .map((doc) => serializeTask(doc, nameCache))
+      )
+    ).sort((a, b) => `${a.dueDate}T${a.dueTime}`.localeCompare(`${b.dueDate}T${b.dueTime}`));
 
     res.json({ success: true, tasks });
   } catch (error) {
@@ -447,6 +534,51 @@ const notifyOwner = async (ownerId, farmId, type, fields) => {
 const actingCaretakerName = (req) =>
   req.userProfile?.displayName || req.userProfile?.email || "Caretaker";
 
+// ── Owner-assigns-task-to-Caretaker notification ────────────────────────────
+// One-shot, per-assignment-event notification for the assigned Caretaker —
+// the inverse direction of notifyOwner above. Stored the same way every other
+// Caretaker-facing notification is (`caretakerId` field, not `ownerId` — see
+// notificationController.js's `upsertMyNotification`), but written directly
+// with `.add()` rather than through an eventKey, since this is a one-shot
+// action-event, not a lazily-regenerated reminder: a genuine reassignment is
+// a new event and should notify again, same rationale as taskCompleted above.
+
+/** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
+ *  data} notification payload for a Caretaker being assigned a task.
+ *  Exported for tests. */
+const buildCaretakerNotification = (type, fields) => {
+  if (type !== "taskAssigned") return null;
+  return {
+    type,
+    sowId: fields.sowId ?? null,
+    breedingId: null,
+    taskId: fields.taskId ?? null,
+    healthAssessmentId: null,
+    data: { taskTitle: fields.taskTitle || "" },
+  };
+};
+
+const notifyCaretaker = async (caretakerId, farmId, type, fields) => {
+  const notification = buildCaretakerNotification(type, fields);
+  if (!notification) return;
+  await notificationsCollection().add({
+    caretakerId,
+    farmId,
+    ...notification,
+    read: false,
+    readAt: null,
+    createdAt: new Date(),
+  });
+};
+
+// Pure: an assignment notification fires only when `assignedTo` is part of
+// the update AND actually changes to a different, real caretaker id — never
+// on an unrelated edit (assignedTo untouched, `next === undefined`), and
+// never on a no-op re-save of the same assignee. `next === null` (unassign)
+// never notifies either — there is no one to tell. Exported for tests.
+const shouldNotifyAssignment = (previous, next) =>
+  Boolean(next) && next !== previous;
+
 // POST /api/tasks/mine/:id/complete — Phase 5. The signed-in Caretaker
 // completes one of their own visible tasks, with optional completion notes.
 // `completedBy` is always the caller's own verified uid — never accepted
@@ -484,7 +616,7 @@ const completeMyTask = async (req, res) => {
     }
 
     const saved = await ref.get();
-    res.json({ success: true, task: serializeTask(saved) });
+    res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to complete task." });
@@ -512,10 +644,229 @@ const reopenMyTask = async (req, res) => {
     });
 
     const saved = await ref.get();
-    res.json({ success: true, task: serializeTask(saved) });
+    res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to reopen task." });
+  }
+};
+
+// POST /api/tasks/mine — the signed-in Caretaker creates a task for
+// themselves. `assignedTo`/`createdBy` are always forced to the caller's own
+// identity server-side (their own caretaker relationship id / verified uid)
+// and NEVER read from the request body — a Caretaker cannot assign the task
+// to another Caretaker or to the Owner by any client-supplied value, because
+// no client-supplied `assignedTo` is ever consulted here at all.
+// `ownerId`/`farmId` come from the caller's own resolved caretaker record, so
+// the task is immediately visible/manageable through the Owner's existing
+// farm-scoped routes exactly like an Owner-created task (`inFarm` only
+// checks `farmId`/`ownerId`, both of which are set correctly here). A
+// `sowId`, if given, must both belong to this farm AND already be assigned to
+// this caretaker — a Caretaker cannot attach their task to an arbitrary
+// farm sow, mirroring `resolveMyVisibleTask`'s own sow-ownership check.
+const createMyTask = async (req, res) => {
+  try {
+    const caretaker = await findMyActiveCaretaker(req);
+    if (!caretaker) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+    const caretakerData = caretaker.data();
+
+    const body = req.body || {};
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const dueDate = body.dueDate;
+
+    if (!title) {
+      return res.status(400).json({ success: false, message: "title is required." });
+    }
+    if (!dueDate || !DATE_RE.test(dueDate)) {
+      return res.status(400).json({
+        success: false,
+        message: "dueDate must be in YYYY-MM-DD format.",
+      });
+    }
+
+    const category =
+      typeof body.category === "string" && CATEGORIES.includes(body.category)
+        ? body.category
+        : "general";
+
+    const dueTime =
+      typeof body.dueTime === "string" && TIME_RE.test(body.dueTime)
+        ? body.dueTime
+        : "09:00";
+
+    let sowId = null;
+    if (body.sowId) {
+      const sowSnap = await sowsCollection().doc(body.sowId).get();
+      const isMySow =
+        sowSnap.exists &&
+        sowSnap.data().farmId === caretakerData.farmId &&
+        sowSnap.data().assignedTo === caretaker.id;
+      if (!isMySow) {
+        return res.status(400).json({ success: false, message: "Sow not found." });
+      }
+      sowId = body.sowId;
+    }
+
+    const now = new Date();
+    const docRef = await tasksCollection().add({
+      title,
+      description: typeof body.description === "string" ? body.description.trim() : "",
+      category,
+      sowId,
+      dueDate,
+      dueTime,
+      completed: false,
+      completedAt: null,
+      completionNotes: null,
+      completedBy: null,
+      farmId: caretakerData.farmId,
+      ownerId: caretakerData.ownerId,
+      assignedTo: caretaker.id,
+      createdBy: req.user.uid,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const saved = await docRef.get();
+    res.status(201).json({ success: true, task: await serializeTask(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to create task." });
+  }
+};
+
+// Pure: a Caretaker may edit/delete only a task they themselves created —
+// `createdBy` is the caller's own verified uid, set once at creation
+// (`createMyTask`) and never re-assignable. Being visible to the caller via
+// `isTaskVisibleToCaretaker` (directly assigned, or tied to one of their
+// sows) is NOT sufficient on its own: a task the Owner assigned to this
+// Caretaker is visible/completable/reopenable, but not editable/deletable by
+// them — only authorship grants that. Exported for unit testing without a
+// Firestore connection.
+const isTaskOwnedByCreator = (taskData, callerUid) =>
+  Boolean(taskData) && Boolean(callerUid) && taskData.createdBy === callerUid;
+
+// PATCH /api/tasks/mine/:id — the signed-in Caretaker edits a task THEY
+// created. Same field validation as the Owner's own updateTask, minus
+// `assignedTo` — a Caretaker's own task always stays assigned to themselves,
+// so there is nothing to reassign and no client-supplied `assignedTo` is
+// ever consulted here.
+const updateMyTask = async (req, res) => {
+  try {
+    const caretaker = await findMyActiveCaretaker(req);
+    if (!caretaker) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+    const caretakerData = caretaker.data();
+
+    const ref = tasksCollection().doc(req.params.id);
+    const snap = await ref.get();
+    if (
+      !snap.exists ||
+      snap.data().farmId !== caretakerData.farmId ||
+      !isTaskOwnedByCreator(snap.data(), req.user.uid)
+    ) {
+      return res.status(404).json({ success: false, message: "Task not found." });
+    }
+
+    const body = req.body || {};
+    const updates = { updatedAt: new Date() };
+
+    if (typeof body.title === "string") {
+      const title = body.title.trim();
+      if (!title) {
+        return res.status(400).json({ success: false, message: "title cannot be empty." });
+      }
+      updates.title = title;
+    }
+    if (typeof body.description === "string") {
+      updates.description = body.description.trim();
+    }
+    if (body.category !== undefined) {
+      if (!CATEGORIES.includes(body.category)) {
+        return res.status(400).json({ success: false, message: "Invalid category." });
+      }
+      updates.category = body.category;
+    }
+    if (body.dueDate !== undefined) {
+      if (!DATE_RE.test(body.dueDate)) {
+        return res.status(400).json({
+          success: false,
+          message: "dueDate must be in YYYY-MM-DD format.",
+        });
+      }
+      updates.dueDate = body.dueDate;
+    }
+    if (body.dueTime !== undefined) {
+      if (!TIME_RE.test(body.dueTime)) {
+        return res.status(400).json({
+          success: false,
+          message: "dueTime must be in HH:mm format.",
+        });
+      }
+      updates.dueTime = body.dueTime;
+    }
+    if (body.sowId !== undefined) {
+      if (body.sowId === null || body.sowId === "") {
+        updates.sowId = null;
+      } else {
+        const sowSnap = await sowsCollection().doc(body.sowId).get();
+        const isMySow =
+          sowSnap.exists &&
+          sowSnap.data().farmId === caretakerData.farmId &&
+          sowSnap.data().assignedTo === caretaker.id;
+        if (!isMySow) {
+          return res.status(400).json({ success: false, message: "Sow not found." });
+        }
+        updates.sowId = body.sowId;
+      }
+    }
+
+    await ref.update(updates);
+    const saved = await ref.get();
+    res.json({ success: true, task: await serializeTask(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to update task." });
+  }
+};
+
+// DELETE /api/tasks/mine/:id — the signed-in Caretaker deletes a task THEY
+// created. Never permits deleting a task merely assigned to them by the
+// Owner — see isTaskOwnedByCreator.
+const deleteMyTask = async (req, res) => {
+  try {
+    const caretaker = await findMyActiveCaretaker(req);
+    if (!caretaker) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+
+    const ref = tasksCollection().doc(req.params.id);
+    const snap = await ref.get();
+    if (
+      !snap.exists ||
+      snap.data().farmId !== caretaker.data().farmId ||
+      !isTaskOwnedByCreator(snap.data(), req.user.uid)
+    ) {
+      return res.status(404).json({ success: false, message: "Task not found." });
+    }
+
+    await ref.delete();
+    res.json({ success: true, message: "Task deleted successfully." });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to delete task." });
   }
 };
 
@@ -529,8 +880,15 @@ module.exports = {
   getMyTasks,
   completeMyTask,
   reopenMyTask,
+  createMyTask,
+  updateMyTask,
+  deleteMyTask,
   // exported for unit tests (pure functions / no Firestore call)
   filterMyTasks,
   isTaskVisibleToCaretaker,
   buildOwnerNotification,
+  buildCaretakerNotification,
+  shouldNotifyAssignment,
+  resolveCompletedByIdentity,
+  isTaskOwnedByCreator,
 };

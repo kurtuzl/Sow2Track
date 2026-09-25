@@ -611,6 +611,7 @@ const Map<String, Map<String, String>> kTranslations = {
     "taskReminderLabel": "Task Reminder",
     "notifyBeforeTaskDue": "Notify before a task is due",
     "taskOverdueLabel": "Task Overdue",
+    "taskAssignedLabel": "Task Assigned",
     "immediatelyLabel": "Immediately",
     "notifyAsSoonOverdue": "Notify as soon as a task becomes overdue",
     "sowAttentionLabel": "Sow Attention",
@@ -706,6 +707,7 @@ const Map<String, Map<String, String>> kTranslations = {
     "notifTaskReminderBodyOne": "\"{task}\" is due in 1 day.",
     "notifTaskReminderBodyMany": "\"{task}\" is due in {days} days.",
     "notifTaskOverdueBody": "\"{task}\" was due on {date}.",
+    "notifTaskAssignedBody": "You were assigned a new task: \"{task}\".",
     "notifSowAttentionBody": "{sow} needs attention — the latest health assessment flagged a high risk.",
     "notifSowAttentionBodyMedium": "{sow} is being monitored — the latest health assessment flagged some indicators to watch.",
     "caretakerJoinedLabel": "Caretaker Joined",
@@ -763,6 +765,7 @@ const Map<String, Map<String, String>> kTranslations = {
     "taskAssignedMessage": "Task assigned",
     "couldNotAssignTask": "Could not assign the task.",
     "assignedToLabel": "Assigned to: {name}",
+    "createdByLabel": "Created by: {name}",
     "unassignedOption": "Unassigned",
     "couldNotLoadCaretakers": "Could not load caretakers.",
     "farmInvitationTitle": "Farm Invitation",
@@ -796,6 +799,7 @@ const Map<String, Map<String, String>> kTranslations = {
     "unknownFarmFallback": "your farm",
     "roleLabel": "Role",
     "assignedStatLabel": "Assigned",
+    "assignedByOwnerLabel": "Assigned by {name}",
     "couldNotLoadMyHome": "Could not load your Home.",
     "caretakerNavHome": "Home",
     "myAssignedSowsTitle": "My Assigned Sows",
@@ -877,7 +881,8 @@ const Map<String, Map<String, String>> kTranslations = {
     "noActiveTasksMessage": "No active tasks",
     "taskHistoryCountHeader": "Task History ({n})",
     "completedByOwnerLabel": "Completed by Owner",
-    "completedByCaretakerLabel": "Completed by Caretaker"
+    "completedByCaretakerLabel": "Completed by Caretaker",
+    "completedByNameOnDate": "Completed by {name} on {date}"
   },
   "tl": {
     "sow": "Inahin",
@@ -1489,6 +1494,7 @@ const Map<String, Map<String, String>> kTranslations = {
     "taskReminderLabel": "Paalala sa Gawain",
     "notifyBeforeTaskDue": "Abisuhan bago dumating ang deadline ng gawain",
     "taskOverdueLabel": "Lampas na sa Petsa ang Gawain",
+    "taskAssignedLabel": "Naitalagang Gawain",
     "immediatelyLabel": "Kaagad",
     "notifyAsSoonOverdue": "Abisuhan agad kapag lampas na sa petsa ang gawain",
     "sowAttentionLabel": "Pansin sa Inahin",
@@ -1584,6 +1590,7 @@ const Map<String, Map<String, String>> kTranslations = {
     "notifTaskReminderBodyOne": "Isang araw na lang bago ang deadline ng \"{task}\".",
     "notifTaskReminderBodyMany": "{days} na araw na lang bago ang deadline ng \"{task}\".",
     "notifTaskOverdueBody": "Lampas na sa deadline ang \"{task}\" noong {date}.",
+    "notifTaskAssignedBody": "Itinalaga sa iyo ang bagong gawain: \"{task}\".",
     "notifSowAttentionBody": "Kailangan ng pansin si {sow} — ang pinakabagong pagsusuri sa kalusugan ay nagpakita ng mataas na panganib.",
     "notifSowAttentionBodyMedium": "Sinusubaybayan si {sow} — ang pinakabagong pagsusuri sa kalusugan ay nagpakita ng ilang senyales na dapat bantayan.",
     "caretakerJoinedLabel": "Sumali ang Tagapag-alaga",
@@ -1641,6 +1648,7 @@ const Map<String, Map<String, String>> kTranslations = {
     "taskAssignedMessage": "Naitalaga ang gawain",
     "couldNotAssignTask": "Hindi maitalaga ang gawain.",
     "assignedToLabel": "Itinalaga kay: {name}",
+    "createdByLabel": "Ginawa ni: {name}",
     "unassignedOption": "Walang Itinalaga",
     "couldNotLoadCaretakers": "Hindi ma-load ang mga tagapag-alaga.",
     "farmInvitationTitle": "Imbitasyon sa Sakahan",
@@ -1674,6 +1682,7 @@ const Map<String, Map<String, String>> kTranslations = {
     "unknownFarmFallback": "ang iyong sakahan",
     "roleLabel": "Tungkulin",
     "assignedStatLabel": "Itinalaga",
+    "assignedByOwnerLabel": "Itinalaga ni {name}",
     "couldNotLoadMyHome": "Hindi ma-load ang iyong Home.",
     "caretakerNavHome": "Home",
     "myAssignedSowsTitle": "Mga Itinalagang Inahin sa Akin",
@@ -1755,7 +1764,8 @@ const Map<String, Map<String, String>> kTranslations = {
     "noActiveTasksMessage": "Walang aktibong gawain",
     "taskHistoryCountHeader": "Kasaysayan ng Gawain ({n})",
     "completedByOwnerLabel": "Natapos ng May-ari",
-    "completedByCaretakerLabel": "Natapos ng Tagapag-alaga"
+    "completedByCaretakerLabel": "Natapos ng Tagapag-alaga",
+    "completedByNameOnDate": "Nakumpleto ni {name} noong {date}"
   }
 };
 

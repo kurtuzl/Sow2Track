@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
+import '../core/date_utils.dart';
 import '../core/errors.dart';
 import '../core/task_categories.dart';
 import '../i18n/t.dart';
@@ -10,6 +11,7 @@ import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/filter_dropdown.dart';
 import '../shared/widgets/snack.dart';
+import '../state/auth_controller.dart';
 import '../state/caretaker_controller.dart';
 import '../state/task_controller.dart';
 import 'sheets/create_task_sheet.dart';
@@ -28,7 +30,14 @@ List<({String labelKey, TaskCategory? value})> _categoryOptions() => [
 /// Tasks — Figma Make `pages/Tasks.tsx`. Real data via `GET /api/tasks` and the
 /// `/:id/{complete,reopen}` + `PATCH` + `DELETE` actions (Owner-only backend).
 class TasksScreen extends StatefulWidget {
-  const TasksScreen({super.key});
+  const TasksScreen({super.key, this.initialOpenTaskId});
+
+  /// Set when opened from a task notification (see `core/router.dart`'s
+  /// `/tasks` route, fed by `notification_center_sheet.dart`'s `extra`). The
+  /// task's CURRENT status is resolved from the already-loaded list once
+  /// available — never trusts whatever status the notification implied when
+  /// it was created.
+  final String? initialOpenTaskId;
 
   @override
   State<TasksScreen> createState() => _TasksScreenState();
@@ -40,6 +49,7 @@ class _TasksScreenState extends State<TasksScreen> {
   /// `null` == "All Categories".
   TaskCategory? _categoryFilter;
   final Set<String> _busy = {};
+  bool _consumedInitialOpenTaskId = false;
 
   @override
   void initState() {
@@ -94,6 +104,27 @@ class _TasksScreenState extends State<TasksScreen> {
     }
   }
 
+  void _maybeApplyInitialOpenTaskId(TaskController c) {
+    if (_consumedInitialOpenTaskId || widget.initialOpenTaskId == null || !c.initialised) {
+      return;
+    }
+    _consumedInitialOpenTaskId = true;
+    Task? target;
+    for (final t in c.tasks) {
+      if (t.id == widget.initialOpenTaskId) {
+        target = t;
+        break;
+      }
+    }
+    if (target == null) return;
+    final next = target.completed
+        ? _Filter.completed
+        : (c.isOverdue(target) ? _Filter.missing : _Filter.all);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _filter = next);
+    });
+  }
+
   List<Task> _visible(TaskController c) {
     final byStatus = switch (_filter) {
       _Filter.all => c.activeTasks,
@@ -110,7 +141,8 @@ class _TasksScreenState extends State<TasksScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<TaskController>();
-    context.watch<CaretakerController>(); // rebuild when assignee emails load
+    context.watch<CaretakerController>(); // rebuild when assignee names load
+    _maybeApplyInitialOpenTaskId(c);
 
     return AppScaffold(
       currentRoute: '/tasks',
@@ -156,6 +188,40 @@ class _TasksScreenState extends State<TasksScreen> {
     if (tasks.isEmpty) return _EmptyState(filter: _filter);
 
     final caretakers = context.read<CaretakerController>();
+    final ownerUid = context.watch<AuthController>().user?.uid;
+
+    // Never infers the completer from `assignedTo` — `completedByName`/
+    // `completedByRole` are resolved server-side from the task's actual
+    // `completedBy` (or `ownerId` when null). When a name can't be resolved
+    // (e.g. a deleted account), falls back to a truthful generic "Completed
+    // by Owner/Caretaker" label rather than guessing a name. Deliberately
+    // kept independent of assignmentLine below — completion and assignment
+    // are unrelated facts about a task.
+    String completionLine(Task task) {
+      if (task.completedByName != null) {
+        return context.t('completedByNameOnDate', {
+          'name': task.completedByName!,
+          'date': task.completedAt != null ? formatDate(task.completedAt!) : '',
+        });
+      }
+      if (task.completedByRole == 'owner') return context.t('completedByOwnerLabel');
+      if (task.completedByRole == 'caretaker') return context.t('completedByCaretakerLabel');
+      return '';
+    }
+
+    // A task the Caretaker created for themselves (`createdBy` is their own
+    // uid, not this Owner's) reads "Created by {name}" rather than the
+    // misleading "Assigned to {name}" — the Owner never assigned it. Legacy
+    // tasks with `createdBy == null` predate this field and were all
+    // Owner-created, so they safely fall into "Assigned to" too.
+    String? assignmentLine(Task task) {
+      final assignee = caretakers.byId(task.assignedTo);
+      if (assignee == null) return null;
+      final key = task.createdBy != null && task.createdBy != ownerUid
+          ? 'createdByLabel'
+          : 'assignedToLabel';
+      return context.t(key, {'name': assignee.name});
+    }
 
     return Padding(
       padding: const EdgeInsets.all(24),
@@ -166,7 +232,8 @@ class _TasksScreenState extends State<TasksScreen> {
             TaskCard(
               task: task,
               sow: c.sowById(task.sowId),
-              assigneeEmail: caretakers.byId(task.assignedTo)?.email,
+              assignmentSummary: assignmentLine(task),
+              completionSummary: task.completed ? completionLine(task) : '',
               overdue: c.isOverdue(task),
               busy: _busy.contains(task.id),
               onToggle: () => _toggle(c, task),

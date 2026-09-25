@@ -57,7 +57,21 @@ export function NotificationBell() {
   function handleSelect(notification: AppNotification) {
     void markRead(notification.id)
     setOpen(false)
-    navigate(routeFor(notification))
+    const route = routeFor(notification)
+    // Task notifications carry a taskId but no reliable status of their own —
+    // TasksPage re-resolves the task's CURRENT completed/overdue state from
+    // its own already-loaded list and picks the matching filter tab itself,
+    // rather than trusting whatever the notification's type implied when it
+    // was created (see TasksPage's `openTaskId` navigation-state effect).
+    const isTaskNotification =
+      notification.type === 'taskReminder' ||
+      notification.type === 'taskOverdue' ||
+      notification.type === 'taskCompleted'
+    if (isTaskNotification && notification.taskId) {
+      navigate(route, { state: { openTaskId: notification.taskId } })
+    } else {
+      navigate(route)
+    }
   }
 
   return (

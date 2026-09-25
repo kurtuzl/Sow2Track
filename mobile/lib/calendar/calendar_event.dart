@@ -104,6 +104,7 @@ class CalEvent {
     required this.sourceId,
     this.time,
     this.sowId,
+    this.assignedTo,
   });
 
   final String id;
@@ -128,6 +129,12 @@ class CalEvent {
   final String? time;
 
   final String? sowId;
+
+  /// The `Caretaker.id` (relationship doc id) this task is assigned to, or
+  /// null for a farrowing event or an unassigned task. Resolved to a display
+  /// name at render time by the screen (which already has the caretaker
+  /// list loaded), not here — this stays a pure projection of `Task`.
+  final String? assignedTo;
 
   bool get isTask => type == CalEventType.task;
 }
@@ -180,6 +187,7 @@ List<CalEvent> buildCalendarEvents({
       time: t.dueTime,
       sourceId: t.id,
       sowId: t.sowId,
+      assignedTo: t.assignedTo,
     ));
   }
 

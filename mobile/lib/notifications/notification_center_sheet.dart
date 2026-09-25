@@ -60,8 +60,23 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.invitationDeclined:
       case AppNotificationType.caretakerLeaveRequested:
         return '/caretaker';
+      // taskAssigned only ever appears in a Caretaker's own notification list
+      // (GET /api/notifications/mine), never an Owner's — unreachable here in
+      // practice, but the switch must stay exhaustive.
+      case AppNotificationType.taskAssigned:
       case null:
         return null;
+    }
+  }
+
+  bool _isTaskNotification(AppNotification notification) {
+    switch (notification.type) {
+      case AppNotificationType.taskReminder:
+      case AppNotificationType.taskOverdue:
+      case AppNotificationType.taskCompleted:
+        return true;
+      default:
+        return false;
     }
   }
 
@@ -72,6 +87,12 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
     if (route == null) return;
     if (route.startsWith('/sow/')) {
       context.push(route);
+    } else if (route == '/tasks' && _isTaskNotification(notification) && notification.taskId != null) {
+      // Carries only the taskId — TasksScreen re-resolves the task's CURRENT
+      // completed/overdue state from its own already-loaded list and picks
+      // the matching filter tab itself, rather than trusting whatever status
+      // the notification implied when it was created.
+      context.go(route, extra: notification.taskId);
     } else {
       context.go(route);
     }
@@ -251,6 +272,9 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.pink50,
           foreground: AppColors.pink700,
         );
+      // taskAssigned only ever appears in a Caretaker's own list; unreachable
+      // here, but the switch must stay exhaustive.
+      case AppNotificationType.taskAssigned:
       case null:
         return (
           icon: Icons.notifications_none,
@@ -280,6 +304,9 @@ class _NotificationRow extends StatelessWidget {
         return context.t('taskCompletedLabel');
       case AppNotificationType.farrowingRecorded:
         return context.t('farrowingRecordedLabel');
+      // taskAssigned only ever appears in a Caretaker's own list; unreachable
+      // here, but the switch must stay exhaustive.
+      case AppNotificationType.taskAssigned:
       case null:
         return context.t('sowAttentionLabel');
     }
@@ -336,6 +363,9 @@ class _NotificationRow extends StatelessWidget {
           'bornAlive': notification.bornAlive,
           'totalBorn': notification.totalBorn,
         });
+      // taskAssigned only ever appears in a Caretaker's own list; unreachable
+      // here, but the switch must stay exhaustive.
+      case AppNotificationType.taskAssigned:
       case null:
         return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
     }

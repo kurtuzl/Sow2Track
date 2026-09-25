@@ -37,6 +37,11 @@ class MyTaskController extends ChangeNotifier {
   List<Sow> _sows = const [];
   List<Task> get tasks => _tasks;
 
+  /// The caller's own assigned sows — for the create-task sheet's sow picker
+  /// (never the farm-wide list; a Caretaker may only tie their own task to
+  /// one of their own assigned sows, enforced server-side by `createMyTask`).
+  List<Sow> get sows => _sows;
+
   /// Fetches the Caretaker's tasks (+ their assigned sows, for the sow chip).
   /// Pass [silent] for a background refresh (after a mutation or
   /// pull-to-refresh) so the list stays on screen.
@@ -128,5 +133,55 @@ class MyTaskController extends ChangeNotifier {
     final updated = await api.reopen(id);
     await load(silent: true);
     return updated;
+  }
+
+  Future<Task> create({
+    required String title,
+    required String dueDate,
+    String? description,
+    TaskCategory? category,
+    String? dueTime,
+    String? sowId,
+  }) async {
+    final created = await api.create(
+      title: title,
+      dueDate: dueDate,
+      description: description,
+      category: category?.wire,
+      dueTime: dueTime,
+      sowId: sowId,
+    );
+    await load(silent: true);
+    return created;
+  }
+
+  /// Edits a task the caller themselves created — backend rejects (404) a
+  /// task merely assigned to them by the Owner. `sowId: null` clears it,
+  /// mirroring Owner's `TaskController.updateTask`.
+  Future<Task> update(
+    String id, {
+    required String title,
+    required String dueDate,
+    required String dueTime,
+    required TaskCategory category,
+    String? description,
+    String? sowId,
+  }) async {
+    final updated = await api.update(
+      id,
+      title: title,
+      dueDate: dueDate,
+      dueTime: dueTime,
+      category: category.wire,
+      description: (description ?? '').trim(),
+      sowId: sowId,
+    );
+    await load(silent: true);
+    return updated;
+  }
+
+  Future<void> deleteTask(String id) async {
+    await api.delete(id);
+    await load(silent: true);
   }
 }

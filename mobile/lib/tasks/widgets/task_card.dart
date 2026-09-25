@@ -15,7 +15,8 @@ class TaskCard extends StatelessWidget {
     super.key,
     required this.task,
     required this.sow,
-    required this.assigneeEmail,
+    required this.assignmentSummary,
+    required this.completionSummary,
     required this.overdue,
     required this.busy,
     required this.onToggle,
@@ -26,9 +27,20 @@ class TaskCard extends StatelessWidget {
   final Task task;
   final Sow? sow;
 
-  /// The assigned caretaker's email, or null when unassigned or the
-  /// `assignedTo` id no longer resolves to a known caretaker.
-  final String? assigneeEmail;
+  /// Already-composed "Assigned to {name}" (Owner-assigned, or a legacy task
+  /// predating `createdBy`) or "Created by {name}" (the Caretaker created it
+  /// for themselves) line, or null when unassigned or the `assignedTo` id no
+  /// longer resolves to a known caretaker. Composed by the screen — this
+  /// card never inspects `createdBy` itself, kept entirely independent of
+  /// [completionSummary].
+  final String? assignmentSummary;
+
+  /// Already-composed "Completed by {name} on {date}" line (or a truthful
+  /// generic "Completed by Owner/Caretaker" fallback when no name could be
+  /// resolved) — only read when [Task.completed] is true. Composed by the
+  /// screen from the backend's own `completedByName`/`completedByRole`,
+  /// never inferred from `assignedTo`.
+  final String completionSummary;
   final bool overdue;
   final bool busy;
   final VoidCallback onToggle;
@@ -123,9 +135,9 @@ class TaskCard extends StatelessWidget {
                         background: const Color(0xFFFDF2F8),
                         border: const Color(0xFFF9A8D4),
                       ),
-                    if (assigneeEmail != null)
+                    if (assignmentSummary != null)
                       _Chip(
-                        label: context.t('assignedToLabel', {'name': assigneeEmail!}),
+                        label: assignmentSummary!,
                         foreground: AppColors.blue700,
                         background: AppColors.blue50,
                         border: AppColors.blue200,
@@ -143,6 +155,48 @@ class TaskCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (completed) ...[
+                  const SizedBox(height: 8),
+                  if ((task.completionNotes ?? '').trim().isNotEmpty)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.neutral50,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            context.t('completionNotesLabel'),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.neutral500,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            task.completionNotes!.trim(),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AppColors.neutral700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (completionSummary.isNotEmpty)
+                    Text(
+                      completionSummary,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.neutral400,
+                      ),
+                    ),
+                ],
               ],
             ),
           ),

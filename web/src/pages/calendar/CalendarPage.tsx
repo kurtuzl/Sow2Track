@@ -19,6 +19,7 @@ import { FarrowingResultModal } from '../../components/gestation/FarrowingResult
 import { sowApi } from '../../lib/api/sows'
 import { breedingApi } from '../../lib/api/breedings'
 import { taskApi } from '../../lib/api/tasks'
+import { caretakerApi } from '../../lib/api/caretakers'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
 import { formatDate, getManilaNow, getManilaToday, parseISODate, toISODate } from '../../lib/dates'
 import {
@@ -29,7 +30,7 @@ import {
   type CalendarFilterKey,
 } from '../../lib/taskCategories'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Breeding, Sow, Task } from '../../lib/types'
+import type { Breeding, Caretaker, Sow, Task } from '../../lib/types'
 
 function isDateOverdue(dateStr: string): boolean {
   return parseISODate(dateStr).getTime() < getManilaToday().getTime()
@@ -44,6 +45,8 @@ interface CalEvent {
   category: string
   sourceId: string
   sowId?: string | null
+  /** The assigned caretaker's display name, when the task has one. */
+  assignedToName?: string | null
 }
 
 function buildGrid(year: number, month: number): { date: Date; isCurrentMonth: boolean }[] {
@@ -75,12 +78,14 @@ export function CalendarPage() {
   const [sows, setSows] = useState<Sow[]>([])
   const [breedings, setBreedings] = useState<Breeding[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
+  const [caretakers, setCaretakers] = useState<Caretaker[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
   const [currentDate, setCurrentDate] = useState(getManilaNow())
   const [activeFilter, setActiveFilter] = useState<CalendarFilterKey>('all')
   const [selectedEvent, setSelectedEvent] = useState<CalEvent | null>(null)
+  const [selectedDayStr, setSelectedDayStr] = useState<string | null>(null)
   const [showAllSidebar, setShowAllSidebar] = useState(false)
   const [showSidebarFilter, setShowSidebarFilter] = useState(false)
   const [editingCalTaskId, setEditingCalTaskId] = useState<string | null>(null)
@@ -91,14 +96,16 @@ export function CalendarPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [sowList, breedingList, taskList] = await Promise.all([
+      const [sowList, breedingList, taskList, caretakerList] = await Promise.all([
         sowApi.list(),
         breedingApi.list(),
         taskApi.list(),
+        caretakerApi.list(),
       ])
       setSows(sowList)
       setBreedings(breedingList)
       setTasks(taskList)
+      setCaretakers(caretakerList)
       setStatus('ready')
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadCalendarData'))
@@ -155,6 +162,7 @@ export function CalendarPage() {
   const taskToEvent = useCallback(
     (task: Task): CalEvent => {
       const relatedSow = task.sowId ? sows.find((s) => s.id === task.sowId) : null
+      const assignee = task.assignedTo ? caretakers.find((c) => c.id === task.assignedTo) : null
       return {
         id: `t-${task.id}`,
         type: 'task',
@@ -164,9 +172,10 @@ export function CalendarPage() {
         category: task.category || 'general',
         sourceId: task.id,
         sowId: task.sowId,
+        assignedToName: assignee?.name ?? null,
       }
     },
-    [sows, t],
+    [sows, caretakers, t],
   )
 
   // "expected-farrowing" shows only breeding events; any task-category tab
@@ -405,12 +414,21 @@ export function CalendarPage() {
                     const totalRows = Math.ceil(cells.length / 7)
                     const bottomBorder = rowIndex < totalRows - 1
 
+                    const isSelected = selectedDayStr === dateStr
+
                     return (
                       <div
                         key={dateStr}
-                        className={`min-h-[110px] p-2 ${rightBorder ? 'border-r' : ''} ${
+                        onClick={cell.isCurrentMonth ? () => setSelectedDayStr(dateStr) : undefined}
+                        className={`min-h-[110px] p-2 transition-colors ${rightBorder ? 'border-r' : ''} ${
                           bottomBorder ? 'border-b' : ''
-                        } border-neutral-100 ${!cell.isCurrentMonth ? 'bg-neutral-50/50' : ''}`}
+                        } border-neutral-100 ${
+                          !cell.isCurrentMonth
+                            ? 'bg-neutral-50/50'
+                            : isSelected
+                              ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-300'
+                              : 'cursor-pointer hover:bg-emerald-50/40'
+                        }`}
                       >
                         <div className="mb-1.5">
                           <span
@@ -434,7 +452,10 @@ export function CalendarPage() {
                               <button
                                 key={event.id}
                                 type="button"
-                                onClick={() => setSelectedEvent(event)}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setSelectedEvent(event)
+                                }}
                                 className={`flex w-full items-start gap-1 rounded-lg px-1.5 py-1 text-left ${cfg.bgClass} transition-opacity hover:opacity-80`}
                               >
                                 <Icon className={`mt-0.5 size-3 flex-shrink-0 ${cfg.textClass}`} />
@@ -445,14 +466,28 @@ export function CalendarPage() {
                                   <p className={`truncate text-[10px] leading-tight opacity-75 ${cfg.textClass}`}>
                                     {event.secondary}
                                   </p>
+                                  {event.assignedToName && (
+                                    <p
+                                      className={`truncate text-[10px] leading-tight opacity-60 ${cfg.textClass}`}
+                                    >
+                                      → {event.assignedToName}
+                                    </p>
+                                  )}
                                 </div>
                               </button>
                             )
                           })}
                           {events.length > 3 && (
-                            <p className="px-1.5 text-[10px] text-neutral-400">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setSelectedDayStr(dateStr)
+                              }}
+                              className="px-1.5 text-[10px] text-neutral-400 transition-colors hover:text-emerald-600"
+                            >
                               {t('moreCount', { n: events.length - 3 })}
-                            </p>
+                            </button>
                           )}
                         </div>
                       </div>
@@ -466,54 +501,120 @@ export function CalendarPage() {
                 className="flex w-72 flex-shrink-0 flex-col rounded-2xl border border-neutral-200 bg-white shadow-sm"
                 style={{ maxHeight: 'calc(100vh - 200px)' }}
               >
-                <div className="flex flex-shrink-0 items-center justify-between border-b border-neutral-100 px-5 py-4">
-                  <h3 className="text-base font-semibold text-neutral-900">{t('upcomingEvents')}</h3>
-                  <div ref={filterRef} className="relative">
+                {selectedDayStr ? (
+                  <div className="flex flex-shrink-0 items-start justify-between gap-2 border-b border-neutral-100 px-5 py-4">
+                    <div className="min-w-0">
+                      <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-600">
+                        {t('selectedDayLabel')}
+                      </p>
+                      <h3 className="truncate text-sm font-bold leading-snug text-neutral-900">
+                        {new Date(`${selectedDayStr}T00:00:00`).toLocaleDateString('en-US', {
+                          weekday: 'long',
+                          month: 'long',
+                          day: 'numeric',
+                        })}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-neutral-400">
+                        {getEventsForDate(selectedDayStr).length === 0
+                          ? t('noEventsForDayLabel')
+                          : t('dayEventsCountLabel', { n: getEventsForDate(selectedDayStr).length })}
+                      </p>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => setShowSidebarFilter((v) => !v)}
-                      className={`rounded-lg p-1.5 transition-colors ${
-                        showSidebarFilter
-                          ? 'bg-emerald-50 text-emerald-600'
-                          : 'text-neutral-400 hover:bg-neutral-100'
-                      }`}
-                      title={t('filterEventsTitle')}
+                      onClick={() => setSelectedDayStr(null)}
+                      className="mt-0.5 flex-shrink-0 rounded-full p-1.5 transition-colors hover:bg-neutral-100"
+                      title={t('backToAllEventsTitle')}
                     >
-                      <Filter className="size-4" />
+                      <X className="size-4 text-neutral-400" />
                     </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-shrink-0 items-center justify-between border-b border-neutral-100 px-5 py-4">
+                    <h3 className="text-base font-semibold text-neutral-900">{t('upcomingEvents')}</h3>
+                    <div ref={filterRef} className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setShowSidebarFilter((v) => !v)}
+                        className={`rounded-lg p-1.5 transition-colors ${
+                          showSidebarFilter
+                            ? 'bg-emerald-50 text-emerald-600'
+                            : 'text-neutral-400 hover:bg-neutral-100'
+                        }`}
+                        title={t('filterEventsTitle')}
+                      >
+                        <Filter className="size-4" />
+                      </button>
 
-                    {showSidebarFilter && (
-                      <div className="absolute right-0 top-full z-20 mt-1 w-52 overflow-hidden rounded-xl border border-neutral-200 bg-white py-1 shadow-lg">
-                        {CALENDAR_FILTER_TABS.map((tab) => {
-                          const isActive = activeFilter === tab.key
+                      {showSidebarFilter && (
+                        <div className="absolute right-0 top-full z-20 mt-1 w-52 overflow-hidden rounded-xl border border-neutral-200 bg-white py-1 shadow-lg">
+                          {CALENDAR_FILTER_TABS.map((tab) => {
+                            const isActive = activeFilter === tab.key
+                            return (
+                              <button
+                                key={tab.key}
+                                type="button"
+                                onClick={() => {
+                                  setActiveFilter(tab.key)
+                                  setShowSidebarFilter(false)
+                                }}
+                                className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-sm transition-colors ${
+                                  isActive
+                                    ? 'bg-emerald-50 font-semibold text-emerald-700'
+                                    : 'text-neutral-700 hover:bg-neutral-50'
+                                }`}
+                              >
+                                {t(tab.labelKey)}
+                                {isActive && (
+                                  <span className="size-1.5 flex-shrink-0 rounded-full bg-emerald-500" />
+                                )}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex-1 overflow-y-auto">
+                  {selectedDayStr ? (
+                    getEventsForDate(selectedDayStr).length === 0 ? (
+                      <div className="flex h-32 flex-col items-center justify-center px-6 text-center">
+                        <p className="text-sm font-medium text-neutral-500">{t('noEventsForDayFull')}</p>
+                        <p className="mt-1 text-xs text-neutral-400">{t('tryChangingFilter')}</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2 px-4 py-4">
+                        {getEventsForDate(selectedDayStr).map((event) => {
+                          const cfg = categoryConfig(event.category)
+                          const Icon = cfg.Icon
                           return (
                             <button
-                              key={tab.key}
+                              key={event.id}
                               type="button"
-                              onClick={() => {
-                                setActiveFilter(tab.key)
-                                setShowSidebarFilter(false)
-                              }}
-                              className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-sm transition-colors ${
-                                isActive
-                                  ? 'bg-emerald-50 font-semibold text-emerald-700'
-                                  : 'text-neutral-700 hover:bg-neutral-50'
-                              }`}
+                              onClick={() => setSelectedEvent(event)}
+                              className={`flex w-full items-center gap-3 rounded-xl p-3 text-left ${cfg.bgClass} transition-opacity hover:opacity-80`}
                             >
-                              {t(tab.labelKey)}
-                              {isActive && (
-                                <span className="size-1.5 flex-shrink-0 rounded-full bg-emerald-500" />
-                              )}
+                              <div className="flex size-8 flex-shrink-0 items-center justify-center rounded-lg bg-white/70">
+                                <Icon className={`size-4 ${cfg.textClass}`} />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-bold text-neutral-900">{event.primary}</p>
+                                <p className="truncate text-xs text-neutral-500">{event.secondary}</p>
+                                {event.assignedToName && (
+                                  <p className="mt-0.5 truncate text-xs text-neutral-400">
+                                    {t('assignedToLine', { name: event.assignedToName })}
+                                  </p>
+                                )}
+                              </div>
+                              <span className="flex-shrink-0 text-xs text-neutral-400">{t('allDayLabel')}</span>
                             </button>
                           )
                         })}
                       </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto">
-                  {sortedSidebarDates.length === 0 ? (
+                    )
+                  ) : sortedSidebarDates.length === 0 ? (
                     <div className="flex h-40 flex-col items-center justify-center px-6 text-center">
                       <p className="text-sm font-medium text-neutral-500">{t('noEventsToShow')}</p>
                       <p className="mt-1 text-xs text-neutral-400">{t('tryChangingFilter')}</p>
@@ -546,6 +647,11 @@ export function CalendarPage() {
                                         {event.primary}
                                       </p>
                                       <p className="truncate text-xs text-neutral-500">{event.secondary}</p>
+                                      {event.assignedToName && (
+                                        <p className="mt-0.5 truncate text-xs text-neutral-400">
+                                          {t('assignedToLine', { name: event.assignedToName })}
+                                        </p>
+                                      )}
                                     </div>
                                     <span className="flex-shrink-0 text-xs text-neutral-400">{t('allDayLabel')}</span>
                                   </button>
@@ -559,17 +665,30 @@ export function CalendarPage() {
                   )}
                 </div>
 
-                {sortedSidebarDates.length > 5 && (
+                {selectedDayStr ? (
                   <div className="flex-shrink-0 border-t border-neutral-100 px-4 pb-4 pt-2">
                     <button
                       type="button"
-                      onClick={() => setShowAllSidebar((v) => !v)}
-                      className="flex w-full items-center justify-center gap-1 rounded-xl border border-emerald-500 py-2.5 text-sm font-medium text-emerald-600 transition-colors hover:bg-emerald-50"
+                      onClick={() => setSelectedDayStr(null)}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-neutral-300 py-2.5 text-sm font-medium text-neutral-600 transition-colors hover:bg-neutral-50"
                     >
-                      {showAllSidebar ? t('showLess') : t('viewAllEvents')}
-                      {!showAllSidebar && <ChevronRight className="size-4" />}
+                      <ChevronLeft className="size-4" />
+                      {t('allEventsFooterLabel')}
                     </button>
                   </div>
+                ) : (
+                  sortedSidebarDates.length > 5 && (
+                    <div className="flex-shrink-0 border-t border-neutral-100 px-4 pb-4 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllSidebar((v) => !v)}
+                        className="flex w-full items-center justify-center gap-1 rounded-xl border border-emerald-500 py-2.5 text-sm font-medium text-emerald-600 transition-colors hover:bg-emerald-50"
+                      >
+                        {showAllSidebar ? t('showLess') : t('viewAllEvents')}
+                        {!showAllSidebar && <ChevronRight className="size-4" />}
+                      </button>
+                    </div>
+                  )
                 )}
               </div>
             </div>

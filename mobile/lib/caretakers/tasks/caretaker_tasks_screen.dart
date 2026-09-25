@@ -6,12 +6,17 @@ import '../../core/errors.dart';
 import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
 import '../../models/task.dart';
+import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/filter_dropdown.dart';
 import '../../shared/widgets/snack.dart';
+import '../../state/auth_controller.dart';
+import '../../state/my_caretaker_controller.dart';
 import '../../state/my_task_controller.dart';
 import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
 import 'sheets/complete_task_sheet.dart';
+import 'sheets/create_my_task_sheet.dart';
+import 'sheets/edit_my_task_sheet.dart';
 import 'widgets/caretaker_task_card.dart';
 
 enum _Filter { all, missing, completed }
@@ -32,7 +37,13 @@ List<({String labelKey, TaskCategory? value})> _categoryOptions() => [
 /// (`CaretakerAppBar` + `CaretakerDrawer`), not a standalone back-arrow
 /// screen.
 class CaretakerTasksScreen extends StatefulWidget {
-  const CaretakerTasksScreen({super.key});
+  const CaretakerTasksScreen({super.key, this.initialOpenTaskId});
+
+  /// Set when opened from a task notification (see
+  /// `caretaker_notification_center_sheet.dart`). The task's CURRENT status
+  /// is resolved from the already-loaded list once available — never trusts
+  /// whatever status the notification implied when it was created.
+  final String? initialOpenTaskId;
 
   @override
   State<CaretakerTasksScreen> createState() => _CaretakerTasksScreenState();
@@ -44,6 +55,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
   /// `null` == "All Categories".
   TaskCategory? _categoryFilter;
   final Set<String> _busy = {};
+  bool _consumedInitialOpenTaskId = false;
 
   @override
   void initState() {
@@ -52,6 +64,57 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       final c = context.read<MyTaskController>();
       if (!c.initialised) c.load();
     });
+  }
+
+  void _maybeApplyInitialOpenTaskId(MyTaskController c) {
+    if (_consumedInitialOpenTaskId || widget.initialOpenTaskId == null || !c.initialised) {
+      return;
+    }
+    _consumedInitialOpenTaskId = true;
+    Task? target;
+    for (final t in c.tasks) {
+      if (t.id == widget.initialOpenTaskId) {
+        target = t;
+        break;
+      }
+    }
+    if (target == null) return;
+    final next = target.completed
+        ? _Filter.completed
+        : (c.isOverdue(target) ? _Filter.missing : _Filter.all);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _filter = next);
+    });
+  }
+
+  Future<void> _create() async {
+    final created = await openCreateMyTaskSheet(context);
+    if (created == null || !mounted) return;
+    showSnack(context, context.tRead('taskCreatedSuccess'));
+  }
+
+  Future<void> _delete(MyTaskController c, Task task) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      icon: Icons.delete_outline,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: context.tRead('deleteThisTaskTitle'),
+      message: context.tRead('deleteTaskWarning'),
+      confirmLabel: context.tRead('delete'),
+      confirmColor: AppColors.red600,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _busy.add(task.id));
+    try {
+      await c.deleteTask(task.id);
+      if (mounted) showSnack(context, context.tRead('taskDeletedShort'));
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(task.id));
+    }
   }
 
   /// Completing opens the notes sheet (Figma's modal); reopening an
@@ -101,6 +164,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<MyTaskController>();
+    _maybeApplyInitialOpenTaskId(c);
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
@@ -117,6 +181,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
               onFilter: (f) => setState(() => _filter = f),
               categoryFilter: _categoryFilter,
               onCategory: (v) => setState(() => _categoryFilter = v),
+              onCreate: _create,
             ),
             _body(c),
           ],
@@ -145,6 +210,9 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
     final tasks = _visible(c);
     if (tasks.isEmpty) return _EmptyState(filter: _filter);
 
+    final ownerName = context.watch<MyCaretakerController>().record?.ownerName;
+    final currentUid = context.watch<AuthController>().user?.uid;
+
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -154,9 +222,21 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
             CaretakerTaskCard(
               task: task,
               sow: c.sowById(task.sowId),
+              currentUid: currentUid,
+              ownerName: ownerName,
               overdue: c.isOverdue(task),
               busy: _busy.contains(task.id),
               onToggle: () => _toggle(c, task),
+              // Edit/Delete are offered ONLY for a task this Caretaker
+              // created themselves — never one merely assigned to them by
+              // the Owner, matching the backend's own `isTaskOwnedByCreator`
+              // check on `PATCH/DELETE /api/tasks/mine/:id`.
+              onEdit: task.createdBy != null && task.createdBy == currentUid
+                  ? () => openEditMyTaskSheet(context, task)
+                  : null,
+              onDelete: task.createdBy != null && task.createdBy == currentUid
+                  ? () => _delete(c, task)
+                  : null,
             ),
             const SizedBox(height: 12),
           ],
@@ -173,6 +253,7 @@ class _Header extends StatelessWidget {
     required this.onFilter,
     required this.categoryFilter,
     required this.onCategory,
+    required this.onCreate,
   });
 
   final MyTaskController controller;
@@ -180,6 +261,7 @@ class _Header extends StatelessWidget {
   final ValueChanged<_Filter> onFilter;
   final TaskCategory? categoryFilter;
   final ValueChanged<TaskCategory?> onCategory;
+  final VoidCallback onCreate;
 
   @override
   Widget build(BuildContext context) {
@@ -201,18 +283,42 @@ class _Header extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            context.t('navTasks'),
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              color: AppColors.neutral900,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.t('navTasks'),
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.neutral900,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                ),
+                onPressed: onCreate,
+                icon: const Icon(Icons.add, size: 16),
+                label: Text(context.t('newTask')),
+              ),
+            ],
           ),
           const SizedBox(height: 24),
           Row(

@@ -62,7 +62,12 @@ GoRouter createRouter(AuthController auth) {
         ),
       ),
       GoRoute(path: '/calendar', builder: (_, _) => const CalendarScreen()),
-      GoRoute(path: '/tasks', builder: (_, _) => const TasksScreen()),
+      GoRoute(
+        path: '/tasks',
+        builder: (context, state) => TasksScreen(
+          initialOpenTaskId: state.extra is String ? state.extra as String : null,
+        ),
+      ),
       GoRoute(
         path: '/sow-condition',
         builder: (_, _) => const SowConditionScreen(),

@@ -149,7 +149,7 @@ class CaretakerAssigneeDropdown extends StatelessWidget {
         for (final caretaker in caretakers)
           DropdownMenuItem<String?>(
             value: caretaker.id,
-            child: Text(caretaker.email, overflow: TextOverflow.ellipsis),
+            child: Text(caretaker.name, overflow: TextOverflow.ellipsis),
           ),
       ],
       onChanged: enabled ? onChanged : null,

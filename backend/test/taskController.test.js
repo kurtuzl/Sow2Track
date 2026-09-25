@@ -20,6 +20,10 @@ const {
   filterMyTasks,
   isTaskVisibleToCaretaker,
   buildOwnerNotification,
+  buildCaretakerNotification,
+  shouldNotifyAssignment,
+  resolveCompletedByIdentity,
+  isTaskOwnedByCreator,
 } = require("../src/controllers/taskController");
 
 test("isTaskVisibleToCaretaker — true when directly assigned to the caretaker", () => {
@@ -134,4 +138,125 @@ test("buildOwnerNotification — missing fields fall back to empty strings, neve
 test("buildOwnerNotification — unknown type returns null (this controller only builds taskCompleted)", () => {
   assert.equal(buildOwnerNotification("caretakerJoined", {}), null);
   assert.equal(buildOwnerNotification("farrowingRecorded", {}), null);
+});
+
+// ── Owner-assigns-task-to-Caretaker notification ────────────────────────────
+
+test("buildCaretakerNotification — taskAssigned carries taskTitle, sowId, taskId", () => {
+  const result = buildCaretakerNotification("taskAssigned", {
+    taskTitle: "Morning Feed Check",
+    sowId: "sow-1",
+    taskId: "task-1",
+  });
+  assert.deepEqual(result, {
+    type: "taskAssigned",
+    sowId: "sow-1",
+    breedingId: null,
+    taskId: "task-1",
+    healthAssessmentId: null,
+    data: { taskTitle: "Morning Feed Check" },
+  });
+});
+
+test("buildCaretakerNotification — taskAssigned with no sow (general task) leaves sowId null", () => {
+  const result = buildCaretakerNotification("taskAssigned", {
+    taskTitle: "General task",
+    taskId: "task-1",
+  });
+  assert.equal(result.sowId, null);
+});
+
+test("buildCaretakerNotification — missing fields fall back to empty strings, never throws", () => {
+  const result = buildCaretakerNotification("taskAssigned", {});
+  assert.deepEqual(result.data, { taskTitle: "" });
+});
+
+test("buildCaretakerNotification — unknown type returns null (this controller only builds taskAssigned)", () => {
+  assert.equal(buildCaretakerNotification("taskCompleted", {}), null);
+  assert.equal(buildCaretakerNotification("caretakerJoined", {}), null);
+});
+
+test("shouldNotifyAssignment — true for a brand-new assignment (previous is null)", () => {
+  assert.equal(shouldNotifyAssignment(null, "caretaker-1"), true);
+});
+
+test("shouldNotifyAssignment — true for a reassignment to a different caretaker", () => {
+  assert.equal(shouldNotifyAssignment("caretaker-1", "caretaker-2"), true);
+});
+
+test("shouldNotifyAssignment — false for a no-op re-save of the same assignee", () => {
+  assert.equal(shouldNotifyAssignment("caretaker-1", "caretaker-1"), false);
+});
+
+test("shouldNotifyAssignment — false when assignedTo is untouched by the update (undefined)", () => {
+  assert.equal(shouldNotifyAssignment("caretaker-1", undefined), false);
+  assert.equal(shouldNotifyAssignment(null, undefined), false);
+});
+
+test("shouldNotifyAssignment — false for an unassignment (next is null)", () => {
+  assert.equal(shouldNotifyAssignment("caretaker-1", null), false);
+});
+
+// ── "Completed by" identity resolution — never a proxy via assignedTo ──────
+
+test("resolveCompletedByIdentity — null for a not-yet-completed task", () => {
+  assert.equal(resolveCompletedByIdentity({ completed: false, completedBy: null, ownerId: "owner-1" }), null);
+  assert.equal(resolveCompletedByIdentity(null), null);
+  assert.equal(resolveCompletedByIdentity(undefined), null);
+});
+
+test("resolveCompletedByIdentity — caretaker uid + role when completedBy is set", () => {
+  const result = resolveCompletedByIdentity({
+    completed: true,
+    completedBy: "caretaker-uid-1",
+    ownerId: "owner-1",
+  });
+  assert.deepEqual(result, { uid: "caretaker-uid-1", role: "caretaker" });
+});
+
+test("resolveCompletedByIdentity — falls back to ownerId + owner role when completedBy is null (Owner's own completeTask never sets it)", () => {
+  const result = resolveCompletedByIdentity({
+    completed: true,
+    completedBy: null,
+    ownerId: "owner-1",
+  });
+  assert.deepEqual(result, { uid: "owner-1", role: "owner" });
+});
+
+test("resolveCompletedByIdentity — never falls back to assignedTo, even when present", () => {
+  const result = resolveCompletedByIdentity({
+    completed: true,
+    completedBy: null,
+    ownerId: "owner-1",
+    assignedTo: "caretaker-relationship-id-9",
+  });
+  assert.equal(result.uid, "owner-1");
+  assert.notEqual(result.uid, "caretaker-relationship-id-9");
+});
+
+// ── Caretaker edit/delete own created tasks ─────────────────────────────────
+
+test("isTaskOwnedByCreator — true when createdBy matches the caller's own uid", () => {
+  assert.equal(
+    isTaskOwnedByCreator({ createdBy: "caretaker-uid-1" }, "caretaker-uid-1"),
+    true,
+  );
+});
+
+test("isTaskOwnedByCreator — false for a task merely assigned to (not created by) the caller", () => {
+  // e.g. an Owner-created task assigned to this caretaker: createdBy is the
+  // Owner's own uid, not this caller's.
+  assert.equal(
+    isTaskOwnedByCreator({ createdBy: "owner-uid-1", assignedTo: "caretaker-1" }, "caretaker-uid-1"),
+    false,
+  );
+});
+
+test("isTaskOwnedByCreator — false when createdBy is null (legacy task, or never set)", () => {
+  assert.equal(isTaskOwnedByCreator({ createdBy: null }, "caretaker-uid-1"), false);
+});
+
+test("isTaskOwnedByCreator — false for a missing document or missing caller uid", () => {
+  assert.equal(isTaskOwnedByCreator(null, "caretaker-uid-1"), false);
+  assert.equal(isTaskOwnedByCreator({ createdBy: "caretaker-uid-1" }, undefined), false);
 });

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { CheckCircle2, Circle, Edit, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
@@ -9,6 +10,7 @@ import { sowApi } from '../../lib/api/sows'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { categoryConfig, TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { formatDate, getManilaToday, parseISODate } from '../../lib/dates'
+import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
@@ -28,6 +30,9 @@ function sortByDeadline(tasks: Task[]): Task[] {
 
 export function TasksPage() {
   const { t } = useLanguage()
+  const { user } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
   const [tasks, setTasks] = useState<Task[]>([])
   const [sows, setSows] = useState<Sow[]>([])
   const [caretakers, setCaretakers] = useState<Caretaker[]>([])
@@ -81,6 +86,40 @@ export function TasksPage() {
     if (categoryFilter === 'all') return byStatus
     return byStatus.filter((t) => t.category === categoryFilter)
   }, [filter, categoryFilter, activeTasks, completedTasks])
+
+  // Never infers the completer from `assignedTo` — `completedByName`/
+  // `completedByRole` are resolved server-side from the task's actual
+  // `completedBy` (or `ownerId` when null), which is the caller's own
+  // verified uid at the moment they completed it. When a name can't be
+  // resolved (e.g. a deleted account), falls back to a truthful generic
+  // "Completed by Owner/Caretaker" label rather than guessing a name.
+  function completionLine(task: Task): string {
+    if (task.completedByName) {
+      return t('completedByNameOnDate', {
+        name: task.completedByName,
+        date: task.completedAt ? formatDate(task.completedAt) : '',
+      })
+    }
+    if (task.completedByRole === 'owner') return t('completedByOwnerLabel')
+    if (task.completedByRole === 'caretaker') return t('completedByCaretakerLabel')
+    return ''
+  }
+
+  // Opened via a task notification (NotificationBell passes `openTaskId` in
+  // navigation state) — resolves the task's CURRENT status from the
+  // already-loaded list and selects the matching filter tab, rather than
+  // trusting whatever status the notification implied when it was created.
+  useEffect(() => {
+    const state = location.state as { openTaskId?: string } | null
+    if (!state?.openTaskId || status !== 'ready') return
+    const target = tasks.find((t) => t.id === state.openTaskId)
+    if (target) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setFilter(target.completed ? 'completed' : isOverdue(target) ? 'missing' : 'all')
+    }
+    // Clear the nav state so this only ever runs once per notification tap.
+    navigate(location.pathname, { replace: true, state: null })
+  }, [location, navigate, tasks, status])
 
   function handleCreated(created: Task[]) {
     setTasks((prev) => sortByDeadline([...prev, ...created]))
@@ -278,7 +317,19 @@ export function TasksPage() {
                           )}
                           {assignee && (
                             <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-1 text-xs text-blue-600">
-                              {t('assignedToBadge', { email: assignee.email })}
+                              {/* A task the Caretaker created for themselves
+                                  (createdBy is their own uid, not the Owner's)
+                                  says "Created by" rather than the misleading
+                                  "Assigned to" — the Owner never assigned it.
+                                  Legacy tasks with createdBy === null predate
+                                  this field and were all Owner-created, so
+                                  they safely fall into "Assigned to" too. */}
+                              {t(
+                                task.createdBy && task.createdBy !== user?.uid
+                                  ? 'createdByBadge'
+                                  : 'assignedToBadge',
+                                { name: assignee.name },
+                              )}
                             </span>
                           )}
                           <span
@@ -289,6 +340,20 @@ export function TasksPage() {
                             {task.dueTime && t('atTime', { time: task.dueTime })}
                           </span>
                         </div>
+
+                        {task.completed && (
+                          <div className="mt-3 space-y-2">
+                            {task.completionNotes && (
+                              <div className="rounded-xl bg-neutral-50 p-3">
+                                <p className="mb-1 text-xs font-semibold text-neutral-500">
+                                  {t('completionNotesLabel')}
+                                </p>
+                                <p className="text-sm text-neutral-700">{task.completionNotes}</p>
+                              </div>
+                            )}
+                            <p className="text-xs text-neutral-400">{completionLine(task)}</p>
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-shrink-0 gap-1">

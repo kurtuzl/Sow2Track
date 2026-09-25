@@ -166,7 +166,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
             <option value="">{t('unassignedLabel')}</option>
             {caretakers.map((caretaker) => (
               <option key={caretaker.id} value={caretaker.id}>
-                {caretaker.email}
+                {caretaker.name}
               </option>
             ))}
           </select>

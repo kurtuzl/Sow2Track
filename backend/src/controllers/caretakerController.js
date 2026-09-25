@@ -289,11 +289,29 @@ const declineLeaveRequest = async (req, res) => {
 // include the farm's display name — a Caretaker has no other way to see it,
 // since the /api/farms routes stay Owner-only. This is one extra read on the
 // caller's own behalf, not a new client-facing farms endpoint.
+//
+// `ownerName` is the same kind of addition, for the same reason: a Caretaker
+// has no other way to resolve the farm owner's display name (there is no
+// generic uid-lookup endpoint). Resolved from `users/{ownerId}.displayName`,
+// falling back to the owner's email — mirrors `serializeCaretaker`'s own
+// `name` resolution.
 const serializeCaretakerForSelf = async (doc) => {
   const base = await serializeCaretaker(doc);
-  if (!base.farmId) return { ...base, farmName: null };
+  const data = doc.data();
+  let ownerName = null;
+  if (data.ownerId) {
+    const ownerSnap = await usersCollection().doc(data.ownerId).get();
+    ownerName = ownerSnap.exists
+      ? ownerSnap.data().displayName || ownerSnap.data().email || null
+      : null;
+  }
+  if (!base.farmId) return { ...base, farmName: null, ownerName };
   const farmSnap = await farmsCollection().doc(base.farmId).get();
-  return { ...base, farmName: farmSnap.exists ? farmSnap.data().farmName ?? null : null };
+  return {
+    ...base,
+    farmName: farmSnap.exists ? farmSnap.data().farmName ?? null : null,
+    ownerName,
+  };
 };
 
 // ── Phase 11 — Owner-notify-on-Caretaker-action ─────────────────────────────

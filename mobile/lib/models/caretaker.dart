@@ -57,6 +57,7 @@ class Caretaker {
     required this.joinedAt,
     this.farmId = '',
     this.farmName,
+    this.ownerName,
     this.leaveRequest,
     this.createdAt,
   });
@@ -87,6 +88,12 @@ class Caretaker {
   /// Owner-side response (list/invite/resend/patch), which doesn't need it.
   final String? farmName;
 
+  /// The farm owner's display name (falls back to their email server-side —
+  /// see `serializeCaretakerForSelf`), resolved for the Caretaker self-service
+  /// responses only, for the same reason as [farmName]: a Caretaker has no
+  /// other way to look up the Owner's name. Null on every Owner-side response.
+  final String? ownerName;
+
   final DateTime? createdAt;
 
   factory Caretaker.fromJson(Map<String, dynamic> json) => Caretaker(
@@ -104,6 +111,7 @@ class Caretaker {
             : null,
         farmId: json['farmId'] as String? ?? '',
         farmName: json['farmName'] as String?,
+        ownerName: json['ownerName'] as String?,
         leaveRequest: json['leaveRequest'] is Map<String, dynamic>
             ? LeaveRequest.fromJson(json['leaveRequest'] as Map<String, dynamic>)
             : null,

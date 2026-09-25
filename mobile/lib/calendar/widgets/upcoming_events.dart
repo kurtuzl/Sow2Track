@@ -14,26 +14,59 @@ class CalendarEventList extends StatelessWidget {
     required this.heading,
     required this.events,
     required this.onTap,
+    this.onClear,
+    this.assigneeName,
   });
 
   final String heading;
 
-  /// Already filtered by the active category and sorted by date ascending.
+  /// Already filtered by the active category (and, if selected, the day) and
+  /// sorted by date ascending.
   final List<CalEvent> events;
   final ValueChanged<CalEvent> onTap;
+
+  /// Non-null (and rendered as a "Clear" link) only when a day is selected.
+  final VoidCallback? onClear;
+
+  /// Resolves an event's `assignedTo` (a `Caretaker.id`) to a display name,
+  /// or null when not assigned / not found. Omitted entirely when null.
+  final String? Function(CalEvent event)? assigneeName;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          heading,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: AppColors.neutral900,
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                heading,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral900,
+                ),
+              ),
+            ),
+            if (onClear != null)
+              InkWell(
+                onTap: onClear,
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: Text(
+                    context.t('clearSelectedDay'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.emerald600,
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
         const SizedBox(height: 12),
         if (events.isEmpty)
@@ -54,7 +87,11 @@ class CalendarEventList extends StatelessWidget {
         else
           for (var i = 0; i < events.length; i++) ...[
             if (i > 0) const SizedBox(height: 12),
-            _EventCard(event: events[i], onTap: () => onTap(events[i])),
+            _EventCard(
+              event: events[i],
+              onTap: () => onTap(events[i]),
+              assigneeName: assigneeName?.call(events[i]),
+            ),
           ],
       ],
     );
@@ -62,10 +99,11 @@ class CalendarEventList extends StatelessWidget {
 }
 
 class _EventCard extends StatelessWidget {
-  const _EventCard({required this.event, required this.onTap});
+  const _EventCard({required this.event, required this.onTap, this.assigneeName});
 
   final CalEvent event;
   final VoidCallback onTap;
+  final String? assigneeName;
 
   @override
   Widget build(BuildContext context) {
@@ -130,6 +168,16 @@ class _EventCard extends StatelessWidget {
                   color: AppColors.neutral400,
                 ),
               ),
+              if (assigneeName != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  context.t('assignedToLabel', {'name': assigneeName!}),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.neutral400,
+                  ),
+                ),
+              ],
             ],
           ),
         ),

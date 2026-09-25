@@ -8,34 +8,80 @@ import '../../../models/sow.dart';
 import '../../../models/task.dart';
 
 /// One task row on the Caretaker Tasks screen — visually matches the Owner
-/// `TaskCard` (`tasks/widgets/task_card.dart`) exactly, minus every
-/// Owner-only control (no Edit, no Delete, no "New Task"). The checkbox
-/// still toggles complete/reopen; the caller (`CaretakerTasksScreen`) decides
-/// whether that opens the completion-notes sheet or reopens directly,
-/// exactly like Owner's screen decides complete-vs-reopen around its own
-/// card. The assignee chip is a plain "Assigned" label — no caretaker/owner
-/// name lookup, per the approved scope.
+/// `TaskCard` (`tasks/widgets/task_card.dart`), minus the Owner-only "New
+/// Task" control. The checkbox still toggles complete/reopen; the caller
+/// (`CaretakerTasksScreen`) decides whether that opens the completion-notes
+/// sheet or reopens directly, exactly like Owner's screen decides
+/// complete-vs-reopen around its own card. The assignee chip reads "Assigned
+/// by {Owner name}" (`Caretaker.ownerName`, resolved server-side by
+/// `serializeCaretakerForSelf`) — but ONLY when the task was actually
+/// assigned by the Owner (`task.createdBy` is not this caller's own uid); a
+/// task the Caretaker created for themselves via `createMyTask` has
+/// `createdBy == assignedTo`'s own uid, so the chip is correctly omitted
+/// rather than falsely claiming the Owner assigned it. Edit/Delete icon
+/// buttons appear ONLY for a task this Caretaker created (`onEdit`/`onDelete`
+/// are non-null) — never for one merely assigned to them by the Owner, since
+/// the backend rejects (404) an edit/delete of a non-self-created task.
 class CaretakerTaskCard extends StatelessWidget {
   const CaretakerTaskCard({
     super.key,
     required this.task,
     required this.sow,
+    required this.ownerName,
+    required this.currentUid,
     required this.overdue,
     required this.busy,
     required this.onToggle,
+    this.onEdit,
+    this.onDelete,
   });
 
   final Task task;
   final Sow? sow;
+
+  /// The farm owner's display name (`MyCaretakerController.record?.ownerName`),
+  /// or null while not yet loaded.
+  final String? ownerName;
+
+  /// The signed-in Caretaker's own Firebase uid (`AuthController.user?.uid`)
+  /// — used only to tell an Owner-assigned task apart from one the Caretaker
+  /// created for themselves, never trusted for authorization (the backend
+  /// already enforces that).
+  final String? currentUid;
   final bool overdue;
   final bool busy;
   final VoidCallback onToggle;
+
+  /// Non-null only when the caller has already determined this Caretaker
+  /// created this task (`task.createdBy == currentUid`) — see
+  /// `CaretakerTasksScreen`.
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  // Never infers the completer from `assignedTo` — `completedByName`/
+  // `completedByRole` are resolved server-side from the task's actual
+  // `completedBy` (or `ownerId` when null). When a name can't be resolved
+  // (e.g. a deleted account), falls back to a truthful generic "Completed by
+  // Owner/Caretaker" label rather than guessing a name.
+  String _completionLine(BuildContext context) {
+    if (task.completedByName != null) {
+      return context.t('completedByNameOnDate', {
+        'name': task.completedByName!,
+        'date': task.completedAt != null ? formatDate(task.completedAt!) : '',
+      });
+    }
+    if (task.completedByRole == 'owner') return context.t('completedByOwnerLabel');
+    if (task.completedByRole == 'caretaker') return context.t('completedByCaretakerLabel');
+    return '';
+  }
 
   @override
   Widget build(BuildContext context) {
     final cfg = categoryConfig(task.category);
     final completed = task.completed;
     final showRed = !completed && overdue;
+    final completionLine = completed ? _completionLine(context) : '';
+    final assignedByOwner = task.assignedTo != null && task.createdBy != currentUid;
 
     final meta = StringBuffer()
       ..write(overdue ? context.t('overdueDash') : '')
@@ -112,9 +158,11 @@ class CaretakerTaskCard extends StatelessWidget {
                         background: const Color(0xFFFDF2F8),
                         border: const Color(0xFFF9A8D4),
                       ),
-                    if (task.assignedTo != null)
+                    if (assignedByOwner)
                       _Chip(
-                        label: context.t('assignedStatLabel'),
+                        label: ownerName != null
+                            ? context.t('assignedByOwnerLabel', {'name': ownerName!})
+                            : context.t('assignedStatLabel'),
                         foreground: AppColors.blue700,
                         background: AppColors.blue50,
                         border: AppColors.blue200,
@@ -129,14 +177,112 @@ class CaretakerTaskCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (completed) ...[
+                  const SizedBox(height: 8),
+                  if ((task.completionNotes ?? '').trim().isNotEmpty)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.neutral50,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            context.t('completionNotesLabel'),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.neutral500,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            task.completionNotes!.trim(),
+                            style: const TextStyle(fontSize: 13, color: AppColors.neutral700),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (completionLine.isNotEmpty)
+                    Text(
+                      completionLine,
+                      style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
+                    ),
+                ],
               ],
             ),
           ),
+          if (onEdit != null || onDelete != null) ...[
+            const SizedBox(width: 4),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onEdit != null && !completed) ...[
+                  _IconButton(
+                    icon: Icons.edit_outlined,
+                    tooltip: context.t('editTaskTitle'),
+                    tint: AppColors.emerald50,
+                    onTap: busy ? null : onEdit,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                if (onDelete != null)
+                  _IconButton(
+                    icon: Icons.delete_outline,
+                    tooltip: context.t('deleteTaskTitle'),
+                    tint: AppColors.red50,
+                    onTap: busy ? null : onDelete,
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
 
     return Opacity(opacity: completed ? 0.6 : 1, child: card);
+  }
+}
+
+/// `p-2 rounded-full` icon action — matches Owner's `TaskCard._IconButton`
+/// exactly (duplicated per this project's per-widget convention).
+class _IconButton extends StatelessWidget {
+  const _IconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.tint,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final Color tint;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        type: MaterialType.transparency,
+        shape: const CircleBorder(),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          highlightColor: tint,
+          splashColor: tint,
+          hoverColor: tint,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Icon(icon, size: 16, color: AppColors.neutral400),
+          ),
+        ),
+      ),
+    );
   }
 }
 

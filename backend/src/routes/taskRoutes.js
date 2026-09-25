@@ -9,6 +9,9 @@ const {
   getMyTasks,
   completeMyTask,
   reopenMyTask,
+  createMyTask,
+  updateMyTask,
+  deleteMyTask,
 } = require("../controllers/taskController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
@@ -21,6 +24,9 @@ const router = express.Router();
 // sowRoutes.js's `/mine`). A Caretaker's farm comes from their own caretaker
 // record, not Owner-style farm resolution.
 router.get("/mine", verifyToken, requireRole(["Caretaker"]), getMyTasks);
+router.post("/mine", verifyToken, requireRole(["Caretaker"]), createMyTask);
+router.patch("/mine/:id", verifyToken, requireRole(["Caretaker"]), updateMyTask);
+router.delete("/mine/:id", verifyToken, requireRole(["Caretaker"]), deleteMyTask);
 router.post("/mine/:id/complete", verifyToken, requireRole(["Caretaker"]), completeMyTask);
 router.post("/mine/:id/reopen", verifyToken, requireRole(["Caretaker"]), reopenMyTask);
 

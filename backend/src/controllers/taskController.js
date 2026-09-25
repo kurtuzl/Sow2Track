@@ -174,8 +174,24 @@ const resolveMyVisibleTask = async (req, taskId) => {
   return { caretaker, ref, data };
 };
 
-// GET /api/tasks — every task in the request's active farm, sorted by due
-// date/time (nearest first). A single equality filter needs no composite index.
+// Pure: whether a task belongs in the OWNER's own Tasks list at all —
+// independent of completion status, so this applies identically across the
+// Active/Missing/Completed tabs (those are a client-side split of whatever
+// this function lets through). A task assigned to a Caretaker is never an
+// Owner task, whether the Owner assigned it themselves or the Caretaker
+// created it for themselves (`createMyTask` always sets `assignedTo` to the
+// caretaker's own id — see its own comment) — in both cases it belongs solely
+// to the Caretaker's workflow (`getMyTasks`/`isTaskVisibleToCaretaker`, wholly
+// unaffected by this function). Deliberately does NOT consult `completedBy`:
+// an Owner-created, unassigned task that happens to get completed by a
+// Caretaker via the sow-tie visibility rule stays an Owner task either way,
+// per the approved ownership rule. Exported for unit testing without a
+// Firestore connection.
+const isOwnerTask = (taskData) => Boolean(taskData) && !taskData.assignedTo;
+
+// GET /api/tasks — every task in the request's active farm that is NOT
+// assigned to a Caretaker, sorted by due date/time (nearest first). A single
+// equality filter needs no composite index.
 const listTasks = async (req, res) => {
   try {
     const snapshot = await tasksCollection()
@@ -183,9 +199,13 @@ const listTasks = async (req, res) => {
       .get();
 
     const nameCache = new Map();
-    const tasks = (await Promise.all(snapshot.docs.map((doc) => serializeTask(doc, nameCache)))).sort(
-      (a, b) => `${a.dueDate}T${a.dueTime}`.localeCompare(`${b.dueDate}T${b.dueTime}`)
-    );
+    const tasks = (
+      await Promise.all(
+        snapshot.docs
+          .filter((doc) => isOwnerTask(doc.data()))
+          .map((doc) => serializeTask(doc, nameCache))
+      )
+    ).sort((a, b) => `${a.dueDate}T${a.dueTime}`.localeCompare(`${b.dueDate}T${b.dueTime}`));
 
     res.json({ success: true, tasks });
   } catch (error) {
@@ -886,6 +906,7 @@ module.exports = {
   // exported for unit tests (pure functions / no Firestore call)
   filterMyTasks,
   isTaskVisibleToCaretaker,
+  isOwnerTask,
   buildOwnerNotification,
   buildCaretakerNotification,
   shouldNotifyAssignment,

@@ -24,6 +24,7 @@ const {
   shouldNotifyAssignment,
   resolveCompletedByIdentity,
   isTaskOwnedByCreator,
+  isOwnerTask,
 } = require("../src/controllers/taskController");
 
 test("isTaskVisibleToCaretaker — true when directly assigned to the caretaker", () => {
@@ -259,4 +260,73 @@ test("isTaskOwnedByCreator — false when createdBy is null (legacy task, or nev
 test("isTaskOwnedByCreator — false for a missing document or missing caller uid", () => {
   assert.equal(isTaskOwnedByCreator(null, "caretaker-uid-1"), false);
   assert.equal(isTaskOwnedByCreator({ createdBy: "caretaker-uid-1" }, undefined), false);
+});
+
+// ── Owner Tasks list — excludes any Caretaker-assigned task, regardless of
+// completion status (the approved ownership rule) ──────────────────────────
+
+test("isOwnerTask — true for an unassigned task", () => {
+  assert.equal(isOwnerTask({ assignedTo: null }), true);
+});
+
+test("isOwnerTask — false for a task assigned to a caretaker, whether active or completed", () => {
+  assert.equal(isOwnerTask({ assignedTo: "caretaker-1", completed: false }), false);
+  assert.equal(isOwnerTask({ assignedTo: "caretaker-1", completed: true }), false);
+});
+
+test("isOwnerTask — false for a missing document", () => {
+  assert.equal(isOwnerTask(null), false);
+  assert.equal(isOwnerTask(undefined), false);
+});
+
+test("isOwnerTask — does not consult completedBy: an unassigned task a Caretaker completed via sow-tie visibility is still an Owner task", () => {
+  assert.equal(
+    isOwnerTask({ assignedTo: null, completed: true, completedBy: "caretaker-uid-1" }),
+    true,
+  );
+});
+
+// ── The 4 approved scenarios, end-to-end at the pure-function level ────────
+
+test("Case 1: Owner task (assignedTo null), Owner completes -> Owner still sees it", () => {
+  const task = { assignedTo: null, completed: true, completedBy: null, ownerId: "owner-1" };
+  assert.equal(isOwnerTask(task), true);
+  assert.deepEqual(resolveCompletedByIdentity(task), { uid: "owner-1", role: "owner" });
+});
+
+test("Case 2: Owner-assigned Caretaker task, Caretaker completes -> excluded from Owner's list", () => {
+  const task = {
+    assignedTo: "caretaker-1",
+    completed: true,
+    completedBy: "caretaker-uid-1",
+    ownerId: "owner-1",
+  };
+  assert.equal(isOwnerTask(task), false);
+  // still visible to the caretaker it's assigned to, regardless of completion
+  assert.equal(isTaskVisibleToCaretaker(task, "caretaker-1", false), true);
+});
+
+test("Case 3: Owner-assigned Caretaker task, Owner completes -> excluded from Owner's list; Caretaker still sees it, with the Owner resolved as completer", () => {
+  const task = { assignedTo: "caretaker-1", completed: true, completedBy: null, ownerId: "owner-1" };
+  assert.equal(isOwnerTask(task), false);
+  assert.equal(isTaskVisibleToCaretaker(task, "caretaker-1", false), true);
+  assert.deepEqual(resolveCompletedByIdentity(task), { uid: "owner-1", role: "owner" });
+});
+
+test("Case 4: Caretaker self-created task -> excluded from Owner's list (assignedTo is always set to the caretaker at creation); Caretaker sees it", () => {
+  const task = {
+    assignedTo: "caretaker-1",
+    createdBy: "caretaker-uid-1",
+    completed: true,
+    completedBy: "caretaker-uid-1",
+    ownerId: "owner-1",
+  };
+  assert.equal(isOwnerTask(task), false);
+  assert.equal(isTaskVisibleToCaretaker(task, "caretaker-1", false), true);
+});
+
+test("An Owner task with assignedTo null works normally across Active/Missing/Completed (isOwnerTask never depends on completed status or due date)", () => {
+  assert.equal(isOwnerTask({ assignedTo: null, completed: false, dueDate: "2099-01-01" }), true); // active
+  assert.equal(isOwnerTask({ assignedTo: null, completed: false, dueDate: "2000-01-01" }), true); // missing/overdue
+  assert.equal(isOwnerTask({ assignedTo: null, completed: true, dueDate: "2000-01-01" }), true); // completed
 });

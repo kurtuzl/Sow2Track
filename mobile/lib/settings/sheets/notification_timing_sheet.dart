@@ -95,17 +95,20 @@ class _NotificationTimingFormState extends State<_NotificationTimingForm> {
           label: context.t('taskReminderLabel'),
           description: context.t('notifyBeforeTaskDue'),
           child: DropdownButtonFormField<int>(
-            initialValue: _settings.taskReminderDays,
+            initialValue: _settings.taskReminderMinutes,
             isDense: true,
             items: [
-              DropdownMenuItem(value: 1, child: Text(context.t('oneDayBeforeOption'))),
-              DropdownMenuItem(value: 2, child: Text(context.t('daysBeforeOption', {'n': 2}))),
-              DropdownMenuItem(value: 3, child: Text(context.t('daysBeforeOption', {'n': 3}))),
+              DropdownMenuItem(value: 0, child: Text(context.t('atTaskTimeOption'))),
+              DropdownMenuItem(value: 15, child: Text(context.t('minutesBeforeOption', {'n': 15}))),
+              DropdownMenuItem(value: 30, child: Text(context.t('minutesBeforeOption', {'n': 30}))),
+              DropdownMenuItem(value: 60, child: Text(context.t('oneHourBeforeOption'))),
+              DropdownMenuItem(value: 120, child: Text(context.t('hoursBeforeOption', {'n': 2}))),
+              DropdownMenuItem(value: 1440, child: Text(context.t('oneDayBeforeOption'))),
             ],
             onChanged: _loading
                 ? null
                 : (v) => setState(
-                      () => _settings = _settings.copyWith(taskReminderDays: v),
+                      () => _settings = _settings.copyWith(taskReminderMinutes: v),
                     ),
           ),
         ),
@@ -154,7 +157,7 @@ class _TimingRow extends StatelessWidget {
                 color: AppColors.neutral900,
               ),
             ),
-            SizedBox(width: 160, child: child),
+            SizedBox(width: 190, child: child),
           ],
         ),
         const SizedBox(height: 4),

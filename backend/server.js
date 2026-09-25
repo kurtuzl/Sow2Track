@@ -11,6 +11,7 @@ const taskRoutes = require("./src/routes/taskRoutes");
 const healthAssessmentRoutes = require("./src/routes/healthAssessmentRoutes");
 const notificationRoutes = require("./src/routes/notificationRoutes");
 const caretakerRoutes = require("./src/routes/caretakerRoutes");
+const { startNotificationScheduler } = require("./src/jobs/notificationScheduler");
 
 
 const app = express();
@@ -67,3 +68,8 @@ app.get("/test-firebase", async (req, res) => {
 app.listen(PORT, () => {
   console.log(`Sow2Track backend running on port ${PORT}`);
 });
+
+// Proactive Task Reminder generation (Phase 4G) — see
+// src/jobs/notificationScheduler.js for why this exists and why it's a plain
+// in-process timer rather than new infrastructure.
+startNotificationScheduler();

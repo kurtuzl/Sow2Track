@@ -5,6 +5,13 @@ import '../models/user_profile.dart';
 /// (AppContext.tsx) — `taskOverdueTiming`/`sowAttentionTiming` are omitted
 /// because the prototype's own UI never lets the user change them (fixed
 /// "Immediately").
+///
+/// [taskReminderDays] is frozen/legacy (Phase 2) — no longer read by current
+/// Task Reminder logic, kept only so old stored values aren't destroyed. Task
+/// Reminder timing is [taskReminderMinutes] (Phase 4G): one of
+/// 0/15/30/60/120/1440, defaulting to 1440 ("1 day before") for any account
+/// that has never saved this field — including every pre-Phase-4G account,
+/// shared identically by Owner and Caretaker (same field, same options).
 class NotificationPreferences {
   const NotificationPreferences({
     required this.farrowingReminders,
@@ -13,6 +20,7 @@ class NotificationPreferences {
     required this.caretakerActivity,
     required this.farrowingPrepDays,
     required this.taskReminderDays,
+    required this.taskReminderMinutes,
   });
 
   final bool farrowingReminders;
@@ -21,8 +29,10 @@ class NotificationPreferences {
   final bool caretakerActivity;
   final int farrowingPrepDays;
   final int taskReminderDays;
+  final int taskReminderMinutes;
 
-  /// Figma Make `AppContext.tsx`'s exact defaults.
+  /// Figma Make `AppContext.tsx`'s exact defaults, plus Phase 4G's
+  /// `taskReminderMinutes` default (1440 = "1 day before").
   static const defaults = NotificationPreferences(
     farrowingReminders: true,
     taskReminders: true,
@@ -30,6 +40,7 @@ class NotificationPreferences {
     caretakerActivity: true,
     farrowingPrepDays: 7,
     taskReminderDays: 1,
+    taskReminderMinutes: 1440,
   );
 
   factory NotificationPreferences.fromJson(Map<String, dynamic> json) =>
@@ -40,6 +51,8 @@ class NotificationPreferences {
         caretakerActivity: json['caretakerActivity'] as bool? ?? true,
         farrowingPrepDays: (json['farrowingPrepDays'] as num?)?.toInt() ?? 7,
         taskReminderDays: (json['taskReminderDays'] as num?)?.toInt() ?? 1,
+        taskReminderMinutes:
+            (json['taskReminderMinutes'] as num?)?.toInt() ?? 1440,
       );
 
   Map<String, dynamic> toJson() => {
@@ -49,6 +62,7 @@ class NotificationPreferences {
         'caretakerActivity': caretakerActivity,
         'farrowingPrepDays': farrowingPrepDays,
         'taskReminderDays': taskReminderDays,
+        'taskReminderMinutes': taskReminderMinutes,
       };
 
   NotificationPreferences copyWith({
@@ -58,6 +72,7 @@ class NotificationPreferences {
     bool? caretakerActivity,
     int? farrowingPrepDays,
     int? taskReminderDays,
+    int? taskReminderMinutes,
   }) =>
       NotificationPreferences(
         farrowingReminders: farrowingReminders ?? this.farrowingReminders,
@@ -66,6 +81,7 @@ class NotificationPreferences {
         caretakerActivity: caretakerActivity ?? this.caretakerActivity,
         farrowingPrepDays: farrowingPrepDays ?? this.farrowingPrepDays,
         taskReminderDays: taskReminderDays ?? this.taskReminderDays,
+        taskReminderMinutes: taskReminderMinutes ?? this.taskReminderMinutes,
       );
 }
 

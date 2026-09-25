@@ -1,17 +1,26 @@
 const { db } = require("../config/firebase");
 
 // Phase 2 Preferences defaults — match the Figma Make prototype's
-// AppContext.tsx exactly (farrowingPrepDays: 7, taskReminderDays: 1, all
-// toggles default on). taskOverdueTiming/sowAttentionTiming are fixed
-// "Immediately" in the prototype's own UI (no control to change them), so
-// they are not stored as variable preference data.
+// AppContext.tsx exactly (farrowingPrepDays: 7, all toggles default on).
+// taskOverdueTiming/sowAttentionTiming are fixed "Immediately" in the
+// prototype's own UI (no control to change them), so they are not stored as
+// variable preference data.
+//
+// `taskReminderDays` is frozen/legacy (Phase 2) — never read by current
+// reminder logic, kept only so old stored values aren't destroyed. Task
+// Reminder timing is now `taskReminderMinutes` (Phase 4G), replacing the old
+// 1/2/3-day picker with a fixed offset list (0/15/30/60/120/1440 minutes).
+// Its default of 1440 ("1 day before") is also what every pre-Phase-4G
+// account falls back to, since none of them has ever saved this new field —
+// see getMyProfile's merge below for why that fallback actually reaches them.
 const DEFAULT_NOTIFICATION_SETTINGS = {
   farrowingReminders: true,
   taskReminders: true,
   sowAttentionAlerts: true,
   caretakerActivity: true,
   farrowingPrepDays: 7,
-  taskReminderDays: 1
+  taskReminderDays: 1,
+  taskReminderMinutes: 1440
 };
 
 const createUserProfile = async (req, res) => {
@@ -86,7 +95,15 @@ const getMyProfile = async (req, res) => {
         displayName: data.displayName || null,
         role: data.role || null,
         language: data.language || "en",
-        notificationSettings: data.notificationSettings || DEFAULT_NOTIFICATION_SETTINGS
+        // A merge, not `||`: an account that already saved SOME settings
+        // (i.e. every pre-Phase-4G account) must still pick up defaults for
+        // fields it has never saved — notably `taskReminderMinutes` — rather
+        // than the all-or-nothing fallback returning its stored object as-is
+        // with that field silently missing.
+        notificationSettings: {
+          ...DEFAULT_NOTIFICATION_SETTINGS,
+          ...(data.notificationSettings || {})
+        }
       }
     });
   } catch (error) {

@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS: NotificationSettings = {
   caretakerActivity: true,
   farrowingPrepDays: 7,
   taskReminderDays: 1,
+  taskReminderMinutes: 1440,
 }
 
 type ToggleKey = keyof Pick<

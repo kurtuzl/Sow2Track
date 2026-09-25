@@ -14,7 +14,13 @@ export type Language = 'en' | 'tl'
 
 /** Matches the Figma prototype's `NotificationSettings` shape (AppContext.tsx)
  *  — `taskOverdueTiming`/`sowAttentionTiming` are omitted because the
- *  prototype's own UI never lets the user change them (fixed "Immediately"). */
+ *  prototype's own UI never lets the user change them (fixed "Immediately").
+ *
+ *  `taskReminderDays` is frozen/legacy (Phase 2) — no longer read by current
+ *  Task Reminder logic, kept only so old stored values aren't destroyed.
+ *  Task Reminder timing is `taskReminderMinutes` (Phase 4G): one of
+ *  0/15/30/60/120/1440, defaulting to 1440 ("1 day before") for any account
+ *  that has never saved this field — including every pre-Phase-4G account. */
 export interface NotificationSettings {
   farrowingReminders: boolean
   taskReminders: boolean
@@ -22,6 +28,7 @@ export interface NotificationSettings {
   caretakerActivity: boolean
   farrowingPrepDays: number
   taskReminderDays: number
+  taskReminderMinutes: number
 }
 
 export interface MyProfile {

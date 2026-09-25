@@ -26,6 +26,7 @@ const DEFAULT_NOTIFICATION_SETTINGS = {
   caretakerActivity: true,
   farrowingPrepDays: 7,
   taskReminderDays: 1,
+  taskReminderMinutes: 1440,
 };
 
 // A document belongs to the request's active farm — the same ownership check
@@ -56,6 +57,18 @@ const daysBetween = (fromDateStr, toDateStr) => {
   const to = Date.parse(`${toDateStr}T00:00:00Z`);
   if (Number.isNaN(from) || Number.isNaN(to)) return null;
   return Math.round((to - from) / 86_400_000);
+};
+
+// The exact instant `offsetMinutes` before a task's own scheduled dueDate +
+// dueTime, anchored to Philippine time (+08:00) — the same convention
+// `dueDate`/`dueTime` are entered/stored in (taskController.js). Unlike
+// `daysBetween`, this resolves to a real UTC instant, comparable directly
+// against `Date.now()`/a scheduler tick with no separate "today" shifting
+// needed. Returns null for an unparseable date/time.
+const reminderTriggerInstant = (dueDate, dueTime, offsetMinutes) => {
+  const taskInstant = Date.parse(`${dueDate}T${dueTime}:00+08:00`);
+  if (Number.isNaN(taskInstant)) return null;
+  return taskInstant - offsetMinutes * 60_000;
 };
 
 // ── Pure decision logic (exported for unit testing without Firestore) ──────
@@ -91,11 +104,17 @@ const evaluateFarrowingReminder = (breeding, breedingId, settings, today) => {
   };
 };
 
-/** Task Reminders / Task Overdue — one per active task: an "upcoming" reminder
- *  while its due date is within `taskReminderDays`, or an "overdue" one once
- *  it has passed — both gated by the single `taskReminders` toggle (Phase 2
- *  has no separate overdue-only preference). */
-const evaluateTaskNotification = (task, taskId, settings, today) => {
+/** Task Reminders / Task Overdue — one per active task: an "upcoming"
+ *  reminder once `now` reaches `taskReminderMinutes` before the task's exact
+ *  dueDate+dueTime (Phase 4G — replaces the old whole-day `taskReminderDays`
+ *  window), or an "overdue" one once its calendar due date has passed — both
+ *  gated by the single `taskReminders` toggle (Phase 2 has no separate
+ *  overdue-only preference). The overdue check is untouched (still whole-day,
+ *  via `daysBetween`) and always takes priority: a task the overdue branch
+ *  already claims never also produces a reminder, exactly as before —
+ *  `taskReminderDays` itself is no longer read here (frozen, Phase 2 legacy;
+ *  see userController.js's DEFAULT_NOTIFICATION_SETTINGS comment). */
+const evaluateTaskNotification = (task, taskId, settings, today, now = Date.now()) => {
   if (!settings.taskReminders) return null;
   if (task.completed) return null;
   if (!task.dueDate) return null;
@@ -117,8 +136,13 @@ const evaluateTaskNotification = (task, taskId, settings, today) => {
     };
   }
 
-  const reminderDays = Number(settings.taskReminderDays) || 1;
-  if (daysUntil > reminderDays) return null;
+  const offsetMinutes = Number(settings.taskReminderMinutes);
+  const triggerAt = reminderTriggerInstant(
+    task.dueDate,
+    task.dueTime || "09:00",
+    Number.isFinite(offsetMinutes) ? offsetMinutes : 1440
+  );
+  if (triggerAt === null || now < triggerAt) return null;
 
   return {
     eventKey: `taskReminder_${taskId}`,
@@ -203,12 +227,12 @@ const generateFarrowingReminders = async (req, settings, today) => {
   }
 };
 
-const generateTaskNotifications = async (req, settings, today) => {
+const generateTaskNotifications = async (req, settings, today, now = Date.now()) => {
   const snap = await tasksCollection().where("farmId", "==", req.farmId).get();
   for (const doc of snap.docs) {
     const data = doc.data();
     if (!inFarm(data, req)) continue;
-    const result = evaluateTaskNotification(data, doc.id, settings, today);
+    const result = evaluateTaskNotification(data, doc.id, settings, today, now);
     if (result) await upsertNotification(req, result.eventKey, result.notification);
   }
 };
@@ -378,11 +402,15 @@ const evaluateMyFarrowingReminder = (
   };
 };
 
-/** Task Reminder — same rule as evaluateTaskNotification's reminder branch,
- *  plus: the task must be visible to this caretaker (Phase 5 rule). A
- *  separate function from Task Overdue per the approved plan (Owner combines
- *  both in one function; the Caretaker path keeps them distinct). */
-const evaluateMyTaskReminder = (task, taskId, settings, today, caretakerId, visible) => {
+/** Task Reminder — same rule as evaluateTaskNotification's reminder branch
+ *  (Phase 4G: `taskReminderMinutes`-based exact-time trigger, not the old
+ *  `taskReminderDays` window), plus: the task must be visible to this
+ *  caretaker (Phase 5 rule). A separate function from Task Overdue per the
+ *  approved plan (Owner combines both in one function; the Caretaker path
+ *  keeps them distinct) — `daysUntil < 0` still excludes an already-overdue
+ *  task exactly as before, so Task Overdue (evaluateMyTaskOverdue) remains
+ *  solely responsible for that case. */
+const evaluateMyTaskReminder = (task, taskId, settings, today, caretakerId, visible, now = Date.now()) => {
   if (!visible) return null;
   if (!settings.taskReminders) return null;
   if (task.completed) return null;
@@ -391,8 +419,13 @@ const evaluateMyTaskReminder = (task, taskId, settings, today, caretakerId, visi
   const daysUntil = daysBetween(today, task.dueDate);
   if (daysUntil === null || daysUntil < 0) return null;
 
-  const reminderDays = Number(settings.taskReminderDays) || 1;
-  if (daysUntil > reminderDays) return null;
+  const offsetMinutes = Number(settings.taskReminderMinutes);
+  const triggerAt = reminderTriggerInstant(
+    task.dueDate,
+    task.dueTime || "09:00",
+    Number.isFinite(offsetMinutes) ? offsetMinutes : 1440
+  );
+  if (triggerAt === null || now < triggerAt) return null;
 
   return {
     eventKey: `myTaskReminder_${caretakerId}_${taskId}`,
@@ -491,7 +524,7 @@ const generateMyFarrowingReminders = async (caretaker, settings, today, assigned
   }
 };
 
-const generateMyTaskNotifications = async (caretaker, settings, today, assignedSowIds) => {
+const generateMyTaskNotifications = async (caretaker, settings, today, assignedSowIds, now = Date.now()) => {
   const snap = await tasksCollection().where("farmId", "==", caretaker.farmId).get();
   for (const doc of snap.docs) {
     const data = doc.data();
@@ -500,7 +533,7 @@ const generateMyTaskNotifications = async (caretaker, settings, today, assignedS
       caretaker.id,
       Boolean(data.sowId) && assignedSowIds.has(data.sowId)
     );
-    const reminder = evaluateMyTaskReminder(data, doc.id, settings, today, caretaker.id, visible);
+    const reminder = evaluateMyTaskReminder(data, doc.id, settings, today, caretaker.id, visible, now);
     if (reminder) {
       await upsertMyNotification(caretaker.id, caretaker.farmId, reminder.eventKey, reminder.notification);
     }
@@ -655,6 +688,19 @@ module.exports = {
   evaluateMySowAttention,
   isTaskVisibleToCaretaker,
   daysBetween,
+  reminderTriggerInstant,
   manilaTodayString,
   inFarm,
+  DEFAULT_NOTIFICATION_SETTINGS,
+  // Exported for reuse by the proactive scheduler (backend/src/jobs/
+  // notificationScheduler.js) — the SAME generation path GET /api/notifications
+  // and GET /api/notifications/mine use, so a scheduler tick and an on-demand
+  // poll can never create duplicates (both go through the same idempotent
+  // upsertNotification/upsertMyNotification, keyed by eventKey).
+  generateFarrowingReminders,
+  generateTaskNotifications,
+  generateSowAttentionAlerts,
+  generateMyFarrowingReminders,
+  generateMyTaskNotifications,
+  generateMySowAttentionAlerts,
 };

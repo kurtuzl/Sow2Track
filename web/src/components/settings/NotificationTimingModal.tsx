@@ -20,6 +20,7 @@ const DEFAULT_SETTINGS: NotificationSettings = {
   caretakerActivity: true,
   farrowingPrepDays: 7,
   taskReminderDays: 1,
+  taskReminderMinutes: 1440,
 }
 
 const SELECT_CLASS =
@@ -98,15 +99,18 @@ export function NotificationTimingModal({ onClose }: NotificationTimingModalProp
             <div className="font-medium text-neutral-900">{t('taskReminderLabel')}</div>
             <select
               disabled={loading}
-              value={settings.taskReminderDays}
+              value={settings.taskReminderMinutes}
               onChange={(e) =>
-                setSettings({ ...settings, taskReminderDays: parseInt(e.target.value, 10) })
+                setSettings({ ...settings, taskReminderMinutes: parseInt(e.target.value, 10) })
               }
               className={SELECT_CLASS}
             >
-              <option value="1">{t('oneDayBeforeOption')}</option>
-              <option value="2">{t('daysBeforeOption', { n: 2 })}</option>
-              <option value="3">{t('daysBeforeOption', { n: 3 })}</option>
+              <option value="0">{t('atTaskTimeOption')}</option>
+              <option value="15">{t('minutesBeforeOption', { n: 15 })}</option>
+              <option value="30">{t('minutesBeforeOption', { n: 30 })}</option>
+              <option value="60">{t('oneHourBeforeOption')}</option>
+              <option value="120">{t('hoursBeforeOption', { n: 2 })}</option>
+              <option value="1440">{t('oneDayBeforeOption')}</option>
             </select>
           </div>
           <p className="text-sm text-neutral-500">{t('notifyBeforeTaskDue')}</p>

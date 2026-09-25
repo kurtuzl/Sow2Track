@@ -25,6 +25,7 @@ const {
   resolveCompletedByIdentity,
   isTaskOwnedByCreator,
   isOwnerTask,
+  isCaretakerManagementTask,
 } = require("../src/controllers/taskController");
 
 test("isTaskVisibleToCaretaker — true when directly assigned to the caretaker", () => {
@@ -329,4 +330,77 @@ test("An Owner task with assignedTo null works normally across Active/Missing/Co
   assert.equal(isOwnerTask({ assignedTo: null, completed: false, dueDate: "2099-01-01" }), true); // active
   assert.equal(isOwnerTask({ assignedTo: null, completed: false, dueDate: "2000-01-01" }), true); // missing/overdue
   assert.equal(isOwnerTask({ assignedTo: null, completed: true, dueDate: "2000-01-01" }), true); // completed
+});
+
+// ── GET /api/tasks/caretaker-management — the exact complement of isOwnerTask,
+// independent of completedBy (Owner Caretaker Management's own data source) ─
+
+test("isCaretakerManagementTask — false for an unassigned task", () => {
+  assert.equal(isCaretakerManagementTask({ assignedTo: null }), false);
+});
+
+test("isCaretakerManagementTask — true for a task assigned to a caretaker, whether active or completed", () => {
+  assert.equal(isCaretakerManagementTask({ assignedTo: "caretaker-1", completed: false }), true);
+  assert.equal(isCaretakerManagementTask({ assignedTo: "caretaker-1", completed: true }), true);
+});
+
+test("isCaretakerManagementTask — false for a missing document", () => {
+  assert.equal(isCaretakerManagementTask(null), false);
+  assert.equal(isCaretakerManagementTask(undefined), false);
+});
+
+test("isCaretakerManagementTask — is the exact complement of isOwnerTask for any assignedTo value", () => {
+  for (const assignedTo of [null, undefined, "", "caretaker-1"]) {
+    for (const completed of [false, true]) {
+      const task = { assignedTo, completed };
+      assert.notEqual(isOwnerTask(task), isCaretakerManagementTask(task));
+    }
+  }
+});
+
+test("isCaretakerManagementTask — does not consult completedBy: an Owner-completed Caretaker-assigned task is still included", () => {
+  assert.equal(
+    isCaretakerManagementTask({ assignedTo: "caretaker-1", completed: true, completedBy: null }),
+    true,
+  );
+});
+
+// ── The 4 approved verification scenarios, end-to-end at the pure-function
+// level (no Firestore) ──────────────────────────────────────────────────────
+
+test("A. Owner assigns task to Caretaker (active) -> included in Caretaker Management, excluded from Owner Tasks", () => {
+  const task = { assignedTo: "caretaker-1", completed: false, completedBy: null, ownerId: "owner-1" };
+  assert.equal(isCaretakerManagementTask(task), true);
+  assert.equal(isOwnerTask(task), false);
+});
+
+test("B. Caretaker completes an Owner-assigned task -> still included in Caretaker Management (now as completed), excluded from Owner Tasks", () => {
+  const task = {
+    assignedTo: "caretaker-1",
+    completed: true,
+    completedBy: "caretaker-uid-1",
+    ownerId: "owner-1",
+  };
+  assert.equal(isCaretakerManagementTask(task), true);
+  assert.equal(isOwnerTask(task), false);
+  assert.deepEqual(resolveCompletedByIdentity(task), { uid: "caretaker-uid-1", role: "caretaker" });
+});
+
+test("C. Owner completes an Owner-assigned Caretaker task -> still included in Caretaker Management (as completed), excluded from Owner Tasks, completer resolves to the Owner", () => {
+  const task = { assignedTo: "caretaker-1", completed: true, completedBy: null, ownerId: "owner-1" };
+  assert.equal(isCaretakerManagementTask(task), true);
+  assert.equal(isOwnerTask(task), false);
+  assert.deepEqual(resolveCompletedByIdentity(task), { uid: "owner-1", role: "owner" });
+});
+
+test("D. Caretaker self-created task -> included in Caretaker Management workload/history, excluded from Owner Tasks", () => {
+  const task = {
+    assignedTo: "caretaker-1",
+    createdBy: "caretaker-uid-1",
+    completed: false,
+    completedBy: null,
+    ownerId: "owner-1",
+  };
+  assert.equal(isCaretakerManagementTask(task), true);
+  assert.equal(isOwnerTask(task), false);
 });

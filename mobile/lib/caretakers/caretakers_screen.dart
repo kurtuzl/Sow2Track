@@ -52,6 +52,7 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
       if (!sows.initialised) sows.load();
       final tasks = context.read<TaskController>();
       if (!tasks.initialised) tasks.load();
+      if (!tasks.caretakerManagementInitialised) tasks.loadCaretakerManagement();
       final notifications = context.read<NotificationController>();
       if (!notifications.initialised) notifications.load();
       final assessments = context.read<HealthAssessmentController>();
@@ -157,7 +158,10 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
     return AppScaffold(
       currentRoute: '/caretaker',
       body: RefreshIndicator(
-        onRefresh: () => c.load(silent: true),
+        onRefresh: () => Future.wait([
+          c.load(silent: true),
+          tasks.loadCaretakerManagement(silent: true),
+        ]),
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
@@ -173,13 +177,15 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
       .where((s) => !s.archived && s.assignedTo == caretaker.id)
       .length;
 
-  int _activeTaskCount(TaskController tasks, Caretaker caretaker) => tasks.tasks
-      .where((t) => t.assignedTo == caretaker.id && !t.completed)
-      .length;
+  int _activeTaskCount(TaskController tasks, Caretaker caretaker) =>
+      tasks.caretakerManagementTasks
+          .where((t) => t.assignedTo == caretaker.id && !t.completed)
+          .length;
 
-  int _completedTaskCount(TaskController tasks, Caretaker caretaker) => tasks.tasks
-      .where((t) => t.assignedTo == caretaker.id && t.completed)
-      .length;
+  int _completedTaskCount(TaskController tasks, Caretaker caretaker) =>
+      tasks.caretakerManagementTasks
+          .where((t) => t.assignedTo == caretaker.id && t.completed)
+          .length;
 
   Widget _body(
     CaretakerController c,

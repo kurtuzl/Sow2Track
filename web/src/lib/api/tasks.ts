@@ -11,6 +11,7 @@ import { apiRequest } from './client'
 
 export interface TaskApi {
   list(): Promise<Task[]>
+  listCaretakerManagement(): Promise<Task[]>
   create(input: TaskInput): Promise<Task>
   update(id: string, patch: TaskUpdateInput): Promise<Task>
   complete(id: string): Promise<Task>
@@ -21,6 +22,15 @@ export interface TaskApi {
 export const taskApi: TaskApi = {
   async list() {
     const res = await apiRequest<{ tasks: Task[] }>('/api/tasks')
+    return res.tasks
+  },
+  /** GET /api/tasks/caretaker-management — every task assigned to a
+   *  Caretaker (Owner-assigned or Caretaker self-created), regardless of
+   *  completion status or who completed it. The Owner Caretaker Management
+   *  page's own data source — deliberately separate from `list()` above,
+   *  which excludes every one of these tasks. */
+  async listCaretakerManagement() {
+    const res = await apiRequest<{ tasks: Task[] }>('/api/tasks/caretaker-management')
     return res.tasks
   },
   async create(input) {

@@ -44,7 +44,7 @@ class CaretakerDetailScreen extends StatelessWidget {
     }
 
     final sows = context.watch<SowController>().sows;
-    final tasks = context.watch<TaskController>().tasks;
+    final tasks = context.watch<TaskController>().caretakerManagementTasks;
     final ownerUid = context.watch<AuthController>().user?.uid;
 
     final assignedSows =

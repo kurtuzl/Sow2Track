@@ -12,6 +12,7 @@ const {
   createMyTask,
   updateMyTask,
   deleteMyTask,
+  listCaretakerManagementTasks,
 } = require("../controllers/taskController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
@@ -34,6 +35,7 @@ router.post("/mine/:id/reopen", verifyToken, requireRole(["Caretaker"]), reopenM
 router.use(verifyToken, requireRole(["Owner"]), resolveFarm);
 
 router.get("/", listTasks);
+router.get("/caretaker-management", listCaretakerManagementTasks);
 router.post("/", createTask);
 router.patch("/:id", updateTask);
 router.post("/:id/complete", completeTask);

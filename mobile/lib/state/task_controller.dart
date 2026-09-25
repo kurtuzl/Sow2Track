@@ -11,10 +11,13 @@ import '../services/task_api.dart';
 enum TaskLoadStatus { idle, loading, ready, error }
 
 /// Owns the Owner's task list (`GET /api/tasks`) plus the herd (`GET /api/sows`)
-/// used by the related-sow picker and the sow chips. All data is real and
-/// shared with the Web app — there is no mobile-only store. Every mutation
-/// re-runs `GET /api/tasks` so the UI always reflects the backend's canonical
-/// state, mirroring `web/src/pages/tasks/TasksPage.tsx`.
+/// used by the related-sow picker and the sow chips, and — separately —
+/// Owner Caretaker Management's own task data (`GET
+/// /api/tasks/caretaker-management`, [caretakerManagementTasks]). All data is
+/// real and shared with the Web app — there is no mobile-only store. Every
+/// mutation re-runs both endpoints so both lists always reflect the backend's
+/// canonical state, mirroring `web/src/pages/tasks/TasksPage.tsx` and
+/// `web/src/pages/caretakers/CaretakersPage.tsx`.
 class TaskController extends ChangeNotifier {
   TaskController({required this.taskApi, required this.sowApi});
 
@@ -38,6 +41,25 @@ class TaskController extends ChangeNotifier {
   /// Non-archived sows — the only ones offered by the Create / Edit forms
   /// (matches the Web `activeSows` filter).
   List<Sow> get activeSows => _sows.where((s) => !s.archived).toList();
+
+  // ---- Owner Caretaker Management's own task data (`GET
+  // /api/tasks/caretaker-management`) — every task assigned to a Caretaker,
+  // regardless of completion status or who completed it. Deliberately a
+  // separate list/load from `tasks`/`load()` above: those exclude every one
+  // of these tasks by design (the Owner Tasks page's own scoping), so
+  // `caretakers_screen.dart`/`caretaker_detail_screen.dart` must read from
+  // here instead for workload counts and task history, never from `tasks`.
+  TaskLoadStatus _caretakerManagementStatus = TaskLoadStatus.idle;
+  TaskLoadStatus get caretakerManagementStatus => _caretakerManagementStatus;
+
+  bool _caretakerManagementInitialised = false;
+  bool get caretakerManagementInitialised => _caretakerManagementInitialised;
+
+  String? _caretakerManagementError;
+  String? get caretakerManagementError => _caretakerManagementError;
+
+  List<Task> _caretakerManagementTasks = const [];
+  List<Task> get caretakerManagementTasks => _caretakerManagementTasks;
 
   // ---- list loading ----
 
@@ -68,6 +90,33 @@ class TaskController extends ChangeNotifier {
     await load();
   }
 
+  /// Fetches every Caretaker-assigned task on the farm, for Owner Caretaker
+  /// Management's workload counts and "View Full Details" history. Pass
+  /// [silent] for a background refresh so the screen stays on screen.
+  Future<void> loadCaretakerManagement({bool silent = false}) async {
+    if (!silent) {
+      _caretakerManagementStatus = TaskLoadStatus.loading;
+      _caretakerManagementError = null;
+      notifyListeners();
+    }
+    try {
+      final tasks = await taskApi.listCaretakerManagement();
+      _caretakerManagementTasks = _sortByDeadline(tasks);
+      _caretakerManagementInitialised = true;
+      _caretakerManagementStatus = TaskLoadStatus.ready;
+      _caretakerManagementError = null;
+    } catch (error) {
+      _caretakerManagementError = describeError(error);
+      _caretakerManagementStatus = TaskLoadStatus.error;
+    }
+    notifyListeners();
+  }
+
+  Future<void> ensureCaretakerManagementLoaded() async {
+    if (_caretakerManagementInitialised) return;
+    await loadCaretakerManagement();
+  }
+
   /// Drops the cached tasks / herd and load state. Called by the composition
   /// root whenever the authenticated Firebase account changes (or signs out) so
   /// one account's tasks can never linger in memory for another. Screens
@@ -76,7 +125,10 @@ class TaskController extends ChangeNotifier {
     if (!_initialised &&
         _tasks.isEmpty &&
         _sows.isEmpty &&
-        _status == TaskLoadStatus.idle) {
+        _status == TaskLoadStatus.idle &&
+        !_caretakerManagementInitialised &&
+        _caretakerManagementTasks.isEmpty &&
+        _caretakerManagementStatus == TaskLoadStatus.idle) {
       return;
     }
     _tasks = const [];
@@ -84,6 +136,10 @@ class TaskController extends ChangeNotifier {
     _initialised = false;
     _status = TaskLoadStatus.idle;
     _error = null;
+    _caretakerManagementTasks = const [];
+    _caretakerManagementInitialised = false;
+    _caretakerManagementStatus = TaskLoadStatus.idle;
+    _caretakerManagementError = null;
     notifyListeners();
   }
 
@@ -123,7 +179,16 @@ class TaskController extends ChangeNotifier {
   }
 
   // ---- mutations: call the API, then silently reload so the UI reflects the
-  //      server's canonical state. Errors propagate to the caller. ----
+  //      server's canonical state. Errors propagate to the caller.
+  //
+  // Every mutation below refreshes BOTH `tasks` and `caretakerManagementTasks`
+  // silently: a mutation from the Owner Tasks screen or from Owner Caretaker
+  // Management can move a task between the two lists (e.g. assigning it to a
+  // Caretaker), so both must always stay in sync regardless of which screen
+  // triggered it. ----
+
+  Future<void> _reloadBothSilently() =>
+      Future.wait([load(silent: true), loadCaretakerManagement(silent: true)]);
 
   /// Creates one task per id in [sowIds] (mirrors the Web multi-select — one
   /// `POST /api/tasks` per selected sow), or a single unassigned task when
@@ -164,7 +229,7 @@ class TaskController extends ChangeNotifier {
             .toList(),
       );
     }
-    await load(silent: true);
+    await _reloadBothSilently();
     return sowIds.isEmpty ? 1 : sowIds.length;
   }
 
@@ -188,7 +253,7 @@ class TaskController extends ChangeNotifier {
       sowId: sowId, // string sets it, null clears it
       assignedTo: assignedTo, // string sets it, null clears it
     );
-    await load(silent: true);
+    await _reloadBothSilently();
   }
 
   /// Lightweight PATCH of only `assignedTo` — used by the "Assign Existing
@@ -196,7 +261,7 @@ class TaskController extends ChangeNotifier {
   /// Pass `null` to unassign.
   Future<void> assignTask(String id, String? caretakerId) async {
     await taskApi.update(id, assignedTo: caretakerId);
-    await load(silent: true);
+    await _reloadBothSilently();
   }
 
   /// Toggles completion via `POST /api/tasks/:id/{complete,reopen}`. Returns the
@@ -205,12 +270,12 @@ class TaskController extends ChangeNotifier {
     final updated = task.completed
         ? await taskApi.reopen(task.id)
         : await taskApi.complete(task.id);
-    await load(silent: true);
+    await _reloadBothSilently();
     return updated;
   }
 
   Future<void> deleteTask(String id) async {
     await taskApi.delete(id);
-    await load(silent: true);
+    await _reloadBothSilently();
   }
 }

@@ -60,7 +60,11 @@ export function CaretakersPage() {
         await Promise.all([
           caretakerApi.list(),
           sowApi.list(),
-          taskApi.list(),
+          // The Owner Tasks list (`taskApi.list()`) excludes every
+          // Caretaker-assigned task by design — this page needs the
+          // complement of that list (workload counts + task history), so it
+          // uses the dedicated Caretaker Management endpoint instead.
+          taskApi.listCaretakerManagement(),
           notificationApi.list(),
           healthAssessmentApi.list(),
         ])

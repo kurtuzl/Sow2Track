@@ -20,6 +20,18 @@ class TaskApi {
     return items.whereType<Map<String, dynamic>>().map(Task.fromJson).toList();
   }
 
+  /// `GET /api/tasks/caretaker-management` — every task assigned to a
+  /// Caretaker (Owner-assigned or Caretaker self-created), regardless of
+  /// completion status or who completed it. The Owner Caretaker Management
+  /// screens' own data source — deliberately separate from [list], which
+  /// excludes every one of these tasks.
+  Future<List<Task>> listCaretakerManagement() async {
+    final data =
+        await _client.get('/api/tasks/caretaker-management') as Map<String, dynamic>;
+    final items = data['tasks'] as List<dynamic>? ?? const [];
+    return items.whereType<Map<String, dynamic>>().map(Task.fromJson).toList();
+  }
+
   Future<Task> create({
     required String title,
     required String dueDate,

@@ -214,6 +214,45 @@ const listTasks = async (req, res) => {
   }
 };
 
+// Pure: the exact complement of `isOwnerTask` — a task assigned to a
+// Caretaker, whether the Owner assigned it or the Caretaker created it for
+// themselves. Independent of completion status AND of `completedBy`: an
+// Owner-completed Caretaker-assigned task is still a Caretaker-management
+// task (the Owner Tasks page owns none of these, regardless of who completed
+// them). Exported for unit testing without a Firestore connection.
+const isCaretakerManagementTask = (taskData) => Boolean(taskData) && Boolean(taskData.assignedTo);
+
+// GET /api/tasks/caretaker-management — every task in the request's active
+// farm that IS assigned to a Caretaker (Owner-assigned or Caretaker
+// self-created), sorted by due date/time. A separate, Owner-only, farm-scoped
+// endpoint so the Owner Caretaker Management page (workload counts + "View
+// Full Details" history) has its own complete data source, independent of the
+// Owner Tasks page's `isOwnerTask` scoping — neither list ever needs to
+// exclude anything the other one includes. Reuses `serializeTask`, so
+// `completedBy`/`completedByName`/`completedByRole` are resolved exactly as
+// everywhere else (never a proxy via `assignedTo`).
+const listCaretakerManagementTasks = async (req, res) => {
+  try {
+    const snapshot = await tasksCollection()
+      .where("farmId", "==", req.farmId)
+      .get();
+
+    const nameCache = new Map();
+    const tasks = (
+      await Promise.all(
+        snapshot.docs
+          .filter((doc) => isCaretakerManagementTask(doc.data()))
+          .map((doc) => serializeTask(doc, nameCache))
+      )
+    ).sort((a, b) => `${a.dueDate}T${a.dueTime}`.localeCompare(`${b.dueDate}T${b.dueTime}`));
+
+    res.json({ success: true, tasks });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load caretaker tasks." });
+  }
+};
+
 // POST /api/tasks — create a task in the active farm.
 const createTask = async (req, res) => {
   try {
@@ -903,10 +942,12 @@ module.exports = {
   createMyTask,
   updateMyTask,
   deleteMyTask,
+  listCaretakerManagementTasks,
   // exported for unit tests (pure functions / no Firestore call)
   filterMyTasks,
   isTaskVisibleToCaretaker,
   isOwnerTask,
+  isCaretakerManagementTask,
   buildOwnerNotification,
   buildCaretakerNotification,
   shouldNotifyAssignment,

@@ -6,7 +6,6 @@ import '../i18n/t.dart';
 import '../models/caretaker.dart';
 import '../state/auth_controller.dart';
 import '../state/my_caretaker_controller.dart';
-import 'farm_invitation_screen.dart';
 import 'home/caretaker_home_screen.dart';
 
 /// The Caretaker's own app shell — a separate root from the Owner's
@@ -15,6 +14,16 @@ import 'home/caretaker_home_screen.dart';
 /// phases; a Caretaker never sees the Owner's screens either way. An active
 /// caretaker now lands on the real [CaretakerHomeScreen] (Phase 4) — the
 /// throwaway "more features coming soon" placeholder is gone.
+///
+/// Phase 12 — a PENDING caretaker also lands on [CaretakerHomeScreen]
+/// (Option A), not a full-screen [FarmInvitationScreen] takeover: they need
+/// the normal app shell (app bar + notification bell + drawer) so a
+/// farmInvitation notification is reachable. [CaretakerHomeScreen] itself is
+/// untouched — its existing "no active caretaker relationship" error state
+/// (from `MyHomeController`'s own 404 handling) is exactly what renders for
+/// a pending caretaker with no active farm yet, satisfying "existing content
+/// that requires an active farm may show its existing empty/error/
+/// placeholder state" without any bespoke placeholder widget.
 class CaretakerRootScreen extends StatefulWidget {
   const CaretakerRootScreen({super.key});
 
@@ -74,13 +83,13 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
         }
         switch (record.status) {
           case CaretakerStatus.pending:
-            return FarmInvitationScreen(caretaker: record);
           case CaretakerStatus.active:
             return const CaretakerHomeScreen();
           case CaretakerStatus.declined:
             // A declined invitation has nothing further to do — treat it the
-            // same as "no invitation." In practice the decline flow signs the
-            // user out immediately, so this branch is a defensive fallback.
+            // same as "no invitation." Defensive only: getMyCaretakerRecord's
+            // own linked-doc lookup already skips declined relationships
+            // (Issue 8), so this case is unreachable from the backend today.
             return _MessageScaffold(
               icon: Icons.mail_outline,
               iconColor: AppColors.neutral400,
@@ -147,11 +156,20 @@ class _MessageScaffold extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              // A `Wrap` (not `Row`) — this screen is reached both as
+              // `MaterialApp.home` (bounded width) and via a pop-back from a
+              // pushed route (e.g. FarmInvitationScreen after Decline), where
+              // the in-flight transition can hand this subtree an unbounded
+              // width for a frame. `Row(mainAxisAlignment: center)` asserts on
+              // that ("BoxConstraints forces an infinite width"); `Wrap`
+              // tolerates both bounded and unbounded incoming width, and
+              // reflows the two buttons onto a second line on very narrow
+              // screens instead of overflowing.
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
                 children: [
                   OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
-                  const SizedBox(width: 12),
                   OutlinedButton.icon(
                     onPressed: () => context.read<AuthController>().signOut(),
                     icon: const Icon(Icons.logout, size: 18),

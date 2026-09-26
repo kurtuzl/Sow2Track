@@ -191,6 +191,12 @@ const serializeNotification = (doc) => {
     breedingId: data.breedingId ?? null,
     taskId: data.taskId ?? null,
     healthAssessmentId: data.healthAssessmentId ?? null,
+    // Phase 12 — the specific caretakers/{id} relationship/invitation this
+    // notification refers to, when it has one (currently only farmInvitation
+    // sets it). Lets the client resolve the exact invitation a notification
+    // is about, rather than assuming it's whichever one GET /me's own
+    // "pick one" logic would return.
+    caretakerId: data.caretakerId ?? null,
     data: data.data || {},
     read: Boolean(data.read),
     readAt: toISO(data.readAt),
@@ -359,6 +365,58 @@ const findMyActiveCaretaker = async (req) => {
   if (snap.empty) return null;
   const doc = snap.docs[0];
   return doc.data().status === "active" ? doc : null;
+};
+
+// ── Phase 12 — pending-invitation notification access ──────────────────────
+// Independent of findMyActiveCaretaker above (which stays untouched and
+// keeps driving the reminder-generation pipeline below): a pending Caretaker
+// has no active relationship, so findMyActiveCaretaker alone cannot be used
+// to decide whether they may read their own farmInvitation notification(s).
+
+const normalizeEmail = (email) => (typeof email === "string" ? email.trim().toLowerCase() : "");
+
+// Pure: given every caretaker doc that could plausibly belong to the caller
+// (plain {id, status, caretakerUid, email} objects — the union of a
+// caretakerUid match and an email match, as findMyCaretakerDocs below
+// fetches), returns the ids of every relationship that grants the caller
+// notification access. A declined relationship never grants access; a doc
+// already linked to a DIFFERENT uid never does either, even if its email
+// happens to match (defence in depth against a stale/reassigned email).
+// Exported for unit tests.
+const myCaretakerIds = (candidates, uid, email) => {
+  const ids = new Set();
+  for (const c of candidates) {
+    if (c.status === "declined") continue;
+    if (c.caretakerUid === uid) {
+      ids.add(c.id);
+    } else if (!c.caretakerUid && email && c.email === email) {
+      ids.add(c.id);
+    }
+  }
+  return [...ids];
+};
+
+// Every caretaker relationship id that "belongs" to the caller: directly
+// linked (caretakerUid == uid), plus any not-yet-linked doc matching the
+// caller's own profile email — so a pending invitation's notification is
+// readable even before GET /api/caretakers/me (or the id-scoped GET /me/:id)
+// has performed its own linking. Never used by the reminder-generation
+// pipeline above, only by the read/mark-read endpoints below.
+const findMyCaretakerDocs = async (req) => {
+  const uid = req.user.uid;
+  const email = normalizeEmail(req.userProfile?.email);
+  const [linkedSnap, byEmailSnap] = await Promise.all([
+    caretakersCollection().where("caretakerUid", "==", uid).get(),
+    email ? caretakersCollection().where("email", "==", email).get() : Promise.resolve({ docs: [] }),
+  ]);
+  const toCandidate = (doc) => ({
+    id: doc.id,
+    status: doc.data().status,
+    caretakerUid: doc.data().caretakerUid,
+    email: doc.data().email,
+  });
+  const candidates = [...linkedSnap.docs.map(toCandidate), ...byEmailSnap.docs.map(toCandidate)];
+  return myCaretakerIds(candidates, uid, email);
 };
 
 // The exact same visibility rule as taskController.js's
@@ -558,39 +616,53 @@ const generateMySowAttentionAlerts = async (caretaker, settings, assignedSowIds)
 
 // GET /api/notifications/mine — Caretaker-only self-service. Generates any
 // notifications now due for the caller's own assigned sows / visible tasks
-// (same lazy/on-demand pattern as GET /api/notifications), then returns
-// them, newest first.
+// (same lazy/on-demand pattern as GET /api/notifications) when the caller has
+// a genuinely active relationship, then returns EVERY notification belonging
+// to any of the caller's own caretaker relationships (active or pending —
+// Phase 12), newest first. A pending-only Caretaker (no active relationship
+// anywhere) still gets a 200 here with just their own farmInvitation
+// notification(s) — reminder/task/sowAttention generation simply does not
+// run for them, since there is no active farm to generate against.
 const getMyNotifications = async (req, res) => {
   try {
-    const caretakerDoc = await findMyActiveCaretaker(req);
-    if (!caretakerDoc) {
+    const myIds = await findMyCaretakerDocs(req);
+    if (myIds.length === 0) {
       return res.status(404).json({
         success: false,
-        message: "No active caretaker relationship found for this account.",
+        message: "No caretaker relationship found for this account.",
       });
     }
-    const caretaker = { id: caretakerDoc.id, farmId: caretakerDoc.data().farmId };
 
-    const userSnap = await usersCollection().doc(req.user.uid).get();
-    const settings = {
-      ...DEFAULT_NOTIFICATION_SETTINGS,
-      ...((userSnap.exists && userSnap.data().notificationSettings) || {}),
-    };
+    // Reminder-style generation is unchanged: only a genuinely active
+    // relationship (if any) ever produces farrowing/task/sowAttention
+    // notifications — a pending invitation never does.
+    const caretakerDoc = await findMyActiveCaretaker(req);
+    if (caretakerDoc) {
+      const caretaker = { id: caretakerDoc.id, farmId: caretakerDoc.data().farmId };
 
-    const sowsSnap = await sowsCollection().where("farmId", "==", caretaker.farmId).get();
-    const assignedSowIds = new Set(
-      sowsSnap.docs
-        .filter((d) => d.data().assignedTo === caretaker.id)
-        .map((d) => d.id)
-    );
+      const userSnap = await usersCollection().doc(req.user.uid).get();
+      const settings = {
+        ...DEFAULT_NOTIFICATION_SETTINGS,
+        ...((userSnap.exists && userSnap.data().notificationSettings) || {}),
+      };
 
-    const today = manilaTodayString();
-    await generateMyFarrowingReminders(caretaker, settings, today, assignedSowIds);
-    await generateMyTaskNotifications(caretaker, settings, today, assignedSowIds);
-    await generateMySowAttentionAlerts(caretaker, settings, assignedSowIds);
+      const sowsSnap = await sowsCollection().where("farmId", "==", caretaker.farmId).get();
+      const assignedSowIds = new Set(
+        sowsSnap.docs
+          .filter((d) => d.data().assignedTo === caretaker.id)
+          .map((d) => d.id)
+      );
 
+      const today = manilaTodayString();
+      await generateMyFarrowingReminders(caretaker, settings, today, assignedSowIds);
+      await generateMyTaskNotifications(caretaker, settings, today, assignedSowIds);
+      await generateMySowAttentionAlerts(caretaker, settings, assignedSowIds);
+    }
+
+    // Firestore's "in" operator caps at 30 values — comfortably above any
+    // real caretaker's relationship count.
     const snap = await notificationsCollection()
-      .where("caretakerId", "==", caretaker.id)
+      .where("caretakerId", "in", myIds.slice(0, 30))
       .get();
     const notifications = snap.docs
       .map(serializeNotification)
@@ -605,20 +677,23 @@ const getMyNotifications = async (req, res) => {
   }
 };
 
-// POST /api/notifications/mine/:id/read — Caretaker-only self-service.
+// POST /api/notifications/mine/:id/read — Caretaker-only self-service. Scoped
+// to any of the caller's own relationships (Phase 12), not just an active
+// one, so a pending Caretaker can mark their own farmInvitation notification
+// read.
 const markMyNotificationRead = async (req, res) => {
   try {
-    const caretakerDoc = await findMyActiveCaretaker(req);
-    if (!caretakerDoc) {
+    const myIds = await findMyCaretakerDocs(req);
+    if (myIds.length === 0) {
       return res.status(404).json({
         success: false,
-        message: "No active caretaker relationship found for this account.",
+        message: "No caretaker relationship found for this account.",
       });
     }
 
     const ref = notificationsCollection().doc(req.params.id);
     const snap = await ref.get();
-    if (!snap.exists || snap.data().caretakerId !== caretakerDoc.id) {
+    if (!snap.exists || !myIds.includes(snap.data().caretakerId)) {
       return res.status(404).json({ success: false, message: "Notification not found." });
     }
 
@@ -634,19 +709,20 @@ const markMyNotificationRead = async (req, res) => {
   }
 };
 
-// POST /api/notifications/mine/read-all — Caretaker-only self-service.
+// POST /api/notifications/mine/read-all — Caretaker-only self-service. Scoped
+// to any of the caller's own relationships (Phase 12), same as above.
 const markAllMyNotificationsRead = async (req, res) => {
   try {
-    const caretakerDoc = await findMyActiveCaretaker(req);
-    if (!caretakerDoc) {
+    const myIds = await findMyCaretakerDocs(req);
+    if (myIds.length === 0) {
       return res.status(404).json({
         success: false,
-        message: "No active caretaker relationship found for this account.",
+        message: "No caretaker relationship found for this account.",
       });
     }
 
     const snap = await notificationsCollection()
-      .where("caretakerId", "==", caretakerDoc.id)
+      .where("caretakerId", "in", myIds.slice(0, 30))
       .get();
     const unread = snap.docs.filter((doc) => !doc.data().read);
 
@@ -686,6 +762,7 @@ module.exports = {
   evaluateMyTaskReminder,
   evaluateMyTaskOverdue,
   evaluateMySowAttention,
+  myCaretakerIds,
   isTaskVisibleToCaretaker,
   daysBetween,
   reminderTriggerInstant,

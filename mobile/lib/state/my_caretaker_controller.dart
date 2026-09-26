@@ -66,6 +66,39 @@ class MyCaretakerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Phase 12 — fetches ONE SPECIFIC invitation by id (does not touch
+  /// [record]/[status] at all — purely a lookup for [FarmInvitationScreen] to
+  /// render its own live state, independent of whichever relationship this
+  /// controller's own [record] currently holds).
+  Future<Caretaker> fetchById(String id) => api.fetchById(id);
+
+  /// Phase 12 — accepts one specific invitation by id (the notification-tap
+  /// flow). Always re-resolves [record]/[status] via a full [load] afterward,
+  /// rather than patching [record] in place: since at most one relationship
+  /// can ever be active (the one-farm rule), accepting always makes this the
+  /// caller's one true active relationship, and [load] correctly picks it as
+  /// [record] regardless of whatever DIFFERENT relationship (e.g. another
+  /// pending invitation on another farm) happened to be cached before —
+  /// exactly what [CaretakerRootScreen] needs to reflect, and it is still
+  /// mounted underneath the pushed [FarmInvitationScreen] to react to it.
+  Future<Caretaker> acceptById(String id) async {
+    final updated = await api.acceptById(id);
+    await load();
+    return updated;
+  }
+
+  /// Phase 12 — declines one specific invitation by id. Always re-resolves
+  /// [record]/[status] via a full [load] afterward (not a bare local clear),
+  /// so a caller with ANOTHER relationship left (another pending invitation,
+  /// or — defensively — an active one) correctly re-lands on it instead of a
+  /// stale/blank state, and one with nothing left correctly lands on
+  /// `notFound`.
+  Future<Caretaker> declineById(String id) async {
+    final updated = await api.declineById(id);
+    await load();
+    return updated;
+  }
+
   /// Phase 9 — requests to leave the current farm. Updates the record in
   /// place (its `leaveRequest` becomes pending) — no reload needed.
   Future<void> requestLeave() async {

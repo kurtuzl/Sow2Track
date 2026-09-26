@@ -14,7 +14,10 @@ const {
   isValidEmail,
   inFarm,
   pickUnlinkedCaretaker,
+  pickLinkedCaretaker,
+  hasActiveElsewhere,
   buildOwnerNotification,
+  buildCaretakerInvitationNotification,
 } = require("../src/controllers/caretakerController");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
@@ -131,4 +134,52 @@ test("buildOwnerNotification — unknown type returns null (this controller only
   assert.equal(buildOwnerNotification("taskCompleted", { caretakerName: "Maria" }), null);
   assert.equal(buildOwnerNotification("farrowingRecorded", { caretakerName: "Maria" }), null);
   assert.equal(buildOwnerNotification("somethingElse", {}), null);
+});
+
+// ── Phase 12 — declined-blocks-re-invite / one-farm-rule / notification-based
+//    invitation flow ─────────────────────────────────────────────────────────
+
+test("pickLinkedCaretaker — prefers the active relationship over any pending one, regardless of order", () => {
+  const pending = { id: "c1", status: "pending", invitedAt: new Date("2026-02-01") };
+  const active = { id: "c2", status: "active", invitedAt: new Date("2026-01-01") };
+  assert.equal(pickLinkedCaretaker([pending, active]), active);
+  assert.equal(pickLinkedCaretaker([active, pending]), active);
+});
+
+test("pickLinkedCaretaker — with no active relationship, picks the most recently invited pending one", () => {
+  const older = { id: "c1", status: "pending", invitedAt: new Date("2026-01-01") };
+  const newer = { id: "c2", status: "pending", invitedAt: new Date("2026-02-01") };
+  assert.equal(pickLinkedCaretaker([older, newer]), newer);
+});
+
+test("pickLinkedCaretaker — null for an empty list", () => {
+  assert.equal(pickLinkedCaretaker([]), null);
+});
+
+test("hasActiveElsewhere — true when another linked relationship is active (Issue 9 one-farm rule)", () => {
+  assert.equal(hasActiveElsewhere([{ status: "active" }]), true);
+  assert.equal(hasActiveElsewhere([{ status: "pending" }, { status: "active" }]), true);
+});
+
+test("hasActiveElsewhere — false when every other relationship is pending or declined", () => {
+  assert.equal(hasActiveElsewhere([]), false);
+  assert.equal(hasActiveElsewhere([{ status: "pending" }]), false);
+  assert.equal(hasActiveElsewhere([{ status: "declined" }, { status: "pending" }]), false);
+});
+
+test("buildCaretakerInvitationNotification — shape carries farmName/ownerName, no sow/task/breeding/assessment refs", () => {
+  const result = buildCaretakerInvitationNotification("Green Valley Farm", "Juan Dela Cruz");
+  assert.deepEqual(result, {
+    type: "farmInvitation",
+    sowId: null,
+    breedingId: null,
+    taskId: null,
+    healthAssessmentId: null,
+    data: { farmName: "Green Valley Farm", ownerName: "Juan Dela Cruz" },
+  });
+});
+
+test("buildCaretakerInvitationNotification — missing farmName/ownerName fall back to empty strings, never throws", () => {
+  const result = buildCaretakerInvitationNotification(null, undefined);
+  assert.deepEqual(result.data, { farmName: "", ownerName: "" });
 });

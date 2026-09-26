@@ -6,6 +6,7 @@ import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../models/notification.dart';
 import '../../state/my_notification_controller.dart';
+import '../farm_invitation_screen.dart';
 import '../sow_condition/caretaker_sow_condition_screen.dart';
 import '../tasks/caretaker_tasks_screen.dart';
 
@@ -67,6 +68,12 @@ class _CaretakerNotificationCenterSheetState
         // trusting whatever status the notification implied when it was
         // created.
         return CaretakerTasksScreen(initialOpenTaskId: notification.taskId);
+      // Phase 12 — carries the specific caretakers/{id} relationship this
+      // notification is about via `caretakerId`, never the caller's own
+      // "pick one" GET /me record — required once more than one pending
+      // invitation can exist at once.
+      case AppNotificationType.farmInvitation:
+        return FarmInvitationScreen(caretakerId: notification.caretakerId!);
       // Phase 11 — Owner-notify-on-Caretaker-action types only ever appear in
       // an Owner's own notification list (GET /api/notifications), never a
       // Caretaker's (GET /api/notifications/mine) — unreachable here in
@@ -226,6 +233,12 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.emerald50,
           foreground: AppColors.emerald600,
         );
+      case AppNotificationType.farmInvitation:
+        return (
+          icon: Icons.mail_outline,
+          background: AppColors.purple50,
+          foreground: AppColors.purple600,
+        );
       case AppNotificationType.sowAttention:
       // Phase 11 — Owner-notify types are unreachable in a Caretaker's own
       // list (see _screenFor's comment); fall back to the generic style.
@@ -253,6 +266,8 @@ class _NotificationRow extends StatelessWidget {
         return context.t('taskOverdueLabel');
       case AppNotificationType.taskAssigned:
         return context.t('taskAssignedLabel');
+      case AppNotificationType.farmInvitation:
+        return context.t('farmInvitationLabel');
       case AppNotificationType.sowAttention:
       // Phase 11 — Owner-notify types are unreachable here; see above.
       case AppNotificationType.caretakerJoined:
@@ -285,6 +300,11 @@ class _NotificationRow extends StatelessWidget {
         });
       case AppNotificationType.taskAssigned:
         return context.t('notifTaskAssignedBody', {'task': notification.taskTitle ?? ''});
+      case AppNotificationType.farmInvitation:
+        return context.t('notifFarmInvitationBody', {
+          'owner': notification.invitationOwnerName ?? '',
+          'farm': notification.farmName ?? '',
+        });
       case AppNotificationType.sowAttention:
         return notification.riskLevel == 'medium'
             ? context.t('notifSowAttentionBodyMedium', {'sow': notification.sowNumber ?? ''})

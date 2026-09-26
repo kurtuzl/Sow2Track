@@ -60,10 +60,11 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.invitationDeclined:
       case AppNotificationType.caretakerLeaveRequested:
         return '/caretaker';
-      // taskAssigned only ever appears in a Caretaker's own notification list
-      // (GET /api/notifications/mine), never an Owner's — unreachable here in
-      // practice, but the switch must stay exhaustive.
+      // taskAssigned/farmInvitation only ever appear in a Caretaker's own
+      // notification list (GET /api/notifications/mine), never an Owner's —
+      // unreachable here in practice, but the switch must stay exhaustive.
       case AppNotificationType.taskAssigned:
+      case AppNotificationType.farmInvitation:
       case null:
         return null;
     }
@@ -272,9 +273,10 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.pink50,
           foreground: AppColors.pink700,
         );
-      // taskAssigned only ever appears in a Caretaker's own list; unreachable
-      // here, but the switch must stay exhaustive.
+      // taskAssigned/farmInvitation only ever appear in a Caretaker's own
+      // list; unreachable here, but the switch must stay exhaustive.
       case AppNotificationType.taskAssigned:
+      case AppNotificationType.farmInvitation:
       case null:
         return (
           icon: Icons.notifications_none,
@@ -304,9 +306,10 @@ class _NotificationRow extends StatelessWidget {
         return context.t('taskCompletedLabel');
       case AppNotificationType.farrowingRecorded:
         return context.t('farrowingRecordedLabel');
-      // taskAssigned only ever appears in a Caretaker's own list; unreachable
-      // here, but the switch must stay exhaustive.
+      // taskAssigned/farmInvitation only ever appear in a Caretaker's own
+      // list; unreachable here, but the switch must stay exhaustive.
       case AppNotificationType.taskAssigned:
+      case AppNotificationType.farmInvitation:
       case null:
         return context.t('sowAttentionLabel');
     }
@@ -363,9 +366,10 @@ class _NotificationRow extends StatelessWidget {
           'bornAlive': notification.bornAlive,
           'totalBorn': notification.totalBorn,
         });
-      // taskAssigned only ever appears in a Caretaker's own list; unreachable
-      // here, but the switch must stay exhaustive.
+      // taskAssigned/farmInvitation only ever appear in a Caretaker's own
+      // list; unreachable here, but the switch must stay exhaustive.
       case AppNotificationType.taskAssigned:
+      case AppNotificationType.farmInvitation:
       case null:
         return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
     }

@@ -25,6 +25,7 @@ const {
   daysBetween,
   manilaTodayString,
   inFarm,
+  myCaretakerIds,
 } = require("../src/controllers/notificationController");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
@@ -522,4 +523,50 @@ test("evaluateMySowAttention — different caretakers get different, independent
   const a = evaluateMySowAttention(data, "assessment-1", SETTINGS, "caretaker-1", true);
   const b = evaluateMySowAttention(data, "assessment-1", SETTINGS, "caretaker-2", true);
   assert.notEqual(a.eventKey, b.eventKey);
+});
+
+// ── Phase 12 — pending-invitation notification access ───────────────────────
+
+test("myCaretakerIds — a pending invitation already linked to this uid grants access", () => {
+  const candidates = [{ id: "inv-1", status: "pending", caretakerUid: "uid-1", email: "maria@farm.com" }];
+  assert.deepEqual(myCaretakerIds(candidates, "uid-1", "maria@farm.com"), ["inv-1"]);
+});
+
+test("myCaretakerIds — a pending invitation not yet linked grants access by matching profile email", () => {
+  const candidates = [{ id: "inv-1", status: "pending", caretakerUid: null, email: "maria@farm.com" }];
+  assert.deepEqual(myCaretakerIds(candidates, "uid-1", "maria@farm.com"), ["inv-1"]);
+});
+
+test("myCaretakerIds — an active relationship linked to this uid still grants access (unchanged)", () => {
+  const candidates = [{ id: "c-1", status: "active", caretakerUid: "uid-1", email: "maria@farm.com" }];
+  assert.deepEqual(myCaretakerIds(candidates, "uid-1", "maria@farm.com"), ["c-1"]);
+});
+
+test("myCaretakerIds — another Caretaker's invitation (different uid, different email) never grants access", () => {
+  const candidates = [{ id: "inv-1", status: "pending", caretakerUid: "other-uid", email: "other@farm.com" }];
+  assert.deepEqual(myCaretakerIds(candidates, "uid-1", "maria@farm.com"), []);
+});
+
+test("myCaretakerIds — a not-yet-linked invitation for a DIFFERENT email never grants access purely by uid", () => {
+  const candidates = [{ id: "inv-1", status: "pending", caretakerUid: null, email: "someoneelse@farm.com" }];
+  assert.deepEqual(myCaretakerIds(candidates, "uid-1", "maria@farm.com"), []);
+});
+
+test("myCaretakerIds — declined relationships never grant access, even when uid or email match", () => {
+  const linkedDeclined = { id: "inv-1", status: "declined", caretakerUid: "uid-1", email: "maria@farm.com" };
+  const unlinkedDeclined = { id: "inv-2", status: "declined", caretakerUid: null, email: "maria@farm.com" };
+  assert.deepEqual(myCaretakerIds([linkedDeclined, unlinkedDeclined], "uid-1", "maria@farm.com"), []);
+});
+
+test("myCaretakerIds — multiple pending invitations on different farms remain separately identifiable", () => {
+  const farmA = { id: "inv-a", status: "pending", caretakerUid: "uid-1", email: "maria@farm.com" };
+  const farmB = { id: "inv-b", status: "pending", caretakerUid: null, email: "maria@farm.com" };
+  const result = myCaretakerIds([farmA, farmB], "uid-1", "maria@farm.com");
+  assert.equal(result.length, 2);
+  assert.ok(result.includes("inv-a"));
+  assert.ok(result.includes("inv-b"));
+});
+
+test("myCaretakerIds — no relationship at all returns an empty list", () => {
+  assert.deepEqual(myCaretakerIds([], "uid-1", "maria@farm.com"), []);
 });

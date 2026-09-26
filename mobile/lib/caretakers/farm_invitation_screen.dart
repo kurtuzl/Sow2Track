@@ -1,51 +1,106 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/api_exception.dart';
 import '../core/app_colors.dart';
 import '../core/errors.dart';
 import '../i18n/t.dart';
 import '../models/caretaker.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
-import '../state/auth_controller.dart';
 import '../state/my_caretaker_controller.dart';
 
-/// Figma Make (mobile) `pages/FarmInvitationScreen.tsx`. Shown by
-/// [CaretakerRootScreen] when the signed-in Caretaker has a pending
-/// invitation. Accept is immediate (no further confirmation, matching the
-/// prototype); Decline asks for confirmation, then signs the caller out —
-/// also matching the prototype's own `declineInvitation` exactly.
-class FarmInvitationScreen extends StatefulWidget {
-  const FarmInvitationScreen({super.key, required this.caretaker});
+enum _LoadStatus { loading, ready, error }
 
-  final Caretaker caretaker;
+/// Figma Make (mobile) `pages/FarmInvitationScreen.tsx`. Phase 12 — pushed as
+/// an ordinary route (from a `farmInvitation` notification tap, or from
+/// [CaretakerRootScreen]'s notFound/error retry flow is NOT a caller of this
+/// screen — only the notification center is), rather than being
+/// [CaretakerRootScreen]'s entire `MaterialApp.home` for a pending caretaker
+/// (see that file's Option A comment). Takes only [caretakerId] and fetches
+/// its own live state on open — the ONE SPECIFIC invitation a notification
+/// referred to, never "whichever record `GET /me` would happen to pick",
+/// which matters once a caretaker can have more than one pending invitation
+/// open at once.
+class FarmInvitationScreen extends StatefulWidget {
+  const FarmInvitationScreen({super.key, required this.caretakerId});
+
+  final String caretakerId;
 
   @override
   State<FarmInvitationScreen> createState() => _FarmInvitationScreenState();
 }
 
 class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
+  _LoadStatus _status = _LoadStatus.loading;
+  String? _error;
+  Caretaker? _caretaker;
   bool _busy = false;
   bool _accepted = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _status = _LoadStatus.loading;
+      _error = null;
+    });
+    try {
+      final record =
+          await context.read<MyCaretakerController>().fetchById(widget.caretakerId);
+      if (!mounted) return;
+      setState(() {
+        _caretaker = record;
+        _status = _LoadStatus.ready;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = describeError(error);
+        _status = _LoadStatus.error;
+      });
+    }
+  }
+
   String _farmName(BuildContext context) {
-    final name = widget.caretaker.farmName;
+    final name = _caretaker?.farmName;
     return (name != null && name.trim().isNotEmpty)
         ? name
         : context.t('unknownFarmFallback');
   }
 
+  String _ownerName(BuildContext context) {
+    final name = _caretaker?.ownerName;
+    return (name != null && name.trim().isNotEmpty)
+        ? name
+        : context.t('invitedByFallback');
+  }
+
   Future<void> _accept() async {
     setState(() => _busy = true);
     try {
-      await context.read<MyCaretakerController>().accept();
+      await context.read<MyCaretakerController>().acceptById(widget.caretakerId);
       if (mounted) setState(() => _accepted = true);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      showSnack(context, describeError(error), isError: true);
+      // A 409 here means the invitation is no longer pending (already
+      // decided elsewhere) or the one-farm rule blocked it — either way,
+      // reload the live state rather than assuming the action succeeded.
+      if (error.statusCode == 409) {
+        await _load();
+      } else {
+        setState(() => _busy = false);
+      }
     } catch (error) {
       if (mounted) {
         showSnack(context, describeError(error), isError: true);
+        setState(() => _busy = false);
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -65,10 +120,20 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
 
     setState(() => _busy = true);
     try {
-      await context.read<MyCaretakerController>().decline();
+      await context.read<MyCaretakerController>().declineById(widget.caretakerId);
       if (!mounted) return;
       showSnack(context, context.t('invitationDeclinedMessage'));
-      await context.read<AuthController>().signOut();
+      // Phase 12 — no sign-out: the caller already has a normal app shell
+      // (CaretakerHomeScreen) underneath to return to (Option A).
+      Navigator.of(context).maybePop();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      showSnack(context, describeError(error), isError: true);
+      if (error.statusCode == 409) {
+        await _load();
+      } else {
+        setState(() => _busy = false);
+      }
     } catch (error) {
       if (mounted) {
         showSnack(context, describeError(error), isError: true);
@@ -81,6 +146,45 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
   Widget build(BuildContext context) {
     if (_accepted) return _AcceptedView(farmName: _farmName(context));
 
+    if (_status == _LoadStatus.loading) {
+      return Scaffold(
+        appBar: AppBar(title: Text(context.t('farmInvitationTitle'))),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_status == _LoadStatus.error) {
+      return Scaffold(
+        appBar: AppBar(title: Text(context.t('farmInvitationTitle'))),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _error ?? context.t('couldNotLoadMyCaretakerStatus'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.red600),
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton(onPressed: _load, child: Text(context.t('tryAgain'))),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final caretaker = _caretaker!;
+    if (caretaker.status != CaretakerStatus.pending) {
+      // Stale — this specific invitation was already accepted or declined
+      // (elsewhere, or by an earlier tap on the same notification) by the
+      // time this screen resolved its live state. Never allow Accept/Decline
+      // to run against it; just show the current state and a way back.
+      return _StaleInvitationView(caretaker: caretaker);
+    }
+
     final farm = _farmName(context);
 
     // Figma's header band is white with a bottom border, visually distinct
@@ -90,6 +194,7 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
     // rather than a pinned/sticky app bar.
     return Scaffold(
       backgroundColor: AppColors.neutral50,
+      appBar: AppBar(title: Text(context.t('farmInvitationTitle'))),
       body: SafeArea(
         child: ListView(
           padding: EdgeInsets.zero,
@@ -141,8 +246,10 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
                     children: [
                       _InfoRow(
                         label: context.t('invitedByLabel'),
-                        value: context.t('invitedByFallback'),
-                        avatarInitial: 'F',
+                        value: _ownerName(context),
+                        avatarInitial: _ownerName(context).isNotEmpty
+                            ? _ownerName(context)[0].toUpperCase()
+                            : 'F',
                       ),
                       const Divider(height: 24, color: AppColors.neutral100),
                       _InfoRow(
@@ -232,6 +339,70 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
   }
 }
 
+/// Phase 12 — shown instead of the Accept/Decline UI when this specific
+/// invitation is no longer pending by the time its live state resolves (a
+/// stale notification tap). Never re-runs accept/decline against it; just
+/// states the current status and offers a way back to the app shell.
+class _StaleInvitationView extends StatelessWidget {
+  const _StaleInvitationView({required this.caretaker});
+
+  final Caretaker caretaker;
+
+  @override
+  Widget build(BuildContext context) {
+    final farm = (caretaker.farmName ?? '').trim().isNotEmpty
+        ? caretaker.farmName!
+        : context.t('unknownFarmFallback');
+    final isActive = caretaker.status == CaretakerStatus.active;
+
+    return Scaffold(
+      backgroundColor: AppColors.neutral50,
+      appBar: AppBar(title: Text(context.t('farmInvitationTitle'))),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 72,
+                height: 72,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isActive ? AppColors.emerald100 : AppColors.neutral100,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  isActive ? Icons.how_to_reg : Icons.mail_outline,
+                  size: 36,
+                  color: isActive ? AppColors.emerald600 : AppColors.neutral400,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                isActive
+                    ? context.t('invitationAcceptedTitle', {'farm': farm})
+                    : context.t('invitationAlreadyDeclinedTitle'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral900,
+                ),
+              ),
+              const SizedBox(height: 20),
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: Text(context.t('continueButton')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AcceptedView extends StatelessWidget {
   const _AcceptedView({required this.farmName});
 
@@ -285,10 +456,9 @@ class _AcceptedView extends StatelessWidget {
                 ),
                 const SizedBox(height: 32),
                 // Figma constrains this button to `max-w-xs`, not full width.
-                // Nothing further to navigate to yet (Caretaker Home is a
-                // later, deferred phase) — CaretakerRootScreen already holds
-                // `record` with status == active, so this just dismisses
-                // back to it.
+                // Dismisses back to CaretakerRootScreen's shell, which by now
+                // (MyCaretakerController.acceptById already reloaded it)
+                // shows the real, active CaretakerHomeScreen underneath.
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 320),
                   child: SizedBox(

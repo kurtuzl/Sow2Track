@@ -9,6 +9,9 @@ const {
   getMyCaretakerRecord,
   acceptInvitation,
   declineInvitation,
+  getMyCaretakerRecordById,
+  acceptInvitationById,
+  declineInvitationById,
   requestLeaveFarm,
   cancelLeaveRequest,
 } = require("../controllers/caretakerController");
@@ -28,6 +31,12 @@ router.post("/me/decline", verifyToken, requireRole(["Caretaker"]), declineInvit
 // Phase 9 — leave-farm request/cancel, self-service.
 router.post("/me/leave", verifyToken, requireRole(["Caretaker"]), requestLeaveFarm);
 router.delete("/me/leave", verifyToken, requireRole(["Caretaker"]), cancelLeaveRequest);
+// Phase 12 — act on ONE SPECIFIC invitation by id (notification-tap flow).
+// Registered after the literal /me/* routes above so a real caretaker doc id
+// never collides with "accept"/"decline"/"leave" as a path segment.
+router.get("/me/:id", verifyToken, requireRole(["Caretaker"]), getMyCaretakerRecordById);
+router.post("/me/:id/accept", verifyToken, requireRole(["Caretaker"]), acceptInvitationById);
+router.post("/me/:id/decline", verifyToken, requireRole(["Caretaker"]), declineInvitationById);
 
 // Every route below requires a valid ID token and the Owner role. Nothing
 // here is reachable by a Caretaker account.

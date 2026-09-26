@@ -105,10 +105,50 @@ const listCaretakers = async (req, res) => {
   }
 };
 
-// POST /api/caretakers — invite a caretaker by email. This always creates a
-// "pending" record: there is no real email service in this project, and no
-// Caretaker-side accept flow yet (deferred phase), so nothing ever moves a
-// record to "active" today. The Owner UI simply shows the pending state.
+// "Name • fallback to email • fallback to role" for the INVITING Owner —
+// same derivation as actingCaretakerName below, mirrored for the opposite
+// role. Used only by the farmInvitation notification's `ownerName` field.
+const actingOwnerName = (req) => req.userProfile?.displayName || req.userProfile?.email || "Owner";
+
+// Phase 12 — Caretaker-directed farmInvitation notification, written once per
+// invitation (a fresh invite, or a re-invite that resets a declined doc — see
+// inviteCaretaker) by the Owner's own invite action. Pure — no Firestore
+// access. Exported for unit tests.
+const buildCaretakerInvitationNotification = (farmName, ownerName) => ({
+  type: "farmInvitation",
+  sowId: null,
+  breedingId: null,
+  taskId: null,
+  healthAssessmentId: null,
+  data: { farmName: farmName || "", ownerName: ownerName || "" },
+});
+
+// Firestore write for buildCaretakerInvitationNotification's payload.
+// Referenced by the invitation's OWN caretakers/{id} doc id via the existing
+// `caretakerId` field convention (see notificationController.js's
+// upsertMyNotification) — never by email or farm name alone, since the same
+// email can be invited to more than one farm, each getting its own,
+// separately identifiable notification. Not idempotent by design (matches
+// this file's other one-shot action-event notifications, see notifyOwner
+// below): a re-invite after decline is a genuinely new invitation event and
+// should notify again.
+const notifyCaretakerOfInvitation = async (caretakerId, farmId, farmName, ownerName) => {
+  const notification = buildCaretakerInvitationNotification(farmName, ownerName);
+  await notificationsCollection().add({
+    caretakerId,
+    farmId,
+    ...notification,
+    read: false,
+    readAt: null,
+    createdAt: new Date(),
+  });
+};
+
+// POST /api/caretakers — invite a caretaker by email. Always creates (or
+// resets) a "pending" record and notifies the Caretaker of this specific
+// invitation (Phase 12). There is still no real email service in this
+// project; the in-app notification plus the Owner UI's own pending state are
+// the only signal.
 const inviteCaretaker = async (req, res) => {
   try {
     const email = normalizeEmail((req.body || {}).email);
@@ -124,8 +164,10 @@ const inviteCaretaker = async (req, res) => {
     const farmCaretakers = await caretakersCollection()
       .where("farmId", "==", req.farmId)
       .get();
-    const duplicate = farmCaretakers.docs.some((doc) => doc.data().email === email);
-    if (duplicate) {
+    const existing = farmCaretakers.docs.find((doc) => doc.data().email === email);
+    // Issue 8 — a DECLINED invitation no longer blocks a fresh invite; only a
+    // still-pending or already-active relationship does.
+    if (existing && existing.data().status !== "declined") {
       return res.status(409).json({
         success: false,
         message: "An invitation for this email already exists on this farm.",
@@ -133,17 +175,43 @@ const inviteCaretaker = async (req, res) => {
     }
 
     const now = new Date();
-    const ref = await caretakersCollection().add({
-      farmId: req.farmId,
-      ownerId: req.user.uid,
-      email,
-      status: "pending",
-      farrowingAccess: false,
-      invitedAt: now,
-      joinedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    });
+    let ref;
+    if (existing) {
+      // Reset the SAME declined doc in place, rather than adding a parallel
+      // one, so findMyLinkedCaretakerDoc (which already skips declined docs)
+      // finds this fresh invitation immediately for a caller already linked
+      // to it from the earlier, declined cycle.
+      ref = existing.ref;
+      await ref.update({
+        status: "pending",
+        farrowingAccess: false,
+        invitedAt: now,
+        joinedAt: null,
+        updatedAt: now,
+      });
+    } else {
+      ref = await caretakersCollection().add({
+        farmId: req.farmId,
+        ownerId: req.user.uid,
+        email,
+        status: "pending",
+        farrowingAccess: false,
+        invitedAt: now,
+        joinedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    // Phase 12 — notify the (possibly not-yet-registered) Caretaker of this
+    // specific invitation. Never blocks the Owner's own response if it fails.
+    try {
+      const farmSnap = await farmsCollection().doc(req.farmId).get();
+      const farmName = farmSnap.exists ? farmSnap.data().farmName ?? null : null;
+      await notifyCaretakerOfInvitation(ref.id, req.farmId, farmName, actingOwnerName(req));
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
 
     const saved = await ref.get();
     res.status(201).json({ success: true, caretaker: await serializeCaretaker(saved) });
@@ -372,15 +440,76 @@ const notifyOwner = async (ownerId, farmId, type, fields) => {
 const actingCaretakerName = (req) =>
   req.userProfile?.displayName || req.userProfile?.email || "Caretaker";
 
-// Shared by getMyCaretakerRecord/acceptInvitation/declineInvitation — the
-// caller's own linked doc, or null. Accept/decline never do the
-// link-by-email fallback themselves: by the time either is reachable from the
-// mobile UI, the caller has already loaded GET /me at least once, which
-// performs the linking. Keeping accept/decline strict (linked-only) avoids
-// silently attaching a new farm mid-accept/decline.
+// Pure: given every non-declined caretaker doc already linked to this uid
+// (plain {status, invitedAt} objects, alongside whatever else the caller
+// wants to carry through), picks which one getMyCaretakerRecord/
+// requestLeaveFarm/cancelLeaveRequest (and the legacy no-id accept/decline)
+// should treat as "the" record — the active one if present (at most one can
+// ever be active, per the Issue 9 one-farm rule enforced in acceptInvitation/
+// acceptInvitationById), else the most recently invited pending one.
+// Declined docs must already be filtered out by the caller. Exported for
+// unit tests.
+const pickLinkedCaretaker = (docs) => {
+  if (docs.length === 0) return null;
+  const active = docs.find((d) => d.status === "active");
+  if (active) return active;
+  return [...docs].sort((a, b) => toMillis(b.invitedAt) - toMillis(a.invitedAt))[0];
+};
+
+// Pure: true when [others] (every OTHER caretaker doc already linked to this
+// uid, as plain {status} objects, excluding the invitation currently being
+// acted on) contains an active relationship — the Issue 9 one-farm rule:
+// a Caretaker may not accept a new invitation while already active on
+// another farm. Exported for unit tests.
+const hasActiveElsewhere = (others) => others.some((c) => c.status === "active");
+
+// Shared by getMyCaretakerRecord/acceptInvitation/declineInvitation/
+// requestLeaveFarm/cancelLeaveRequest — the caller's own linked doc, or null.
+// Declined docs are excluded (Issue 8: a declined relationship must never
+// block or stand in for a fresh invitation); among the rest, the active one
+// wins if present, otherwise the most recently invited pending one
+// (pickLinkedCaretaker) — so a caller who is simultaneously active on one
+// farm and pending on another always resolves to the active one here.
+// Accept/decline never do the link-by-email fallback themselves: by the time
+// either is reachable from the mobile UI, the caller has already loaded GET
+// /me at least once, which performs the linking. Keeping accept/decline
+// strict (linked-only) avoids silently attaching a new farm mid-accept/
+// decline.
 const findMyLinkedCaretakerDoc = async (uid) => {
   const linked = await caretakersCollection().where("caretakerUid", "==", uid).get();
-  return linked.empty ? null : linked.docs[0];
+  const candidates = linked.docs
+    .filter((doc) => doc.data().status !== "declined")
+    .map((doc) => ({ _doc: doc, status: doc.data().status, invitedAt: doc.data().invitedAt }));
+  const picked = pickLinkedCaretaker(candidates);
+  return picked ? picked._doc : null;
+};
+
+// Resolves the caretaker doc for ONE SPECIFIC invitation id, but only if it
+// belongs to the caller — directly linked (caretakerUid === uid) or, for a
+// not-yet-linked invitation, matching the caller's own profile email (the
+// same opportunistic-link condition getMyCaretakerRecord already applies,
+// duplicated here so a Caretaker who reaches a specific invitation via its
+// notification before ever calling GET /me still gets linked). Returns null
+// when the id does not exist OR does not belong to the caller — callers must
+// respond 404 either way, so a Caretaker can never learn whether an
+// invitation exists for someone else (Phase 12 requirement).
+const findMyCaretakerDocById = async (req, id) => {
+  const ref = caretakersCollection().doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) return null;
+
+  const data = snap.data();
+  const uid = req.user.uid;
+  if (data.caretakerUid === uid) return snap;
+
+  if (!data.caretakerUid) {
+    const email = normalizeEmail(req.userProfile?.email);
+    if (email && data.email === email) {
+      await ref.update({ caretakerUid: uid, updatedAt: new Date() });
+      return ref.get();
+    }
+  }
+  return null;
 };
 
 const getMyCaretakerRecord = async (req, res) => {
@@ -421,7 +550,11 @@ const getMyCaretakerRecord = async (req, res) => {
 
 // POST /api/caretakers/me/accept — the caller accepts their own pending
 // invitation. Immediate: no further Owner confirmation step, matching the
-// Figma flow. Requires GET /me to have already linked the record.
+// Figma flow. Requires GET /me to have already linked the record. Legacy
+// self-service path, superseded for the mobile notification-tap flow by the
+// id-scoped acceptInvitationById below (which is what the current client
+// actually calls, since it can target one specific invitation among several).
+// Kept working for any other caller of GET /me's "the" record.
 const acceptInvitation = async (req, res) => {
   try {
     const doc = await findMyLinkedCaretakerDoc(req.user.uid);
@@ -434,6 +567,23 @@ const acceptInvitation = async (req, res) => {
       return res
         .status(409)
         .json({ success: false, message: "This invitation is no longer pending." });
+    }
+
+    // Issue 9 — explicit one-farm-at-a-time rule: refuse if the caller is
+    // already active on a different farm. Leaves both relationships
+    // untouched (this invitation stays pending).
+    const othersSnap = await caretakersCollection()
+      .where("caretakerUid", "==", req.user.uid)
+      .get();
+    const others = othersSnap.docs
+      .filter((d) => d.id !== doc.id)
+      .map((d) => ({ status: d.data().status }));
+    if (hasActiveElsewhere(others)) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "You are already an active caretaker on another farm. Leave that farm before accepting a new invitation.",
+      });
     }
 
     const now = new Date();
@@ -460,8 +610,10 @@ const acceptInvitation = async (req, res) => {
 // POST /api/caretakers/me/decline — the caller declines their own pending
 // invitation. The record is kept (marked "declined"), never deleted — it
 // mirrors the Figma flow (Owner keeps a history; the caretaker "can only join
-// later if the owner sends a new invitation"). The mobile client signs the
-// caller out immediately after this succeeds, matching the Figma prototype.
+// later if the owner sends a new invitation"). Legacy self-service path,
+// superseded for the mobile notification-tap flow by declineInvitationById
+// below, which no longer signs the caller out (Phase 12 — a pending
+// Caretaker now has a normal app shell to return to).
 const declineInvitation = async (req, res) => {
   try {
     const doc = await findMyLinkedCaretakerDoc(req.user.uid);
@@ -481,6 +633,117 @@ const declineInvitation = async (req, res) => {
 
     // Phase 11 — notify the Owner. Never blocks the caretaker's own decline
     // response if it fails.
+    try {
+      await notifyOwner(doc.data().ownerId, doc.data().farmId, "invitationDeclined", {
+        caretakerName: actingCaretakerName(req),
+      });
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+
+    const saved = await doc.ref.get();
+    res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to decline the invitation." });
+  }
+};
+
+// GET /api/caretakers/me/:id — a signed-in Caretaker looks up ONE SPECIFIC
+// invitation/relationship by its own id. Phase 12: this is how the
+// notification-tap flow resolves the LIVE current state of the exact
+// invitation a farmInvitation notification refers to, rather than assuming
+// it's whichever record getMyCaretakerRecord's own "pick one" logic would
+// return — which, once a caller has more than one relationship, need not be
+// the same invitation at all.
+const getMyCaretakerRecordById = async (req, res) => {
+  try {
+    const doc = await findMyCaretakerDocById(req, req.params.id);
+    if (!doc) {
+      return res.status(404).json({ success: false, message: "Invitation not found." });
+    }
+    res.json({ success: true, caretaker: await serializeCaretakerForSelf(doc) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load the invitation." });
+  }
+};
+
+// POST /api/caretakers/me/:id/accept — Phase 12. Same acceptance rules as
+// acceptInvitation above (including the Issue 9 one-farm check), but scoped
+// to one specific invitation id rather than "whichever record the caller's
+// linked-doc lookup picks" — required once a caller can have more than one
+// pending invitation open at once (see caretaker_notification_center_sheet
+// tap-through). A non-pending invitation (already accepted/declined by the
+// time this is reached — a stale notification) returns 409 rather than
+// mutating anything, which is exactly the signal the mobile client uses to
+// show the invitation's current state instead of re-running the action.
+const acceptInvitationById = async (req, res) => {
+  try {
+    const doc = await findMyCaretakerDocById(req, req.params.id);
+    if (!doc) {
+      return res.status(404).json({ success: false, message: "Invitation not found." });
+    }
+    if (doc.data().status !== "pending") {
+      return res
+        .status(409)
+        .json({ success: false, message: "This invitation is no longer pending." });
+    }
+
+    const othersSnap = await caretakersCollection()
+      .where("caretakerUid", "==", req.user.uid)
+      .get();
+    const others = othersSnap.docs
+      .filter((d) => d.id !== doc.id)
+      .map((d) => ({ status: d.data().status }));
+    if (hasActiveElsewhere(others)) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "You are already an active caretaker on another farm. Leave that farm before accepting a new invitation.",
+      });
+    }
+
+    const now = new Date();
+    await doc.ref.update({ status: "active", joinedAt: now, updatedAt: now });
+
+    try {
+      await notifyOwner(doc.data().ownerId, doc.data().farmId, "caretakerJoined", {
+        caretakerName: actingCaretakerName(req),
+      });
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+
+    const saved = await doc.ref.get();
+    res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to accept the invitation." });
+  }
+};
+
+// POST /api/caretakers/me/:id/decline — Phase 12. Same rules as
+// declineInvitation above, scoped to one specific invitation id. Declining
+// one pending invitation never touches any other relationship the caller may
+// have (see caretaker_notification_center_sheet — multiple invitations stay
+// independently accept/decline-able). Never signs the caller out: they
+// already have a normal app shell to return to (Option A).
+const declineInvitationById = async (req, res) => {
+  try {
+    const doc = await findMyCaretakerDocById(req, req.params.id);
+    if (!doc) {
+      return res.status(404).json({ success: false, message: "Invitation not found." });
+    }
+    if (doc.data().status !== "pending") {
+      return res
+        .status(409)
+        .json({ success: false, message: "This invitation is no longer pending." });
+    }
+
+    const now = new Date();
+    await doc.ref.update({ status: "declined", updatedAt: now });
+
     try {
       await notifyOwner(doc.data().ownerId, doc.data().farmId, "invitationDeclined", {
         caretakerName: actingCaretakerName(req),
@@ -606,6 +869,9 @@ module.exports = {
   getMyCaretakerRecord,
   acceptInvitation,
   declineInvitation,
+  getMyCaretakerRecordById,
+  acceptInvitationById,
+  declineInvitationById,
   requestLeaveFarm,
   cancelLeaveRequest,
   // exported for unit tests (pure functions — no Firestore call)
@@ -613,5 +879,8 @@ module.exports = {
   isValidEmail,
   inFarm,
   pickUnlinkedCaretaker,
+  pickLinkedCaretaker,
+  hasActiveElsewhere,
   buildOwnerNotification,
+  buildCaretakerInvitationNotification,
 };

@@ -18,7 +18,14 @@ enum AppNotificationType {
   // Owner-assigns-task-to-Caretaker (see taskController.js's
   // `notifyCaretaker`) — a one-shot action event, not regenerated on poll,
   // surfaced only in the Caretaker's own notification center.
-  taskAssigned('taskAssigned');
+  taskAssigned('taskAssigned'),
+  // Phase 12 — Owner-invites-Caretaker. A one-shot action event written once
+  // per invitation (fresh or re-invite-after-decline) by
+  // caretakerController.js's inviteCaretaker, surfaced only in the
+  // Caretaker's own notification center. Carries `caretakerId` (see
+  // [AppNotification.caretakerId]) referencing the specific
+  // caretakers/{id} relationship/invitation it's about.
+  farmInvitation('farmInvitation');
 
   const AppNotificationType(this.wire);
 
@@ -47,6 +54,7 @@ class AppNotification {
     required this.breedingId,
     required this.taskId,
     required this.healthAssessmentId,
+    required this.caretakerId,
     required this.data,
     required this.read,
     required this.readAt,
@@ -64,6 +72,12 @@ class AppNotification {
   final String? taskId;
   final String? healthAssessmentId;
 
+  /// Phase 12 — the specific caretakers/{id} relationship/invitation this
+  /// notification refers to, when it has one (currently only
+  /// [AppNotificationType.farmInvitation] sets it). Never null for that type;
+  /// always null for every other type.
+  final String? caretakerId;
+
   /// Plain interpolation values — e.g. `{'sowNumber': 'SW-001', 'days': 3}`.
   final Map<String, dynamic> data;
 
@@ -75,6 +89,10 @@ class AppNotification {
   String? get taskTitle => data['taskTitle'] as String?;
   int get days => (data['days'] as num?)?.toInt() ?? 0;
   String? get dueDate => data['dueDate'] as String?;
+
+  /// Phase 12 — set on `farmInvitation` notifications.
+  String? get farmName => data['farmName'] as String?;
+  String? get invitationOwnerName => data['ownerName'] as String?;
 
   /// Phase 11 — "high" or "medium", set on `sowAttention` notifications so
   /// the client can render distinct copy per band (was implicitly "high"
@@ -96,6 +114,7 @@ class AppNotification {
         breedingId: json['breedingId'] as String?,
         taskId: json['taskId'] as String?,
         healthAssessmentId: json['healthAssessmentId'] as String?,
+        caretakerId: json['caretakerId'] as String?,
         data: (json['data'] as Map<String, dynamic>?) ?? const {},
         read: json['read'] as bool? ?? false,
         readAt: json['readAt'] is String
@@ -113,6 +132,7 @@ class AppNotification {
         breedingId: breedingId,
         taskId: taskId,
         healthAssessmentId: healthAssessmentId,
+        caretakerId: caretakerId,
         data: data,
         read: read ?? this.read,
         readAt: readAt,

@@ -43,6 +43,10 @@ void main() {
         AppNotificationType.farrowingRecorded,
       );
     });
+
+    test('maps the Phase 12 farmInvitation type', () {
+      expect(AppNotificationType.fromWire('farmInvitation'), AppNotificationType.farmInvitation);
+    });
   });
 
   group('AppNotification.fromJson', () {
@@ -144,6 +148,28 @@ void main() {
       expect(notification.bornAlive, 8);
       expect(notification.totalBorn, 10);
     });
+
+    test('farmInvitation carries caretakerId, farmName, and invitationOwnerName (Phase 12)', () {
+      final notification = AppNotification.fromJson({
+        'id': 'n1',
+        'type': 'farmInvitation',
+        'caretakerId': 'caretaker-b',
+        'data': {'farmName': 'Blue Ridge Farm', 'ownerName': 'Juan Dela Cruz'},
+      });
+      expect(notification.type, AppNotificationType.farmInvitation);
+      expect(notification.caretakerId, 'caretaker-b');
+      expect(notification.farmName, 'Blue Ridge Farm');
+      expect(notification.invitationOwnerName, 'Juan Dela Cruz');
+    });
+
+    test('caretakerId is null when the backend omits it (every other notification type)', () {
+      final notification = AppNotification.fromJson({
+        'id': 'n1',
+        'type': 'sowAttention',
+        'data': {'sowNumber': 'SW-001'},
+      });
+      expect(notification.caretakerId, isNull);
+    });
   });
 
   group('AppNotification.copyWith', () {
@@ -159,6 +185,18 @@ void main() {
       expect(updated.read, isTrue);
       expect(updated.id, original.id);
       expect(updated.sowNumber, original.sowNumber);
+    });
+
+    test('preserves caretakerId (Phase 12)', () {
+      final original = AppNotification.fromJson({
+        'id': 'n1',
+        'type': 'farmInvitation',
+        'caretakerId': 'caretaker-b',
+        'data': {'farmName': 'Blue Ridge Farm'},
+        'read': false,
+      });
+      final updated = original.copyWith(read: true);
+      expect(updated.caretakerId, 'caretaker-b');
     });
   });
 }

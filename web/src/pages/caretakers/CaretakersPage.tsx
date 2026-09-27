@@ -18,6 +18,7 @@ import { taskApi } from '../../lib/api/tasks'
 import { notificationApi } from '../../lib/api/notifications'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { useAuth } from '../../hooks/useAuth'
+import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { AppNotification, Caretaker, HealthAssessment, Sow, Task } from '../../lib/types'
 
@@ -36,6 +37,7 @@ import type { AppNotification, Caretaker, HealthAssessment, Sow, Task } from '..
 export function CaretakersPage() {
   const { t } = useLanguage()
   const { user } = useAuth()
+  const { currentFarm } = useFarm()
   const [caretakers, setCaretakers] = useState<Caretaker[]>([])
   const [sows, setSows] = useState<Sow[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
@@ -267,10 +269,9 @@ export function CaretakersPage() {
                           key={caretaker.id}
                           caretaker={caretaker}
                           busy={busyId === caretaker.id}
+                          farmName={currentFarm?.name ?? ''}
                           onResend={() => void handleResend(caretaker)}
                           onCancel={() => setCancelingId(caretaker.id)}
-                          onCreateTask={() => setTaskModalFor(caretaker)}
-                          onAssignTask={() => setAssignModalFor(caretaker)}
                         />
                       ))}
                     </div>

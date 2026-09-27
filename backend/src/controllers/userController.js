@@ -28,7 +28,7 @@ const createUserProfile = async (req, res) => {
     // The uid always comes from the verified ID token — never the request body —
     // so a caller can only create/overwrite their own profile.
     const uid = req.user.uid;
-    const { email, displayName, role } = req.body;
+    const { email, displayName, role, farmName } = req.body;
 
     if (!email || !displayName || !role) {
       return res.status(400).json({
@@ -46,13 +46,23 @@ const createUserProfile = async (req, res) => {
       });
     }
 
-    await db.collection("users").doc(uid).set({
+    const profile = {
       uid,
       email,
       displayName,
       role,
       createdAt: new Date()
-    });
+    };
+
+    // Owner-only, optional: the farm name entered at signup, held here only
+    // until ensureOwnerFarm's bootstrap consumes it when creating this
+    // Owner's very first farm (see farmContext.js). Never used for
+    // Caretaker/Admin signups, which have no farm of their own.
+    if (role === "Owner" && typeof farmName === "string" && farmName.trim()) {
+      profile.pendingFarmName = farmName.trim();
+    }
+
+    await db.collection("users").doc(uid).set(profile);
 
     res.status(201).json({
       success: true,

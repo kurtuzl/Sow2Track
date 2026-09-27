@@ -145,12 +145,14 @@ class AuthController extends ChangeNotifier {
     required String password,
     required String displayName,
     String role = UserProfile.roleOwner,
+    String? farmName,
   }) async {
     await _authService.register(
       email: email,
       password: password,
       displayName: displayName,
       role: role,
+      farmName: farmName,
     );
     // AuthService writes the Firestore profile *after* sign-in, so the load
     // kicked off by the auth-state change 404'd. Re-resolve now that it exists.

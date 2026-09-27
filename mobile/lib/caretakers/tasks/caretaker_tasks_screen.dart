@@ -5,6 +5,7 @@ import '../../core/app_colors.dart';
 import '../../core/errors.dart';
 import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
+import '../../models/caretaker.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/filter_dropdown.dart';
@@ -165,6 +166,14 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
   Widget build(BuildContext context) {
     final c = context.watch<MyTaskController>();
     _maybeApplyInitialOpenTaskId(c);
+    // Issue 11D — only an ACTIVE caretaker may create their own tasks; a
+    // pending (or, defensively, declined) caretaker must not even see the
+    // button. The backend (`createMyTask`'s `findMyActiveCaretaker` gate)
+    // already rejects the request either way — this is UI parity with that
+    // existing rule, not new backend behavior.
+    final canCreate =
+        context.watch<MyCaretakerController>().record?.status ==
+            CaretakerStatus.active;
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
@@ -181,7 +190,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
               onFilter: (f) => setState(() => _filter = f),
               categoryFilter: _categoryFilter,
               onCategory: (v) => setState(() => _categoryFilter = v),
-              onCreate: _create,
+              onCreate: canCreate ? _create : null,
             ),
             _body(c),
           ],
@@ -261,7 +270,11 @@ class _Header extends StatelessWidget {
   final ValueChanged<_Filter> onFilter;
   final TaskCategory? categoryFilter;
   final ValueChanged<TaskCategory?> onCategory;
-  final VoidCallback onCreate;
+
+  /// Null hides the "New Task" button entirely (Issue 11D — a pending or
+  /// declined caretaker must not see any create-task action, not just have
+  /// it disabled).
+  final VoidCallback? onCreate;
 
   @override
   Widget build(BuildContext context) {
@@ -306,18 +319,20 @@ class _Header extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  minimumSize: Size.zero,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+              if (onCreate != null) ...[
+                const SizedBox(width: 12),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: Size.zero,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                  ),
+                  onPressed: onCreate,
+                  icon: const Icon(Icons.add, size: 16),
+                  label: Text(context.t('newTask')),
                 ),
-                onPressed: onCreate,
-                icon: const Icon(Icons.add, size: 16),
-                label: Text(context.t('newTask')),
-              ),
+              ],
             ],
           ),
           const SizedBox(height: 24),

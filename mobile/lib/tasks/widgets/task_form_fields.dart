@@ -113,9 +113,22 @@ class SowSingleSelect extends StatelessWidget {
 }
 
 /// "Assigned to" dropdown — "Unassigned" plus each caretaker's email, shared
-/// by the Create and Edit task forms. A task may be assigned to a caretaker
-/// regardless of pending/active status (the assignment target is the stable
-/// `caretakers` doc id, not a signed-in account) — see `CaretakerController`.
+/// by the Create and Edit task forms. Issue 11 — only ACTIVE caretakers may
+/// receive a NEW assignment; [caretakers] may still be passed the Owner's
+/// full, unfiltered list (whatever `CaretakerController` already holds), and
+/// this widget filters it down to active-only itself, so every current and
+/// future caller of this one shared dropdown gets the rule for free. The
+/// backend (`assertCaretakerInFarm`/`isCaretakerAssignable`) enforces the
+/// same rule independently — this is UI parity with it, not the only
+/// enforcement.
+///
+/// Issue 11F — editing a task already assigned to a caretaker who has since
+/// gone pending/declined must keep showing that caretaker as the current
+/// selection (never silently blank it out), while still not offering them,
+/// or any other inactive caretaker, as a choice for a NEW assignment: [value]
+/// is included as an extra option only when it points at an inactive
+/// caretaker, so it appears solely because it is already selected and
+/// disappears the moment a different assignee is chosen.
 class CaretakerAssigneeDropdown extends StatelessWidget {
   const CaretakerAssigneeDropdown({
     super.key,
@@ -134,8 +147,14 @@ class CaretakerAssigneeDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Guard against a stale id that is no longer in the list.
-    final ids = caretakers.map((c) => c.id).toSet();
+    final active = caretakers.where((c) => c.status == CaretakerStatus.active);
+    final currentInactive =
+        caretakers.where((c) => c.id == value && c.status != CaretakerStatus.active);
+    final assignable = [...currentInactive, ...active];
+
+    // Guard against a stale id that is no longer in the list at all (e.g. a
+    // caretaker removed outright, not just made inactive).
+    final ids = assignable.map((c) => c.id).toSet();
     final safeValue = value != null && ids.contains(value) ? value : null;
 
     return DropdownButtonFormField<String?>(
@@ -146,7 +165,7 @@ class CaretakerAssigneeDropdown extends StatelessWidget {
           value: null,
           child: Text(context.t('unassignedOption')),
         ),
-        for (final caretaker in caretakers)
+        for (final caretaker in assignable)
           DropdownMenuItem<String?>(
             value: caretaker.id,
             child: Text(caretaker.name, overflow: TextOverflow.ellipsis),

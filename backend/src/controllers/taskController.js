@@ -103,13 +103,19 @@ const assertSowInFarm = async (sowId, req) => {
   return snap.exists && inFarm(snap.data(), req);
 };
 
+// Pure: true when a caretaker relationship's own doc data belongs to the
+// request's farm AND is active. Issue 11 — task assignment is one of the
+// things a merely-invited (pending) or no-longer-a-caretaker (declined)
+// relationship must never be allowed to receive, even though its id already
+// exists from the moment of invitation. Exported for unit tests.
+const isCaretakerAssignable = (data, req) =>
+  Boolean(data) && inFarm(data, req) && data.status === "active";
+
 // Confirm a caretaker relationship (by its `caretakers` doc id) belongs to
-// the same farm before assigning a task to it. The id is stable from the
-// moment of invitation — assignment does not require the Caretaker-side
-// accept flow (a later, deferred phase) to have happened yet.
+// the same farm AND is active before assigning a task to it.
 const assertCaretakerInFarm = async (caretakerId, req) => {
   const snap = await caretakersCollection().doc(caretakerId).get();
-  return snap.exists && inFarm(snap.data(), req);
+  return snap.exists && isCaretakerAssignable(snap.data(), req);
 };
 
 // Resolves the CALLER's own caretaker relationship from their verified
@@ -948,6 +954,7 @@ module.exports = {
   isTaskVisibleToCaretaker,
   isOwnerTask,
   isCaretakerManagementTask,
+  isCaretakerAssignable,
   buildOwnerNotification,
   buildCaretakerNotification,
   shouldNotifyAssignment,

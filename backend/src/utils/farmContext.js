@@ -67,6 +67,17 @@ const backfillOwnerRecords = async (uid, farmId) => {
   return counts;
 };
 
+// Pure: the farm name to use when bootstrapping an Owner's very first farm —
+// their own trimmed signup-entered name (`users/{uid}.pendingFarmName`) when
+// present, otherwise the existing "Main Farm" default (e.g. for Web, which
+// never collects a farm name at signup, or a missing/whitespace-only value).
+// Exported for unit tests.
+const resolveInitialFarmName = (pendingFarmName) => {
+  const trimmed =
+    typeof pendingFarmName === "string" ? pendingFarmName.trim() : "";
+  return trimmed || "Main Farm";
+};
+
 // ── Owner farm bootstrap ──────────────────────────────────────────────────────
 // Guarantees the owner has at least one active farm and that
 // `users/{uid}.farmId` points at a valid active farm. Runs the one-time
@@ -93,17 +104,24 @@ const ensureOwnerFarm = async (uid) => {
   const userRef = usersCollection().doc(uid);
 
   if (activeDocs.length === 0) {
-    // No active farm — create the owner's default "Main Farm". A transaction
-    // guarantees exactly one default farm even under concurrent first requests.
+    // No active farm — create the owner's default farm. A transaction
+    // guarantees exactly one default farm even under concurrent first
+    // requests. Uses the Owner's own signup-entered farm name
+    // (`users/{uid}.pendingFarmName`, set by userController.createUserProfile)
+    // when present, falling back to "Main Farm" otherwise — e.g. for Web,
+    // which never collects a farm name at signup.
     const now = new Date();
     const createdRef = await db.runTransaction(async (tx) => {
       const existing = await tx.get(
         farmsCollection().where("ownerId", "==", uid).limit(1)
       );
       if (!existing.empty) return null; // lost the race — another request created it
+      const userSnap = await tx.get(userRef);
       const ref = farmsCollection().doc();
       tx.set(ref, {
-        farmName: "Main Farm",
+        farmName: resolveInitialFarmName(
+          userSnap.exists ? userSnap.data().pendingFarmName : null
+        ),
         address: "",
         phone: "",
         description: "",
@@ -168,4 +186,6 @@ module.exports = {
   serializeFarm,
   backfillOwnerRecords,
   ensureOwnerFarm,
+  // exported for unit tests (pure function — no Firestore call)
+  resolveInitialFarmName,
 };

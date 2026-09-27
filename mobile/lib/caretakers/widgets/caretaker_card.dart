@@ -13,27 +13,34 @@ String _formatDateTime(DateTime? value) {
 
 /// One card in the "Pending Invitations" section — an amber Mail-icon
 /// avatar (no name to show an initial for yet — the invited person hasn't
-/// linked an account), the email, a "Pending" chip, the invited date, and
-/// Resend / Cancel actions. Create Task / Assign Task are kept from before
-/// this redesign — not in Figma's pending card, but existing working
-/// functionality (`Task.assignedTo` isn't gated to active caretakers).
+/// linked an account), the email, a "Pending" chip, the farm they were
+/// invited to, the invited date, and Resend / Cancel actions only. Issue 11
+/// — Create Task/Assign Task were removed: a pending invitation is not an
+/// active caretaker and must not be assignable
+/// (`assertCaretakerInFarm`/`isCaretakerAssignable` on the backend now reject
+/// it too — this is UI parity with that rule, not the only enforcement of
+/// it).
 class PendingCaretakerCard extends StatelessWidget {
   const PendingCaretakerCard({
     super.key,
     required this.caretaker,
     required this.busy,
+    required this.farmName,
     required this.onResend,
     required this.onCancel,
-    required this.onCreateTask,
-    required this.onAssignTask,
   });
 
   final Caretaker caretaker;
   final bool busy;
+
+  /// The currently-selected farm's actual name (from `FarmController`), not
+  /// this caretaker's own data — an invitation carries no farm name of its
+  /// own. Empty until the farm context has loaded; the line is hidden rather
+  /// than showing a hardcoded placeholder.
+  final String farmName;
+
   final VoidCallback onResend;
   final VoidCallback onCancel;
-  final VoidCallback onCreateTask;
-  final VoidCallback onAssignTask;
 
   @override
   Widget build(BuildContext context) {
@@ -86,6 +93,16 @@ class PendingCaretakerCard extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (farmName.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        context.t('invitedToFarmLabel', {'farmName': farmName}),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.neutral500,
+                        ),
+                      ),
+                    ],
                     if (caretaker.invitedAt != null) ...[
                       const SizedBox(height: 4),
                       Text(
@@ -103,24 +120,6 @@ class PendingCaretakerCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: busy ? null : onCreateTask,
-                  child: Text(context.t('createTaskForCaretaker')),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: busy ? null : onAssignTask,
-                  child: Text(context.t('assignTaskButton')),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(

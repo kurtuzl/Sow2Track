@@ -13,10 +13,15 @@ import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 interface EditTaskModalProps {
   task: Task
   sows: Sow[]
-  /** For the "Assign to" dropdown — every caretaker relationship on this
-   *  farm, regardless of pending/active status (see `Caretaker` doc comment).
-   *  Optional so this modal's other caller (CalendarPage — out of scope for
-   *  this phase) keeps compiling unchanged; it just shows "Unassigned" only. */
+  /** For the "Assign to" dropdown — the Owner's full caretaker list; this
+   *  component filters it down to active-only itself (see `assignmentOptions`
+   *  below). Issue 11 — only an active caretaker may receive a NEW
+   *  assignment; Issue 11F — if this task is already assigned to a caretaker
+   *  who has since gone pending/declined, that caretaker is kept as an option
+   *  solely so the existing assignment keeps displaying correctly, not so
+   *  they can be freshly re-selected. Optional so this modal's other caller
+   *  (CalendarPage — out of scope for this phase) keeps compiling unchanged;
+   *  it just shows "Unassigned" only. */
   caretakers?: Caretaker[]
   onClose: () => void
   onUpdated: (task: Task) => void
@@ -41,6 +46,15 @@ export function EditTaskModal({
   const [category, setCategory] = useState<TaskCategory>(task.category)
   const [sowId, setSowId] = useState(task.sowId ?? '')
   const [assignedTo, setAssignedTo] = useState(task.assignedTo ?? '')
+
+  const active = caretakers.filter((c) => c.status === 'active')
+  // The current assignee is kept as an option even when inactive, so the
+  // existing assignment keeps displaying correctly — it appears only because
+  // it's already selected, and disappears once a different one is chosen.
+  const currentInactive = caretakers.find(
+    (c) => c.id === assignedTo && c.status !== 'active',
+  )
+  const assignmentOptions = currentInactive ? [currentInactive, ...active] : active
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<{ title?: string; dueDate?: string }>({})
 
@@ -189,7 +203,7 @@ export function EditTaskModal({
             className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
             <option value="">{t('unassignedLabel')}</option>
-            {caretakers.map((caretaker) => (
+            {assignmentOptions.map((caretaker) => (
               <option key={caretaker.id} value={caretaker.id}>
                 {caretaker.name}
               </option>

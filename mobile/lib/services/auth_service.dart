@@ -33,11 +33,16 @@ class AuthService {
 
   /// 1) backend creates the Firebase user, 2) sign in, 3) backend writes the
   /// Firestore profile so role middleware can resolve the user.
+  ///
+  /// [farmName] is Owner-only and optional — forwarded to
+  /// `UserApi.createProfile`, which is the only place that does anything
+  /// with it.
   Future<void> register({
     required String email,
     required String password,
     required String displayName,
     String role = UserProfile.roleOwner,
+    String? farmName,
   }) async {
     await userApi.register(
       email: email,
@@ -52,6 +57,7 @@ class AuthService {
         email: email,
         displayName: displayName,
         role: role,
+        farmName: farmName,
       );
     }
   }

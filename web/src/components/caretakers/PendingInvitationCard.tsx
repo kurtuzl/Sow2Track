@@ -1,4 +1,4 @@
-import { Clock, Mail, Plus, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { Clock, Mail, RefreshCw, X } from 'lucide-react'
 import { useLanguage } from '../../hooks/useLanguage'
 import { formatDate } from '../../lib/dates'
 import type { Caretaker } from '../../lib/types'
@@ -6,25 +6,27 @@ import type { Caretaker } from '../../lib/types'
 interface Props {
   caretaker: Caretaker
   busy: boolean
+  /** The currently-selected farm's actual name (from `useFarm()`), not
+   *  caretaker data — an invitation carries no farm name of its own. Empty
+   *  until the farm context has loaded; the line is hidden rather than
+   *  showing a hardcoded placeholder. */
+  farmName: string
   onResend: () => void
   onCancel: () => void
-  onCreateTask: () => void
-  onAssignTask: () => void
 }
 
-/** Figma `Caretaker.tsx`'s Pending Invitations card. Resend/Cancel match
- *  Figma exactly; Create Task/Assign Task are kept from the pre-redesign
- *  page (not in Figma's pending card, but existing working functionality —
- *  `Task.assignedTo` isn't gated to active caretakers, see `Caretaker` doc
- *  comment — so removing them would be a functional regression, not a UI
- *  fix). */
+/** Figma `Caretaker.tsx`'s Pending Invitations card. Issue 11 — Create
+ *  Task/Assign Task were removed: a pending invitation is not an active
+ *  caretaker and must not be assignable (the backend's
+ *  `assertCaretakerInFarm`/`isCaretakerAssignable` now reject it too — this
+ *  is UI parity with that rule, not the only enforcement of it). Only
+ *  Resend/Cancel remain, matching Figma. */
 export function PendingInvitationCard({
   caretaker,
   busy,
+  farmName,
   onResend,
   onCancel,
-  onCreateTask,
-  onAssignTask,
 }: Props) {
   const { t } = useLanguage()
 
@@ -43,33 +45,18 @@ export function PendingInvitationCard({
         </div>
       </div>
 
+      {farmName && (
+        <div className="mb-1.5 text-xs text-neutral-400">
+          {t('invitedToFarmLabel', { farmName })}
+        </div>
+      )}
+
       {caretaker.invitedAt && (
         <div className="mb-3 flex items-center gap-1.5 text-xs text-neutral-400">
           <Clock className="size-3.5" />
           {t('invitedLabel', { date: formatDate(caretaker.invitedAt) })}
         </div>
       )}
-
-      <div className="mb-2 flex gap-2">
-        <button
-          type="button"
-          onClick={onCreateTask}
-          disabled={busy}
-          className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-300 px-3 py-1.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <Plus className="size-3.5" />
-          {t('createTask')}
-        </button>
-        <button
-          type="button"
-          onClick={onAssignTask}
-          disabled={busy}
-          className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <ShieldCheck className="size-3.5" />
-          {t('assignTask')}
-        </button>
-      </div>
 
       <div className="flex gap-2">
         <button

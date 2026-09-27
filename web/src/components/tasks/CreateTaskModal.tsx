@@ -14,9 +14,11 @@ import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 
 interface CreateTaskModalProps {
   sows: Sow[]
-  /** For the "Assign to" dropdown — every caretaker relationship on this
-   *  farm, regardless of pending/active status (see `Caretaker` doc comment:
-   *  assignment targets the stable relationship id, not a signed-in account). */
+  /** For the "Assign to" dropdown — the Owner's full caretaker list; this
+   *  component filters it down to active-only itself (see `assignable`
+   *  below). Issue 11 — only an active caretaker may receive a task; a
+   *  pending or declined relationship's id already exists from the moment
+   *  of invitation, but is not assignable. */
   caretakers: Caretaker[]
   onClose: () => void
   /** Fires once per created task — one task per selected sow, none selected → one unassigned task. */
@@ -28,6 +30,7 @@ interface CreateTaskModalProps {
 export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: CreateTaskModalProps) {
   const { t } = useLanguage()
   const activeSows = sows.filter((s) => !s.archived)
+  const assignable = caretakers.filter((c) => c.status === 'active')
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -164,7 +167,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
             className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
             <option value="">{t('unassignedLabel')}</option>
-            {caretakers.map((caretaker) => (
+            {assignable.map((caretaker) => (
               <option key={caretaker.id} value={caretaker.id}>
                 {caretaker.name}
               </option>

@@ -10,6 +10,7 @@ import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
 import '../state/auth_controller.dart';
 import '../state/caretaker_controller.dart';
+import '../state/farm_controller.dart';
 import '../state/health_assessment_controller.dart';
 import '../state/notification_controller.dart';
 import '../state/sow_controller.dart';
@@ -232,12 +233,9 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
               PendingCaretakerCard(
                 caretaker: caretaker,
                 busy: _busy.contains(caretaker.id),
+                farmName: context.watch<FarmController>().currentFarm?.name ?? '',
                 onResend: () => _resend(c, caretaker),
                 onCancel: () => _cancel(c, caretaker),
-                onCreateTask: () =>
-                    openCreateTaskForCaretakerSheet(context, caretaker),
-                onAssignTask: () =>
-                    openAssignExistingTaskSheet(context, caretaker),
               ),
               const SizedBox(height: 12),
             ],

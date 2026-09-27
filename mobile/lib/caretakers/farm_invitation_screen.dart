@@ -6,18 +6,35 @@ import '../core/app_colors.dart';
 import '../core/errors.dart';
 import '../i18n/t.dart';
 import '../models/caretaker.dart';
+import '../shared/widgets/app_bottom_sheet.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
 import '../state/my_caretaker_controller.dart';
 
 enum _LoadStatus { loading, ready, error }
 
-/// Figma Make (mobile) `pages/FarmInvitationScreen.tsx`. Phase 12 — pushed as
-/// an ordinary route (from a `farmInvitation` notification tap, or from
-/// [CaretakerRootScreen]'s notFound/error retry flow is NOT a caller of this
-/// screen — only the notification center is), rather than being
-/// [CaretakerRootScreen]'s entire `MaterialApp.home` for a pending caretaker
-/// (see that file's Option A comment). Takes only [caretakerId] and fetches
+/// Opens the Farm Invitation as a modal bottom sheet — Issue 10. Replaces the
+/// old full-page push; uses the same shared [showAppBottomSheet] pattern as
+/// every other Caretaker form sheet in this app (e.g.
+/// `caretaker_farrowing_result_sheet.dart`), so it looks and behaves like an
+/// appropriately-sized invitation modal rather than a full page. Dismissing
+/// it — back/close/tap-outside/swipe-down — only pops the sheet route; it
+/// never calls accept/decline, so the invitation is always left pending
+/// unless the caller explicitly taps Accept or Decline inside it.
+Future<void> showFarmInvitationSheet(
+  BuildContext context, {
+  required String caretakerId,
+}) {
+  return showAppBottomSheet<void>(
+    context,
+    title: context.tRead('farmInvitationTitle'),
+    child: FarmInvitationScreen(caretakerId: caretakerId),
+  );
+}
+
+/// Figma Make (mobile) `pages/FarmInvitationScreen.tsx`'s content — Issue 10:
+/// rendered as the body of a modal bottom sheet (via [showFarmInvitationSheet]
+/// above), never pushed as its own page. Takes only [caretakerId] and fetches
 /// its own live state on open — the ONE SPECIFIC invitation a notification
 /// referred to, never "whichever record `GET /me` would happen to pick",
 /// which matters once a caretaker can have more than one pending invitation
@@ -93,6 +110,7 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
       // reload the live state rather than assuming the action succeeded.
       if (error.statusCode == 409) {
         await _load();
+        if (mounted) setState(() => _busy = false);
       } else {
         setState(() => _busy = false);
       }
@@ -131,6 +149,7 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
       showSnack(context, describeError(error), isError: true);
       if (error.statusCode == 409) {
         await _load();
+        if (mounted) setState(() => _busy = false);
       } else {
         setState(() => _busy = false);
       }
@@ -147,31 +166,26 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
     if (_accepted) return _AcceptedView(farmName: _farmName(context));
 
     if (_status == _LoadStatus.loading) {
-      return Scaffold(
-        appBar: AppBar(title: Text(context.t('farmInvitationTitle'))),
-        body: const Center(child: CircularProgressIndicator()),
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 48),
+        child: Center(child: CircularProgressIndicator()),
       );
     }
 
     if (_status == _LoadStatus.error) {
-      return Scaffold(
-        appBar: AppBar(title: Text(context.t('farmInvitationTitle'))),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  _error ?? context.t('couldNotLoadMyCaretakerStatus'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.red600),
-                ),
-                const SizedBox(height: 16),
-                OutlinedButton(onPressed: _load, child: Text(context.t('tryAgain'))),
-              ],
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _error ?? context.t('couldNotLoadMyCaretakerStatus'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.red600),
             ),
-          ),
+            const SizedBox(height: 16),
+            OutlinedButton(onPressed: _load, child: Text(context.t('tryAgain'))),
+          ],
         ),
       );
     }
@@ -187,154 +201,127 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
 
     final farm = _farmName(context);
 
-    // Figma's header band is white with a bottom border, visually distinct
-    // from the neutral-50 body below it, but both scroll together as one
-    // unit (the prototype's outer wrapper is a single `overflow-y-auto`) —
-    // hence one ListView with the header as its own full-bleed first child,
-    // rather than a pinned/sticky app bar.
-    return Scaffold(
-      backgroundColor: AppColors.neutral50,
-      appBar: AppBar(title: Text(context.t('farmInvitationTitle'))),
-      body: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.zero,
+    // Modal content only — showFarmInvitationSheet's showAppBottomSheet call
+    // already supplies the sheet's own title bar (with its close button) and
+    // outer scrolling, so this is just the invitation's substantive content:
+    // a one-line farm summary, then the owner/role and access-list cards,
+    // then Accept/Decline. No Scaffold/AppBar here (Issue 10 — this used to
+    // be a full page).
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
           children: [
             Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
-              decoration: const BoxDecoration(
-                color: AppColors.white,
-                border: Border(bottom: BorderSide(color: AppColors.neutral100)),
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.emerald100,
+                borderRadius: BorderRadius.circular(12),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppColors.emerald100,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Icon(Icons.savings_outlined,
-                        size: 32, color: AppColors.emerald600),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    context.t('farmInvitationTitle'),
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.neutral900,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    context.t('farmInvitationSubtitle', {'farm': farm}),
-                    style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
-                  ),
-                ],
-              ),
+              child: const Icon(Icons.savings_outlined,
+                  size: 22, color: AppColors.emerald600),
             ),
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _InfoCard(
-                    children: [
-                      _InfoRow(
-                        label: context.t('invitedByLabel'),
-                        value: _ownerName(context),
-                        avatarInitial: _ownerName(context).isNotEmpty
-                            ? _ownerName(context)[0].toUpperCase()
-                            : 'F',
-                      ),
-                      const Divider(height: 24, color: AppColors.neutral100),
-                      _InfoRow(
-                        label: context.t('roleLabel'),
-                        value: context.t('navCaretaker'),
-                        valueIsBadge: true,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  _InfoCard(
-                    children: [
-                      Text(
-                        context.t('farmInvitationAccessTitle'),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.neutral500,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _AccessRow(
-                        icon: Icons.savings_outlined,
-                        label: context.t('accessAssignedSowsLabel'),
-                        desc: context.t('accessAssignedSowsDesc'),
-                      ),
-                      _AccessRow(
-                        icon: Icons.medical_services_outlined,
-                        label: context.t('accessHealthAssessmentsLabel'),
-                        desc: context.t('accessHealthAssessmentsDesc'),
-                      ),
-                      _AccessRow(
-                        icon: Icons.checklist_outlined,
-                        label: context.t('accessAssignedTasksLabel'),
-                        desc: context.t('accessAssignedTasksDesc'),
-                      ),
-                      _AccessRow(
-                        icon: Icons.check_box_outlined,
-                        label: context.t('accessTaskCompletionLabel'),
-                        desc: context.t('accessTaskCompletionDesc'),
-                        showDivider: false,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  ElevatedButton(
-                    onPressed: _busy ? null : _accept,
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                      backgroundColor: AppColors.emerald600,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                    child: _busy
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.white,
-                            ),
-                          )
-                        : Text(context.t('acceptInvitationButton')),
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: _busy ? null : _decline,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                      foregroundColor: AppColors.neutral600,
-                      side: const BorderSide(color: AppColors.neutral300),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                    child: Text(context.t('declineInvitationButton')),
-                  ),
-                ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                context.t('farmInvitationSubtitle', {'farm': farm}),
+                style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
               ),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 20),
+        _InfoCard(
+          children: [
+            _InfoRow(
+              label: context.t('invitedByLabel'),
+              value: _ownerName(context),
+              avatarInitial: _ownerName(context).isNotEmpty
+                  ? _ownerName(context)[0].toUpperCase()
+                  : 'F',
+            ),
+            const Divider(height: 24, color: AppColors.neutral100),
+            _InfoRow(
+              label: context.t('roleLabel'),
+              value: context.t('navCaretaker'),
+              valueIsBadge: true,
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _InfoCard(
+          children: [
+            Text(
+              context.t('farmInvitationAccessTitle'),
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.neutral500,
+                letterSpacing: 0.5,
+              ),
+            ),
+            const SizedBox(height: 12),
+            _AccessRow(
+              icon: Icons.savings_outlined,
+              label: context.t('accessAssignedSowsLabel'),
+              desc: context.t('accessAssignedSowsDesc'),
+            ),
+            _AccessRow(
+              icon: Icons.medical_services_outlined,
+              label: context.t('accessHealthAssessmentsLabel'),
+              desc: context.t('accessHealthAssessmentsDesc'),
+            ),
+            _AccessRow(
+              icon: Icons.checklist_outlined,
+              label: context.t('accessAssignedTasksLabel'),
+              desc: context.t('accessAssignedTasksDesc'),
+            ),
+            _AccessRow(
+              icon: Icons.check_box_outlined,
+              label: context.t('accessTaskCompletionLabel'),
+              desc: context.t('accessTaskCompletionDesc'),
+              showDivider: false,
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        ElevatedButton(
+          onPressed: _busy ? null : _accept,
+          style: ElevatedButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+            backgroundColor: AppColors.emerald600,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          child: _busy
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.white,
+                  ),
+                )
+              : Text(context.t('acceptInvitationButton')),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton(
+          onPressed: _busy ? null : _decline,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+            foregroundColor: AppColors.neutral600,
+            side: const BorderSide(color: AppColors.neutral300),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          child: Text(context.t('declineInvitationButton')),
+        ),
+      ],
     );
   }
 }
@@ -355,49 +342,43 @@ class _StaleInvitationView extends StatelessWidget {
         : context.t('unknownFarmFallback');
     final isActive = caretaker.status == CaretakerStatus.active;
 
-    return Scaffold(
-      backgroundColor: AppColors.neutral50,
-      appBar: AppBar(title: Text(context.t('farmInvitationTitle'))),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: isActive ? AppColors.emerald100 : AppColors.neutral100,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  isActive ? Icons.how_to_reg : Icons.mail_outline,
-                  size: 36,
-                  color: isActive ? AppColors.emerald600 : AppColors.neutral400,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                isActive
-                    ? context.t('invitationAcceptedTitle', {'farm': farm})
-                    : context.t('invitationAlreadyDeclinedTitle'),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.neutral900,
-                ),
-              ),
-              const SizedBox(height: 20),
-              OutlinedButton(
-                onPressed: () => Navigator.of(context).maybePop(),
-                child: Text(context.t('continueButton')),
-              ),
-            ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: isActive ? AppColors.emerald100 : AppColors.neutral100,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              isActive ? Icons.how_to_reg : Icons.mail_outline,
+              size: 32,
+              color: isActive ? AppColors.emerald600 : AppColors.neutral400,
+            ),
           ),
-        ),
+          const SizedBox(height: 20),
+          Text(
+            isActive
+                ? context.t('invitationAcceptedTitle', {'farm': farm})
+                : context.t('invitationAlreadyDeclinedTitle'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral900,
+            ),
+          ),
+          const SizedBox(height: 20),
+          OutlinedButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            child: Text(context.t('continueButton')),
+          ),
+        ],
       ),
     );
   }
@@ -410,75 +391,70 @@ class _AcceptedView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: DecoratedBox(
-        // Figma: `bg-gradient-to-b from-emerald-50 to-white`.
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [AppColors.emerald50, AppColors.white],
-          ),
+    // Figma: `bg-gradient-to-b from-emerald-50 to-white` — kept as a rounded
+    // decoration around the content instead of a full-page background, since
+    // this now renders inside a compact modal sheet rather than a page.
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.emerald50, AppColors.white],
         ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 80,
-                  height: 80,
-                  alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                    color: AppColors.emerald100,
-                    shape: BoxShape.circle,
-                  ),
-                  // Closest Material equivalent to lucide's `UserCheck`.
-                  child: const Icon(Icons.how_to_reg,
-                      size: 40, color: AppColors.emerald600),
-                ),
-                const SizedBox(height: 24),
-                Text(
-                  context.t('invitationAcceptedTitle', {'farm': farmName}),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.neutral900,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  context.t('invitationAcceptedDesc'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
-                ),
-                const SizedBox(height: 32),
-                // Figma constrains this button to `max-w-xs`, not full width.
-                // Dismisses back to CaretakerRootScreen's shell, which by now
-                // (MyCaretakerController.acceptById already reloaded it)
-                // shows the real, active CaretakerHomeScreen underneath.
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 320),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.of(context).maybePop(),
-                      style: ElevatedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(52),
-                        backgroundColor: AppColors.emerald600,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      child: Text(context.t('continueButton')),
-                    ),
-                  ),
-                ),
-              ],
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: AppColors.emerald100,
+                shape: BoxShape.circle,
+              ),
+              // Closest Material equivalent to lucide's `UserCheck`.
+              child: const Icon(Icons.how_to_reg,
+                  size: 36, color: AppColors.emerald600),
             ),
-          ),
+            const SizedBox(height: 20),
+            Text(
+              context.t('invitationAcceptedTitle', {'farm': farmName}),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: AppColors.neutral900,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              context.t('invitationAcceptedDesc'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+            ),
+            const SizedBox(height: 28),
+            // Dismisses the sheet, revealing CaretakerRootScreen's shell,
+            // which by now (MyCaretakerController.acceptById already
+            // reloaded it) shows the real, active CaretakerHomeScreen.
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                  backgroundColor: AppColors.emerald600,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                child: Text(context.t('continueButton')),
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -26,7 +26,10 @@ const {
   isTaskOwnedByCreator,
   isOwnerTask,
   isCaretakerManagementTask,
+  isCaretakerAssignable,
 } = require("../src/controllers/taskController");
+
+const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
 
 test("isTaskVisibleToCaretaker — true when directly assigned to the caretaker", () => {
   assert.equal(
@@ -403,4 +406,46 @@ test("D. Caretaker self-created task -> included in Caretaker Management workloa
   };
   assert.equal(isCaretakerManagementTask(task), true);
   assert.equal(isOwnerTask(task), false);
+});
+
+// ── Issue 11 — task assignment is active-caretaker-only ─────────────────────
+
+test("isCaretakerAssignable — true for an active caretaker in the same farm", () => {
+  assert.equal(
+    isCaretakerAssignable({ farmId: "farm-1", ownerId: "owner-1", status: "active" }, REQ),
+    true,
+  );
+});
+
+test("isCaretakerAssignable — false for a pending caretaker, even in the same farm", () => {
+  assert.equal(
+    isCaretakerAssignable({ farmId: "farm-1", ownerId: "owner-1", status: "pending" }, REQ),
+    false,
+  );
+});
+
+test("isCaretakerAssignable — false for a declined caretaker, even in the same farm", () => {
+  assert.equal(
+    isCaretakerAssignable({ farmId: "farm-1", ownerId: "owner-1", status: "declined" }, REQ),
+    false,
+  );
+});
+
+test("isCaretakerAssignable — false for an active caretaker in a DIFFERENT farm", () => {
+  assert.equal(
+    isCaretakerAssignable({ farmId: "farm-2", ownerId: "owner-1", status: "active" }, REQ),
+    false,
+  );
+});
+
+test("isCaretakerAssignable — false for an active caretaker owned by a DIFFERENT owner", () => {
+  assert.equal(
+    isCaretakerAssignable({ farmId: "farm-1", ownerId: "owner-2", status: "active" }, REQ),
+    false,
+  );
+});
+
+test("isCaretakerAssignable — false for a missing document", () => {
+  assert.equal(isCaretakerAssignable(null, REQ), false);
+  assert.equal(isCaretakerAssignable(undefined, REQ), false);
 });

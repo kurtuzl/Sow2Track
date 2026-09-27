@@ -146,11 +146,16 @@ class UserApi {
 
   /// `POST /api/users/profile` — writes the Firestore `users/{uid}` doc so the
   /// backend role middleware can resolve the user. Requires a Bearer token.
+  ///
+  /// [farmName] is Owner-only and optional — the farm name entered at
+  /// signup, held by the backend only until `ensureOwnerFarm`'s bootstrap
+  /// consumes it when creating this Owner's very first farm.
   Future<void> createProfile({
     required String uid,
     required String email,
     required String displayName,
     required String role,
+    String? farmName,
   }) {
     return _client.post(
       '/api/users/profile',
@@ -159,6 +164,7 @@ class UserApi {
         'email': email,
         'displayName': displayName,
         'role': role,
+        'farmName': ?farmName,
       },
     );
   }

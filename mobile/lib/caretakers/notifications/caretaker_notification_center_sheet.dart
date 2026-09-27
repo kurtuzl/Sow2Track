@@ -68,12 +68,11 @@ class _CaretakerNotificationCenterSheetState
         // trusting whatever status the notification implied when it was
         // created.
         return CaretakerTasksScreen(initialOpenTaskId: notification.taskId);
-      // Phase 12 — carries the specific caretakers/{id} relationship this
-      // notification is about via `caretakerId`, never the caller's own
-      // "pick one" GET /me record — required once more than one pending
-      // invitation can exist at once.
+      // Issue 10 — farmInvitation opens as a modal bottom sheet
+      // (showFarmInvitationSheet), never a pushed page, so it is handled
+      // directly in _onSelect below rather than through this "which screen
+      // to push" helper.
       case AppNotificationType.farmInvitation:
-        return FarmInvitationScreen(caretakerId: notification.caretakerId!);
       // Phase 11 — Owner-notify-on-Caretaker-action types only ever appear in
       // an Owner's own notification list (GET /api/notifications), never a
       // Caretaker's (GET /api/notifications/mine) — unreachable here in
@@ -90,6 +89,17 @@ class _CaretakerNotificationCenterSheetState
 
   void _onSelect(AppNotification notification) {
     context.read<MyNotificationController>().markRead(notification.id);
+
+    // Issue 10 — the invitation opens as a modal over whatever's underneath
+    // (the Caretaker's normal shell), not a pushed page — carries the exact
+    // caretakerId from the notification, so the correct invitation opens
+    // even when more than one is pending at once.
+    if (notification.type == AppNotificationType.farmInvitation) {
+      Navigator.of(context).pop(); // close the notification center sheet
+      showFarmInvitationSheet(context, caretakerId: notification.caretakerId!);
+      return;
+    }
+
     final screen = _screenFor(notification);
     Navigator.of(context).pop();
     if (screen == null) return;

@@ -18,8 +18,12 @@ import '../shared/widgets/role_selector.dart';
 ///
 /// Real sign-up: `POST /api/auth/register` -> Firebase sign in ->
 /// `POST /api/users/profile` (role from the toggle). Full Name is persisted as
-/// the Firebase `displayName`. **Username and Farm Name are captured for Figma
-/// parity but not persisted — `POST /api/users/profile` has no field for them
+/// the Firebase `displayName`. For an Owner, Farm Name is forwarded through
+/// to `POST /api/users/profile` and becomes the canonical name of their very
+/// first farm (see `ensureOwnerFarm` in the backend's `farmContext.js`) —
+/// empty/whitespace-only falls back to "Main Farm", same as Web (which never
+/// collects a farm name at signup). **Username is still captured for Figma
+/// parity but not persisted — `POST /api/users/profile` has no field for it
 /// (reported as a backend gap).**
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -69,6 +73,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             role: _role == SignUpRole.owner
                 ? UserProfile.roleOwner
                 : UserProfile.roleCaretaker,
+            farmName: _role == SignUpRole.owner ? _farmName.text.trim() : null,
           );
     } catch (error) {
       if (!mounted) return;

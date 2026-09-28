@@ -346,6 +346,26 @@ export function CaretakersPage() {
         <InviteCaretakerModal onClose={() => setShowInvite(false)} onInvited={handleInvited} />
       )}
 
+      {/* Declared before taskModalFor/assignModalFor/assignSowsModalFor below: all
+          share the same Modal z-index, so a modal opened FROM this detail view
+          (Assign Task / New Task / Assign Sow) must come later in the DOM to
+          stack above it, rather than behind it. */}
+      {detailFor && (
+        <CaretakerDetailModal
+          caretaker={detailFor}
+          ownerUid={user?.uid}
+          sows={sows}
+          tasks={tasks}
+          onClose={() => setDetailFor(null)}
+          onTaskChanged={handleTaskChanged}
+          onTaskDeleted={handleTaskDeleted}
+          onAssignSows={() => setAssignSowsModalFor(detailFor)}
+          onAssignTask={() => setAssignModalFor(detailFor)}
+          onCreateTask={() => setTaskModalFor(detailFor)}
+          onRemove={() => setRemovingId(detailFor.id)}
+        />
+      )}
+
       {taskModalFor && (
         <CreateCaretakerTaskModal
           caretaker={taskModalFor}
@@ -387,22 +407,6 @@ export function CaretakersPage() {
           onClose={() => setReviewingLeaveFor(null)}
           onApproved={handleLeaveApproved}
           onDeclined={handleLeaveDeclined}
-        />
-      )}
-
-      {detailFor && (
-        <CaretakerDetailModal
-          caretaker={detailFor}
-          ownerUid={user?.uid}
-          sows={sows}
-          tasks={tasks}
-          onClose={() => setDetailFor(null)}
-          onTaskChanged={handleTaskChanged}
-          onTaskDeleted={handleTaskDeleted}
-          onAssignSows={() => setAssignSowsModalFor(detailFor)}
-          onAssignTask={() => setAssignModalFor(detailFor)}
-          onCreateTask={() => setTaskModalFor(detailFor)}
-          onRemove={() => setRemovingId(detailFor.id)}
         />
       )}
 

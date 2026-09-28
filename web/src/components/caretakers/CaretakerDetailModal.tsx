@@ -166,7 +166,7 @@ export function CaretakerDetailModal({
                 className="flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:text-blue-700"
               >
                 <Edit className="size-3.5" />
-                {t('editButton')}
+                {t('assignSowButton')}
               </button>
             </div>
             {assignedSows.length === 0 ? (
@@ -277,33 +277,33 @@ export function CaretakerDetailModal({
                             </span>
                           </div>
                         </div>
-                        <div className="flex flex-shrink-0 gap-1">
-                          <button
-                            type="button"
-                            onClick={() => void handleMarkDone(task.id)}
-                            disabled={busyTaskId === task.id}
-                            title={t('markDoneTitle')}
-                            className="rounded-lg p-1.5 text-neutral-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            <CheckCircle2 className="size-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingTask(task)}
-                            title={t('editButton')}
-                            className="rounded-lg p-1.5 text-neutral-400 transition-colors hover:bg-blue-50 hover:text-blue-600"
-                          >
-                            <Edit className="size-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeletingTaskId(task.id)}
-                            title={t('delete')}
-                            className="rounded-lg p-1.5 text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                          >
-                            <Trash2 className="size-4" />
-                          </button>
-                        </div>
+                      </div>
+                      <div className="mt-3 flex items-center justify-end gap-2 border-t border-neutral-100 pt-3">
+                        <button
+                          type="button"
+                          onClick={() => void handleMarkDone(task.id)}
+                          disabled={busyTaskId === task.id}
+                          className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="size-3.5" />
+                          {t('markDoneButton')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingTask(task)}
+                          className="flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100"
+                        >
+                          <Edit className="size-3.5" />
+                          {t('editButton')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingTaskId(task.id)}
+                          className="flex items-center gap-1.5 rounded-lg bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
+                        >
+                          <Trash2 className="size-3.5" />
+                          {t('delete')}
+                        </button>
                       </div>
                     </div>
                   )
@@ -376,9 +376,10 @@ export function CaretakerDetailModal({
                         <button
                           type="button"
                           onClick={() => setDeletingTaskId(task.id)}
-                          className="flex-shrink-0 rounded-lg p-1.5 text-neutral-300 transition-colors hover:bg-red-50 hover:text-red-500"
+                          className="flex flex-shrink-0 items-center gap-1.5 self-start rounded-lg bg-red-50/70 px-2.5 py-1 text-xs font-semibold text-red-600 transition-colors hover:bg-red-100"
                         >
                           <Trash2 className="size-3.5" />
+                          {t('delete')}
                         </button>
                       </div>
                     </div>

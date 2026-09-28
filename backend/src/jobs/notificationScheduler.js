@@ -64,32 +64,71 @@ const runOwnerGeneration = async (today, now) => {
 // Every active caretaker relationship — mirrors getMyNotifications'
 // assignedSowIds resolution exactly (sows on the caretaker's farm whose
 // assignedTo is this caretaker).
+//
+// Grouped by farmId so each farm's sows/breedings/tasks/healthAssessments are
+// fetched ONCE per tick, not once per caretaker on that farm — the
+// generateMy* functions accept the already-fetched docs (see
+// notificationController.js), so a farm with N active caretakers now costs
+// the same 4 farm-scoped queries as a farm with 1, instead of N times as
+// many. No generation/eligibility/idempotency logic is duplicated here.
 const runCaretakerGeneration = async (today, now) => {
   const caretakersSnap = await db
     .collection("caretakers")
     .where("status", "==", "active")
     .get();
 
+  const caretakersByFarm = new Map();
   for (const doc of caretakersSnap.docs) {
     const data = doc.data();
     if (!data.caretakerUid || !data.farmId) continue;
+    const caretaker = { id: doc.id, farmId: data.farmId, caretakerUid: data.caretakerUid };
+    const list = caretakersByFarm.get(data.farmId) || [];
+    list.push(caretaker);
+    caretakersByFarm.set(data.farmId, list);
+  }
 
-    const caretaker = { id: doc.id, farmId: data.farmId };
-    const settings = await settingsFor(data.caretakerUid);
-
-    const sowsSnap = await db
-      .collection("sows")
-      .where("farmId", "==", caretaker.farmId)
+  for (const [farmId, caretakers] of caretakersByFarm) {
+    const sowsSnap = await db.collection("sows").where("farmId", "==", farmId).get();
+    const breedingsSnap = await db.collection("breedings").where("farmId", "==", farmId).get();
+    const tasksSnap = await db.collection("tasks").where("farmId", "==", farmId).get();
+    const healthAssessmentsSnap = await db
+      .collection("healthAssessments")
+      .where("farmId", "==", farmId)
       .get();
-    const assignedSowIds = new Set(
-      sowsSnap.docs
-        .filter((d) => d.data().assignedTo === caretaker.id)
-        .map((d) => d.id)
-    );
 
-    await generateMyFarrowingReminders(caretaker, settings, today, assignedSowIds);
-    await generateMyTaskNotifications(caretaker, settings, today, assignedSowIds, now);
-    await generateMySowAttentionAlerts(caretaker, settings, assignedSowIds);
+    for (const caretaker of caretakers) {
+      const settings = await settingsFor(caretaker.caretakerUid);
+      // Filtered per caretaker from the farm's own sows, exactly as before —
+      // each caretaker still only ever sees events tied to their own
+      // assignedSowIds/visibility, never another caretaker's.
+      const assignedSowIds = new Set(
+        sowsSnap.docs
+          .filter((d) => d.data().assignedTo === caretaker.id)
+          .map((d) => d.id)
+      );
+
+      await generateMyFarrowingReminders(
+        caretaker,
+        settings,
+        today,
+        assignedSowIds,
+        breedingsSnap.docs
+      );
+      await generateMyTaskNotifications(
+        caretaker,
+        settings,
+        today,
+        assignedSowIds,
+        now,
+        tasksSnap.docs
+      );
+      await generateMySowAttentionAlerts(
+        caretaker,
+        settings,
+        assignedSowIds,
+        healthAssessmentsSnap.docs
+      );
+    }
   }
 };
 

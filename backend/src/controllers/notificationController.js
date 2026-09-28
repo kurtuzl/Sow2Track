@@ -563,9 +563,17 @@ const upsertMyNotification = async (caretakerId, farmId, eventKey, notification)
   });
 };
 
-const generateMyFarrowingReminders = async (caretaker, settings, today, assignedSowIds) => {
-  const snap = await breedingsCollection().where("farmId", "==", caretaker.farmId).get();
-  for (const doc of snap.docs) {
+// `breedingDocs` (a `snap.docs` array) is optional — when the caller has
+// already fetched this farm's breedings (the scheduler, once per farm per
+// tick — see notificationScheduler.js), pass it in to avoid re-querying the
+// same farm once per caretaker. Omitted (undefined), this queries Firestore
+// itself exactly as before — the on-demand GET /api/notifications/mine path
+// is unaffected either way.
+const generateMyFarrowingReminders = async (caretaker, settings, today, assignedSowIds, breedingDocs) => {
+  const docs =
+    breedingDocs ??
+    (await breedingsCollection().where("farmId", "==", caretaker.farmId).get()).docs;
+  for (const doc of docs) {
     const data = doc.data();
     const sowIsMine = Boolean(data.sowId) && assignedSowIds.has(data.sowId);
     const result = evaluateMyFarrowingReminder(
@@ -582,9 +590,19 @@ const generateMyFarrowingReminders = async (caretaker, settings, today, assigned
   }
 };
 
-const generateMyTaskNotifications = async (caretaker, settings, today, assignedSowIds, now = Date.now()) => {
-  const snap = await tasksCollection().where("farmId", "==", caretaker.farmId).get();
-  for (const doc of snap.docs) {
+// `taskDocs` is optional — same pre-fetched-snapshot pattern as
+// generateMyFarrowingReminders above (see its comment).
+const generateMyTaskNotifications = async (
+  caretaker,
+  settings,
+  today,
+  assignedSowIds,
+  now = Date.now(),
+  taskDocs
+) => {
+  const docs =
+    taskDocs ?? (await tasksCollection().where("farmId", "==", caretaker.farmId).get()).docs;
+  for (const doc of docs) {
     const data = doc.data();
     const visible = isTaskVisibleToCaretaker(
       data,
@@ -602,9 +620,13 @@ const generateMyTaskNotifications = async (caretaker, settings, today, assignedS
   }
 };
 
-const generateMySowAttentionAlerts = async (caretaker, settings, assignedSowIds) => {
-  const snap = await healthAssessmentsCollection().where("farmId", "==", caretaker.farmId).get();
-  for (const doc of snap.docs) {
+// `healthAssessmentDocs` is optional — same pre-fetched-snapshot pattern as
+// generateMyFarrowingReminders above (see its comment).
+const generateMySowAttentionAlerts = async (caretaker, settings, assignedSowIds, healthAssessmentDocs) => {
+  const docs =
+    healthAssessmentDocs ??
+    (await healthAssessmentsCollection().where("farmId", "==", caretaker.farmId).get()).docs;
+  for (const doc of docs) {
     const data = doc.data();
     const sowIsMine = Boolean(data.sowId) && assignedSowIds.has(data.sowId);
     const result = evaluateMySowAttention(data, doc.id, settings, caretaker.id, sowIsMine);

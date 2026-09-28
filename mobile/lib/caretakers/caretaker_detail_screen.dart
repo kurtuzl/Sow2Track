@@ -117,7 +117,7 @@ class CaretakerDetailScreen extends StatelessWidget {
               TextButton.icon(
                 onPressed: () => openAssignSowsSheet(context, caretaker),
                 icon: const Icon(Icons.edit_outlined, size: 14),
-                label: Text(context.t('editButton')),
+                label: Text(context.t('assignSowButton')),
               ),
             ],
           ),
@@ -486,84 +486,97 @@ class _ActiveTaskTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: overdue ? AppColors.red200 : AppColors.neutral100),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.circle_outlined, size: 18, color: AppColors.neutral300),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(task.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral900)),
-                if (task.description.trim().isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(task.description, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
-                ],
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.circle_outlined, size: 18, color: AppColors.neutral300),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: cfg.background,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: cfg.border),
-                      ),
-                      child: Text(
-                        context.t(cfg.labelKey),
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cfg.foreground),
-                      ),
-                    ),
-                    if (relatedSow != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.pink50,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: AppColors.pink100),
+                    Text(task.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral900)),
+                    if (task.description.trim().isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(task.description, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+                    ],
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: cfg.background,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: cfg.border),
+                          ),
+                          child: Text(
+                            context.t(cfg.labelKey),
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cfg.foreground),
+                          ),
                         ),
-                        child: Text(
-                          relatedSow.tagId,
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.pink700),
+                        if (relatedSow != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.pink50,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: AppColors.pink100),
+                            ),
+                            child: Text(
+                              relatedSow.tagId,
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.pink700),
+                            ),
+                          ),
+                        Text(
+                          dueLine,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: overdue ? FontWeight.w600 : FontWeight.normal,
+                            color: overdue ? AppColors.red600 : AppColors.neutral400,
+                          ),
                         ),
-                      ),
-                    Text(
-                      dueLine,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: overdue ? FontWeight.w600 : FontWeight.normal,
-                        color: overdue ? AppColors.red600 : AppColors.neutral400,
-                      ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          Column(
+          const SizedBox(height: 10),
+          const Divider(height: 1, color: AppColors.neutral100),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              IconButton(
+              _CompactTaskActionButton(
                 onPressed: onMarkDone,
-                icon: const Icon(Icons.check_circle_outline, size: 18, color: AppColors.emerald600),
-                tooltip: context.t('markDone'),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: Icons.check_circle_outline,
+                label: context.t('markDoneButton'),
+                color: AppColors.emerald700,
+                background: AppColors.emerald50,
               ),
-              IconButton(
+              const SizedBox(width: 8),
+              _CompactTaskActionButton(
                 onPressed: onEdit,
-                icon: const Icon(Icons.edit_outlined, size: 16, color: AppColors.blue600),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: Icons.edit_outlined,
+                label: context.t('editButton'),
+                color: AppColors.blue700,
+                background: AppColors.blue50,
               ),
-              IconButton(
+              const SizedBox(width: 8),
+              _CompactTaskActionButton(
                 onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline, size: 16, color: AppColors.red600),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: Icons.delete_outline,
+                label: context.t('delete'),
+                color: AppColors.red700,
+                background: AppColors.red50,
               ),
             ],
           ),
@@ -668,13 +681,57 @@ class _CompletedTaskTile extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(
+          _CompactTaskActionButton(
             onPressed: onDelete,
-            icon: const Icon(Icons.delete_outline, size: 16, color: AppColors.neutral300),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            icon: Icons.delete_outline,
+            label: context.t('delete'),
+            color: AppColors.red700,
+            background: AppColors.red50,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A per-task action (Done/Edit/Delete) as a compact icon+label pill rather
+/// than an icon-only button — clarity over saving a few pixels. Kept tight
+/// (small text, minimal padding, shrink-wrapped tap target) since these stack
+/// vertically beside a narrow task card and must not become full-width.
+class _CompactTaskActionButton extends StatelessWidget {
+  const _CompactTaskActionButton({
+    required this.onPressed,
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.background,
+  });
+
+  final VoidCallback onPressed;
+  final IconData icon;
+  final String label;
+  final Color color;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: background,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: color),
+              const SizedBox(width: 4),
+              Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+            ],
+          ),
+        ),
       ),
     );
   }

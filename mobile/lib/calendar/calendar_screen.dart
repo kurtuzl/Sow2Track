@@ -12,6 +12,7 @@ import '../models/task.dart';
 import '../shared/widgets/app_bottom_sheet.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/filter_dropdown.dart';
+import '../shared/widgets/month_year_picker_sheet.dart';
 import '../shared/widgets/snack.dart';
 import '../state/breeding_controller.dart';
 import '../state/caretaker_controller.dart';
@@ -69,6 +70,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _current = DateTime(_current.year, _current.month + delta, 1);
       _selectedDay = null;
     });
+  }
+
+  void _jumpToMonth(int year, int month) {
+    setState(() {
+      _current = DateTime(year, month, 1);
+      _selectedDay = null;
+    });
+  }
+
+  void _openMonthYearPicker() {
+    showMonthYearPickerSheet(
+      context,
+      initial: _current,
+      onSelected: _jumpToMonth,
+    );
   }
 
   void _toggleDay(int day) {
@@ -175,6 +191,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               dotsForDay: dotsForDay,
               onPrev: () => _navigateMonth(-1),
               onNext: () => _navigateMonth(1),
+              onMonthLabelTap: _openMonthYearPicker,
               onDayTap: _toggleDay,
             ),
             Container(
@@ -308,6 +325,7 @@ class _CalendarHeader extends StatelessWidget {
     required this.dotsForDay,
     required this.onPrev,
     required this.onNext,
+    required this.onMonthLabelTap,
     required this.onDayTap,
   });
 
@@ -319,6 +337,7 @@ class _CalendarHeader extends StatelessWidget {
   final List<Color> Function(int day) dotsForDay;
   final VoidCallback onPrev;
   final VoidCallback onNext;
+  final VoidCallback onMonthLabelTap;
   final ValueChanged<int> onDayTap;
 
   @override
@@ -346,12 +365,27 @@ class _CalendarHeader extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               _NavButton(icon: Icons.chevron_left, onTap: onPrev),
-              Text(
-                monthLabel,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.neutral900,
+              InkWell(
+                onTap: onMonthLabelTap,
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        monthLabel,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.neutral900,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.keyboard_arrow_down,
+                          size: 18, color: AppColors.neutral500),
+                    ],
+                  ),
                 ),
               ),
               _NavButton(icon: Icons.chevron_right, onTap: onNext),

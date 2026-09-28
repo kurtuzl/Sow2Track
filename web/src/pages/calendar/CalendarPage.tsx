@@ -36,6 +36,18 @@ function isDateOverdue(dateStr: string): boolean {
   return parseISODate(dateStr).getTime() < getManilaToday().getTime()
 }
 
+const MONTH_PICKER_LABELS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+]
+
+const YEAR_WINDOW_SIZE = 5
+
+function pickerButtonClasses(active: boolean): string {
+  return active
+    ? 'bg-emerald-600 text-white border-emerald-600'
+    : 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50'
+}
+
 interface CalEvent {
   id: string
   type: 'farrowing' | 'task'
@@ -88,11 +100,14 @@ export function CalendarPage() {
   const [selectedDayStr, setSelectedDayStr] = useState<string | null>(null)
   const [showAllSidebar, setShowAllSidebar] = useState(false)
   const [showSidebarFilter, setShowSidebarFilter] = useState(false)
+  const [showMonthPicker, setShowMonthPicker] = useState(false)
+  const [yearWindowStart, setYearWindowStart] = useState(() => getManilaNow().getFullYear() - 2)
   const [editingCalTaskId, setEditingCalTaskId] = useState<string | null>(null)
   const [farrowingFor, setFarrowingFor] = useState<Breeding | null>(null)
   const [deletingBreedingId, setDeletingBreedingId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const filterRef = useRef<HTMLDivElement>(null)
+  const monthPickerRef = useRef<HTMLDivElement>(null)
 
   const loadData = useCallback(async () => {
     try {
@@ -129,6 +144,17 @@ export function CalendarPage() {
     return () => document.removeEventListener('mousedown', handler)
   }, [showSidebarFilter])
 
+  useEffect(() => {
+    if (!showMonthPicker) return
+    function handler(event: MouseEvent) {
+      if (monthPickerRef.current && !monthPickerRef.current.contains(event.target as Node)) {
+        setShowMonthPicker(false)
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [showMonthPicker])
+
   function retry() {
     setStatus('loading')
     void loadData()
@@ -145,6 +171,26 @@ export function CalendarPage() {
   function goToToday() {
     setCurrentDate(getManilaNow())
   }
+  function selectMonth(pickedMonth: number) {
+    setCurrentDate(new Date(year, pickedMonth, 1))
+    setShowMonthPicker(false)
+  }
+  function selectYear(pickedYear: number) {
+    setCurrentDate(new Date(pickedYear, month, 1))
+    setShowMonthPicker(false)
+  }
+  function toggleMonthPicker() {
+    if (!showMonthPicker) setYearWindowStart(year - 2)
+    setShowMonthPicker((v) => !v)
+  }
+  function shiftYearWindow(dir: 'prev' | 'next') {
+    setYearWindowStart((s) => s + (dir === 'next' ? YEAR_WINDOW_SIZE : -YEAR_WINDOW_SIZE))
+  }
+
+  const pickerYears = useMemo(
+    () => Array.from({ length: YEAR_WINDOW_SIZE }, (_, i) => yearWindowStart + i),
+    [yearWindowStart],
+  )
 
   const breedingToEvent = useCallback(
     (b: Breeding): CalEvent => ({
@@ -359,11 +405,77 @@ export function CalendarPage() {
                       <ChevronRight className="size-4 text-neutral-600" />
                     </button>
                   </div>
-                  <div className="flex flex-1 justify-center">
-                    <span className="flex items-center gap-1.5 rounded-lg px-3 py-1 text-lg font-semibold text-neutral-900">
+                  <div ref={monthPickerRef} className="relative flex flex-1 justify-center">
+                    <button
+                      type="button"
+                      onClick={toggleMonthPicker}
+                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-lg font-semibold transition-colors ${
+                        showMonthPicker
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'text-neutral-900 hover:bg-neutral-100'
+                      }`}
+                    >
                       {monthName}
                       <ChevronDown className="size-4 text-neutral-500" />
-                    </span>
+                    </button>
+
+                    {showMonthPicker && (
+                      <div className="absolute left-1/2 top-full z-20 mt-2 w-72 -translate-x-1/2 rounded-xl border border-neutral-200 bg-white p-3 shadow-lg">
+                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
+                          Month
+                        </p>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {MONTH_PICKER_LABELS.map((label, i) => (
+                            <button
+                              key={label}
+                              type="button"
+                              onClick={() => selectMonth(i)}
+                              className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${pickerButtonClasses(
+                                i === month,
+                              )}`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <p className="mb-2 mt-3 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
+                          Year
+                        </p>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => shiftYearWindow('prev')}
+                            aria-label="Previous years"
+                            className="flex-shrink-0 rounded-lg p-1 text-neutral-500 transition-colors hover:bg-neutral-100"
+                          >
+                            <ChevronLeft className="size-4" />
+                          </button>
+                          <div className="flex flex-1 gap-1">
+                            {pickerYears.map((y) => (
+                              <button
+                                key={y}
+                                type="button"
+                                onClick={() => selectYear(y)}
+                                className={`flex-1 rounded-lg border px-1 py-1.5 text-xs font-semibold transition-colors ${pickerButtonClasses(
+                                  y === year,
+                                )}`}
+                              >
+                                {y}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => shiftYearWindow('next')}
+                            aria-label="Next years"
+                            className="flex-shrink-0 rounded-lg p-1 text-neutral-500 transition-colors hover:bg-neutral-100"
+                          >
+                            <ChevronRight className="size-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 

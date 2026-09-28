@@ -7,15 +7,18 @@ import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../i18n/t.dart';
+import '../../models/caretaker.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/filter_dropdown.dart';
 import '../../shared/widgets/snack.dart';
+import '../../state/my_caretaker_controller.dart';
 import '../../state/my_home_controller.dart';
 import '../../state/my_task_controller.dart';
 import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
 import '../tasks/sheets/complete_task_sheet.dart';
+import '../widgets/not_joined_farm_view.dart';
 import 'widgets/caretaker_calendar_event_list.dart';
 import 'widgets/caretaker_expected_farrowing_sheet.dart';
 import 'widgets/caretaker_month_grid.dart';
@@ -56,6 +59,11 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // A not-yet-active caretaker has no farm to load data for — this would
+      // just 404 (see NotJoinedFarmView, shown instead below).
+      final isActive =
+          context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
+      if (!isActive) return;
       final tasks = context.read<MyTaskController>();
       final home = context.read<MyHomeController>();
       if (!tasks.initialised) tasks.load();
@@ -100,6 +108,16 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final record = context.watch<MyCaretakerController>().record;
+    if (record?.status != CaretakerStatus.active) {
+      return Scaffold(
+        backgroundColor: AppColors.neutral50,
+        appBar: const CaretakerAppBar(),
+        drawer: const CaretakerDrawer(current: CaretakerDestination.calendar),
+        body: NotJoinedFarmView(caretakerId: record?.id),
+      );
+    }
+
     final taskC = context.watch<MyTaskController>();
     final homeC = context.watch<MyHomeController>();
 

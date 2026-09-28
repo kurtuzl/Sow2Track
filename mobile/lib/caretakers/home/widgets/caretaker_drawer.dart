@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/app_colors.dart';
 import '../../../i18n/t.dart';
+import '../../../models/caretaker.dart';
 import '../../../state/auth_controller.dart';
 import '../../../state/my_caretaker_controller.dart';
 import '../../calendar/caretaker_calendar_screen.dart';
@@ -60,7 +61,13 @@ class CaretakerDrawer extends StatelessWidget {
             : (user?.email?.split('@').first ?? 'User');
     final roleLabel =
         profile?.role ?? (auth.roleLoading ? context.t('loadingEllipsis') : '');
-    final farmName = myCaretaker.record?.farmName;
+    // Only an ACTIVE caretaker has actually joined this farm — the record
+    // (and its farmName) exists from the moment of invitation, so showing
+    // the badge for a still-pending caretaker would make them look like a
+    // member of a farm they haven't joined yet.
+    final record = myCaretaker.record;
+    final farmName =
+        record?.status == CaretakerStatus.active ? record?.farmName : null;
 
     return Drawer(
       width: 320,

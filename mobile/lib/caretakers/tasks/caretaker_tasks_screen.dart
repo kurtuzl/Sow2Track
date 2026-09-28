@@ -15,6 +15,7 @@ import '../../state/my_caretaker_controller.dart';
 import '../../state/my_task_controller.dart';
 import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
+import '../widgets/not_joined_farm_view.dart';
 import 'sheets/complete_task_sheet.dart';
 import 'sheets/create_my_task_sheet.dart';
 import 'sheets/edit_my_task_sheet.dart';
@@ -62,6 +63,11 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // A not-yet-active caretaker has no farm to load data for — this would
+      // just 404 (see NotJoinedFarmView, shown instead below).
+      final isActive =
+          context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
+      if (!isActive) return;
       final c = context.read<MyTaskController>();
       if (!c.initialised) c.load();
     });
@@ -164,16 +170,20 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final record = context.watch<MyCaretakerController>().record;
+    final isActive = record?.status == CaretakerStatus.active;
+
+    if (!isActive) {
+      return Scaffold(
+        backgroundColor: AppColors.neutral50,
+        appBar: const CaretakerAppBar(),
+        drawer: const CaretakerDrawer(current: CaretakerDestination.tasks),
+        body: NotJoinedFarmView(caretakerId: record?.id),
+      );
+    }
+
     final c = context.watch<MyTaskController>();
     _maybeApplyInitialOpenTaskId(c);
-    // Issue 11D — only an ACTIVE caretaker may create their own tasks; a
-    // pending (or, defensively, declined) caretaker must not even see the
-    // button. The backend (`createMyTask`'s `findMyActiveCaretaker` gate)
-    // already rejects the request either way — this is UI parity with that
-    // existing rule, not new backend behavior.
-    final canCreate =
-        context.watch<MyCaretakerController>().record?.status ==
-            CaretakerStatus.active;
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
@@ -190,7 +200,10 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
               onFilter: (f) => setState(() => _filter = f),
               categoryFilter: _categoryFilter,
               onCategory: (v) => setState(() => _categoryFilter = v),
-              onCreate: canCreate ? _create : null,
+              // Issue 11D — only an ACTIVE caretaker may create their own
+              // tasks; reaching here already guarantees that (see the
+              // `isActive` guard above), so this is unconditional now.
+              onCreate: _create,
             ),
             _body(c),
           ],

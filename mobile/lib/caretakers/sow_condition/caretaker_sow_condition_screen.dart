@@ -4,10 +4,13 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
 import '../../i18n/t.dart';
+import '../../models/caretaker.dart';
 import '../../models/health_assessment.dart';
+import '../../state/my_caretaker_controller.dart';
 import '../../state/my_sow_condition_controller.dart';
 import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
+import '../widgets/not_joined_farm_view.dart';
 import 'sheets/caretaker_assessment_history_sheet.dart';
 import 'sheets/caretaker_assessment_view_sheet.dart';
 import 'sheets/caretaker_health_assessment_sheet.dart';
@@ -46,6 +49,11 @@ class _CaretakerSowConditionScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // A not-yet-active caretaker has no farm to load data for — this would
+      // just 404 (see NotJoinedFarmView, shown instead below).
+      final isActive =
+          context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
+      if (!isActive) return;
       final c = context.read<MySowConditionController>();
       if (!c.initialised) c.load();
     });
@@ -74,6 +82,16 @@ class _CaretakerSowConditionScreenState
 
   @override
   Widget build(BuildContext context) {
+    final record = context.watch<MyCaretakerController>().record;
+    if (record?.status != CaretakerStatus.active) {
+      return Scaffold(
+        backgroundColor: AppColors.neutral50,
+        appBar: const CaretakerAppBar(),
+        drawer: const CaretakerDrawer(current: CaretakerDestination.sowCondition),
+        body: NotJoinedFarmView(caretakerId: record?.id),
+      );
+    }
+
     final c = context.watch<MySowConditionController>();
 
     return Scaffold(

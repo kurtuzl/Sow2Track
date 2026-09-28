@@ -7,9 +7,11 @@ import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
+import '../../models/caretaker.dart';
 import '../../shared/widgets/section_header.dart';
 import '../../state/my_caretaker_controller.dart';
 import '../../state/my_home_controller.dart';
+import '../widgets/not_joined_farm_view.dart';
 import 'widgets/caretaker_app_bar.dart';
 import 'widgets/caretaker_drawer.dart';
 import 'widgets/caretaker_farrowing_result_sheet.dart';
@@ -43,7 +45,11 @@ class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
       if (mounted) setState(() => _now = nowInManila());
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<MyHomeController>().load();
+      // A not-yet-active caretaker has no farm to load data for — this
+      // would just 404 (see NotJoinedFarmView, shown instead below).
+      final isActive =
+          context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
+      if (isActive) context.read<MyHomeController>().load();
     });
   }
 
@@ -55,26 +61,42 @@ class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.watch<MyHomeController>();
-    final canFarrow =
-        context.watch<MyCaretakerController>().record?.farrowingAccess ?? false;
+    final myCaretaker = context.watch<MyCaretakerController>();
+    final record = myCaretaker.record;
+    final isActive = record?.status == CaretakerStatus.active;
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
       appBar: const CaretakerAppBar(),
       drawer: const CaretakerDrawer(current: CaretakerDestination.home),
-      body: RefreshIndicator(
-        onRefresh: () => c.load(silent: true),
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            CaretakerHero(now: _now, controller: c),
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: _Body(controller: c, canFarrow: canFarrow),
-            ),
-          ],
-        ),
+      body: isActive
+          ? _ActiveHome(now: _now, canFarrow: record?.farrowingAccess ?? false)
+          : NotJoinedFarmView(caretakerId: record?.id),
+    );
+  }
+}
+
+class _ActiveHome extends StatelessWidget {
+  const _ActiveHome({required this.now, required this.canFarrow});
+
+  final DateTime now;
+  final bool canFarrow;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<MyHomeController>();
+
+    return RefreshIndicator(
+      onRefresh: () => c.load(silent: true),
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          CaretakerHero(now: now, controller: c),
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: _Body(controller: c, canFarrow: canFarrow),
+          ),
+        ],
       ),
     );
   }

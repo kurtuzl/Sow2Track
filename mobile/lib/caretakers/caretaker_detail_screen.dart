@@ -14,7 +14,6 @@ import '../shared/widgets/snack.dart';
 import '../state/caretaker_controller.dart';
 import '../state/sow_controller.dart';
 import '../state/task_controller.dart';
-import '../state/auth_controller.dart';
 import '../tasks/sheets/edit_task_sheet.dart';
 import 'sheets/assign_existing_task_sheet.dart';
 import 'sheets/assign_sows_sheet.dart';
@@ -45,7 +44,6 @@ class CaretakerDetailScreen extends StatelessWidget {
 
     final sows = context.watch<SowController>().sows;
     final tasks = context.watch<TaskController>().caretakerManagementTasks;
-    final ownerUid = context.watch<AuthController>().user?.uid;
 
     final assignedSows =
         sows.where((s) => !s.archived && s.assignedTo == caretaker.id).toList();
@@ -185,7 +183,7 @@ class CaretakerDetailScreen extends StatelessWidget {
               _CompletedTaskTile(
                 task: task,
                 sows: sows,
-                ownerUid: ownerUid,
+                onReopen: () => _toggleDone(context, task),
                 onDelete: () => _deleteTask(context, task.id),
               ),
               const SizedBox(height: 8),
@@ -220,9 +218,12 @@ class CaretakerDetailScreen extends StatelessWidget {
 
   Future<void> _toggleDone(BuildContext context, Task task) async {
     try {
-      await context.read<TaskController>().toggleCompletion(task);
+      final updated = await context.read<TaskController>().toggleCompletion(task);
       if (!context.mounted) return;
-      showSnack(context, context.tRead('markDone'));
+      showSnack(
+        context,
+        updated.completed ? context.tRead('markDone') : context.tRead('taskMarkedIncomplete'),
+      );
     } catch (error) {
       if (!context.mounted) return;
       showSnack(context, describeError(error), isError: true);
@@ -590,13 +591,17 @@ class _CompletedTaskTile extends StatelessWidget {
   const _CompletedTaskTile({
     required this.task,
     required this.sows,
-    required this.ownerUid,
+    required this.onReopen,
     required this.onDelete,
   });
 
   final Task task;
   final List<Sow> sows;
-  final String? ownerUid;
+
+  /// Only called when [task] was completed by the Owner (`byOwner` below) —
+  /// this view never shows an Undo action for a Caretaker-completed task,
+  /// since the Owner is never the one who may reopen it.
+  final VoidCallback onReopen;
   final VoidCallback onDelete;
 
   @override
@@ -608,10 +613,19 @@ class _CompletedTaskTile extends StatelessWidget {
         break;
       }
     }
-    final byOwner = task.completedBy != null && task.completedBy == ownerUid;
-    final label = task.completedBy == null
-        ? context.t('completedLabel')
-        : (byOwner ? context.t('completedByOwnerLabel') : context.t('completedByCaretakerLabel'));
+    // Never infers the completer from ownerUid/assignedTo — completedByRole/
+    // completedByName are resolved server-side from the task's actual
+    // completedBy (or ownerId when null). Every task in this screen is, by
+    // definition, assigned to this caretaker, so completedByRole == 'owner'
+    // here always means the Owner completed a task that belongs to them —
+    // worth calling out explicitly rather than the generic "Completed by
+    // Owner" wording used elsewhere.
+    final byOwner = task.completedByRole == 'owner';
+    final label = byOwner
+        ? context.t('completedByYouCaretakerTaskLabel')
+        : (task.completedByName != null
+            ? context.t('completedByNameLabel', {'name': task.completedByName!})
+            : context.t('completedByCaretakerLabel'));
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -681,12 +695,26 @@ class _CompletedTaskTile extends StatelessWidget {
               ],
             ),
           ),
-          _CompactTaskActionButton(
-            onPressed: onDelete,
-            icon: Icons.delete_outline,
-            label: context.t('delete'),
-            color: AppColors.red700,
-            background: AppColors.red50,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (byOwner)
+                _CompactTaskActionButton(
+                  onPressed: onReopen,
+                  icon: Icons.replay,
+                  label: context.t('reopenTaskButton'),
+                  color: AppColors.amber700,
+                  background: AppColors.amber50,
+                ),
+              _CompactTaskActionButton(
+                onPressed: onDelete,
+                icon: Icons.delete_outline,
+                label: context.t('delete'),
+                color: AppColors.red700,
+                background: AppColors.red50,
+              ),
+            ],
           ),
         ],
       ),

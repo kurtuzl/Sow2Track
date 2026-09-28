@@ -938,6 +938,12 @@ export const translations = {
     taskHistoryCountHeader: 'Task History ({n})',
     completedByOwnerLabel: 'Completed by Owner',
     completedByCaretakerLabel: 'Completed by Caretaker',
+    completedByNameLabel: 'Completed by {name}',
+    // Owner's own Caretaker Management view, for a Caretaker-assigned task
+    // the OWNER completed themselves (never the generic completedByOwnerLabel
+    // here — this view's whole point is showing it's a Caretaker's task).
+    completedByYouCaretakerTaskLabel: 'Completed by you · Caretaker task',
+    reopenTaskButton: 'Undo',
     taskMarkedDoneMessage: 'Task marked as done',
     couldNotUpdateTask: 'Could not update the task.',
     taskDeletedMessage: 'Task deleted',
@@ -1873,6 +1879,9 @@ export const translations = {
     taskHistoryCountHeader: 'Kasaysayan ng Gawain ({n})',
     completedByOwnerLabel: 'Natapos ng May-ari',
     completedByCaretakerLabel: 'Natapos ng Tagapag-alaga',
+    completedByNameLabel: 'Natapos ni {name}',
+    completedByYouCaretakerTaskLabel: 'Natapos mo · Gawain ng Tagapag-alaga',
+    reopenTaskButton: 'I-undo',
     taskMarkedDoneMessage: 'Namarkahan ang gawain bilang tapos',
     couldNotUpdateTask: 'Hindi ma-update ang gawain.',
     taskDeletedMessage: 'Natanggal ang gawain',

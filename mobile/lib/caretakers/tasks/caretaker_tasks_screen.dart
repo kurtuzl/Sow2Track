@@ -248,7 +248,13 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
               ownerName: ownerName,
               overdue: c.isOverdue(task),
               busy: _busy.contains(task.id),
-              onToggle: () => _toggle(c, task),
+              // Only the actual completer may reopen a completed task — if
+              // the Owner completed this one, this Caretaker cannot undo it
+              // (backend-enforced; this is UI parity with that rule). A
+              // not-yet-completed task is always toggleable (completing it).
+              onToggle: !task.completed || task.completedByRole == 'caretaker'
+                  ? () => _toggle(c, task)
+                  : null,
               // Edit/Delete are offered ONLY for a task this Caretaker
               // created themselves — never one merely assigned to them by
               // the Owner, matching the backend's own `isTaskOwnedByCreator`

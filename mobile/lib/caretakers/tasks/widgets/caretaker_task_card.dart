@@ -50,7 +50,14 @@ class CaretakerTaskCard extends StatelessWidget {
   final String? currentUid;
   final bool overdue;
   final bool busy;
-  final VoidCallback onToggle;
+
+  /// Null when this Caretaker is not allowed to toggle it right now — for a
+  /// completed task, that means someone else (the Owner) completed it: only
+  /// the actual completer may reopen it (backend-enforced; this is UI parity
+  /// with that rule, not the only enforcement of it). Always non-null for a
+  /// not-yet-completed task, since completing their own assigned task is
+  /// always available to them.
+  final VoidCallback? onToggle;
 
   /// Non-null only when the caller has already determined this Caretaker
   /// created this task (`task.createdBy == currentUid`) — see
@@ -111,10 +118,13 @@ class CaretakerTaskCard extends StatelessWidget {
             child: InkWell(
               onTap: busy ? null : onToggle,
               customBorder: const CircleBorder(),
-              child: Icon(
-                completed ? Icons.check_circle : Icons.circle_outlined,
-                size: 24,
-                color: completed ? AppColors.emerald600 : AppColors.neutral300,
+              child: Opacity(
+                opacity: onToggle == null ? 0.5 : 1,
+                child: Icon(
+                  completed ? Icons.check_circle : Icons.circle_outlined,
+                  size: 24,
+                  color: completed ? AppColors.emerald600 : AppColors.neutral300,
+                ),
               ),
             ),
           ),

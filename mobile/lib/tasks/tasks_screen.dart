@@ -198,6 +198,12 @@ class _TasksScreenState extends State<TasksScreen> {
     // kept independent of assignmentLine below — completion and assignment
     // are unrelated facts about a task.
     String completionLine(Task task) {
+      // A Caretaker-assigned task only ever appears on this screen while the
+      // OWNER is the one who completed it (see backend isOwnerTask) — call
+      // that out explicitly rather than the generic name+date line below.
+      if (task.assignedTo != null && task.completedByRole == 'owner') {
+        return context.t('completedByYouCaretakerTaskLabel');
+      }
       if (task.completedByName != null) {
         return context.t('completedByNameOnDate', {
           'name': task.completedByName!,

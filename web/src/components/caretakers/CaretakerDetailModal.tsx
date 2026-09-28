@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Baby, Calendar, CheckCircle2, Circle, ClipboardList, Edit, Plus, Trash2, UserX } from 'lucide-react'
+import { Baby, Calendar, CheckCircle2, Circle, ClipboardList, Edit, Plus, RotateCcw, Trash2, UserX } from 'lucide-react'
 import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
 import { EditTaskModal } from '../tasks/EditTaskModal'
@@ -11,7 +11,6 @@ import type { Caretaker, Sow, Task } from '../../lib/types'
 
 interface Props {
   caretaker: Caretaker
-  ownerUid: string | undefined
   sows: Sow[]
   tasks: Task[]
   onClose: () => void
@@ -30,7 +29,6 @@ interface Props {
  *  the `sows`/`tasks` the page already loads — no new data fetch. */
 export function CaretakerDetailModal({
   caretaker,
-  ownerUid,
   sows,
   tasks,
   onClose,
@@ -73,6 +71,19 @@ export function CaretakerDetailModal({
     }
   }
 
+  async function handleReopenTask(taskId: string) {
+    setBusyTaskId(taskId)
+    try {
+      const updated = await taskApi.reopen(taskId)
+      onTaskChanged(updated)
+      toast.success(t('taskMarkedIncomplete'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateTask'))
+    } finally {
+      setBusyTaskId(null)
+    }
+  }
+
   async function handleDeleteTask() {
     if (!deletingTaskId) return
     const id = deletingTaskId
@@ -89,11 +100,17 @@ export function CaretakerDetailModal({
     }
   }
 
+  // Never infers the completer from ownerUid/assignedTo — completedByRole/
+  // completedByName are resolved server-side from the task's actual
+  // completedBy (or ownerId when null). Every task in this modal is, by
+  // definition, assigned to `caretaker` (see caretakerTasks above), so
+  // completedByRole === 'owner' here always means the Owner completed a task
+  // that belongs to this Caretaker — worth calling out explicitly rather than
+  // the generic "Completed by Owner" wording used elsewhere.
   function completedByLabel(task: Task): string {
-    if (!task.completedBy) return t('completedLabel')
-    return task.completedBy === ownerUid
-      ? t('completedByOwnerLabel')
-      : t('completedByCaretakerLabel')
+    if (task.completedByRole === 'owner') return t('completedByYouCaretakerTaskLabel')
+    if (task.completedByName) return t('completedByNameLabel', { name: task.completedByName })
+    return t('completedByCaretakerLabel')
   }
 
   return (
@@ -326,7 +343,7 @@ export function CaretakerDetailModal({
               <div className="space-y-2">
                 {completedTasks.map((task) => {
                   const relatedSow = task.sowId ? sows.find((s) => s.id === task.sowId) : null
-                  const byOwner = task.completedBy === ownerUid
+                  const byOwner = task.completedByRole === 'owner'
                   const cfg = categoryConfig(task.category)
                   return (
                     <div
@@ -373,14 +390,27 @@ export function CaretakerDetailModal({
                             )}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setDeletingTaskId(task.id)}
-                          className="flex flex-shrink-0 items-center gap-1.5 self-start rounded-lg bg-red-50/70 px-2.5 py-1 text-xs font-semibold text-red-600 transition-colors hover:bg-red-100"
-                        >
-                          <Trash2 className="size-3.5" />
-                          {t('delete')}
-                        </button>
+                        <div className="flex flex-shrink-0 items-start gap-2">
+                          {byOwner && (
+                            <button
+                              type="button"
+                              onClick={() => void handleReopenTask(task.id)}
+                              disabled={busyTaskId === task.id}
+                              className="flex items-center gap-1.5 self-start rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              <RotateCcw className="size-3.5" />
+                              {t('reopenTaskButton')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDeletingTaskId(task.id)}
+                            className="flex items-center gap-1.5 self-start rounded-lg bg-red-50/70 px-2.5 py-1 text-xs font-semibold text-red-600 transition-colors hover:bg-red-100"
+                          >
+                            <Trash2 className="size-3.5" />
+                            {t('delete')}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )

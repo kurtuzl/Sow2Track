@@ -41,6 +41,18 @@ const resolveCompletedByIdentity = (data) => {
   return { uid: data.ownerId, role: "owner" };
 };
 
+// Pure: whether `callerUid` is allowed to reopen this task — only the actual
+// completer (resolveCompletedByIdentity, never a proxy via assignedTo/role)
+// may reopen it. A not-yet-completed task has no completer to check against
+// and is treated as reopenable (a harmless no-op either way, matching the
+// pre-existing behavior for that case). Shared by both reopenTask (Owner
+// route) and reopenMyTask (Caretaker route) below. Exported for unit testing
+// without a Firestore connection.
+const canReopenTask = (taskData, callerUid) => {
+  const completedBy = resolveCompletedByIdentity(taskData);
+  return !completedBy || completedBy.uid === callerUid;
+};
+
 // Resolves a Firebase uid to a display name via `users/{uid}` — the same
 // source `serializeCaretaker`/`serializeCaretakerForSelf` already use for
 // `.name`/`.ownerName` (caretakerController.js). `cache` is a plain Map the
@@ -180,20 +192,30 @@ const resolveMyVisibleTask = async (req, taskId) => {
   return { caretaker, ref, data };
 };
 
-// Pure: whether a task belongs in the OWNER's own Tasks list at all —
-// independent of completion status, so this applies identically across the
-// Active/Missing/Completed tabs (those are a client-side split of whatever
-// this function lets through). A task assigned to a Caretaker is never an
-// Owner task, whether the Owner assigned it themselves or the Caretaker
-// created it for themselves (`createMyTask` always sets `assignedTo` to the
-// caretaker's own id — see its own comment) — in both cases it belongs solely
-// to the Caretaker's workflow (`getMyTasks`/`isTaskVisibleToCaretaker`, wholly
-// unaffected by this function). Deliberately does NOT consult `completedBy`:
-// an Owner-created, unassigned task that happens to get completed by a
-// Caretaker via the sow-tie visibility rule stays an Owner task either way,
-// per the approved ownership rule. Exported for unit testing without a
-// Firestore connection.
-const isOwnerTask = (taskData) => Boolean(taskData) && !taskData.assignedTo;
+// Pure: whether a task belongs in the OWNER's own Tasks list at all — this
+// applies identically across the Active/Missing/Completed tabs (those are a
+// client-side split of whatever this function lets through). An unassigned
+// task is always an Owner task, independent of completion status or who
+// completed it (an Owner-created, unassigned task that happens to get
+// completed by a Caretaker via the sow-tie visibility rule stays an Owner
+// task either way). A Caretaker-assigned task (Owner-assigned or the
+// Caretaker's own self-created one — `createMyTask` always sets `assignedTo`
+// to the caretaker's own id) belongs to the Caretaker's workflow
+// (`getMyTasks`/`isTaskVisibleToCaretaker`) and stays excluded here UNLESS
+// the OWNER is the one who actually completed it (`resolveCompletedByIdentity`
+// resolves to role "owner") — in that one case it also surfaces in the
+// Owner's own Completed tab (never Active/Missing, since it's only reachable
+// here while `completed` is true), dual-listed alongside its permanent place
+// in Caretaker Management (`isCaretakerManagementTask`, unaffected by this
+// change). Reopening clears `completed`/`completedBy` and this predicate
+// re-evaluates false immediately, exactly as before reopening. Exported for
+// unit testing without a Firestore connection.
+const isOwnerTask = (taskData) => {
+  if (!taskData) return false;
+  if (!taskData.assignedTo) return true;
+  const completedBy = resolveCompletedByIdentity(taskData);
+  return Boolean(completedBy) && completedBy.role === "owner";
+};
 
 // GET /api/tasks — every task in the request's active farm that is NOT
 // assigned to a Caretaker, sorted by due date/time (nearest first). A single
@@ -440,7 +462,9 @@ const updateTask = async (req, res) => {
   }
 };
 
-// POST /api/tasks/:id/complete — mark a task done. Farm-scoped.
+// POST /api/tasks/:id/complete — mark a task done. Farm-scoped. Leaves
+// `completedBy` null (resolveCompletedByIdentity then resolves the Owner as
+// completer via `ownerId`) — see that helper's own comment.
 const completeTask = async (req, res) => {
   try {
     const ref = tasksCollection().doc(req.params.id);
@@ -448,12 +472,29 @@ const completeTask = async (req, res) => {
     if (!snap.exists || !inFarm(snap.data(), req)) {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
+    const data = snap.data();
 
     await ref.update({
       completed: true,
       completedAt: new Date().toISOString().split("T")[0],
       updatedAt: new Date(),
     });
+
+    // The inverse of completeMyTask's notifyOwner call below — only fires
+    // when the Owner completes a task that is actually assigned to a
+    // Caretaker (their own unassigned tasks have no one to notify). Never
+    // blocks the Owner's own complete response if it fails.
+    if (data.assignedTo) {
+      try {
+        await notifyCaretaker(data.assignedTo, data.farmId, "taskCompletedByOwner", {
+          taskTitle: data.title,
+          sowId: data.sowId ?? null,
+          taskId: req.params.id,
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
 
     const saved = await ref.get();
     res.json({ success: true, task: await serializeTask(saved) });
@@ -464,16 +505,28 @@ const completeTask = async (req, res) => {
 };
 
 // POST /api/tasks/:id/reopen — mark a completed task incomplete again.
-// Farm-scoped. Works regardless of who completed it (Owner or Caretaker) —
-// clears ALL completion metadata (completedAt/completedBy/completionNotes),
-// matching reopenMyTask below, so a later completion never inherits a stale
-// completer identity or notes from a previous completion cycle.
+// Farm-scoped, and only the person who actually completed it may reopen it
+// (resolveCompletedByIdentity — never a proxy via assignedTo/role): a
+// Caretaker-completed task cannot be reopened through this Owner route, only
+// through reopenMyTask by that same Caretaker. A not-yet-completed task has
+// no completer to check against (`resolveCompletedByIdentity` returns null),
+// so this stays a harmless no-op for it, exactly as before. Clears ALL
+// completion metadata (completedAt/completedBy/completionNotes), matching
+// reopenMyTask below, so a later completion never inherits a stale completer
+// identity or notes from a previous completion cycle.
 const reopenTask = async (req, res) => {
   try {
     const ref = tasksCollection().doc(req.params.id);
     const snap = await ref.get();
     if (!snap.exists || !inFarm(snap.data(), req)) {
       return res.status(404).json({ success: false, message: "Task not found." });
+    }
+
+    if (!canReopenTask(snap.data(), req.user.uid)) {
+      return res.status(403).json({
+        success: false,
+        message: "Only the person who completed this task can reopen it.",
+      });
     }
 
     await ref.update({
@@ -609,10 +662,15 @@ const actingCaretakerName = (req) =>
 // a new event and should notify again, same rationale as taskCompleted above.
 
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
- *  data} notification payload for a Caretaker being assigned a task.
- *  Exported for tests. */
+ *  data} notification payload for a Caretaker-facing task event —
+ *  "taskAssigned" (Owner assigns them a task) or "taskCompletedByOwner" (the
+ *  Owner, not the Caretaker, completes their assigned task — the inverse of
+ *  the Caretaker->Owner "taskCompleted" notification above; kept as its own
+ *  type rather than reusing "taskCompleted" since that type's payload/copy is
+ *  written from the Owner's point of view and would be confusing read from
+ *  the Caretaker's). Exported for tests. */
 const buildCaretakerNotification = (type, fields) => {
-  if (type !== "taskAssigned") return null;
+  if (type !== "taskAssigned" && type !== "taskCompletedByOwner") return null;
   return {
     type,
     sowId: fields.sowId ?? null,
@@ -691,14 +749,25 @@ const completeMyTask = async (req, res) => {
 // POST /api/tasks/mine/:id/reopen — Phase 5. The signed-in Caretaker
 // un-completes one of their own visible tasks, matching the Figma direct-
 // toggle behavior. Same visibility check as complete — a Caretaker can never
-// reopen an arbitrary task by guessing its id.
+// reopen an arbitrary task by guessing its id. Additionally, only the person
+// who actually completed it may reopen it (resolveCompletedByIdentity): if
+// the Owner completed this Caretaker-assigned task themselves, the assigned
+// Caretaker can still see it (visibility is unaffected) but cannot reopen it
+// here — only that Owner can, via reopenTask above.
 const reopenMyTask = async (req, res) => {
   try {
     const resolved = await resolveMyVisibleTask(req, req.params.id);
     if (!resolved) {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
-    const { ref } = resolved;
+    const { ref, data } = resolved;
+
+    if (!canReopenTask(data, req.user.uid)) {
+      return res.status(403).json({
+        success: false,
+        message: "Only the person who completed this task can reopen it.",
+      });
+    }
 
     await ref.update({
       completed: false,
@@ -959,5 +1028,6 @@ module.exports = {
   buildCaretakerNotification,
   shouldNotifyAssignment,
   resolveCompletedByIdentity,
+  canReopenTask,
   isTaskOwnedByCreator,
 };

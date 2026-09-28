@@ -94,6 +94,12 @@ export function TasksPage() {
   // resolved (e.g. a deleted account), falls back to a truthful generic
   // "Completed by Owner/Caretaker" label rather than guessing a name.
   function completionLine(task: Task): string {
+    // A Caretaker-assigned task only ever appears on this page while the
+    // OWNER is the one who completed it (see backend isOwnerTask) — call
+    // that out explicitly rather than the generic name+date line below.
+    if (task.assignedTo && task.completedByRole === 'owner') {
+      return t('completedByYouCaretakerTaskLabel')
+    }
     if (task.completedByName) {
       return t('completedByNameOnDate', {
         name: task.completedByName,

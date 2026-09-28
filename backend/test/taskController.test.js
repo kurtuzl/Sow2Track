@@ -23,6 +23,7 @@ const {
   buildCaretakerNotification,
   shouldNotifyAssignment,
   resolveCompletedByIdentity,
+  canReopenTask,
   isTaskOwnedByCreator,
   isOwnerTask,
   isCaretakerManagementTask,
@@ -176,7 +177,31 @@ test("buildCaretakerNotification — missing fields fall back to empty strings, 
   assert.deepEqual(result.data, { taskTitle: "" });
 });
 
-test("buildCaretakerNotification — unknown type returns null (this controller only builds taskAssigned)", () => {
+test("buildCaretakerNotification — taskCompletedByOwner carries taskTitle, sowId, taskId (Owner completed the Caretaker's assigned task)", () => {
+  const result = buildCaretakerNotification("taskCompletedByOwner", {
+    taskTitle: "Morning Feed Check",
+    sowId: "sow-1",
+    taskId: "task-1",
+  });
+  assert.deepEqual(result, {
+    type: "taskCompletedByOwner",
+    sowId: "sow-1",
+    breedingId: null,
+    taskId: "task-1",
+    healthAssessmentId: null,
+    data: { taskTitle: "Morning Feed Check" },
+  });
+});
+
+test("buildCaretakerNotification — taskCompletedByOwner with no sow (general task) leaves sowId null", () => {
+  const result = buildCaretakerNotification("taskCompletedByOwner", {
+    taskTitle: "General task",
+    taskId: "task-1",
+  });
+  assert.equal(result.sowId, null);
+});
+
+test("buildCaretakerNotification — unknown type returns null (this controller only builds taskAssigned/taskCompletedByOwner)", () => {
   assert.equal(buildCaretakerNotification("taskCompleted", {}), null);
   assert.equal(buildCaretakerNotification("caretakerJoined", {}), null);
 });
@@ -239,6 +264,50 @@ test("resolveCompletedByIdentity — never falls back to assignedTo, even when p
   assert.notEqual(result.uid, "caretaker-relationship-id-9");
 });
 
+// ── canReopenTask — only the actual completer may reopen, backs both
+// reopenTask (Owner route) and reopenMyTask (Caretaker route) ──────────────
+
+test("canReopenTask — the Owner who completed an Owner-assigned Caretaker task can reopen it", () => {
+  const task = { assignedTo: "caretaker-1", completed: true, completedBy: null, ownerId: "owner-1" };
+  assert.equal(canReopenTask(task, "owner-1"), true);
+});
+
+test("canReopenTask — the Caretaker cannot reopen a task the Owner completed on their behalf", () => {
+  const task = { assignedTo: "caretaker-1", completed: true, completedBy: null, ownerId: "owner-1" };
+  assert.equal(canReopenTask(task, "caretaker-uid-1"), false);
+});
+
+test("canReopenTask — the Caretaker who completed their own assigned task can reopen it", () => {
+  const task = {
+    assignedTo: "caretaker-1",
+    completed: true,
+    completedBy: "caretaker-uid-1",
+    ownerId: "owner-1",
+  };
+  assert.equal(canReopenTask(task, "caretaker-uid-1"), true);
+});
+
+test("canReopenTask — the Owner cannot reopen a task the Caretaker completed", () => {
+  const task = {
+    assignedTo: "caretaker-1",
+    completed: true,
+    completedBy: "caretaker-uid-1",
+    ownerId: "owner-1",
+  };
+  assert.equal(canReopenTask(task, "owner-1"), false);
+});
+
+test("canReopenTask — the Owner can reopen their own genuine (unassigned) completed task", () => {
+  const task = { assignedTo: null, completed: true, completedBy: null, ownerId: "owner-1" };
+  assert.equal(canReopenTask(task, "owner-1"), true);
+});
+
+test("canReopenTask — a not-yet-completed task has no completer to check against, so it's treated as reopenable (harmless no-op either way)", () => {
+  const task = { assignedTo: "caretaker-1", completed: false, completedBy: null, ownerId: "owner-1" };
+  assert.equal(canReopenTask(task, "owner-1"), true);
+  assert.equal(canReopenTask(task, "some-other-uid"), true);
+});
+
 // ── Caretaker edit/delete own created tasks ─────────────────────────────────
 
 test("isTaskOwnedByCreator — true when createdBy matches the caller's own uid", () => {
@@ -266,16 +335,41 @@ test("isTaskOwnedByCreator — false for a missing document or missing caller ui
   assert.equal(isTaskOwnedByCreator({ createdBy: "caretaker-uid-1" }, undefined), false);
 });
 
-// ── Owner Tasks list — excludes any Caretaker-assigned task, regardless of
-// completion status (the approved ownership rule) ──────────────────────────
+// ── Owner Tasks list — excludes any ACTIVE Caretaker-assigned task; an
+// Owner-completed Caretaker-assigned task surfaces here too, ONLY while
+// completed (dual-listed alongside its permanent place in Caretaker
+// Management — see isCaretakerManagementTask below) ────────────────────────
 
 test("isOwnerTask — true for an unassigned task", () => {
   assert.equal(isOwnerTask({ assignedTo: null }), true);
 });
 
-test("isOwnerTask — false for a task assigned to a caretaker, whether active or completed", () => {
+test("isOwnerTask — false for an active (not yet completed) task assigned to a caretaker", () => {
   assert.equal(isOwnerTask({ assignedTo: "caretaker-1", completed: false }), false);
-  assert.equal(isOwnerTask({ assignedTo: "caretaker-1", completed: true }), false);
+});
+
+test("isOwnerTask — false for a caretaker-assigned task the Caretaker completed", () => {
+  assert.equal(
+    isOwnerTask({
+      assignedTo: "caretaker-1",
+      completed: true,
+      completedBy: "caretaker-uid-1",
+      ownerId: "owner-1",
+    }),
+    false,
+  );
+});
+
+test("isOwnerTask — true for a caretaker-assigned task the OWNER completed (completedBy null)", () => {
+  assert.equal(
+    isOwnerTask({ assignedTo: "caretaker-1", completed: true, completedBy: null, ownerId: "owner-1" }),
+    true,
+  );
+});
+
+test("isOwnerTask — reopening (completed/completedBy cleared) immediately excludes it again", () => {
+  const reopened = { assignedTo: "caretaker-1", completed: false, completedBy: null, ownerId: "owner-1" };
+  assert.equal(isOwnerTask(reopened), false);
 });
 
 test("isOwnerTask — false for a missing document", () => {
@@ -283,7 +377,7 @@ test("isOwnerTask — false for a missing document", () => {
   assert.equal(isOwnerTask(undefined), false);
 });
 
-test("isOwnerTask — does not consult completedBy: an unassigned task a Caretaker completed via sow-tie visibility is still an Owner task", () => {
+test("isOwnerTask — an unassigned task a Caretaker completed via sow-tie visibility is still an Owner task", () => {
   assert.equal(
     isOwnerTask({ assignedTo: null, completed: true, completedBy: "caretaker-uid-1" }),
     true,
@@ -310,11 +404,20 @@ test("Case 2: Owner-assigned Caretaker task, Caretaker completes -> excluded fro
   assert.equal(isTaskVisibleToCaretaker(task, "caretaker-1", false), true);
 });
 
-test("Case 3: Owner-assigned Caretaker task, Owner completes -> excluded from Owner's list; Caretaker still sees it, with the Owner resolved as completer", () => {
+test("Case 3: Owner-assigned Caretaker task, Owner completes -> now ALSO included in Owner's list (dual-listed); Caretaker still sees it, with the Owner resolved as completer", () => {
   const task = { assignedTo: "caretaker-1", completed: true, completedBy: null, ownerId: "owner-1" };
-  assert.equal(isOwnerTask(task), false);
+  assert.equal(isOwnerTask(task), true);
+  assert.equal(isCaretakerManagementTask(task), true);
   assert.equal(isTaskVisibleToCaretaker(task, "caretaker-1", false), true);
   assert.deepEqual(resolveCompletedByIdentity(task), { uid: "owner-1", role: "owner" });
+});
+
+test("Case 3b: reopening that same task removes it from Owner's list again; it returns to the Caretaker's active list", () => {
+  const reopened = { assignedTo: "caretaker-1", completed: false, completedBy: null, ownerId: "owner-1" };
+  assert.equal(isOwnerTask(reopened), false);
+  assert.equal(isCaretakerManagementTask(reopened), true);
+  assert.equal(isTaskVisibleToCaretaker(reopened, "caretaker-1", false), true);
+  assert.equal(reopened.assignedTo, "caretaker-1"); // never converted into an Owner task
 });
 
 test("Case 4: Caretaker self-created task -> excluded from Owner's list (assignedTo is always set to the caretaker at creation); Caretaker sees it", () => {
@@ -352,13 +455,28 @@ test("isCaretakerManagementTask — false for a missing document", () => {
   assert.equal(isCaretakerManagementTask(undefined), false);
 });
 
-test("isCaretakerManagementTask — is the exact complement of isOwnerTask for any assignedTo value", () => {
-  for (const assignedTo of [null, undefined, "", "caretaker-1"]) {
+test("isCaretakerManagementTask — is the complement of isOwnerTask for any assignedTo value, EXCEPT the one intentional dual-listing case (an Owner-completed Caretaker-assigned task is included in both)", () => {
+  for (const assignedTo of [null, undefined, ""]) {
     for (const completed of [false, true]) {
       const task = { assignedTo, completed };
       assert.notEqual(isOwnerTask(task), isCaretakerManagementTask(task));
     }
   }
+  // Assigned + active, and assigned + Caretaker-completed: still an exact
+  // complement (Owner excluded, Caretaker Management included).
+  for (const completed of [false, true]) {
+    const task = { assignedTo: "caretaker-1", completed, completedBy: completed ? "caretaker-uid-1" : null };
+    assert.notEqual(isOwnerTask(task), isCaretakerManagementTask(task));
+  }
+  // The one exception: assigned + Owner-completed is true for BOTH.
+  const ownerCompleted = {
+    assignedTo: "caretaker-1",
+    completed: true,
+    completedBy: null,
+    ownerId: "owner-1",
+  };
+  assert.equal(isOwnerTask(ownerCompleted), true);
+  assert.equal(isCaretakerManagementTask(ownerCompleted), true);
 });
 
 test("isCaretakerManagementTask — does not consult completedBy: an Owner-completed Caretaker-assigned task is still included", () => {
@@ -389,10 +507,10 @@ test("B. Caretaker completes an Owner-assigned task -> still included in Caretak
   assert.deepEqual(resolveCompletedByIdentity(task), { uid: "caretaker-uid-1", role: "caretaker" });
 });
 
-test("C. Owner completes an Owner-assigned Caretaker task -> still included in Caretaker Management (as completed), excluded from Owner Tasks, completer resolves to the Owner", () => {
+test("C. Owner completes an Owner-assigned Caretaker task -> still included in Caretaker Management (as completed), ALSO included in Owner Tasks while completed, completer resolves to the Owner", () => {
   const task = { assignedTo: "caretaker-1", completed: true, completedBy: null, ownerId: "owner-1" };
   assert.equal(isCaretakerManagementTask(task), true);
-  assert.equal(isOwnerTask(task), false);
+  assert.equal(isOwnerTask(task), true);
   assert.deepEqual(resolveCompletedByIdentity(task), { uid: "owner-1", role: "owner" });
 });
 

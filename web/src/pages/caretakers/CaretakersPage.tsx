@@ -353,7 +353,6 @@ export function CaretakersPage() {
       {detailFor && (
         <CaretakerDetailModal
           caretaker={detailFor}
-          ownerUid={user?.uid}
           sows={sows}
           tasks={tasks}
           onClose={() => setDetailFor(null)}

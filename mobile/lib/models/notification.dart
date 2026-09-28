@@ -25,7 +25,14 @@ enum AppNotificationType {
   // Caretaker's own notification center. Carries `caretakerId` (see
   // [AppNotification.caretakerId]) referencing the specific
   // caretakers/{id} relationship/invitation it's about.
-  farmInvitation('farmInvitation');
+  farmInvitation('farmInvitation'),
+  // The Owner (not the Caretaker) completed a task assigned to this
+  // Caretaker (taskController.js's completeTask, via notifyCaretaker) — a
+  // one-shot action event, not regenerated on poll, surfaced only in the
+  // Caretaker's own notification center. Kept distinct from [taskCompleted]
+  // (that type's payload/copy is written from the Owner's point of view —
+  // the Owner is never its recipient).
+  taskCompletedByOwner('taskCompletedByOwner');
 
   const AppNotificationType(this.wire);
 

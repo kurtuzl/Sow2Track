@@ -895,6 +895,14 @@ const Map<String, Map<String, String>> kTranslations = {
     "taskHistoryCountHeader": "Task History ({n})",
     "completedByOwnerLabel": "Completed by Owner",
     "completedByCaretakerLabel": "Completed by Caretaker",
+    "completedByNameLabel": "Completed by {name}",
+    // Owner's own Caretaker Management view, for a Caretaker-assigned task
+    // the OWNER completed themselves (never the generic completedByOwnerLabel
+    // here — this view's whole point is showing it's a Caretaker's task).
+    "completedByYouCaretakerTaskLabel": "Completed by you · Caretaker task",
+    "reopenTaskButton": "Undo",
+    "taskCompletedByOwnerLabel": "Task Completed",
+    "notifTaskCompletedByOwnerBody": "The Owner marked \"{task}\" as complete.",
     "completedByNameOnDate": "Completed by {name} on {date}"
   },
   "tl": {
@@ -1791,6 +1799,11 @@ const Map<String, Map<String, String>> kTranslations = {
     "taskHistoryCountHeader": "Kasaysayan ng Gawain ({n})",
     "completedByOwnerLabel": "Natapos ng May-ari",
     "completedByCaretakerLabel": "Natapos ng Tagapag-alaga",
+    "completedByNameLabel": "Natapos ni {name}",
+    "completedByYouCaretakerTaskLabel": "Natapos mo · Gawain ng Tagapag-alaga",
+    "reopenTaskButton": "I-undo",
+    "taskCompletedByOwnerLabel": "Natapos ang Gawain",
+    "notifTaskCompletedByOwnerBody": "Minarkahan ng May-ari na tapos na ang \"{task}\".",
     "completedByNameOnDate": "Nakumpleto ni {name} noong {date}"
   }
 };

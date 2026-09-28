@@ -62,6 +62,7 @@ class _CaretakerNotificationCenterSheetState
       case AppNotificationType.taskReminder:
       case AppNotificationType.taskOverdue:
       case AppNotificationType.taskAssigned:
+      case AppNotificationType.taskCompletedByOwner:
         // Carries only the taskId — CaretakerTasksScreen re-resolves the
         // task's CURRENT completed/overdue state from its own already-loaded
         // list and picks the matching filter tab itself, rather than
@@ -243,6 +244,12 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.emerald50,
           foreground: AppColors.emerald600,
         );
+      case AppNotificationType.taskCompletedByOwner:
+        return (
+          icon: Icons.check_circle_outline,
+          background: AppColors.blue50,
+          foreground: AppColors.blue600,
+        );
       case AppNotificationType.farmInvitation:
         return (
           icon: Icons.mail_outline,
@@ -276,6 +283,8 @@ class _NotificationRow extends StatelessWidget {
         return context.t('taskOverdueLabel');
       case AppNotificationType.taskAssigned:
         return context.t('taskAssignedLabel');
+      case AppNotificationType.taskCompletedByOwner:
+        return context.t('taskCompletedByOwnerLabel');
       case AppNotificationType.farmInvitation:
         return context.t('farmInvitationLabel');
       case AppNotificationType.sowAttention:
@@ -310,6 +319,8 @@ class _NotificationRow extends StatelessWidget {
         });
       case AppNotificationType.taskAssigned:
         return context.t('notifTaskAssignedBody', {'task': notification.taskTitle ?? ''});
+      case AppNotificationType.taskCompletedByOwner:
+        return context.t('notifTaskCompletedByOwnerBody', {'task': notification.taskTitle ?? ''});
       case AppNotificationType.farmInvitation:
         return context.t('notifFarmInvitationBody', {
           'owner': notification.invitationOwnerName ?? '',

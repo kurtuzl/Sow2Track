@@ -20,7 +20,7 @@ const DEFAULT_SETTINGS: NotificationSettings = {
   caretakerActivity: true,
   farrowingPrepDays: 7,
   taskReminderDays: 1,
-  taskReminderMinutes: 1440,
+  taskReminderMinutes: 15,
 }
 
 const SELECT_CLASS =
@@ -110,7 +110,6 @@ export function NotificationTimingModal({ onClose }: NotificationTimingModalProp
               <option value="30">{t('minutesBeforeOption', { n: 30 })}</option>
               <option value="60">{t('oneHourBeforeOption')}</option>
               <option value="120">{t('hoursBeforeOption', { n: 2 })}</option>
-              <option value="1440">{t('oneDayBeforeOption')}</option>
             </select>
           </div>
           <p className="text-sm text-neutral-500">{t('notifyBeforeTaskDue')}</p>

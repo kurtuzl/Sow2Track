@@ -148,12 +148,14 @@ class PendingCaretakerCard extends StatelessWidget {
 }
 
 /// Figma `Caretaker.tsx`'s Team Members card — avatar initial, a 3-stat
-/// grid (Assigned Sows / Active Tasks / Completed), a bordered Farrowing
-/// Access row, colored "Assign Task"/"New Task" pills, assigned-sow tags,
-/// and a "View Full Details" footer that pushes the detail screen. The old
-/// inline Approve/Decline leave banner is gone — the banner now just links
-/// to the review sheet ([onReviewLeaveRequest]), matching the separate
-/// Leave Requests section this redesign adds above Team Members.
+/// grid (Assigned Sows / Active Tasks / Completed), colored "Assign
+/// Task"/"New Task" pills, assigned-sow tags, and a "View Full Details"
+/// footer that pushes the detail screen. The old inline Approve/Decline
+/// leave banner is gone — the banner now just links to the review sheet
+/// ([onReviewLeaveRequest]), matching the separate Leave Requests section
+/// this redesign adds above Team Members. Farrowing access is no longer a
+/// separate toggle here (Requirement 18) — an assigned sow alone now grants
+/// it, enforced server-side.
 class ActiveCaretakerCard extends StatelessWidget {
   const ActiveCaretakerCard({
     super.key,
@@ -162,7 +164,6 @@ class ActiveCaretakerCard extends StatelessWidget {
     required this.assignedSows,
     required this.activeTaskCount,
     required this.completedTaskCount,
-    required this.onToggleFarrowingAccess,
     required this.onRemove,
     required this.onCreateTask,
     required this.onAssignTask,
@@ -180,7 +181,6 @@ class ActiveCaretakerCard extends StatelessWidget {
   final int activeTaskCount;
   final int completedTaskCount;
 
-  final ValueChanged<bool> onToggleFarrowingAccess;
   final VoidCallback onRemove;
   final VoidCallback onCreateTask;
   final VoidCallback onAssignTask;
@@ -322,49 +322,6 @@ class ActiveCaretakerCard extends StatelessWidget {
 
             const SizedBox(height: 16),
             const Divider(height: 1, color: AppColors.neutral100),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: caretaker.farrowingAccess ? AppColors.blue50 : AppColors.neutral100,
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    Icons.child_friendly_outlined,
-                    size: 18,
-                    color: caretaker.farrowingAccess ? AppColors.blue600 : AppColors.neutral400,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.t('farrowingAccessLabel'),
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
-                      ),
-                      Text(
-                        caretaker.farrowingAccess
-                            ? context.t('canRecordFarrowing')
-                            : context.t('cannotRecordFarrowing'),
-                        style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-                      ),
-                    ],
-                  ),
-                ),
-                Switch(
-                  value: caretaker.farrowingAccess,
-                  onChanged: busy ? null : onToggleFarrowingAccess,
-                  activeThumbColor: AppColors.emerald600,
-                ),
-              ],
-            ),
-
             const SizedBox(height: 12),
             Row(
               children: [

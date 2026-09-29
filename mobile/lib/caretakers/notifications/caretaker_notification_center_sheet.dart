@@ -7,6 +7,7 @@ import '../../i18n/t.dart';
 import '../../models/notification.dart';
 import '../../state/my_notification_controller.dart';
 import '../farm_invitation_screen.dart';
+import '../home/caretaker_home_screen.dart';
 import '../sow_condition/caretaker_sow_condition_screen.dart';
 import '../tasks/caretaker_tasks_screen.dart';
 
@@ -63,19 +64,24 @@ class _CaretakerNotificationCenterSheetState
       case AppNotificationType.taskOverdue:
       case AppNotificationType.taskAssigned:
       case AppNotificationType.taskCompletedByOwner:
+      case AppNotificationType.taskEditedByOwner:
+      case AppNotificationType.taskDeletedByOwner:
         // Carries only the taskId — CaretakerTasksScreen re-resolves the
         // task's CURRENT completed/overdue state from its own already-loaded
         // list and picks the matching filter tab itself, rather than
         // trusting whatever status the notification implied when it was
-        // created.
+        // created. `taskDeletedByOwner` carries no taskId (the task no
+        // longer exists) — this just opens the plain Tasks list.
         return CaretakerTasksScreen(initialOpenTaskId: notification.taskId);
+      case AppNotificationType.sowAssigned:
+        return const CaretakerHomeScreen();
       // Issue 10 — farmInvitation opens as a modal bottom sheet
       // (showFarmInvitationSheet), never a pushed page, so it is handled
       // directly in _onSelect below rather than through this "which screen
       // to push" helper.
       case AppNotificationType.farmInvitation:
-      // Phase 11 — Owner-notify-on-Caretaker-action types only ever appear in
-      // an Owner's own notification list (GET /api/notifications), never a
+      // Requirement 17 — the Owner-facing types only ever appear in an
+      // Owner's own notification list (GET /api/notifications), never a
       // Caretaker's (GET /api/notifications/mine) — unreachable here in
       // practice, but the switch must stay exhaustive.
       case AppNotificationType.caretakerJoined:
@@ -83,6 +89,11 @@ class _CaretakerNotificationCenterSheetState
       case AppNotificationType.caretakerLeaveRequested:
       case AppNotificationType.taskCompleted:
       case AppNotificationType.farrowingRecorded:
+      case AppNotificationType.taskReopened:
+      case AppNotificationType.taskCreated:
+      case AppNotificationType.taskEdited:
+      case AppNotificationType.taskDeleted:
+      case AppNotificationType.healthAssessmentCreated:
       case null:
         return null;
     }
@@ -256,14 +267,38 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.purple50,
           foreground: AppColors.purple600,
         );
+      case AppNotificationType.taskEditedByOwner:
+        return (
+          icon: Icons.edit_outlined,
+          background: AppColors.blue50,
+          foreground: AppColors.blue600,
+        );
+      case AppNotificationType.taskDeletedByOwner:
+        return (
+          icon: Icons.delete_outline,
+          background: AppColors.red50,
+          foreground: AppColors.red600,
+        );
+      case AppNotificationType.sowAssigned:
+        return (
+          icon: Icons.pets_outlined,
+          background: AppColors.pink50,
+          foreground: AppColors.pink700,
+        );
       case AppNotificationType.sowAttention:
-      // Phase 11 — Owner-notify types are unreachable in a Caretaker's own
-      // list (see _screenFor's comment); fall back to the generic style.
+      // Requirement 17 — the Owner-facing types are unreachable in a
+      // Caretaker's own list (see _screenFor's comment); fall back to the
+      // generic style.
       case AppNotificationType.caretakerJoined:
       case AppNotificationType.invitationDeclined:
       case AppNotificationType.caretakerLeaveRequested:
       case AppNotificationType.taskCompleted:
       case AppNotificationType.farrowingRecorded:
+      case AppNotificationType.taskReopened:
+      case AppNotificationType.taskCreated:
+      case AppNotificationType.taskEdited:
+      case AppNotificationType.taskDeleted:
+      case AppNotificationType.healthAssessmentCreated:
       case null:
         return (
           icon: Icons.notifications_none,
@@ -287,13 +322,25 @@ class _NotificationRow extends StatelessWidget {
         return context.t('taskCompletedByOwnerLabel');
       case AppNotificationType.farmInvitation:
         return context.t('farmInvitationLabel');
+      case AppNotificationType.taskEditedByOwner:
+        return context.t('taskEditedByOwnerLabel');
+      case AppNotificationType.taskDeletedByOwner:
+        return context.t('taskDeletedByOwnerLabel');
+      case AppNotificationType.sowAssigned:
+        return context.t('sowAssignedLabel');
       case AppNotificationType.sowAttention:
-      // Phase 11 — Owner-notify types are unreachable here; see above.
+      // Requirement 17 — the Owner-facing types are unreachable here; see
+      // above.
       case AppNotificationType.caretakerJoined:
       case AppNotificationType.invitationDeclined:
       case AppNotificationType.caretakerLeaveRequested:
       case AppNotificationType.taskCompleted:
       case AppNotificationType.farrowingRecorded:
+      case AppNotificationType.taskReopened:
+      case AppNotificationType.taskCreated:
+      case AppNotificationType.taskEdited:
+      case AppNotificationType.taskDeleted:
+      case AppNotificationType.healthAssessmentCreated:
       case null:
         return context.t('sowAttentionLabel');
     }
@@ -330,12 +377,24 @@ class _NotificationRow extends StatelessWidget {
         return notification.riskLevel == 'medium'
             ? context.t('notifSowAttentionBodyMedium', {'sow': notification.sowNumber ?? ''})
             : context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
-      // Phase 11 — Owner-notify types are unreachable here; see above.
+      case AppNotificationType.taskEditedByOwner:
+        return context.t('notifTaskEditedByOwnerBody', {'task': notification.taskTitle ?? ''});
+      case AppNotificationType.taskDeletedByOwner:
+        return context.t('notifTaskDeletedByOwnerBody', {'task': notification.taskTitle ?? ''});
+      case AppNotificationType.sowAssigned:
+        return context.t('notifSowAssignedBody', {'tagId': notification.tagId ?? ''});
+      // Requirement 17 — the Owner-facing types are unreachable here; see
+      // above.
       case AppNotificationType.caretakerJoined:
       case AppNotificationType.invitationDeclined:
       case AppNotificationType.caretakerLeaveRequested:
       case AppNotificationType.taskCompleted:
       case AppNotificationType.farrowingRecorded:
+      case AppNotificationType.taskReopened:
+      case AppNotificationType.taskCreated:
+      case AppNotificationType.taskEdited:
+      case AppNotificationType.taskDeleted:
+      case AppNotificationType.healthAssessmentCreated:
       case null:
         return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
     }

@@ -99,11 +99,6 @@ class CaretakerController extends ChangeNotifier {
     await load(silent: true);
   }
 
-  Future<void> setFarrowingAccess(String id, bool value) async {
-    await caretakerApi.updateFarrowingAccess(id, value);
-    await load(silent: true);
-  }
-
   Future<void> remove(String id) async {
     await caretakerApi.delete(id);
     await load(silent: true);

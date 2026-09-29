@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Baby, Calendar, CheckCircle2, Circle, ClipboardList, Edit, Plus, RotateCcw, Trash2, UserX } from 'lucide-react'
+import { Calendar, CheckCircle2, Circle, ClipboardList, Edit, Plus, RotateCcw, Trash2, UserX } from 'lucide-react'
 import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
 import { EditTaskModal } from '../tasks/EditTaskModal'
@@ -142,12 +142,6 @@ export function CaretakerDetailModal({
                   <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
                     {t('activeStatusLabel')}
                   </span>
-                  {caretaker.farrowingAccess && (
-                    <span className="flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
-                      <Baby className="size-3" />
-                      {t('farrowingAccessLabel')}
-                    </span>
-                  )}
                   {caretaker.joinedAt && (
                     <span className="flex items-center gap-1 text-xs text-neutral-500">
                       <Calendar className="size-3" />
@@ -389,6 +383,14 @@ export function CaretakerDetailModal({
                               </span>
                             )}
                           </div>
+                          {task.completionNotes && (
+                            <div className="mt-2 rounded-xl bg-white p-3">
+                              <p className="mb-1 text-xs font-semibold text-neutral-500">
+                                {t('completionNotesLabel')}
+                              </p>
+                              <p className="text-sm text-neutral-700">{task.completionNotes}</p>
+                            </div>
+                          )}
                         </div>
                         <div className="flex flex-shrink-0 items-start gap-2">
                           {byOwner && (

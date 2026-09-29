@@ -8,11 +8,13 @@ const { db } = require("../config/firebase");
 //
 // `taskReminderDays` is frozen/legacy (Phase 2) — never read by current
 // reminder logic, kept only so old stored values aren't destroyed. Task
-// Reminder timing is now `taskReminderMinutes` (Phase 4G), replacing the old
-// 1/2/3-day picker with a fixed offset list (0/15/30/60/120/1440 minutes).
-// Its default of 1440 ("1 day before") is also what every pre-Phase-4G
-// account falls back to, since none of them has ever saved this new field —
-// see getMyProfile's merge below for why that fallback actually reaches them.
+// Reminder timing is now `taskReminderMinutes` (Phase 4G), a fixed offset
+// list. Requirement 20 removed the old "1 day before" (1440) option and
+// changed the default to 15 ("15 minutes before") — see
+// `normalizeTaskReminderMinutes` below for how an account that already saved
+// the now-removed 1440 value safely falls back to the new default, and
+// getMyProfile's merge for why the default reaches accounts that have never
+// saved this field at all.
 const DEFAULT_NOTIFICATION_SETTINGS = {
   farrowingReminders: true,
   taskReminders: true,
@@ -20,8 +22,18 @@ const DEFAULT_NOTIFICATION_SETTINGS = {
   caretakerActivity: true,
   farrowingPrepDays: 7,
   taskReminderDays: 1,
-  taskReminderMinutes: 1440
+  taskReminderMinutes: 15
 };
+
+// Requirement 20 — "1 day before" (1440 minutes) no longer exists as an
+// option; any account with that value already stored (from before this
+// change) reads back as the new default (15) instead, without a data
+// migration. Every other stored value (including a future/unknown one) is
+// left untouched. Duplicated (rather than imported) in
+// notificationController.js/notificationScheduler.js per this project's
+// per-controller convention. Exported here for unit testing.
+const normalizeTaskReminderMinutes = (minutes) =>
+  minutes === 1440 ? 15 : minutes;
 
 const createUserProfile = async (req, res) => {
   try {
@@ -112,7 +124,11 @@ const getMyProfile = async (req, res) => {
         // with that field silently missing.
         notificationSettings: {
           ...DEFAULT_NOTIFICATION_SETTINGS,
-          ...(data.notificationSettings || {})
+          ...(data.notificationSettings || {}),
+          taskReminderMinutes: normalizeTaskReminderMinutes(
+            (data.notificationSettings || {}).taskReminderMinutes ??
+              DEFAULT_NOTIFICATION_SETTINGS.taskReminderMinutes
+          )
         }
       }
     });
@@ -266,5 +282,7 @@ const updateMyProfile = async (req, res) => {
 module.exports = {
   createUserProfile,
   getMyProfile,
-  updateMyProfile
+  updateMyProfile,
+  // exported for unit tests (pure function — no Firestore call)
+  normalizeTaskReminderMinutes
 };

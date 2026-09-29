@@ -32,7 +32,18 @@ enum AppNotificationType {
   // Caretaker's own notification center. Kept distinct from [taskCompleted]
   // (that type's payload/copy is written from the Owner's point of view —
   // the Owner is never its recipient).
-  taskCompletedByOwner('taskCompletedByOwner');
+  taskCompletedByOwner('taskCompletedByOwner'),
+  // Requirement 17 — the rest of the two-way Owner<->Caretaker action
+  // notifications. Owner-facing (Caretaker action affects the Owner):
+  taskReopened('taskReopened'),
+  taskCreated('taskCreated'),
+  taskEdited('taskEdited'),
+  taskDeleted('taskDeleted'),
+  healthAssessmentCreated('healthAssessmentCreated'),
+  // Caretaker-facing (Owner action affects the Caretaker):
+  taskEditedByOwner('taskEditedByOwner'),
+  taskDeletedByOwner('taskDeletedByOwner'),
+  sowAssigned('sowAssigned');
 
   const AppNotificationType(this.wire);
 
@@ -113,6 +124,9 @@ class AppNotification {
   int get activeTaskCount => (data['activeTaskCount'] as num?)?.toInt() ?? 0;
   int get bornAlive => (data['bornAlive'] as num?)?.toInt() ?? 0;
   int get totalBorn => (data['totalBorn'] as num?)?.toInt() ?? 0;
+
+  /// Requirement 17 — set on `sowAssigned` notifications.
+  String? get tagId => data['tagId'] as String?;
 
   factory AppNotification.fromJson(Map<String, dynamic> json) => AppNotification(
         id: json['id'] as String? ?? '',

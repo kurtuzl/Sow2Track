@@ -1,6 +1,7 @@
 const { db } = require("../config/firebase");
 const {
   DEFAULT_NOTIFICATION_SETTINGS,
+  normalizeTaskReminderMinutes,
   manilaTodayString,
   generateFarrowingReminders,
   generateTaskNotifications,
@@ -35,9 +36,15 @@ const TICK_INTERVAL_MS = 60_000; // 1 minute — see the Phase 4G report for why
 
 const settingsFor = async (uid) => {
   const snap = await db.collection("users").doc(uid).get();
+  const stored = (snap.exists && snap.data().notificationSettings) || {};
   return {
     ...DEFAULT_NOTIFICATION_SETTINGS,
-    ...((snap.exists && snap.data().notificationSettings) || {}),
+    ...stored,
+    // Requirement 20 — an account with the now-removed "1 day before" (1440)
+    // still stored falls back to the new default (15) at read time.
+    taskReminderMinutes: normalizeTaskReminderMinutes(
+      stored.taskReminderMinutes ?? DEFAULT_NOTIFICATION_SETTINGS.taskReminderMinutes
+    ),
   };
 };
 

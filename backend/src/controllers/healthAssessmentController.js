@@ -8,6 +8,7 @@ const assessmentsCollection = () => db.collection("healthAssessments");
 const breedingsCollection = () => db.collection("breedings");
 const sowsCollection = () => db.collection("sows");
 const caretakersCollection = () => db.collection("caretakers");
+const notificationsCollection = () => db.collection("notifications");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FIELD_KEYS = Object.keys(ASSESSMENT_FIELDS);
@@ -116,8 +117,47 @@ const resolveMyOwnedAssessment = async (req, assessmentId) => {
 // submittedByName, plus the caller's role (roleMiddleware's req.userProfile),
 // matching the Figma prototype's format. Recomputed fresh every time
 // actionTaken is set/changed so the credit always reflects who saved it.
+// ── Owner-notify-on-Caretaker-action (Requirement 17) ───────────────────────
+// One-shot action-event notification for the Owner, mirroring
+// `taskController.js`'s `notifyOwner`/`buildOwnerNotification` pair. Not
+// idempotent by design (no eventKey-as-doc-id dedup): submitting a health
+// assessment is a one-shot event. Duplicated (rather than imported) per this
+// project's per-controller convention.
+
+/** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
+ *  data} notification payload for a submitted health assessment. Exported
+ *  for tests. */
+const buildOwnerNotification = (type, fields) => {
+  if (type !== "healthAssessmentCreated") return null;
+  return {
+    type,
+    sowId: fields.sowId ?? null,
+    breedingId: fields.breedingId ?? null,
+    taskId: null,
+    healthAssessmentId: fields.healthAssessmentId ?? null,
+    data: {
+      caretakerName: fields.caretakerName || "",
+      sowNumber: fields.sowNumber || "",
+      riskLevel: fields.riskLevel || "",
+    },
+  };
+};
+
+const notifyOwner = async (ownerId, farmId, type, fields) => {
+  const notification = buildOwnerNotification(type, fields);
+  if (!notification) return;
+  await notificationsCollection().add({
+    ownerId,
+    farmId,
+    ...notification,
+    read: false,
+    readAt: null,
+    createdAt: new Date(),
+  });
+};
+
 const actionByLabel = (req) => {
-  const name = req.user.name || req.user.email || "Owner";
+  const name = req.userProfile?.displayName || req.userProfile?.email || "Owner";
   const role = req.userProfile?.role || "Owner";
   return `${name} • ${role}`;
 };
@@ -363,12 +403,27 @@ const createMyAssessment = async (req, res) => {
       actionTaken,
       actionTakenBy: actionTaken ? actionByLabel(req) : "",
       submittedBy: req.user.uid,
-      submittedByName: req.user.name || req.user.email || "Caretaker",
+      submittedByName: req.userProfile?.displayName || req.userProfile?.email || "Caretaker",
       farmId: breeding.farmId,
       ownerId: breeding.ownerId,
       createdAt: now,
       updatedAt: now,
     });
+
+    // Requirement 17 — notify the Owner. Never blocks the caretaker's own
+    // submit response if it fails.
+    try {
+      await notifyOwner(breeding.ownerId, breeding.farmId, "healthAssessmentCreated", {
+        caretakerName: req.userProfile?.displayName || req.userProfile?.email || "Caretaker",
+        sowId: breeding.sowId,
+        breedingId: body.breedingId,
+        healthAssessmentId: docRef.id,
+        sowNumber: breeding.sowNumber || "",
+        riskLevel: risk.riskLevel,
+      });
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
 
     const saved = await docRef.get();
     res
@@ -527,7 +582,7 @@ const createAssessment = async (req, res) => {
       actionTaken,
       actionTakenBy: actionTaken ? actionByLabel(req) : "",
       submittedBy: req.user.uid,
-      submittedByName: req.user.name || req.user.email || "Owner",
+      submittedByName: req.userProfile?.displayName || req.userProfile?.email || "Owner",
       // Derived from the breeding so an assessment is always linked to the same
       // farm as its breeding + sow.
       farmId: breeding.farmId ?? req.farmId,
@@ -652,4 +707,5 @@ module.exports = {
   // exported for unit tests (pure functions — no Firestore call)
   filterMyAssessments,
   isAssessableByCaretaker,
+  buildOwnerNotification,
 };

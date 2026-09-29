@@ -72,7 +72,6 @@ const serializeCaretaker = async (doc) => {
     email: data.email,
     name,
     status: data.status || "pending",
-    farrowingAccess: Boolean(data.farrowingAccess),
     leaveRequest: data.leaveRequest
       ? {
           status: data.leaveRequest.status,
@@ -184,7 +183,6 @@ const inviteCaretaker = async (req, res) => {
       ref = existing.ref;
       await ref.update({
         status: "pending",
-        farrowingAccess: false,
         invitedAt: now,
         joinedAt: null,
         updatedAt: now,
@@ -195,7 +193,6 @@ const inviteCaretaker = async (req, res) => {
         ownerId: req.user.uid,
         email,
         status: "pending",
-        farrowingAccess: false,
         invitedAt: now,
         joinedAt: null,
         createdAt: now,
@@ -243,31 +240,6 @@ const resendInvitation = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to resend invitation." });
-  }
-};
-
-// PATCH /api/caretakers/:id — update Owner-controlled fields. Only
-// farrowingAccess is editable this phase (email/status are not). Farm-scoped.
-const updateCaretaker = async (req, res) => {
-  try {
-    const ref = caretakersCollection().doc(req.params.id);
-    const snap = await ref.get();
-    if (!snap.exists || !inFarm(snap.data(), req)) {
-      return res.status(404).json({ success: false, message: "Caretaker not found." });
-    }
-
-    const body = req.body || {};
-    const updates = { updatedAt: new Date() };
-    if (typeof body.farrowingAccess === "boolean") {
-      updates.farrowingAccess = body.farrowingAccess;
-    }
-
-    await ref.update(updates);
-    const saved = await ref.get();
-    res.json({ success: true, caretaker: await serializeCaretaker(saved) });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ success: false, message: "Failed to update caretaker." });
   }
 };
 
@@ -863,7 +835,6 @@ module.exports = {
   listCaretakers,
   inviteCaretaker,
   resendInvitation,
-  updateCaretaker,
   removeCaretaker,
   declineLeaveRequest,
   getMyCaretakerRecord,

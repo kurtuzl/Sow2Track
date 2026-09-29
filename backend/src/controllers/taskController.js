@@ -440,11 +440,30 @@ const updateTask = async (req, res) => {
 
     // Notify the newly assigned Caretaker only on an actual assignment
     // change (new assignment or reassignment to someone else) — never on an
-    // unrelated edit, and never twice for the same assignment. Never blocks
-    // the Owner's own update response if it fails.
+    // unrelated edit, and never twice for the same assignment. Otherwise, if
+    // the task stays assigned to the same Caretaker and some other field
+    // actually changed (title/description/date/time/category/sow), notify
+    // that Caretaker of the edit instead (Requirement 17) — a task that was
+    // never assigned, or is being unassigned by this same update, has no one
+    // to tell. Never blocks the Owner's own update response if either fails.
+    const finalAssignedTo =
+      updates.assignedTo !== undefined ? updates.assignedTo : previousAssignedTo;
     if (shouldNotifyAssignment(previousAssignedTo, updates.assignedTo)) {
       try {
         await notifyCaretaker(updates.assignedTo, req.farmId, "taskAssigned", {
+          taskId: req.params.id,
+          taskTitle: updates.title ?? snap.data().title,
+          sowId: updates.sowId !== undefined ? updates.sowId : snap.data().sowId ?? null,
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    } else if (
+      finalAssignedTo &&
+      Object.keys(updates).some((key) => key !== "updatedAt" && key !== "assignedTo")
+    ) {
+      try {
+        await notifyCaretaker(finalAssignedTo, req.farmId, "taskEditedByOwner", {
           taskId: req.params.id,
           taskTitle: updates.title ?? snap.data().title,
           sowId: updates.sowId !== undefined ? updates.sowId : snap.data().sowId ?? null,
@@ -553,8 +572,25 @@ const deleteTask = async (req, res) => {
     if (!snap.exists || !inFarm(snap.data(), req)) {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
+    const data = snap.data();
 
     await ref.delete();
+
+    // Notify the Caretaker this task was assigned to, if any — captured
+    // above BEFORE the delete, since the doc (and its title) won't exist to
+    // read afterward. Never blocks the Owner's own delete response if it
+    // fails.
+    if (data.assignedTo) {
+      try {
+        await notifyCaretaker(data.assignedTo, data.farmId, "taskDeletedByOwner", {
+          taskTitle: data.title,
+          sowId: data.sowId ?? null,
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+
     res.json({ success: true, message: "Task deleted successfully." });
   } catch (error) {
     console.error(error);
@@ -622,10 +658,25 @@ const getMyTasks = async (req, res) => {
 // (rather than imported) per this project's per-controller convention — see
 // caretakerController.js's identical-shaped helper.
 
+// Requirement 17 — every Caretaker task action that materially affects the
+// Owner gets the same one-shot notification treatment as `taskCompleted`
+// above: reopening/undoing, creating their own task, editing their own task,
+// and deleting their own task. All five share the same {caretakerName,
+// taskTitle} payload shape read from the Caretaker's point of view.
+
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
- *  data} notification payload for a completed task. Exported for tests. */
+ *  data} notification payload for a Caretaker-initiated task event. Exported
+ *  for tests. */
 const buildOwnerNotification = (type, fields) => {
-  if (type !== "taskCompleted") return null;
+  if (
+    type !== "taskCompleted" &&
+    type !== "taskReopened" &&
+    type !== "taskCreated" &&
+    type !== "taskEdited" &&
+    type !== "taskDeleted"
+  ) {
+    return null;
+  }
   return {
     type,
     sowId: fields.sowId ?? null,
@@ -663,19 +714,30 @@ const actingCaretakerName = (req) =>
 
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
  *  data} notification payload for a Caretaker-facing task event —
- *  "taskAssigned" (Owner assigns them a task) or "taskCompletedByOwner" (the
+ *  "taskAssigned" (Owner assigns them a task), "taskCompletedByOwner" (the
  *  Owner, not the Caretaker, completes their assigned task — the inverse of
  *  the Caretaker->Owner "taskCompleted" notification above; kept as its own
  *  type rather than reusing "taskCompleted" since that type's payload/copy is
  *  written from the Owner's point of view and would be confusing read from
- *  the Caretaker's). Exported for tests. */
+ *  the Caretaker's), "taskEditedByOwner" (Owner edits a field on their
+ *  already-assigned task, no reassignment involved — reassignment stays
+ *  "taskAssigned" instead), or "taskDeletedByOwner" (Owner deletes their
+ *  assigned task — `taskId` is deliberately omitted from this one, since the
+ *  task no longer exists to navigate to). Exported for tests. */
 const buildCaretakerNotification = (type, fields) => {
-  if (type !== "taskAssigned" && type !== "taskCompletedByOwner") return null;
+  if (
+    type !== "taskAssigned" &&
+    type !== "taskCompletedByOwner" &&
+    type !== "taskEditedByOwner" &&
+    type !== "taskDeletedByOwner"
+  ) {
+    return null;
+  }
   return {
     type,
     sowId: fields.sowId ?? null,
     breedingId: null,
-    taskId: fields.taskId ?? null,
+    taskId: type === "taskDeletedByOwner" ? null : fields.taskId ?? null,
     healthAssessmentId: null,
     data: { taskTitle: fields.taskTitle || "" },
   };
@@ -760,7 +822,7 @@ const reopenMyTask = async (req, res) => {
     if (!resolved) {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
-    const { ref, data } = resolved;
+    const { caretaker, ref, data } = resolved;
 
     if (!canReopenTask(data, req.user.uid)) {
       return res.status(403).json({
@@ -776,6 +838,19 @@ const reopenMyTask = async (req, res) => {
       completedBy: null,
       updatedAt: new Date(),
     });
+
+    // Requirement 17 — notify the Owner. Never blocks the caretaker's own
+    // reopen response if it fails.
+    try {
+      await notifyOwner(caretaker.data().ownerId, caretaker.data().farmId, "taskReopened", {
+        caretakerName: actingCaretakerName(req),
+        taskTitle: data.title,
+        sowId: data.sowId ?? null,
+        taskId: req.params.id,
+      });
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
 
     const saved = await ref.get();
     res.json({ success: true, task: await serializeTask(saved) });
@@ -865,6 +940,19 @@ const createMyTask = async (req, res) => {
       createdAt: now,
       updatedAt: now,
     });
+
+    // Requirement 17 — notify the Owner. Never blocks the caretaker's own
+    // create response if it fails.
+    try {
+      await notifyOwner(caretakerData.ownerId, caretakerData.farmId, "taskCreated", {
+        caretakerName: actingCaretakerName(req),
+        taskTitle: title,
+        sowId,
+        taskId: docRef.id,
+      });
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
 
     const saved = await docRef.get();
     res.status(201).json({ success: true, task: await serializeTask(saved) });
@@ -965,6 +1053,23 @@ const updateMyTask = async (req, res) => {
     }
 
     await ref.update(updates);
+
+    // Requirement 17 — notify the Owner, but only on an actual field change
+    // (never on a no-op re-save of the same values). Never blocks the
+    // caretaker's own update response if it fails.
+    if (Object.keys(updates).some((key) => key !== "updatedAt")) {
+      try {
+        await notifyOwner(caretakerData.ownerId, caretakerData.farmId, "taskEdited", {
+          caretakerName: actingCaretakerName(req),
+          taskTitle: updates.title ?? snap.data().title,
+          sowId: updates.sowId !== undefined ? updates.sowId : snap.data().sowId ?? null,
+          taskId: req.params.id,
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+
     const saved = await ref.get();
     res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
@@ -995,8 +1100,23 @@ const deleteMyTask = async (req, res) => {
     ) {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
+    const data = snap.data();
 
     await ref.delete();
+
+    // Requirement 17 — notify the Owner. Captured above BEFORE the delete,
+    // since the doc (and its title) won't exist to read afterward. Never
+    // blocks the caretaker's own delete response if it fails.
+    try {
+      await notifyOwner(caretaker.data().ownerId, caretaker.data().farmId, "taskDeleted", {
+        caretakerName: actingCaretakerName(req),
+        taskTitle: data.title,
+        sowId: data.sowId ?? null,
+      });
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+
     res.json({ success: true, message: "Task deleted successfully." });
   } catch (error) {
     console.error(error);

@@ -23,10 +23,12 @@ import 'widgets/caretaker_hero.dart';
 /// white "Welcome back!" hero with bordered pastel stat cards, same sow-card
 /// and empty-state styling. No Owner-only elements (New Breeding button,
 /// Awaiting Confirmation section, per-card Edit/Delete/Assigned-to, nav
-/// drawer) appear anywhere on this screen. Phase 7: the "Farrowed" action
-/// appears on each card only when `MyCaretakerController.record
-/// .farrowingAccess` is true — the backend independently re-verifies this
-/// (and the sow assignment) on every submit.
+/// drawer) appear anywhere on this screen. Requirement 18 — the "Farrowed"
+/// action always shows on every card here, since `MyHomeController` only
+/// ever loads breedings for this caretaker's own assigned sows
+/// (`GET /api/breedings/mine`) in the first place; there is no separate
+/// access flag to check anymore. The backend independently re-verifies the
+/// sow assignment on every submit regardless.
 class CaretakerHomeScreen extends StatefulWidget {
   const CaretakerHomeScreen({super.key});
 
@@ -70,17 +72,16 @@ class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
       appBar: const CaretakerAppBar(),
       drawer: const CaretakerDrawer(current: CaretakerDestination.home),
       body: isActive
-          ? _ActiveHome(now: _now, canFarrow: record?.farrowingAccess ?? false)
+          ? _ActiveHome(now: _now)
           : NotJoinedFarmView(caretakerId: record?.id),
     );
   }
 }
 
 class _ActiveHome extends StatelessWidget {
-  const _ActiveHome({required this.now, required this.canFarrow});
+  const _ActiveHome({required this.now});
 
   final DateTime now;
-  final bool canFarrow;
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +95,7 @@ class _ActiveHome extends StatelessWidget {
           CaretakerHero(now: now, controller: c),
           Padding(
             padding: const EdgeInsets.all(24),
-            child: _Body(controller: c, canFarrow: canFarrow),
+            child: _Body(controller: c),
           ),
         ],
       ),
@@ -103,10 +104,9 @@ class _ActiveHome extends StatelessWidget {
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.controller, required this.canFarrow});
+  const _Body({required this.controller});
 
   final MyHomeController controller;
-  final bool canFarrow;
 
   Future<void> _openFarrowing(BuildContext context, Breeding breeding) =>
       openCaretakerFarrowingResultSheet(context, breeding);
@@ -148,7 +148,6 @@ class _Body extends StatelessWidget {
               gestationDay: c.gestationDay(breeding),
               progressPercent: c.progressPercent(breeding),
               latestAssessment: c.latestAssessment(breeding.id),
-              canFarrow: canFarrow,
               onFarrowed: () => _openFarrowing(context, breeding),
             ),
             const SizedBox(height: 12),

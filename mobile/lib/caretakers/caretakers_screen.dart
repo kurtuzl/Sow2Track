@@ -126,21 +126,6 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
     }
   }
 
-  Future<void> _toggleFarrowingAccess(
-    CaretakerController c,
-    Caretaker caretaker,
-    bool value,
-  ) async {
-    setState(() => _busy.add(caretaker.id));
-    try {
-      await c.setFarrowingAccess(caretaker.id, value);
-    } catch (error) {
-      if (mounted) showSnack(context, describeError(error), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy.remove(caretaker.id));
-    }
-  }
-
   void _openDetail(Caretaker caretaker) {
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => CaretakerDetailScreen(caretakerId: caretaker.id)),
@@ -277,8 +262,6 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
                     .toList(),
                 activeTaskCount: _activeTaskCount(tasks, caretaker),
                 completedTaskCount: _completedTaskCount(tasks, caretaker),
-                onToggleFarrowingAccess: (v) =>
-                    _toggleFarrowingAccess(c, caretaker, v),
                 onRemove: () => _remove(c, caretaker),
                 onCreateTask: () =>
                     openCreateTaskForCaretakerSheet(context, caretaker),

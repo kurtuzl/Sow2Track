@@ -25,10 +25,6 @@ class CaretakerApi {
   Future<Caretaker> resend(String id) =>
       _one(_client.post('/api/caretakers/$id/resend'));
 
-  Future<Caretaker> updateFarrowingAccess(String id, bool value) => _one(
-        _client.patch('/api/caretakers/$id', body: {'farrowingAccess': value}),
-      );
-
   Future<void> delete(String id) => _client.delete('/api/caretakers/$id');
 
   /// Phase 9 — declines a caretaker's pending leave request; they remain

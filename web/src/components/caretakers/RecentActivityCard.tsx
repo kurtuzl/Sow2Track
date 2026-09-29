@@ -1,10 +1,29 @@
 import { useMemo } from 'react'
-import { Activity, CheckCircle2, Stethoscope, Users } from 'lucide-react'
+import {
+  Activity,
+  Baby,
+  CheckCircle2,
+  ClipboardList,
+  Edit,
+  RotateCcw,
+  Stethoscope,
+  Trash2,
+  Users,
+} from 'lucide-react'
 import { useLanguage } from '../../hooks/useLanguage'
 import { formatDate, getManilaToday } from '../../lib/dates'
 import type { AppNotification, HealthAssessment } from '../../lib/types'
 
-type ActivityType = 'assessment' | 'assessment_alert' | 'task_completed' | 'caretaker_joined'
+type ActivityType =
+  | 'assessment'
+  | 'assessment_alert'
+  | 'task_completed'
+  | 'task_reopened'
+  | 'task_created'
+  | 'task_edited'
+  | 'task_deleted'
+  | 'farrowing_recorded'
+  | 'caretaker_joined'
 
 interface ActivityItem {
   id: string
@@ -60,7 +79,54 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
           sub: n.data.taskTitle || undefined,
           time: n.createdAt || '',
         })
+      } else if (n.type === 'taskReopened') {
+        items.push({
+          id: `task-${n.id}`,
+          type: 'task_reopened',
+          description: t('activityReopenedTask', { name: n.data.caretakerName || '' }),
+          sub: n.data.taskTitle || undefined,
+          time: n.createdAt || '',
+        })
+      } else if (n.type === 'taskCreated') {
+        items.push({
+          id: `task-${n.id}`,
+          type: 'task_created',
+          description: t('activityCreatedTask', { name: n.data.caretakerName || '' }),
+          sub: n.data.taskTitle || undefined,
+          time: n.createdAt || '',
+        })
+      } else if (n.type === 'taskEdited') {
+        items.push({
+          id: `task-${n.id}`,
+          type: 'task_edited',
+          description: t('activityEditedTask', { name: n.data.caretakerName || '' }),
+          sub: n.data.taskTitle || undefined,
+          time: n.createdAt || '',
+        })
+      } else if (n.type === 'taskDeleted') {
+        items.push({
+          id: `task-${n.id}`,
+          type: 'task_deleted',
+          description: t('activityDeletedTask', { name: n.data.caretakerName || '' }),
+          sub: n.data.taskTitle || undefined,
+          time: n.createdAt || '',
+        })
+      } else if (n.type === 'farrowingRecorded') {
+        items.push({
+          id: `farrowing-${n.id}`,
+          type: 'farrowing_recorded',
+          description: t('activityFarrowedSow', {
+            name: n.data.caretakerName || '',
+            sow: n.data.sowNumber || '',
+          }),
+          time: n.createdAt || '',
+        })
       }
+      // "healthAssessmentCreated" notifications are deliberately NOT surfaced
+      // here — the healthAssessments loop below already covers every
+      // Caretaker-submitted assessment (every risk level, with its badge),
+      // straight from GET /api/health-assessments. Adding the notification
+      // too would show the same event twice.
     }
 
     if (ownerUid) {
@@ -111,6 +177,11 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
       ),
     },
     task_completed: { bg: 'bg-blue-50', render: () => <CheckCircle2 className="size-4 text-blue-600" /> },
+    task_reopened: { bg: 'bg-amber-50', render: () => <RotateCcw className="size-4 text-amber-600" /> },
+    task_created: { bg: 'bg-purple-50', render: () => <ClipboardList className="size-4 text-purple-600" /> },
+    task_edited: { bg: 'bg-blue-50', render: () => <Edit className="size-4 text-blue-600" /> },
+    task_deleted: { bg: 'bg-red-50', render: () => <Trash2 className="size-4 text-red-600" /> },
+    farrowing_recorded: { bg: 'bg-pink-50', render: () => <Baby className="size-4 text-pink-600" /> },
     caretaker_joined: { bg: 'bg-emerald-50', render: () => <Users className="size-4 text-emerald-600" /> },
   }
 

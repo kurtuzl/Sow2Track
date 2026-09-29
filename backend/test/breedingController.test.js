@@ -24,9 +24,9 @@ const {
 // directly without a real connection.
 const fakeDoc = (id, data) => ({ id, data: () => data });
 
-const CARETAKER = { id: "caretaker-1", farmId: "farm-1", farrowingAccess: true };
+const CARETAKER = { id: "caretaker-1", farmId: "farm-1" };
 
-test("isFarrowableByCaretaker — true for correct farm + assigned sow + access granted", () => {
+test("isFarrowableByCaretaker — true for correct farm + assigned sow", () => {
   assert.equal(
     isFarrowableByCaretaker(
       { farmId: "farm-1" },
@@ -65,17 +65,6 @@ test("isFarrowableByCaretaker — false when the sow is unassigned", () => {
       { farmId: "farm-1" },
       { assignedTo: null },
       CARETAKER,
-    ),
-    false,
-  );
-});
-
-test("isFarrowableByCaretaker — false when farrowingAccess is false, even for their own assigned sow", () => {
-  assert.equal(
-    isFarrowableByCaretaker(
-      { farmId: "farm-1" },
-      { assignedTo: "caretaker-1" },
-      { ...CARETAKER, farrowingAccess: false },
     ),
     false,
   );

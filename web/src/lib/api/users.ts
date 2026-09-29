@@ -19,8 +19,10 @@ export type Language = 'en' | 'tl'
  *  `taskReminderDays` is frozen/legacy (Phase 2) — no longer read by current
  *  Task Reminder logic, kept only so old stored values aren't destroyed.
  *  Task Reminder timing is `taskReminderMinutes` (Phase 4G): one of
- *  0/15/30/60/120/1440, defaulting to 1440 ("1 day before") for any account
- *  that has never saved this field — including every pre-Phase-4G account. */
+ *  0/15/30/60/120, defaulting to 15 ("15 minutes before") for any account
+ *  that has never saved this field. Requirement 20 removed the old "1 day
+ *  before" (1440) option — the backend normalizes a stored 1440 back to 15
+ *  on read, so no client-side handling of that value is needed here. */
 export interface NotificationSettings {
   farrowingReminders: boolean
   taskReminders: boolean

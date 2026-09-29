@@ -3,9 +3,14 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
+  Edit,
   LogOut,
   MailX,
   PiggyBank,
+  RotateCcw,
+  Stethoscope,
+  Trash2,
   Users,
 } from 'lucide-react'
 import { formatDate } from '../../lib/dates'
@@ -27,6 +32,12 @@ const TYPE_STYLE: Record<AppNotification['type'], { Icon: typeof Bell; className
   caretakerLeaveRequested: { Icon: LogOut, className: 'bg-purple-50 text-purple-600' },
   taskCompleted: { Icon: ClipboardCheck, className: 'bg-blue-50 text-blue-600' },
   farrowingRecorded: { Icon: PiggyBank, className: 'bg-pink-50 text-pink-700' },
+  // Requirement 17 — the rest of the Caretaker actions that notify the Owner.
+  taskReopened: { Icon: RotateCcw, className: 'bg-amber-50 text-amber-600' },
+  taskCreated: { Icon: ClipboardList, className: 'bg-purple-50 text-purple-600' },
+  taskEdited: { Icon: Edit, className: 'bg-blue-50 text-blue-600' },
+  taskDeleted: { Icon: Trash2, className: 'bg-red-50 text-red-600' },
+  healthAssessmentCreated: { Icon: Stethoscope, className: 'bg-emerald-50 text-emerald-600' },
 }
 
 // Resolves a notification's translated title/body. The sow number / task
@@ -47,6 +58,11 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     caretakerLeaveRequested: 'caretakerLeaveRequestedLabel',
     taskCompleted: 'taskCompletedLabel',
     farrowingRecorded: 'farrowingRecordedLabel',
+    taskReopened: 'taskReopenedLabel',
+    taskCreated: 'taskCreatedLabel',
+    taskEdited: 'taskEditedLabel',
+    taskDeleted: 'taskDeletedLabel',
+    healthAssessmentCreated: 'healthAssessmentCreatedLabel',
   }
   const title = t(titleKeys[type])
 
@@ -108,6 +124,24 @@ function useNotificationText(notification: AppNotification): { title: string; bo
         sow: data.sowNumber || '',
         bornAlive: data.bornAlive ?? 0,
         totalBorn: data.totalBorn ?? 0,
+      })
+      break
+    case 'taskReopened':
+      body = t('notifTaskReopenedBody', { name: data.caretakerName || '', task: data.taskTitle || '' })
+      break
+    case 'taskCreated':
+      body = t('notifTaskCreatedBody', { name: data.caretakerName || '', task: data.taskTitle || '' })
+      break
+    case 'taskEdited':
+      body = t('notifTaskEditedBody', { name: data.caretakerName || '', task: data.taskTitle || '' })
+      break
+    case 'taskDeleted':
+      body = t('notifTaskDeletedBody', { name: data.caretakerName || '', task: data.taskTitle || '' })
+      break
+    case 'healthAssessmentCreated':
+      body = t('notifHealthAssessmentCreatedBody', {
+        name: data.caretakerName || '',
+        sow: data.sowNumber || '',
       })
       break
   }

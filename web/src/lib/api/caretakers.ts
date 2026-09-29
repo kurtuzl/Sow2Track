@@ -14,7 +14,6 @@ export interface CaretakerApi {
   list(): Promise<Caretaker[]>
   invite(email: string): Promise<Caretaker>
   resend(id: string): Promise<Caretaker>
-  updateFarrowingAccess(id: string, value: boolean): Promise<Caretaker>
   remove(id: string): Promise<void>
   /** Owner declines a pending leave request — the caretaker stays active.
    *  Approving a request is deliberately not a separate call: it reuses
@@ -37,13 +36,6 @@ export const caretakerApi: CaretakerApi = {
   async resend(id) {
     const res = await apiRequest<{ caretaker: Caretaker }>(`/api/caretakers/${id}/resend`, {
       method: 'POST',
-    })
-    return res.caretaker
-  },
-  async updateFarrowingAccess(id, value) {
-    const res = await apiRequest<{ caretaker: Caretaker }>(`/api/caretakers/${id}`, {
-      method: 'PATCH',
-      body: { farrowingAccess: value },
     })
     return res.caretaker
   },

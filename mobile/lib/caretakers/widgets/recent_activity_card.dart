@@ -5,7 +5,17 @@ import '../../i18n/t.dart';
 import '../../models/health_assessment.dart';
 import '../../models/notification.dart';
 
-enum _ActivityType { assessment, assessmentAlert, taskCompleted, caretakerJoined }
+enum _ActivityType {
+  assessment,
+  assessmentAlert,
+  taskCompleted,
+  taskReopened,
+  taskCreated,
+  taskEdited,
+  taskDeleted,
+  farrowingRecorded,
+  caretakerJoined,
+}
 
 class _ActivityItem {
   const _ActivityItem({
@@ -66,7 +76,57 @@ class RecentActivityCard extends StatelessWidget {
           sub: n.taskTitle,
           time: n.createdAt,
         ));
+      } else if (n.type == AppNotificationType.taskReopened) {
+        items.add(_ActivityItem(
+          id: 'task-${n.id}',
+          type: _ActivityType.taskReopened,
+          description:
+              context.tRead('activityReopenedTask', {'name': n.caretakerName ?? ''}),
+          sub: n.taskTitle,
+          time: n.createdAt,
+        ));
+      } else if (n.type == AppNotificationType.taskCreated) {
+        items.add(_ActivityItem(
+          id: 'task-${n.id}',
+          type: _ActivityType.taskCreated,
+          description:
+              context.tRead('activityCreatedTask', {'name': n.caretakerName ?? ''}),
+          sub: n.taskTitle,
+          time: n.createdAt,
+        ));
+      } else if (n.type == AppNotificationType.taskEdited) {
+        items.add(_ActivityItem(
+          id: 'task-${n.id}',
+          type: _ActivityType.taskEdited,
+          description:
+              context.tRead('activityEditedTask', {'name': n.caretakerName ?? ''}),
+          sub: n.taskTitle,
+          time: n.createdAt,
+        ));
+      } else if (n.type == AppNotificationType.taskDeleted) {
+        items.add(_ActivityItem(
+          id: 'task-${n.id}',
+          type: _ActivityType.taskDeleted,
+          description:
+              context.tRead('activityDeletedTask', {'name': n.caretakerName ?? ''}),
+          sub: n.taskTitle,
+          time: n.createdAt,
+        ));
+      } else if (n.type == AppNotificationType.farrowingRecorded) {
+        items.add(_ActivityItem(
+          id: 'farrowing-${n.id}',
+          type: _ActivityType.farrowingRecorded,
+          description: context.tRead('activityFarrowedSow', {
+            'name': n.caretakerName ?? '',
+            'sow': n.sowNumber ?? '',
+          }),
+          time: n.createdAt,
+        ));
       }
+      // "healthAssessmentCreated" notifications are deliberately NOT
+      // surfaced here — the healthAssessments loop below already covers
+      // every Caretaker-submitted assessment (every risk level, with its
+      // badge). Adding the notification too would show the same event twice.
     }
 
     final uid = ownerUid;
@@ -119,6 +179,16 @@ class RecentActivityCard extends StatelessWidget {
         );
       case _ActivityType.taskCompleted:
         return (bg: AppColors.blue50, icon: Icons.check_circle_outline, iconColor: AppColors.blue600);
+      case _ActivityType.taskReopened:
+        return (bg: AppColors.amber50, icon: Icons.replay, iconColor: AppColors.amber600);
+      case _ActivityType.taskCreated:
+        return (bg: AppColors.purple50, icon: Icons.assignment_outlined, iconColor: AppColors.purple600);
+      case _ActivityType.taskEdited:
+        return (bg: AppColors.blue50, icon: Icons.edit_outlined, iconColor: AppColors.blue600);
+      case _ActivityType.taskDeleted:
+        return (bg: AppColors.red50, icon: Icons.delete_outline, iconColor: AppColors.red600);
+      case _ActivityType.farrowingRecorded:
+        return (bg: AppColors.pink50, icon: Icons.savings_outlined, iconColor: AppColors.pink700);
       case _ActivityType.caretakerJoined:
         return (bg: AppColors.emerald50, icon: Icons.people_outline, iconColor: AppColors.emerald600);
     }

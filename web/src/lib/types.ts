@@ -331,9 +331,6 @@ export interface Caretaker {
   name: string
   status: CaretakerStatus
   leaveRequest: CaretakerLeaveRequest | null
-  /** Whether this caretaker may record a farrowing for their assigned sows.
-   *  Owner-editable; nothing enforces it yet (no Caretaker-side actions exist). */
-  farrowingAccess: boolean
   invitedAt: string | null
   joinedAt: string | null
   createdAt: string | null
@@ -436,6 +433,16 @@ export type NotificationType =
   | 'caretakerLeaveRequested'
   | 'taskCompleted'
   | 'farrowingRecorded'
+  // Requirement 17 — the rest of the Caretaker actions that materially
+  // affect the Owner. Web is Owner-only, so only this Owner-facing half of
+  // the two-way notification set is represented here — the Caretaker-facing
+  // types (taskAssigned, taskCompletedByOwner, taskEditedByOwner,
+  // taskDeletedByOwner, sowAssigned) only ever reach the mobile app.
+  | 'taskReopened'
+  | 'taskCreated'
+  | 'taskEdited'
+  | 'taskDeleted'
+  | 'healthAssessmentCreated'
 
 export interface AppNotification {
   id: string

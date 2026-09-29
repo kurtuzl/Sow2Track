@@ -16,10 +16,15 @@ function routeFor(notification: AppNotification): string {
     case 'farrowingRecorded':
       return notification.sowId ? `/sows/${notification.sowId}` : '/gestation'
     case 'sowAttention':
+    case 'healthAssessmentCreated':
       return notification.sowId ? `/sows/${notification.sowId}` : '/sow-condition'
     case 'taskReminder':
     case 'taskOverdue':
     case 'taskCompleted':
+    case 'taskReopened':
+    case 'taskCreated':
+    case 'taskEdited':
+    case 'taskDeleted':
       return '/tasks'
     case 'caretakerJoined':
     case 'invitationDeclined':
@@ -66,7 +71,11 @@ export function NotificationBell() {
     const isTaskNotification =
       notification.type === 'taskReminder' ||
       notification.type === 'taskOverdue' ||
-      notification.type === 'taskCompleted'
+      notification.type === 'taskCompleted' ||
+      notification.type === 'taskReopened' ||
+      notification.type === 'taskCreated' ||
+      notification.type === 'taskEdited' ||
+      notification.type === 'taskDeleted'
     if (isTaskNotification && notification.taskId) {
       navigate(route, { state: { openTaskId: notification.taskId } })
     } else {

@@ -144,21 +144,6 @@ export function CaretakersPage() {
     }
   }
 
-  async function handleToggleFarrowingAccess(caretaker: Caretaker) {
-    setBusyId(caretaker.id)
-    try {
-      const updated = await caretakerApi.updateFarrowingAccess(
-        caretaker.id,
-        !caretaker.farrowingAccess,
-      )
-      setCaretakers((prev) => prev.map((c) => (c.id === caretaker.id ? updated : c)))
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('couldNotUpdateFarrowingAccess'))
-    } finally {
-      setBusyId(null)
-    }
-  }
-
   function handleSowsAssigned(updated: Sow[]) {
     setSows((prev) => {
       const byId = new Map(updated.map((s) => [s.id, s]))
@@ -326,7 +311,6 @@ export function CaretakersPage() {
                       activeTaskCount={activeTaskCount(caretaker)}
                       completedTaskCount={completedTaskCount(caretaker)}
                       busy={busyId === caretaker.id}
-                      onToggleFarrowingAccess={() => void handleToggleFarrowingAccess(caretaker)}
                       onAssignSows={() => setAssignSowsModalFor(caretaker)}
                       onRemove={() => setRemovingId(caretaker.id)}
                       onAssignTask={() => setAssignModalFor(caretaker)}

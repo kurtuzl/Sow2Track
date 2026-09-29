@@ -26,8 +26,14 @@ const DEFAULT_NOTIFICATION_SETTINGS = {
   caretakerActivity: true,
   farrowingPrepDays: 7,
   taskReminderDays: 1,
-  taskReminderMinutes: 1440,
+  taskReminderMinutes: 15,
 };
+
+// Requirement 20 — see userController.js's identical helper: "1 day before"
+// (1440) is no longer a valid option, so any account with that value already
+// stored reads back as the new default (15) instead, with no data migration.
+const normalizeTaskReminderMinutes = (minutes) =>
+  (minutes === 1440 ? 15 : minutes);
 
 // A document belongs to the request's active farm — the same ownership check
 // used by every other farm-scoped controller (taskController.js,
@@ -136,11 +142,11 @@ const evaluateTaskNotification = (task, taskId, settings, today, now = Date.now(
     };
   }
 
-  const offsetMinutes = Number(settings.taskReminderMinutes);
+  const offsetMinutes = normalizeTaskReminderMinutes(Number(settings.taskReminderMinutes));
   const triggerAt = reminderTriggerInstant(
     task.dueDate,
     task.dueTime || "09:00",
-    Number.isFinite(offsetMinutes) ? offsetMinutes : 1440
+    Number.isFinite(offsetMinutes) ? offsetMinutes : 15
   );
   if (triggerAt === null || now < triggerAt) return null;
 
@@ -265,9 +271,13 @@ const generateSowAttentionAlerts = async (req, settings) => {
 const listNotifications = async (req, res) => {
   try {
     const userSnap = await usersCollection().doc(req.user.uid).get();
+    const storedSettings = (userSnap.exists && userSnap.data().notificationSettings) || {};
     const settings = {
       ...DEFAULT_NOTIFICATION_SETTINGS,
-      ...((userSnap.exists && userSnap.data().notificationSettings) || {}),
+      ...storedSettings,
+      taskReminderMinutes: normalizeTaskReminderMinutes(
+        storedSettings.taskReminderMinutes ?? DEFAULT_NOTIFICATION_SETTINGS.taskReminderMinutes
+      ),
     };
 
     const today = manilaTodayString();
@@ -477,11 +487,11 @@ const evaluateMyTaskReminder = (task, taskId, settings, today, caretakerId, visi
   const daysUntil = daysBetween(today, task.dueDate);
   if (daysUntil === null || daysUntil < 0) return null;
 
-  const offsetMinutes = Number(settings.taskReminderMinutes);
+  const offsetMinutes = normalizeTaskReminderMinutes(Number(settings.taskReminderMinutes));
   const triggerAt = reminderTriggerInstant(
     task.dueDate,
     task.dueTime || "09:00",
-    Number.isFinite(offsetMinutes) ? offsetMinutes : 1440
+    Number.isFinite(offsetMinutes) ? offsetMinutes : 15
   );
   if (triggerAt === null || now < triggerAt) return null;
 
@@ -663,9 +673,13 @@ const getMyNotifications = async (req, res) => {
       const caretaker = { id: caretakerDoc.id, farmId: caretakerDoc.data().farmId };
 
       const userSnap = await usersCollection().doc(req.user.uid).get();
+      const storedSettings = (userSnap.exists && userSnap.data().notificationSettings) || {};
       const settings = {
         ...DEFAULT_NOTIFICATION_SETTINGS,
-        ...((userSnap.exists && userSnap.data().notificationSettings) || {}),
+        ...storedSettings,
+        taskReminderMinutes: normalizeTaskReminderMinutes(
+          storedSettings.taskReminderMinutes ?? DEFAULT_NOTIFICATION_SETTINGS.taskReminderMinutes
+        ),
       };
 
       const sowsSnap = await sowsCollection().where("farmId", "==", caretaker.farmId).get();
@@ -791,6 +805,7 @@ module.exports = {
   manilaTodayString,
   inFarm,
   DEFAULT_NOTIFICATION_SETTINGS,
+  normalizeTaskReminderMinutes,
   // Exported for reuse by the proactive scheduler (backend/src/jobs/
   // notificationScheduler.js) — the SAME generation path GET /api/notifications
   // and GET /api/notifications/mine use, so a scheduler tick and an on-demand

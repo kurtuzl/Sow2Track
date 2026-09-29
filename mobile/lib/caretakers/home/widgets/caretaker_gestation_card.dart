@@ -13,12 +13,13 @@ import '../../../shared/widgets/pill.dart';
 /// risk-status row: Caretaker Sow Condition is a later, deferred phase, and
 /// Owner's card has no such row either.
 ///
-/// Phase 7 — the "Farrowed" action (Figma `SowGestationCard.tsx`'s
-/// `canFarrow` button: full-width, `bg-blue-50`/`text-blue-700`/`rounded-xl`,
-/// positioned last) is shown only when [canFarrow] is true. The card itself
-/// never decides eligibility — the caller passes `canFarrow` (from
-/// `MyCaretakerController.record?.farrowingAccess`) and the backend is the
-/// only authoritative enforcement (`POST /api/breedings/mine/:id/farrow`).
+/// The "Farrowed" action (Figma `SowGestationCard.tsx`'s `canFarrow` button:
+/// full-width, `bg-blue-50`/`text-blue-700`/`rounded-xl`, positioned last)
+/// always shows — Requirement 18 removed the separate Farrowing Access flag,
+/// and every card this widget renders is, by construction, already for one
+/// of this caretaker's own assigned sows (`MyHomeController` only ever loads
+/// `GET /api/breedings/mine`). The backend remains the only authoritative
+/// enforcement (`POST /api/breedings/mine/:id/farrow`).
 class CaretakerGestationCard extends StatelessWidget {
   const CaretakerGestationCard({
     super.key,
@@ -27,8 +28,7 @@ class CaretakerGestationCard extends StatelessWidget {
     required this.gestationDay,
     required this.progressPercent,
     required this.latestAssessment,
-    this.canFarrow = false,
-    this.onFarrowed,
+    required this.onFarrowed,
   });
 
   final Breeding breeding;
@@ -37,12 +37,8 @@ class CaretakerGestationCard extends StatelessWidget {
   final int progressPercent;
   final HealthAssessment? latestAssessment;
 
-  /// Whether the "Farrowed" action should be shown — visibility only; the
-  /// backend enforces the actual permission independently.
-  final bool canFarrow;
-
-  /// Called when "Farrowed" is tapped. Required when [canFarrow] is true.
-  final VoidCallback? onFarrowed;
+  /// Called when "Farrowed" is tapped.
+  final VoidCallback onFarrowed;
 
   ({Color fg, Color bg}) _daysPill(int daysRemaining) {
     if (daysRemaining <= 7) return (fg: AppColors.red600, bg: AppColors.red50);
@@ -187,28 +183,26 @@ class CaretakerGestationCard extends StatelessWidget {
               ),
             ),
           ],
-          if (canFarrow) ...[
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: TextButton(
-                style: TextButton.styleFrom(
-                  backgroundColor: AppColors.blue50,
-                  foregroundColor: AppColors.blue700,
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  textStyle: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                backgroundColor: AppColors.blue50,
+                foregroundColor: AppColors.blue700,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                onPressed: onFarrowed,
-                child: Text(context.t('farrowed')),
+                textStyle: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
+              onPressed: onFarrowed,
+              child: Text(context.t('farrowed')),
             ),
-          ],
+          ),
         ],
       ),
     );

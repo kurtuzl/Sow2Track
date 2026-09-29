@@ -6,6 +6,7 @@ const {
 
 const sowsCollection = () => db.collection("sows");
 const caretakersCollection = () => db.collection("caretakers");
+const notificationsCollection = () => db.collection("notifications");
 
 const toISO = (value) =>
   value && typeof value.toDate === "function"
@@ -55,6 +56,51 @@ const findMyActiveCaretaker = async (req) => {
 // without a Firestore connection.
 const filterMySows = (sowDocsData, caretakerId) =>
   sowDocsData.filter((s) => s.assignedTo === caretakerId);
+
+// ── Owner-assigns-sow-to-Caretaker notification ─────────────────────────────
+// One-shot, per-assignment-event notification for the assigned Caretaker,
+// mirroring `taskController.js`'s `taskAssigned` notification for the same
+// event shape on tasks. Written directly with `.add()` rather than through an
+// eventKey, since this is a one-shot action-event, not a lazily-regenerated
+// reminder — a genuine reassignment is a new event and should notify again.
+// Duplicated (rather than imported) per this project's per-controller
+// convention — see taskController.js's identical-shaped helper.
+
+/** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
+ *  data} notification payload for a Caretaker-facing sow-assignment event.
+ *  Exported for tests. */
+const buildCaretakerNotification = (type, fields) => {
+  if (type !== "sowAssigned") return null;
+  return {
+    type,
+    sowId: fields.sowId ?? null,
+    breedingId: null,
+    taskId: null,
+    healthAssessmentId: null,
+    data: { tagId: fields.tagId || "" },
+  };
+};
+
+const notifyCaretaker = async (caretakerId, farmId, type, fields) => {
+  const notification = buildCaretakerNotification(type, fields);
+  if (!notification) return;
+  await notificationsCollection().add({
+    caretakerId,
+    farmId,
+    ...notification,
+    read: false,
+    readAt: null,
+    createdAt: new Date(),
+  });
+};
+
+// Pure: a sow-assignment notification fires only when `assignedTo` is part of
+// the update AND actually changes to a different, real caretaker id — never
+// on an unrelated edit (assignedTo untouched, `next === undefined`), and
+// never on a no-op re-save of the same assignee. `next === null` (unassign)
+// never notifies either — there is no one to tell. Exported for tests.
+const shouldNotifyAssignment = (previous, next) =>
+  Boolean(next) && next !== previous;
 
 // Validates the optional "previous gestation record" field. `undefined` means
 // "leave as-is" (caller didn't send the field); `null`/`""` clears it; a valid
@@ -380,7 +426,21 @@ const updateSow = async (req, res) => {
       }
     }
 
+    const previousAssignedTo = snap.data().assignedTo ?? null;
     await ref.update(updates);
+
+    // Notify the newly assigned Caretaker, if any. Never blocks the Owner's
+    // own update response if it fails.
+    if (shouldNotifyAssignment(previousAssignedTo, updates.assignedTo)) {
+      try {
+        await notifyCaretaker(updates.assignedTo, req.farmId, "sowAssigned", {
+          sowId: req.params.id,
+          tagId: updates.tagId ?? snap.data().tagId,
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
 
     const saved = await ref.get();
 
@@ -436,5 +496,7 @@ module.exports = {
   getMySows,
   // exported for unit tests (pure functions — no Firestore call)
   isAssignableCaretaker,
-  filterMySows
+  filterMySows,
+  buildCaretakerNotification,
+  shouldNotifyAssignment
 };

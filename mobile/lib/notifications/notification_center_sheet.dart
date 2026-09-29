@@ -55,17 +55,28 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.taskReminder:
       case AppNotificationType.taskOverdue:
       case AppNotificationType.taskCompleted:
+      case AppNotificationType.taskReopened:
+      case AppNotificationType.taskCreated:
+      case AppNotificationType.taskEdited:
+      case AppNotificationType.taskDeleted:
         return '/tasks';
+      case AppNotificationType.healthAssessmentCreated:
+        return notification.sowId != null
+            ? '/sow/${notification.sowId}'
+            : '/sow-condition';
       case AppNotificationType.caretakerJoined:
       case AppNotificationType.invitationDeclined:
       case AppNotificationType.caretakerLeaveRequested:
         return '/caretaker';
-      // taskAssigned/farmInvitation/taskCompletedByOwner only ever appear in
-      // a Caretaker's own notification list (GET /api/notifications/mine),
-      // never an Owner's — unreachable here in practice, but the switch must
-      // stay exhaustive.
+      // taskAssigned/farmInvitation/taskCompletedByOwner/taskEditedByOwner/
+      // taskDeletedByOwner/sowAssigned only ever appear in a Caretaker's own
+      // notification list (GET /api/notifications/mine), never an Owner's —
+      // unreachable here in practice, but the switch must stay exhaustive.
       case AppNotificationType.taskAssigned:
       case AppNotificationType.taskCompletedByOwner:
+      case AppNotificationType.taskEditedByOwner:
+      case AppNotificationType.taskDeletedByOwner:
+      case AppNotificationType.sowAssigned:
       case AppNotificationType.farmInvitation:
       case null:
         return null;
@@ -77,6 +88,10 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.taskReminder:
       case AppNotificationType.taskOverdue:
       case AppNotificationType.taskCompleted:
+      case AppNotificationType.taskReopened:
+      case AppNotificationType.taskCreated:
+      case AppNotificationType.taskEdited:
+      case AppNotificationType.taskDeleted:
         return true;
       default:
         return false;
@@ -275,11 +290,46 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.pink50,
           foreground: AppColors.pink700,
         );
-      // taskAssigned/farmInvitation/taskCompletedByOwner only ever appear in
-      // a Caretaker's own list; unreachable here, but the switch must stay
-      // exhaustive.
+      // Requirement 17 — the rest of the Caretaker actions that notify the
+      // Owner.
+      case AppNotificationType.taskReopened:
+        return (
+          icon: Icons.replay,
+          background: AppColors.amber50,
+          foreground: AppColors.amber600,
+        );
+      case AppNotificationType.taskCreated:
+        return (
+          icon: Icons.assignment_outlined,
+          background: AppColors.purple50,
+          foreground: AppColors.purple600,
+        );
+      case AppNotificationType.taskEdited:
+        return (
+          icon: Icons.edit_outlined,
+          background: AppColors.blue50,
+          foreground: AppColors.blue600,
+        );
+      case AppNotificationType.taskDeleted:
+        return (
+          icon: Icons.delete_outline,
+          background: AppColors.red50,
+          foreground: AppColors.red600,
+        );
+      case AppNotificationType.healthAssessmentCreated:
+        return (
+          icon: Icons.health_and_safety_outlined,
+          background: AppColors.emerald50,
+          foreground: AppColors.emerald600,
+        );
+      // taskAssigned/farmInvitation/taskCompletedByOwner/taskEditedByOwner/
+      // taskDeletedByOwner/sowAssigned only ever appear in a Caretaker's own
+      // list; unreachable here, but the switch must stay exhaustive.
       case AppNotificationType.taskAssigned:
       case AppNotificationType.taskCompletedByOwner:
+      case AppNotificationType.taskEditedByOwner:
+      case AppNotificationType.taskDeletedByOwner:
+      case AppNotificationType.sowAssigned:
       case AppNotificationType.farmInvitation:
       case null:
         return (
@@ -310,11 +360,24 @@ class _NotificationRow extends StatelessWidget {
         return context.t('taskCompletedLabel');
       case AppNotificationType.farrowingRecorded:
         return context.t('farrowingRecordedLabel');
-      // taskAssigned/farmInvitation/taskCompletedByOwner only ever appear in
-      // a Caretaker's own list; unreachable here, but the switch must stay
-      // exhaustive.
+      case AppNotificationType.taskReopened:
+        return context.t('taskReopenedLabel');
+      case AppNotificationType.taskCreated:
+        return context.t('taskCreatedLabel');
+      case AppNotificationType.taskEdited:
+        return context.t('taskEditedLabel');
+      case AppNotificationType.taskDeleted:
+        return context.t('taskDeletedLabel');
+      case AppNotificationType.healthAssessmentCreated:
+        return context.t('healthAssessmentCreatedLabel');
+      // taskAssigned/farmInvitation/taskCompletedByOwner/taskEditedByOwner/
+      // taskDeletedByOwner/sowAssigned only ever appear in a Caretaker's own
+      // list; unreachable here, but the switch must stay exhaustive.
       case AppNotificationType.taskAssigned:
       case AppNotificationType.taskCompletedByOwner:
+      case AppNotificationType.taskEditedByOwner:
+      case AppNotificationType.taskDeletedByOwner:
+      case AppNotificationType.sowAssigned:
       case AppNotificationType.farmInvitation:
       case null:
         return context.t('sowAttentionLabel');
@@ -372,11 +435,39 @@ class _NotificationRow extends StatelessWidget {
           'bornAlive': notification.bornAlive,
           'totalBorn': notification.totalBorn,
         });
-      // taskAssigned/farmInvitation/taskCompletedByOwner only ever appear in
-      // a Caretaker's own list; unreachable here, but the switch must stay
-      // exhaustive.
+      case AppNotificationType.taskReopened:
+        return context.t('notifTaskReopenedBody', {
+          'name': notification.caretakerName ?? '',
+          'task': notification.taskTitle ?? '',
+        });
+      case AppNotificationType.taskCreated:
+        return context.t('notifTaskCreatedBody', {
+          'name': notification.caretakerName ?? '',
+          'task': notification.taskTitle ?? '',
+        });
+      case AppNotificationType.taskEdited:
+        return context.t('notifTaskEditedBody', {
+          'name': notification.caretakerName ?? '',
+          'task': notification.taskTitle ?? '',
+        });
+      case AppNotificationType.taskDeleted:
+        return context.t('notifTaskDeletedBody', {
+          'name': notification.caretakerName ?? '',
+          'task': notification.taskTitle ?? '',
+        });
+      case AppNotificationType.healthAssessmentCreated:
+        return context.t('notifHealthAssessmentCreatedBody', {
+          'name': notification.caretakerName ?? '',
+          'sow': notification.sowNumber ?? '',
+        });
+      // taskAssigned/farmInvitation/taskCompletedByOwner/taskEditedByOwner/
+      // taskDeletedByOwner/sowAssigned only ever appear in a Caretaker's own
+      // list; unreachable here, but the switch must stay exhaustive.
       case AppNotificationType.taskAssigned:
       case AppNotificationType.taskCompletedByOwner:
+      case AppNotificationType.taskEditedByOwner:
+      case AppNotificationType.taskDeletedByOwner:
+      case AppNotificationType.sowAssigned:
       case AppNotificationType.farmInvitation:
       case null:
         return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});

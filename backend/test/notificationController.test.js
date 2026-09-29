@@ -199,24 +199,37 @@ test("evaluateTaskNotification — 'at task time' (0 minutes) fires only once no
   assert.ok(evaluateTaskNotification(task, "task-1", settings, "2026-01-01", dueInstant));
 });
 
-test("evaluateTaskNotification — missing taskReminderMinutes (legacy 1/2/3-day accounts) safely defaults to 1440 (1 day before), never reinterprets taskReminderDays as minutes", () => {
+test("evaluateTaskNotification — missing taskReminderMinutes (legacy accounts) safely defaults to 15 (Requirement 20 — was 1440/1 day before), never reinterprets taskReminderDays as minutes", () => {
   const task = { completed: false, dueDate: "2026-01-02", title: "Feed sows", sowId: null };
   const dueInstant = Date.parse("2026-01-02T09:00:00+08:00");
-  const oneDayTrigger = dueInstant - 1440 * 60_000;
+  const defaultTrigger = dueInstant - 15 * 60_000;
 
   for (const legacyDays of [1, 2, 3]) {
     const legacySettings = { ...SETTINGS, taskReminderDays: legacyDays };
     delete legacySettings.taskReminderMinutes;
     assert.equal(
-      evaluateTaskNotification(task, "task-1", legacySettings, "2026-01-01", oneDayTrigger - 60_000),
+      evaluateTaskNotification(task, "task-1", legacySettings, "2026-01-01", defaultTrigger - 60_000),
       null,
       `taskReminderDays=${legacyDays} without taskReminderMinutes should not fire early`,
     );
     assert.ok(
-      evaluateTaskNotification(task, "task-1", legacySettings, "2026-01-01", oneDayTrigger),
-      `taskReminderDays=${legacyDays} without taskReminderMinutes should default to a 1440-minute (1-day) trigger`,
+      evaluateTaskNotification(task, "task-1", legacySettings, "2026-01-01", defaultTrigger),
+      `taskReminderDays=${legacyDays} without taskReminderMinutes should default to a 15-minute trigger`,
     );
   }
+});
+
+test("evaluateTaskNotification — a stored 1440 (removed 'day before' option) safely normalizes to a 15-minute trigger", () => {
+  const task = { completed: false, dueDate: "2026-01-02", title: "Feed sows", sowId: null };
+  const dueInstant = Date.parse("2026-01-02T09:00:00+08:00");
+  const settings = { ...SETTINGS, taskReminderMinutes: 1440 };
+  const defaultTrigger = dueInstant - 15 * 60_000;
+
+  assert.equal(
+    evaluateTaskNotification(task, "task-1", settings, "2026-01-01", defaultTrigger - 60_000),
+    null,
+  );
+  assert.ok(evaluateTaskNotification(task, "task-1", settings, "2026-01-01", defaultTrigger));
 });
 
 test("evaluateTaskNotification — no longer reads taskReminderDays at all (frozen/legacy field)", () => {
@@ -430,7 +443,7 @@ test("evaluateMyTaskReminder — fires only when visible to this caretaker", () 
   assert.equal(notVisible, null);
 });
 
-test("evaluateMyTaskReminder — respects the taskReminderMinutes trigger instant, and safely defaults to 1440 when missing", () => {
+test("evaluateMyTaskReminder — respects the taskReminderMinutes trigger instant, and safely defaults to 15 when missing (Requirement 20 — was 1440)", () => {
   const task = { completed: false, dueDate: "2026-01-02", title: "Feed sows", sowId: null };
   const dueInstant = Date.parse("2026-01-02T09:00:00+08:00");
   const settings = { ...SETTINGS, taskReminderMinutes: 30 };
@@ -444,9 +457,15 @@ test("evaluateMyTaskReminder — respects the taskReminderMinutes trigger instan
 
   const legacy = { ...SETTINGS };
   delete legacy.taskReminderMinutes;
-  const oneDayTrigger = dueInstant - 1440 * 60_000;
+  const defaultTrigger = dueInstant - 15 * 60_000;
   assert.ok(
-    evaluateMyTaskReminder(task, "task-1", legacy, "2026-01-01", "caretaker-1", true, oneDayTrigger),
+    evaluateMyTaskReminder(task, "task-1", legacy, "2026-01-01", "caretaker-1", true, defaultTrigger),
+  );
+
+  // A stored 1440 (removed "day before" option) safely normalizes to 15.
+  const staleFourteenForty = { ...SETTINGS, taskReminderMinutes: 1440 };
+  assert.ok(
+    evaluateMyTaskReminder(task, "task-1", staleFourteenForty, "2026-01-01", "caretaker-1", true, defaultTrigger),
   );
 });
 

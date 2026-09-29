@@ -3,7 +3,6 @@ const {
   listCaretakers,
   inviteCaretaker,
   resendInvitation,
-  updateCaretaker,
   removeCaretaker,
   declineLeaveRequest,
   getMyCaretakerRecord,
@@ -45,7 +44,6 @@ router.use(verifyToken, requireRole(["Owner"]), resolveFarm);
 router.get("/", listCaretakers);
 router.post("/", inviteCaretaker);
 router.post("/:id/resend", resendInvitation);
-router.patch("/:id", updateCaretaker);
 router.delete("/:id", removeCaretaker);
 // Phase 9 — decline a pending leave request (approve reuses DELETE /:id above).
 router.post("/:id/leave/decline", declineLeaveRequest);

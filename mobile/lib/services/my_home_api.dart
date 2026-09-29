@@ -39,8 +39,8 @@ class MyHomeApi {
   }
 
   /// Phase 7 — records a farrowing for one of the caretaker's own farrowable
-  /// breedings (`farrowingAccess` + assigned sow, both re-verified
-  /// server-side regardless of what the UI shows).
+  /// breedings (assigned sow, re-verified server-side regardless of what the
+  /// UI shows — Requirement 18 removed the separate access flag).
   Future<Breeding> recordFarrowing(
     String breedingId, {
     required String farrowingDate,

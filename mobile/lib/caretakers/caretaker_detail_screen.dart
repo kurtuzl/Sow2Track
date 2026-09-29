@@ -310,25 +310,6 @@ class _ProfileCard extends StatelessWidget {
                         style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.emerald700),
                       ),
                     ),
-                    if (caretaker.farrowingAccess)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.blue50,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.child_friendly_outlined, size: 11, color: AppColors.blue700),
-                            const SizedBox(width: 4),
-                            Text(
-                              context.t('farrowingAccessLabel'),
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.blue700),
-                            ),
-                          ],
-                        ),
-                      ),
                     if (caretaker.joinedAt != null)
                       Text(
                         context.t('joinedOnLabel', {'date': DateFormat('MM/dd/yyyy').format(caretaker.joinedAt!.toLocal())}),
@@ -692,6 +673,31 @@ class _CompletedTaskTile extends StatelessWidget {
                       ),
                   ],
                 ),
+                if (task.completionNotes != null && task.completionNotes!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          context.t('completionNotesLabel'),
+                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.neutral500),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          task.completionNotes!,
+                          style: const TextStyle(fontSize: 12, color: AppColors.neutral700),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

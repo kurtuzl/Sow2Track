@@ -44,7 +44,7 @@ class LeaveRequest {
 }
 
 /// Mirrors `caretakerController.serializeCaretaker` for
-/// `GET/POST /api/caretakers` and the `/:id/resend` + `PATCH` actions.
+/// `GET/POST /api/caretakers` and the `/:id/resend` action.
 class Caretaker {
   const Caretaker({
     required this.id,
@@ -52,7 +52,6 @@ class Caretaker {
     required this.email,
     required this.name,
     required this.status,
-    required this.farrowingAccess,
     required this.invitedAt,
     required this.joinedAt,
     this.farmId = '',
@@ -71,7 +70,6 @@ class Caretaker {
   /// Always equal to [email] for a still-pending invitation.
   final String name;
   final CaretakerStatus status;
-  final bool farrowingAccess;
 
   /// Phase 9 — null unless the caretaker has an outstanding leave request.
   final LeaveRequest? leaveRequest;
@@ -102,7 +100,6 @@ class Caretaker {
         email: json['email'] as String? ?? '',
         name: (json['name'] as String?) ?? (json['email'] as String? ?? ''),
         status: CaretakerStatus.fromWire(json['status'] as String?),
-        farrowingAccess: json['farrowingAccess'] as bool? ?? false,
         invitedAt: json['invitedAt'] is String
             ? DateTime.tryParse(json['invitedAt'] as String)
             : null,

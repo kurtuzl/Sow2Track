@@ -103,7 +103,6 @@ class _NotificationTimingFormState extends State<_NotificationTimingForm> {
               DropdownMenuItem(value: 30, child: Text(context.t('minutesBeforeOption', {'n': 30}))),
               DropdownMenuItem(value: 60, child: Text(context.t('oneHourBeforeOption'))),
               DropdownMenuItem(value: 120, child: Text(context.t('hoursBeforeOption', {'n': 2}))),
-              DropdownMenuItem(value: 1440, child: Text(context.t('oneDayBeforeOption'))),
             ],
             onChanged: _loading
                 ? null

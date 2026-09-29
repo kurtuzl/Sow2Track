@@ -39,33 +39,34 @@ const findMyActiveCaretaker = async (req) => {
 const filterMyBreedings = (breedingDocsData, mySowIds) =>
   breedingDocsData.filter((b) => mySowIds.has(b.sowId));
 
-// Pure: true when `caretaker` (their own already-resolved
-// `{ id, farmId, farrowingAccess }`) may record a farrowing for `breedingData`
-// whose sow is `sowData` — same farm, sow assigned to them, and
-// farrowingAccess granted. Does not check `completed` (that gets its own 409,
-// not a 404, in the handler). Exported for unit tests (no Firestore call).
+// Pure: true when `caretaker` (their own already-resolved `{ id, farmId }`)
+// may record a farrowing for `breedingData` whose sow is `sowData` — active
+// caretaker (guaranteed by the caller having resolved via
+// `findMyActiveCaretaker`), same farm, and the sow assigned to them. There is
+// no separate "farrowing access" grant anymore — assignment alone is
+// sufficient, and an unassigned sow remains inaccessible regardless. Does not
+// check `completed` (that gets its own 409, not a 404, in the handler).
+// Exported for unit tests (no Firestore call).
 const isFarrowableByCaretaker = (breedingData, sowData, caretaker) =>
   Boolean(breedingData) &&
   Boolean(sowData) &&
   Boolean(caretaker) &&
-  caretaker.farrowingAccess === true &&
   breedingData.farmId === caretaker.farmId &&
   sowData.assignedTo === caretaker.id;
 
 // Resolves the caller's active caretaker relationship and verifies a single
 // breeding both belongs to their farm and is one they're allowed to farrow
-// (farrowingAccess granted + sow assigned to them) — see
-// `isFarrowableByCaretaker`. Returns `{ caretaker, ref, data }` on success or
-// `null` otherwise (caller should respond 404) — a Caretaker can never record
-// a farrowing for an arbitrary breeding by guessing its id, and a
-// client-supplied caretakerId is never accepted or trusted.
+// (sow assigned to them — see `isFarrowableByCaretaker`). Returns
+// `{ caretaker, ref, data }` on success or `null` otherwise (caller should
+// respond 404) — a Caretaker can never record a farrowing for an arbitrary
+// breeding by guessing its id, and a client-supplied caretakerId is never
+// accepted or trusted.
 const resolveMyFarrowableBreeding = async (req, breedingId) => {
   const caretakerDoc = await findMyActiveCaretaker(req);
   if (!caretakerDoc) return null;
   const caretaker = {
     id: caretakerDoc.id,
     farmId: caretakerDoc.data().farmId,
-    farrowingAccess: Boolean(caretakerDoc.data().farrowingAccess),
   };
 
   const ref = db.collection(COLLECTION).doc(breedingId);
@@ -759,7 +760,7 @@ const notifyOwner = async (ownerId, farmId, type, fields) => {
 
 // POST /api/breedings/mine/:id/farrow — Phase 7. The signed-in Caretaker
 // records a farrowing for one of their own farrowable breedings (active
-// caretaker + farrowingAccess granted + sow assigned to them). Reuses the
+// caretaker + sow assigned to them). Reuses the
 // exact same validation (`parseFarrowingResult`) and synchronization
 // (`syncPreviousGestationDays`, `setSowStatus`) the Owner path uses — nothing
 // here re-implements or duplicates that logic.

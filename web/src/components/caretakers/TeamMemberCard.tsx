@@ -1,4 +1,4 @@
-import { Baby, ChevronRight, ClipboardList, Edit, Plus, UserX } from 'lucide-react'
+import { ChevronRight, ClipboardList, Edit, Plus, UserX } from 'lucide-react'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker, Sow } from '../../lib/types'
 
@@ -8,7 +8,6 @@ interface Props {
   activeTaskCount: number
   completedTaskCount: number
   busy: boolean
-  onToggleFarrowingAccess: () => void
   onAssignSows: () => void
   onRemove: () => void
   onAssignTask: () => void
@@ -18,15 +17,15 @@ interface Props {
 }
 
 /** Figma `Caretaker.tsx`'s Team Members card: avatar initial, 3-stat grid,
- *  a bordered Farrowing Access row, colored "Assign Task"/"New Task" pills,
- *  assigned-sow tags, and a "View Full Details" footer. */
+ *  colored "Assign Task"/"New Task" pills, assigned-sow tags, and a
+ *  "View Full Details" footer. Farrowing access is no longer a separate
+ *  toggle here (Requirement 18) — an assigned sow alone now grants it. */
 export function TeamMemberCard({
   caretaker,
   assignedSows,
   activeTaskCount,
   completedTaskCount,
   busy,
-  onToggleFarrowingAccess,
   onAssignSows,
   onRemove,
   onAssignTask,
@@ -108,48 +107,6 @@ export function TeamMemberCard({
         <div className="rounded-xl bg-neutral-50 p-3.5">
           <div className="text-2xl font-bold text-emerald-600">{completedTaskCount}</div>
           <div className="mt-1 text-sm text-neutral-500">{t('completedLabel')}</div>
-        </div>
-      </div>
-
-      <div className="mt-5 border-t border-neutral-100 pt-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div
-              className={`flex size-10 flex-shrink-0 items-center justify-center rounded-full ${
-                caretaker.farrowingAccess ? 'bg-blue-50' : 'bg-neutral-100'
-              }`}
-            >
-              <Baby
-                className={`size-5 ${caretaker.farrowingAccess ? 'text-blue-600' : 'text-neutral-400'}`}
-              />
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-neutral-900">
-                {t('farrowingAccessLabel')}
-              </div>
-              <div className="mt-0.5 text-sm text-neutral-500">
-                {caretaker.farrowingAccess
-                  ? t('canRecordFarrowing')
-                  : t('cannotRecordFarrowing')}
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={caretaker.farrowingAccess}
-            disabled={busy}
-            onClick={onToggleFarrowingAccess}
-            className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${
-              caretaker.farrowingAccess ? 'bg-blue-600' : 'bg-neutral-300'
-            }`}
-          >
-            <span
-              className={`pointer-events-none mt-0.5 inline-block size-6 transform rounded-full bg-white shadow transition duration-200 ${
-                caretaker.farrowingAccess ? 'translate-x-5' : 'translate-x-0.5'
-              }`}
-            />
-          </button>
         </div>
       </div>
 

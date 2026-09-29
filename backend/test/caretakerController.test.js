@@ -3,7 +3,7 @@
 // caretakerController.js are exercised directly (no Firestore connection),
 // since this backend has no test-double for firebase-admin. The
 // Firestore-orchestrating handlers (listCaretakers, inviteCaretaker,
-// resendInvitation, updateCaretaker, removeCaretaker) are covered by the
+// resendInvitation, removeCaretaker) are covered by the
 // manual verification checklist in the implementation report instead.
 
 const test = require("node:test");

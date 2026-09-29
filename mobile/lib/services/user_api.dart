@@ -8,10 +8,12 @@ import '../models/user_profile.dart';
 ///
 /// [taskReminderDays] is frozen/legacy (Phase 2) — no longer read by current
 /// Task Reminder logic, kept only so old stored values aren't destroyed. Task
-/// Reminder timing is [taskReminderMinutes] (Phase 4G): one of
-/// 0/15/30/60/120/1440, defaulting to 1440 ("1 day before") for any account
-/// that has never saved this field — including every pre-Phase-4G account,
-/// shared identically by Owner and Caretaker (same field, same options).
+/// Reminder timing is [taskReminderMinutes] (Phase 4G): one of 0/15/30/60/120,
+/// defaulting to 15 ("15 minutes before") for any account that has never
+/// saved this field, shared identically by Owner and Caretaker (same field,
+/// same options). Requirement 20 removed the old "1 day before" (1440)
+/// option — the backend normalizes a stored 1440 back to 15 on read, so this
+/// client never needs to handle that value itself.
 class NotificationPreferences {
   const NotificationPreferences({
     required this.farrowingReminders,
@@ -32,7 +34,8 @@ class NotificationPreferences {
   final int taskReminderMinutes;
 
   /// Figma Make `AppContext.tsx`'s exact defaults, plus Phase 4G's
-  /// `taskReminderMinutes` default (1440 = "1 day before").
+  /// `taskReminderMinutes` default — 15 ("15 minutes before") as of
+  /// Requirement 20 (was 1440/"1 day before").
   static const defaults = NotificationPreferences(
     farrowingReminders: true,
     taskReminders: true,
@@ -40,7 +43,7 @@ class NotificationPreferences {
     caretakerActivity: true,
     farrowingPrepDays: 7,
     taskReminderDays: 1,
-    taskReminderMinutes: 1440,
+    taskReminderMinutes: 15,
   );
 
   factory NotificationPreferences.fromJson(Map<String, dynamic> json) =>
@@ -52,7 +55,7 @@ class NotificationPreferences {
         farrowingPrepDays: (json['farrowingPrepDays'] as num?)?.toInt() ?? 7,
         taskReminderDays: (json['taskReminderDays'] as num?)?.toInt() ?? 1,
         taskReminderMinutes:
-            (json['taskReminderMinutes'] as num?)?.toInt() ?? 1440,
+            (json['taskReminderMinutes'] as num?)?.toInt() ?? 15,
       );
 
   Map<String, dynamic> toJson() => {

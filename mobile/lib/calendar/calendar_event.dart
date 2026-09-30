@@ -40,7 +40,7 @@ class CalCategoryConfig {
 const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.expectedFarrowing: CalCategoryConfig(
     labelKey: 'expectedFarrowingTitle',
-    icon: Icons.child_friendly,
+    icon: Icons.savings_outlined,
     pillBackground: AppColors.emerald50,
     pillForeground: AppColors.emerald700,
     dot: AppColors.emerald500,

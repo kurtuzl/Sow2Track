@@ -49,7 +49,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.feeding: CategoryConfig(
     labelKey: 'categoryFeeding',
-    icon: Icons.restaurant_outlined,
+    icon: Icons.grass,
     foreground: AppColors.blue700,
     background: AppColors.blue50,
     border: AppColors.blue200,
@@ -85,7 +85,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.general: CategoryConfig(
     labelKey: 'categoryGeneral',
-    icon: Icons.circle_outlined,
+    icon: Icons.checklist,
     foreground: AppColors.neutral600,
     background: AppColors.neutral100,
     border: AppColors.neutral200,

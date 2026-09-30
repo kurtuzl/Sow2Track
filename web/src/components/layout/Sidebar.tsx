@@ -3,12 +3,12 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
   Activity,
-  Archive,
   Building2,
   Calendar,
   Check,
   CheckSquare,
   ChevronDown,
+  Home,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -39,8 +39,8 @@ interface NavItem {
 // Mirrors the Figma Make sidebar (`src/app/components/Layout.tsx`).
 const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, enabled: false },
-  { to: '/gestation', labelKey: 'navHome', icon: PiggyBank, enabled: true },
-  { to: '/sows', labelKey: 'navSowBoarManagement', icon: Archive, enabled: true },
+  { to: '/gestation', labelKey: 'navHome', icon: Home, enabled: true },
+  { to: '/sows', labelKey: 'navSowBoarManagement', icon: PiggyBank, enabled: true },
   { to: '/calendar', labelKey: 'navCalendar', icon: Calendar, enabled: true },
   { to: '/tasks', labelKey: 'navTasks', icon: CheckSquare, enabled: true },
   { to: '/sow-condition', labelKey: 'navSowCondition', icon: Activity, enabled: true },

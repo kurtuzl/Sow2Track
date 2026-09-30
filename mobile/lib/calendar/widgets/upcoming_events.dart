@@ -123,13 +123,13 @@ class _EventCard extends StatelessWidget {
     final overdue = _isOverdue(event);
 
     return Material(
-      color: AppColors.white,
+      color: overdue ? AppColors.red50 : AppColors.white,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
-        highlightColor: AppColors.emerald50,
-        splashColor: AppColors.emerald50,
+        highlightColor: overdue ? AppColors.red100 : AppColors.emerald50,
+        splashColor: overdue ? AppColors.red100 : AppColors.emerald50,
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),

@@ -1,10 +1,10 @@
 import {
-  Circle,
   ClipboardList,
   Droplets,
   PiggyBank,
   Thermometer,
   UserCheck,
+  Wheat,
   type LucideIcon,
 } from 'lucide-react'
 import type { TaskCategory } from './types'
@@ -56,7 +56,7 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
   },
   feeding: {
     labelKey: 'categoryFeeding',
-    Icon: ClipboardList,
+    Icon: Wheat,
     textClass: 'text-blue-600',
     bgClass: 'bg-blue-50',
     dotClass: 'bg-blue-500',
@@ -88,7 +88,7 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
   },
   general: {
     labelKey: 'categoryGeneral',
-    Icon: Circle,
+    Icon: ClipboardList,
     textClass: 'text-neutral-500',
     bgClass: 'bg-neutral-100',
     dotClass: 'bg-neutral-400',

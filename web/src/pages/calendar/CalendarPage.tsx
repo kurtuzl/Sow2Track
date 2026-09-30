@@ -1151,7 +1151,11 @@ function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md active:translate-y-0"
+      className={`group flex w-full items-center gap-3 rounded-xl border p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 ${
+        overdue
+          ? 'border-red-200 bg-red-50 hover:border-red-300'
+          : 'border-neutral-200 bg-white hover:border-emerald-300'
+      }`}
     >
       <div className={`flex size-10 flex-shrink-0 items-center justify-center rounded-xl ${cfg.bgClass}`}>
         <Icon className={`size-5 ${cfg.textClass}`} />
@@ -1180,7 +1184,11 @@ function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
           )}
         </div>
       </div>
-      <ChevronRight className="size-4 flex-shrink-0 text-neutral-300 transition-colors group-hover:text-emerald-500" />
+      <ChevronRight
+        className={`size-4 flex-shrink-0 text-neutral-300 transition-colors ${
+          overdue ? 'group-hover:text-red-500' : 'group-hover:text-emerald-500'
+        }`}
+      />
     </button>
   )
 }

@@ -1,4 +1,5 @@
-import { ChevronRight, ClipboardList, PawPrint, Plus, UserX } from 'lucide-react'
+import { ChevronRight, ClipboardList, PiggyBank, Plus, UserX } from 'lucide-react'
+import { Button } from '../ui/Button'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker, Sow } from '../../lib/types'
 
@@ -75,25 +76,11 @@ export function TeamMemberCard({
         </div>
       </div>
 
-      <div className="mt-4 flex gap-2 border-t border-neutral-100 pt-4">
-        <button
-          type="button"
-          onClick={onAssignSows}
-          disabled={busy}
-          className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <PawPrint className="size-4" />
+      <div className="mt-4 border-t border-neutral-100 pt-4">
+        <Button type="button" variant="primary" fullWidth onClick={onAssignSows} disabled={busy}>
+          <PiggyBank className="size-4" />
           {t('assignSows')}
-        </button>
-        <button
-          type="button"
-          onClick={onRemove}
-          disabled={busy}
-          className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <UserX className="size-4" />
-          {t('removeCaretaker')}
-        </button>
+        </Button>
       </div>
 
       <div className="mt-4 grid grid-cols-3 gap-3">
@@ -156,6 +143,16 @@ export function TeamMemberCard({
       >
         {t('viewFullDetails')}
         <ChevronRight className="size-4" />
+      </button>
+
+      <button
+        type="button"
+        onClick={onRemove}
+        disabled={busy}
+        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        <UserX className="size-4" />
+        {t('removeCaretaker')}
       </button>
     </div>
   )

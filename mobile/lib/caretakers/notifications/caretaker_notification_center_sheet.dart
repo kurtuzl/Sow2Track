@@ -281,7 +281,7 @@ class _NotificationRow extends StatelessWidget {
         );
       case AppNotificationType.sowAssigned:
         return (
-          icon: Icons.pets_outlined,
+          icon: Icons.savings_outlined,
           background: AppColors.pink50,
           foreground: AppColors.pink700,
         );

@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
 import {
   Activity,
-  Baby,
   CheckCircle2,
   ClipboardList,
   Edit,
+  PiggyBank,
   RotateCcw,
   Stethoscope,
   Trash2,
@@ -181,7 +181,7 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
     task_created: { bg: 'bg-purple-50', render: () => <ClipboardList className="size-4 text-purple-600" /> },
     task_edited: { bg: 'bg-blue-50', render: () => <Edit className="size-4 text-blue-600" /> },
     task_deleted: { bg: 'bg-red-50', render: () => <Trash2 className="size-4 text-red-600" /> },
-    farrowing_recorded: { bg: 'bg-pink-50', render: () => <Baby className="size-4 text-pink-600" /> },
+    farrowing_recorded: { bg: 'bg-pink-50', render: () => <PiggyBank className="size-4 text-pink-600" /> },
     caretaker_joined: { bg: 'bg-emerald-50', render: () => <Users className="size-4 text-emerald-600" /> },
   }
 

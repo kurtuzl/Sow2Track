@@ -54,7 +54,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   ),
   CalCategory.feeding: CalCategoryConfig(
     labelKey: 'categoryFeeding',
-    icon: Icons.restaurant_outlined,
+    icon: Icons.grass,
     pillBackground: AppColors.blue50,
     pillForeground: AppColors.blue700,
     dot: AppColors.blue500,
@@ -82,7 +82,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   ),
   CalCategory.general: CalCategoryConfig(
     labelKey: 'categoryGeneral',
-    icon: Icons.circle_outlined,
+    icon: Icons.checklist,
     pillBackground: AppColors.neutral100,
     pillForeground: AppColors.neutral600,
     dot: AppColors.neutral400,

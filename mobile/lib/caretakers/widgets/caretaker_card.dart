@@ -293,32 +293,21 @@ class ActiveCaretakerCard extends StatelessWidget {
             const SizedBox(height: 14),
             const Divider(height: 1, color: AppColors.neutral100),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: busy ? null : onAssignSows,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.blue50,
-                      foregroundColor: AppColors.blue700,
-                    ),
-                    icon: const Icon(Icons.pets_outlined, size: 16),
-                    label: Text(context.t('assignSows')),
-                  ),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: busy ? null : onAssignSows,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.emerald600,
+                  foregroundColor: AppColors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: busy ? null : onRemove,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.red50,
-                      foregroundColor: AppColors.red700,
-                    ),
-                    icon: const Icon(Icons.person_remove_outlined, size: 16),
-                    label: Text(context.t('removeCaretaker')),
-                  ),
+                icon: const Icon(Icons.savings_outlined, size: 18),
+                label: Text(
+                  context.t('assignSows'),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-              ],
+              ),
             ),
 
             const SizedBox(height: 12),
@@ -425,6 +414,18 @@ class ActiveCaretakerCard extends StatelessWidget {
                     const Icon(Icons.chevron_right, size: 16),
                   ],
                 ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton.icon(
+                onPressed: busy ? null : onRemove,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.red600,
+                ),
+                icon: const Icon(Icons.person_remove_outlined, size: 16),
+                label: Text(context.t('removeCaretaker')),
               ),
             ),
           ],

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Baby,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -1007,7 +1006,7 @@ export function CalendarPage() {
                         }}
                         className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
                       >
-                        <Baby className="size-4" />
+                        <PiggyBank className="size-4" />
                         {t('farrowed')}
                       </button>
                       <div className="flex gap-2">

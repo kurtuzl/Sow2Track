@@ -59,13 +59,6 @@ class _CaretakerTaskDetail extends StatelessWidget {
             color: AppColors.neutral900,
           ),
         ),
-        if (description.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Text(
-            description,
-            style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.neutral600),
-          ),
-        ],
         const SizedBox(height: 16),
         Wrap(
           spacing: 8,
@@ -124,6 +117,31 @@ class _CaretakerTaskDetail extends StatelessWidget {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 12),
+        _InfoBox(
+          label: context.t('assignedToHeading'),
+          child: Text(
+            context.t('assignedToMe'),
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral900,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _InfoBox(
+          label: context.t('taskNotesLabel'),
+          child: Text(
+            description.isNotEmpty ? description : context.t('noNotesAdded'),
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.4,
+              color: description.isNotEmpty ? AppColors.neutral700 : AppColors.neutral400,
+              fontStyle: description.isNotEmpty ? FontStyle.normal : FontStyle.italic,
+            ),
+          ),
         ),
         const SizedBox(height: 16),
         ElevatedButton.icon(

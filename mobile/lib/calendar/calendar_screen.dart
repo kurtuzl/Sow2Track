@@ -52,6 +52,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       final breedings = context.read<BreedingController>();
       final caretakers = context.read<CaretakerController>();
       if (!tasks.initialised) tasks.load();
+      if (!tasks.caretakerManagementInitialised) tasks.loadCaretakerManagement();
       if (!breedings.initialised) breedings.load();
       if (!caretakers.initialised) caretakers.load();
     });
@@ -60,6 +61,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Future<void> _refresh() async {
     await Future.wait([
       context.read<TaskController>().load(silent: true),
+      context.read<TaskController>().loadCaretakerManagement(silent: true),
       context.read<BreedingController>().load(),
       context.read<CaretakerController>().load(silent: true),
     ]);
@@ -119,13 +121,22 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
     final loading =
         (!taskC.initialised && taskC.status == TaskLoadStatus.loading) ||
+            (!taskC.caretakerManagementInitialised &&
+                taskC.caretakerManagementStatus == TaskLoadStatus.loading) ||
             (!breedingC.initialised && breedingC.loading);
     final error = (!taskC.initialised ? taskC.error : null) ??
+        (!taskC.caretakerManagementInitialised ? taskC.caretakerManagementError : null) ??
         (!breedingC.initialised ? breedingC.error : null);
 
+    // The Owner must see every task on the farm in Calendar, including ones
+    // assigned to a Caretaker — `taskC.tasks` (`GET /api/tasks`) deliberately
+    // excludes those (the Owner Tasks page's own scoping), so they're merged
+    // in here from `caretakerManagementTasks` (`GET
+    // /api/tasks/caretaker-management`). The two lists are exact complements
+    // server-side (never overlap), so no dedup is needed.
     final allEvents = buildCalendarEvents(
       breedings: breedingC.breedings,
-      tasks: taskC.tasks,
+      tasks: [...taskC.tasks, ...taskC.caretakerManagementTasks],
       sows: taskC.sows,
     );
     final categoryFiltered = [
@@ -221,7 +232,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       : CalendarEventList(
                           heading: heading,
                           events: filtered,
-                          onTap: (e) => _openDetail(taskC, breedingC, e),
+                          onTap: (e) => _openDetail(taskC, caretakerC, e),
                           onClear: selectedDate != null
                               ? () => setState(() => _selectedDay = null)
                               : null,
@@ -236,7 +247,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   void _openDetail(
     TaskController taskC,
-    BreedingController breedingC,
+    CaretakerController caretakerC,
     CalEvent event,
   ) {
     if (event.type == CalEventType.farrowing) {
@@ -249,7 +260,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     }
 
     Task? task;
-    for (final t in taskC.tasks) {
+    for (final t in [...taskC.tasks, ...taskC.caretakerManagementTasks]) {
       if (t.id == event.sourceId) {
         task = t;
         break;
@@ -257,16 +268,20 @@ class _CalendarScreenState extends State<CalendarScreen> {
     }
     if (task == null) return;
     final t = task;
+    final assignedCaretakerName = caretakerC.byId(t.assignedTo)?.name;
 
     openTaskDetailSheet(
       context,
       task: t,
       relatedSow: taskC.sowById(t.sowId),
+      assignedCaretakerName: assignedCaretakerName,
       onEdit: () {
         Navigator.of(context).pop();
         openEditTaskSheet(context, t);
       },
-      onMarkDone: () => _markTaskDone(taskC, t),
+      // Hidden when assigned to a Caretaker — that's their task to complete,
+      // not the Owner's (see `event_detail_sheet.dart`'s doc comment).
+      onMarkDone: assignedCaretakerName == null ? () => _markTaskDone(taskC, t) : null,
     );
   }
 

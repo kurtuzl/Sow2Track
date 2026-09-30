@@ -111,15 +111,23 @@ export function CalendarPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [sowList, breedingList, taskList, caretakerList] = await Promise.all([
+      // `taskApi.list()` (`GET /api/tasks`) deliberately excludes every
+      // active caretaker-assigned task — that's the Owner Tasks page's own
+      // scoping. The Calendar must show those too (assigned tasks stay
+      // visible to the Owner, clearly marked), so they're merged in here
+      // from `listCaretakerManagement()` (`GET /api/tasks/caretaker-management`).
+      // The two lists are exact complements server-side — they never
+      // overlap, so no dedup is needed.
+      const [sowList, breedingList, ownTasks, caretakerTasks, caretakerList] = await Promise.all([
         sowApi.list(),
         breedingApi.list(),
         taskApi.list(),
+        taskApi.listCaretakerManagement(),
         caretakerApi.list(),
       ])
       setSows(sowList)
       setBreedings(breedingList)
-      setTasks(taskList)
+      setTasks([...ownTasks, ...caretakerTasks])
       setCaretakers(caretakerList)
       setStatus('ready')
     } catch (error) {
@@ -293,6 +301,13 @@ export function CalendarPage() {
   const selSow = selTask?.sowId ? (sows.find((s) => s.id === selTask.sowId) ?? null) : null
   const selBreedingSow = selBreeding ? (sows.find((s) => s.id === selBreeding.sowId) ?? null) : null
   const editingCalTask = editingCalTaskId ? (tasks.find((t) => t.id === editingCalTaskId) ?? null) : null
+  // Resolved for the Task Details modal — when set, the Owner is viewing a
+  // task assigned to a Caretaker, so "Mark Done" is hidden (that's the
+  // Caretaker's action, not the Owner's) and an "Assigned To" block is shown
+  // instead, so the Owner never mistakes it for their own task.
+  const selAssignedCaretakerName = selTask?.assignedTo
+    ? (caretakers.find((c) => c.id === selTask.assignedTo)?.name ?? null)
+    : null
 
   async function handleMarkTaskDone() {
     if (!selTask) return
@@ -957,10 +972,7 @@ export function CalendarPage() {
                     {selectedEvent.type === 'task' && selTask && (
                       <>
                         <div className={`rounded-xl p-4 ${cfg.bgClass}`}>
-                          <p className="mb-1 text-base font-bold text-neutral-900">{selTask.title}</p>
-                          {selTask.description && (
-                            <p className="text-sm text-neutral-600">{selTask.description}</p>
-                          )}
+                          <p className="text-base font-bold text-neutral-900">{selTask.title}</p>
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="rounded-xl bg-neutral-50 p-3.5">
@@ -970,26 +982,50 @@ export function CalendarPage() {
                             >
                               {taskOverdue ? t('overduePrefix') : ''}
                               {formatDate(selTask.dueDate)}
+                              {selTask.dueTime ? ` · ${selTask.dueTime}` : ''}
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-neutral-50 p-3.5">
+                            <p className="mb-1 text-xs text-neutral-500">{t('statusLabel')}</p>
+                            <p
+                              className={`text-sm font-semibold ${
+                                selTask.completed ? 'text-emerald-600' : 'text-blue-600'
+                              }`}
+                            >
+                              {selTask.completed ? t('filterCompleted') : t('taskStatusActive')}
                             </p>
                           </div>
                           <div className="rounded-xl bg-neutral-50 p-3.5">
                             <p className="mb-1 text-xs text-neutral-500">{t('categoryLabel')}</p>
                             <p className={`text-sm font-semibold capitalize ${cfg.textClass}`}>{t(cfg.labelKey)}</p>
                           </div>
-                          {selTask.dueTime && (
-                            <div className="rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">{t('timeLabel')}</p>
-                              <p className="text-sm font-semibold text-neutral-900">{selTask.dueTime}</p>
-                            </div>
-                          )}
                           {selSow && (
-                            <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
+                            <div className="rounded-xl bg-neutral-50 p-3.5">
                               <p className="mb-1 text-xs text-neutral-500">{t('relatedSow')}</p>
                               <p className="text-sm font-semibold text-neutral-900">
                                 {selSow.tagId} · {selSow.breed}
                               </p>
                             </div>
                           )}
+                          {selAssignedCaretakerName && (
+                            <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
+                              <p className="mb-1 text-xs text-neutral-500">{t('assignedToHeading')}</p>
+                              <p className="text-sm font-semibold text-neutral-900">
+                                {selAssignedCaretakerName}
+                              </p>
+                              <p className="text-xs text-neutral-500">{t('caretakerRoleWord')}</p>
+                            </div>
+                          )}
+                          <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
+                            <p className="mb-1 text-xs text-neutral-500">{t('taskNotesLabel')}</p>
+                            <p
+                              className={`text-sm ${
+                                selTask.description ? 'text-neutral-700' : 'italic text-neutral-400'
+                              }`}
+                            >
+                              {selTask.description || t('noNotesAdded')}
+                            </p>
+                          </div>
                         </div>
                       </>
                     )}
@@ -1044,14 +1080,16 @@ export function CalendarPage() {
                       >
                         <Edit className="size-4" /> {t('edit')}
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleMarkTaskDone}
-                        disabled={busy}
-                        className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        <CheckCircle2 className="size-4" /> {t('markDone')}
-                      </button>
+                      {!selAssignedCaretakerName && (
+                        <button
+                          type="button"
+                          onClick={handleMarkTaskDone}
+                          disabled={busy}
+                          className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="size-4" /> {t('markDone')}
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="px-6 pb-5">

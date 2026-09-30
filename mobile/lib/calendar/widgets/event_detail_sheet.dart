@@ -9,14 +9,22 @@ import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 
 /// "Task Details" sheet — Figma `Calendar.tsx` task-detail modal. Bold title,
-/// optional description, category + sow chips, a "Due" box, then
-/// `[Edit] [Mark as Done]` side by side. Actions are wired by the caller.
+/// category + sow chips, a Due/Status box row, an "Assigned To" box (only
+/// when the task belongs to a Caretaker — never shown for the Owner's own
+/// unassigned tasks, so the Owner is never confused into thinking a
+/// caretaker-assigned task is their own), then a Notes section (the task's
+/// own [Task.description] field, labelled "Notes" here — same backend field
+/// the Tasks page shows, never a calendar-only copy), and finally
+/// `[Edit] [Mark as Done]`. [onMarkDone] is omitted entirely (button hidden)
+/// when the task is assigned to a Caretaker — Requirement: prevent the Owner
+/// from thinking they personally need to complete it.
 Future<void> openTaskDetailSheet(
   BuildContext context, {
   required Task task,
   Sow? relatedSow,
+  String? assignedCaretakerName,
   required VoidCallback onEdit,
-  required VoidCallback onMarkDone,
+  VoidCallback? onMarkDone,
 }) {
   return showAppBottomSheet<void>(
     context,
@@ -24,6 +32,7 @@ Future<void> openTaskDetailSheet(
     child: _TaskDetail(
       task: task,
       relatedSow: relatedSow,
+      assignedCaretakerName: assignedCaretakerName,
       onEdit: onEdit,
       onMarkDone: onMarkDone,
     ),
@@ -34,14 +43,16 @@ class _TaskDetail extends StatelessWidget {
   const _TaskDetail({
     required this.task,
     required this.relatedSow,
+    required this.assignedCaretakerName,
     required this.onEdit,
     required this.onMarkDone,
   });
 
   final Task task;
   final Sow? relatedSow;
+  final String? assignedCaretakerName;
   final VoidCallback onEdit;
-  final VoidCallback onMarkDone;
+  final VoidCallback? onMarkDone;
 
   @override
   Widget build(BuildContext context) {
@@ -61,17 +72,6 @@ class _TaskDetail extends StatelessWidget {
             color: AppColors.neutral900,
           ),
         ),
-        if (description.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Text(
-            description,
-            style: const TextStyle(
-              fontSize: 14,
-              height: 1.5,
-              color: AppColors.neutral600,
-            ),
-          ),
-        ],
         const SizedBox(height: 16),
         Wrap(
           spacing: 8,
@@ -87,45 +87,79 @@ class _TaskDetail extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.neutral50,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.t('dueLabel'),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.neutral500,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _InfoBox(
+                label: context.t('dueLabel'),
+                child: Text.rich(
+                  TextSpan(
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.neutral900,
+                    ),
+                    children: [
+                      TextSpan(text: formatDate(task.dueDate)),
+                      if (dueTime.isNotEmpty)
+                        TextSpan(
+                          text: ' · $dueTime',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w400,
+                            color: AppColors.neutral500,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 2),
-              Text.rich(
-                TextSpan(
-                  style: const TextStyle(
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _InfoBox(
+                label: context.t('statusLabel'),
+                child: Text(
+                  task.completed ? context.t('filterCompleted') : context.t('taskStatusActive'),
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.neutral900,
+                    color: task.completed ? AppColors.emerald600 : AppColors.blue600,
                   ),
-                  children: [
-                    TextSpan(text: formatDate(task.dueDate)),
-                    if (dueTime.isNotEmpty)
-                      TextSpan(
-                        text: ' · $dueTime',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w400,
-                          color: AppColors.neutral500,
-                        ),
-                      ),
-                  ],
                 ),
               ),
-            ],
+            ),
+          ],
+        ),
+        if (assignedCaretakerName != null) ...[
+          const SizedBox(height: 12),
+          _InfoBox(
+            label: context.t('assignedToHeading'),
+            trailing: Text(
+              context.t('caretakerRoleWord'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+            ),
+            child: Text(
+              assignedCaretakerName!,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.neutral900,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        _InfoBox(
+          label: context.t('taskNotesLabel'),
+          child: Text(
+            description.isNotEmpty ? description : context.t('noNotesAdded'),
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.4,
+              color: description.isNotEmpty ? AppColors.neutral700 : AppColors.neutral400,
+              fontStyle: description.isNotEmpty ? FontStyle.normal : FontStyle.italic,
+            ),
           ),
         ),
         const SizedBox(height: 16),
@@ -145,25 +179,70 @@ class _TaskDetail extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: onMarkDone,
-                icon: const Icon(Icons.check_circle_outline, size: 16),
-                label: Text(context.t('markDone')),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.emerald600,
-                  foregroundColor: AppColors.white,
-                  elevation: 0,
-                  minimumSize: const Size.fromHeight(48),
-                  textStyle:
-                      const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            if (onMarkDone != null) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: onMarkDone,
+                  icon: const Icon(Icons.check_circle_outline, size: 16),
+                  label: Text(context.t('markDone')),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.emerald600,
+                    foregroundColor: AppColors.white,
+                    elevation: 0,
+                    minimumSize: const Size.fromHeight(48),
+                    textStyle:
+                        const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ],
+    );
+  }
+}
+
+/// The Due / Status / Assigned To / Notes boxes — Figma `Calendar.tsx`
+/// task-detail modal (`bg-neutral-50 rounded-xl px-4 py-3`). [trailing] adds
+/// a second, smaller line under [child] (used for the "Caretaker" role word
+/// under the Assigned To name).
+class _InfoBox extends StatelessWidget {
+  const _InfoBox({required this.label, required this.child, this.trailing});
+
+  final String label;
+  final Widget child;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppColors.neutral500,
+            ),
+          ),
+          const SizedBox(height: 2),
+          child,
+          if (trailing != null) ...[
+            const SizedBox(height: 2),
+            trailing!,
+          ],
+        ],
+      ),
     );
   }
 }

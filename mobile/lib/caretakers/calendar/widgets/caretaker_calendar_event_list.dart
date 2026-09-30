@@ -116,26 +116,37 @@ class _EventCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
+        highlightColor: AppColors.neutral50,
+        splashColor: AppColors.neutral100,
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.neutral100),
+            border: Border.all(color: AppColors.neutral200),
             boxShadow: const [
-              BoxShadow(color: Color(0x0D000000), blurRadius: 2, offset: Offset(0, 1)),
+              BoxShadow(color: Color(0x14000000), blurRadius: 4, offset: Offset(0, 2)),
             ],
           ),
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  height: 1.3,
-                  color: AppColors.neutral900,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        height: 1.3,
+                        color: AppColors.neutral900,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.chevron_right, size: 20, color: AppColors.neutral400),
+                ],
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -154,6 +165,18 @@ class _EventCard extends StatelessWidget {
               Text(
                 dateLine,
                 style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  context.t('tapToViewDetailsHint'),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.neutral300,
+                  ),
+                ),
               ),
             ],
           ),

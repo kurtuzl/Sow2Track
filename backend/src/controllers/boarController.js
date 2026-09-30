@@ -1,3 +1,4 @@
+const { logFirestoreError } = require("../utils/logFirestoreError");
 const { db } = require("../config/firebase");
 
 const boarsCollection = () => db.collection("boars");
@@ -56,7 +57,7 @@ const getBoars = async (req, res) => {
 
     res.json({ success: true, boars });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load boars." });
   }
 };
@@ -72,7 +73,7 @@ const getBoarById = async (req, res) => {
 
     res.json({ success: true, boar: serializeBoar(doc) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load boar." });
   }
 };
@@ -142,7 +143,7 @@ const createBoar = async (req, res) => {
     const saved = await docRef.get();
     res.status(201).json({ success: true, boar: serializeBoar(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to create boar." });
   }
 };
@@ -214,7 +215,7 @@ const updateBoar = async (req, res) => {
     const saved = await ref.get();
     res.json({ success: true, boar: serializeBoar(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to update boar." });
   }
 };
@@ -233,7 +234,7 @@ const deleteBoar = async (req, res) => {
     await ref.delete();
     res.json({ success: true, message: "Boar deleted successfully." });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to delete boar." });
   }
 };

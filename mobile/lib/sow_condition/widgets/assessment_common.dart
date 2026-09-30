@@ -56,7 +56,7 @@ class RiskIndicators extends StatelessWidget {
   Widget build(BuildContext context) {
     if (indicators.isEmpty) {
       return _Row(
-        icon: Icons.check_circle_outline,
+        icon: Icons.check_circle_rounded,
         color: AppColors.emerald700,
         iconColor: AppColors.emerald600,
         background: AppColors.emerald50,
@@ -295,7 +295,7 @@ class AssessmentPhoto extends StatelessWidget {
     if (bytes == null) {
       return const AspectRatio(
         aspectRatio: 1,
-        child: Icon(Icons.broken_image_outlined, color: AppColors.neutral400),
+        child: Icon(Icons.broken_image_rounded, color: AppColors.neutral400),
       );
     }
     return AspectRatio(

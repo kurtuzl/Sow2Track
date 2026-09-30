@@ -40,14 +40,14 @@ class CalCategoryConfig {
 const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.expectedFarrowing: CalCategoryConfig(
     labelKey: 'expectedFarrowingTitle',
-    icon: Icons.savings_outlined,
+    icon: Icons.savings_rounded,
     pillBackground: AppColors.emerald50,
     pillForeground: AppColors.emerald700,
     dot: AppColors.emerald500,
   ),
   CalCategory.farrowing: CalCategoryConfig(
     labelKey: 'categoryFarrowing',
-    icon: Icons.savings_outlined,
+    icon: Icons.savings_rounded,
     pillBackground: AppColors.green50,
     pillForeground: AppColors.green700,
     dot: AppColors.green500,
@@ -61,7 +61,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   ),
   CalCategory.cleaning: CalCategoryConfig(
     labelKey: 'categoryCleaning',
-    icon: Icons.water_drop_outlined,
+    icon: Icons.water_drop_rounded,
     pillBackground: AppColors.purple50,
     pillForeground: AppColors.purple700,
     dot: AppColors.purple500,
@@ -75,7 +75,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   ),
   CalCategory.assistedFarrowing: CalCategoryConfig(
     labelKey: 'categoryAssistedFarrowing',
-    icon: Icons.medical_services_outlined,
+    icon: Icons.medical_services_rounded,
     pillBackground: AppColors.teal50,
     pillForeground: AppColors.teal700,
     dot: AppColors.teal500,

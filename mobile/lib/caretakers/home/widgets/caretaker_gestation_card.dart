@@ -93,7 +93,7 @@ class CaretakerGestationCard extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              const Icon(Icons.calendar_today_outlined, size: 16, color: AppColors.neutral600),
+              const Icon(Icons.calendar_today_rounded, size: 16, color: AppColors.neutral600),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

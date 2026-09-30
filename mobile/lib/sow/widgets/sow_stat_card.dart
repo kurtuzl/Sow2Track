@@ -99,7 +99,7 @@ class SowStatCards extends StatelessWidget {
         children: [
           Expanded(
             child: SowStatCard(
-              icon: Icons.savings_outlined,
+              icon: Icons.savings_rounded,
               label: context.t('inGestation'),
               value: inGestation,
               caption: context.t('activePregnanciesCaption'),

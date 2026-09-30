@@ -60,7 +60,7 @@ class CaretakerDetailScreen extends StatelessWidget {
         actions: [
           IconButton(
             onPressed: () => _remove(context, caretaker),
-            icon: const Icon(Icons.person_remove_outlined, color: AppColors.red600),
+            icon: const Icon(Icons.person_remove_rounded, color: AppColors.red600),
             tooltip: context.t('removeCaretaker'),
           ),
         ],
@@ -114,7 +114,7 @@ class CaretakerDetailScreen extends StatelessWidget {
               ),
               TextButton.icon(
                 onPressed: () => openAssignSowsSheet(context, caretaker),
-                icon: const Icon(Icons.edit_outlined, size: 14),
+                icon: const Icon(Icons.edit_rounded, size: 14),
                 label: Text(context.t('assignSowButton')),
               ),
             ],
@@ -143,7 +143,7 @@ class CaretakerDetailScreen extends StatelessWidget {
                 children: [
                   TextButton.icon(
                     onPressed: () => openAssignExistingTaskSheet(context, caretaker),
-                    icon: const Icon(Icons.assignment_outlined, size: 14),
+                    icon: const Icon(Icons.assignment_rounded, size: 14),
                     label: Text(context.t('assignTaskButton')),
                   ),
                   TextButton.icon(
@@ -196,7 +196,7 @@ class CaretakerDetailScreen extends StatelessWidget {
   Future<void> _remove(BuildContext context, Caretaker caretaker) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.person_remove_outlined,
+      icon: Icons.person_remove_rounded,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('removeCaretakerTitle'),
@@ -233,7 +233,7 @@ class CaretakerDetailScreen extends StatelessWidget {
   Future<void> _deleteTask(BuildContext context, String id) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.delete_outline,
+      icon: Icons.delete_rounded,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteTaskTitle'),
@@ -539,7 +539,7 @@ class _ActiveTaskTile extends StatelessWidget {
             children: [
               _CompactTaskActionButton(
                 onPressed: onMarkDone,
-                icon: Icons.check_circle_outline,
+                icon: Icons.check_circle_rounded,
                 label: context.t('markDoneButton'),
                 color: AppColors.emerald700,
                 background: AppColors.emerald50,
@@ -547,7 +547,7 @@ class _ActiveTaskTile extends StatelessWidget {
               const SizedBox(width: 8),
               _CompactTaskActionButton(
                 onPressed: onEdit,
-                icon: Icons.edit_outlined,
+                icon: Icons.edit_rounded,
                 label: context.t('editButton'),
                 color: AppColors.blue700,
                 background: AppColors.blue50,
@@ -555,7 +555,7 @@ class _ActiveTaskTile extends StatelessWidget {
               const SizedBox(width: 8),
               _CompactTaskActionButton(
                 onPressed: onDelete,
-                icon: Icons.delete_outline,
+                icon: Icons.delete_rounded,
                 label: context.t('delete'),
                 color: AppColors.red700,
                 background: AppColors.red50,
@@ -715,7 +715,7 @@ class _CompletedTaskTile extends StatelessWidget {
                 ),
               _CompactTaskActionButton(
                 onPressed: onDelete,
-                icon: Icons.delete_outline,
+                icon: Icons.delete_rounded,
                 label: context.t('delete'),
                 color: AppColors.red700,
                 background: AppColors.red50,

@@ -184,7 +184,7 @@ class _TodaySummary extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.error_outline, size: 20, color: AppColors.amber700),
+              const Icon(Icons.error_rounded, size: 20, color: AppColors.amber700),
               const SizedBox(width: 8),
               Text(
                 context.t('todaysSummaryTitle'),
@@ -234,7 +234,7 @@ class _EmptyAssignedSows extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(Icons.savings_outlined, size: 64, color: AppColors.neutral300),
+          const Icon(Icons.savings_rounded, size: 64, color: AppColors.neutral300),
           const SizedBox(height: 16),
           Text(
             context.t('noSowsAssignedTitle'),

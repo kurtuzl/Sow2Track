@@ -122,13 +122,13 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
-                icon: Icons.person_outline,
+                icon: Icons.person_rounded,
                 label: context.t('accountSettingsRowLabel'),
                 description: context.t('accountSettingsRowDesc'),
                 onTap: () => openAccountSettingsSheet(context),
               ),
               _SettingsRowSpec(
-                icon: Icons.lock_outline,
+                icon: Icons.lock_rounded,
                 label: context.t('changePassword'),
                 description: context.t('changePasswordRowDesc'),
                 onTap: () => openChangePasswordSheet(context),
@@ -141,13 +141,13 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
-                icon: Icons.language_outlined,
+                icon: Icons.language_rounded,
                 label: context.t('languageSettings'),
                 description: context.t('languageSettingsRowDesc'),
                 onTap: () => openLanguageSettingsSheet(context),
               ),
               _SettingsRowSpec(
-                icon: Icons.notifications_outlined,
+                icon: Icons.notifications_rounded,
                 label: context.t('notificationSettingsRowLabel'),
                 description: context.t('notificationSettingsRowDesc'),
                 onTap: () => openNotificationSettingsSheet(context),
@@ -160,13 +160,13 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
-                icon: Icons.help_outline,
+                icon: Icons.help_rounded,
                 label: context.t('helpSupportRowLabel'),
                 description: context.t('helpSupportRowDesc'),
                 onTap: () => openHelpSupportSheet(context),
               ),
               _SettingsRowSpec(
-                icon: Icons.info_outline,
+                icon: Icons.info_rounded,
                 label: context.t('aboutRowLabel'),
                 description: context.t('aboutRowDesc'),
                 onTap: () => openAboutSheet(context),

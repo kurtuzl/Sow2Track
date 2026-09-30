@@ -74,7 +74,7 @@ class LeaveRequestCard extends StatelessWidget {
                         const _PendingBadge(),
                         if (hasRisk) ...[
                           const SizedBox(width: 6),
-                          const Icon(Icons.error_outline, size: 14, color: AppColors.red500),
+                          const Icon(Icons.error_rounded, size: 14, color: AppColors.red500),
                         ],
                       ],
                     ),

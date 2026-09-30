@@ -121,7 +121,7 @@ class _AssignSowsFormState extends State<_AssignSowsForm> {
         padding: const EdgeInsets.symmetric(vertical: 32),
         child: Column(
           children: [
-            const Icon(Icons.savings_outlined, size: 48, color: AppColors.neutral300),
+            const Icon(Icons.savings_rounded, size: 48, color: AppColors.neutral300),
             const SizedBox(height: 12),
             Text(
               context.t('noAssignableSows'),

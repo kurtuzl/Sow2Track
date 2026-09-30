@@ -1,3 +1,4 @@
+const { logFirestoreError } = require("../utils/logFirestoreError");
 const { db } = require("../config/firebase");
 const {
   DEFAULT_GESTATION_DAYS,
@@ -295,7 +296,7 @@ const listBreedings = async (req, res) => {
 
     res.json({ success: true, breedings });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load breedings." });
   }
 };
@@ -333,7 +334,7 @@ const getMyBreedings = async (req, res) => {
 
     res.json({ success: true, breedings });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({
       success: false,
       message: "Failed to load your assigned breedings.",
@@ -426,7 +427,7 @@ const createBreeding = async (req, res) => {
     const saved = await ref.get();
     res.status(201).json({ success: true, breeding: serializeBreeding(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to create breeding." });
   }
 };
@@ -504,7 +505,7 @@ const updateBreeding = async (req, res) => {
 
     await respond(res, owned.ref);
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to update breeding." });
   }
 };
@@ -523,7 +524,7 @@ const confirmPregnancy = async (req, res) => {
     await setSowStatus(owned.data.sowId, req.farmId, "In Gestation");
     await respond(res, owned.ref);
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to confirm pregnancy." });
   }
 };
@@ -542,7 +543,7 @@ const markUnsuccessful = async (req, res) => {
     await setSowStatus(owned.data.sowId, req.farmId, "Open");
     await respond(res, owned.ref);
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to update breeding." });
   }
 };
@@ -593,7 +594,7 @@ const rebreed = async (req, res) => {
     });
     await respond(res, owned.ref);
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to rebreed sow." });
   }
 };
@@ -618,7 +619,7 @@ const deleteBreeding = async (req, res) => {
 
     res.json({ success: true, message: "Breeding record deleted." });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to delete breeding." });
   }
 };
@@ -664,7 +665,7 @@ const farrowBreeding = async (req, res) => {
 
     await respond(res, owned.ref);
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to record farrowing." });
   }
 };
@@ -707,7 +708,7 @@ const deleteFarrowingRecord = async (req, res) => {
 
     await respond(res, owned.ref);
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res
       .status(500)
       .json({ success: false, message: "Failed to delete farrowing record." });
@@ -804,7 +805,7 @@ const farrowMyBreeding = async (req, res) => {
         totalBorn: value.totalBorn,
       });
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     // This is now the sow's most recent completed cycle.
@@ -824,7 +825,7 @@ const farrowMyBreeding = async (req, res) => {
 
     await respond(res, ref);
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to record farrowing." });
   }
 };

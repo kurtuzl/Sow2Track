@@ -1,3 +1,4 @@
+const { logFirestoreError } = require("../utils/logFirestoreError");
 const { db } = require("../config/firebase");
 
 const NOTIFICATIONS = "notifications";
@@ -210,14 +211,42 @@ const serializeNotification = (doc) => {
   };
 };
 
+// In-memory, per-process cache of eventKeys already confirmed to exist in
+// Firestore. eventKeys are deterministic (built from stable ids, plus the
+// current day where relevant — see evaluate*'s callers) and, once a
+// notification doc is created, it is NEVER deleted (only marked read/unread —
+// see upsertNotification's own comment below), so once we've confirmed an
+// eventKey exists it will exist for the rest of this process's lifetime.
+//
+// This is the fix for the root cause of excessive Firestore reads: without
+// it, upsertNotification/upsertMyNotification re-run a live `.get()`
+// existence check for EVERY still-eligible event EVERY time generation runs —
+// and generation runs both from the proactive scheduler (every 60s, see
+// jobs/notificationScheduler.js) and from every on-demand GET
+// /api/notifications{,/mine} call. An event that stays eligible for a while
+// (e.g. an overdue task, or a farrowing due within the prep window) was being
+// re-read on every single tick/request until it resolved, at 1,440 ticks/day,
+// across every farm/caretaker — the actual source of the RESOURCE_EXHAUSTED
+// quota errors, not the generation queries themselves (each of those already
+// runs at most once per farm per tick). With this cache, each eventKey is
+// read from Firestore at most once per process lifetime; every later
+// generation pass for that same event is a synchronous no-op. Idempotency
+// behavior is unchanged — this only skips a read/write that would have been a
+// no-op anyway.
+const knownEventKeys = new Set();
+
 // Idempotent create: a notification document's id IS its deterministic event
 // key, so re-running generation for the same event/day never creates a
 // duplicate and — because this only ever writes when the doc does not yet
 // exist — never resets an already-read notification back to unread.
 const upsertNotification = async (req, eventKey, notification) => {
+  if (knownEventKeys.has(eventKey)) return;
   const ref = notificationsCollection().doc(eventKey);
   const existing = await ref.get();
-  if (existing.exists) return;
+  if (existing.exists) {
+    knownEventKeys.add(eventKey);
+    return;
+  }
   await ref.set({
     eventKey,
     ownerId: req.user.uid,
@@ -227,10 +256,22 @@ const upsertNotification = async (req, eventKey, notification) => {
     readAt: null,
     createdAt: new Date(),
   });
+  knownEventKeys.add(eventKey);
 };
 
+// `.where("completed", "==", false)` is a pure read-volume optimization, not
+// a behavior change: evaluateFarrowingReminder's very first check is
+// `if (breeding.completed) return null`, so a completed breeding could never
+// have produced a reminder anyway — this just stops fetching documents that
+// were always going to be discarded, every tick, forever (completed/task
+// records never become un-completed). Every breeding write path sets
+// `completed: false` explicitly (never left undefined), so this equality
+// filter can't silently miss a legacy document.
 const generateFarrowingReminders = async (req, settings, today) => {
-  const snap = await breedingsCollection().where("farmId", "==", req.farmId).get();
+  const snap = await breedingsCollection()
+    .where("farmId", "==", req.farmId)
+    .where("completed", "==", false)
+    .get();
   for (const doc of snap.docs) {
     const data = doc.data();
     if (!inFarm(data, req)) continue;
@@ -239,8 +280,14 @@ const generateFarrowingReminders = async (req, settings, today) => {
   }
 };
 
+// Same optimization as generateFarrowingReminders above — evaluateTaskNotification
+// also bails immediately on `task.completed`, and every task write path sets
+// `completed: false` explicitly.
 const generateTaskNotifications = async (req, settings, today, now = Date.now()) => {
-  const snap = await tasksCollection().where("farmId", "==", req.farmId).get();
+  const snap = await tasksCollection()
+    .where("farmId", "==", req.farmId)
+    .where("completed", "==", false)
+    .get();
   for (const doc of snap.docs) {
     const data = doc.data();
     if (!inFarm(data, req)) continue;
@@ -249,8 +296,17 @@ const generateTaskNotifications = async (req, settings, today, now = Date.now())
   }
 };
 
+// `.where("riskLevel", "in", [...])` — same reasoning as the completed-flag
+// filters above: evaluateSowAttention only ever returns non-null for
+// "high"/"medium" (calculateAssessmentRisk in utils/assessment.js always sets
+// exactly one of "low"/"medium"/"high", never undefined), so a "low" record
+// could never have produced an alert. This just stops re-fetching every past
+// low-risk assessment on every tick, forever.
 const generateSowAttentionAlerts = async (req, settings) => {
-  const snap = await healthAssessmentsCollection().where("farmId", "==", req.farmId).get();
+  const snap = await healthAssessmentsCollection()
+    .where("farmId", "==", req.farmId)
+    .where("riskLevel", "in", ["high", "medium"])
+    .get();
   for (const doc of snap.docs) {
     const data = doc.data();
     if (!inFarm(data, req)) continue;
@@ -295,7 +351,7 @@ const listNotifications = async (req, res) => {
 
     res.json({ success: true, notifications, unreadCount });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load notifications." });
   }
 };
@@ -317,7 +373,7 @@ const markNotificationRead = async (req, res) => {
     const saved = await ref.get();
     res.json({ success: true, notification: serializeNotification(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to update notification." });
   }
 };
@@ -346,7 +402,7 @@ const markAllNotificationsRead = async (req, res) => {
 
     res.json({ success: true, updated: unread.length });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to mark notifications as read." });
   }
 };
@@ -555,13 +611,19 @@ const evaluateMySowAttention = (assessment, assessmentId, settings, caretakerId,
 };
 
 // Idempotent create for a Caretaker's own notification — same eventKey-as-
-// doc-id idempotency as upsertNotification above, but keyed by `caretakerId`
+// doc-id idempotency as upsertNotification above (including the same
+// `knownEventKeys` cache, since the two namespaces' eventKeys never collide —
+// see the comment on their respective callers), but keyed by `caretakerId`
 // instead of `ownerId` so it can never collide with (or be matched by a
 // query for) an Owner's own notification for the same underlying event.
 const upsertMyNotification = async (caretakerId, farmId, eventKey, notification) => {
+  if (knownEventKeys.has(eventKey)) return;
   const ref = notificationsCollection().doc(eventKey);
   const existing = await ref.get();
-  if (existing.exists) return;
+  if (existing.exists) {
+    knownEventKeys.add(eventKey);
+    return;
+  }
   await ref.set({
     eventKey,
     caretakerId,
@@ -571,6 +633,7 @@ const upsertMyNotification = async (caretakerId, farmId, eventKey, notification)
     readAt: null,
     createdAt: new Date(),
   });
+  knownEventKeys.add(eventKey);
 };
 
 // `breedingDocs` (a `snap.docs` array) is optional — when the caller has
@@ -582,7 +645,12 @@ const upsertMyNotification = async (caretakerId, farmId, eventKey, notification)
 const generateMyFarrowingReminders = async (caretaker, settings, today, assignedSowIds, breedingDocs) => {
   const docs =
     breedingDocs ??
-    (await breedingsCollection().where("farmId", "==", caretaker.farmId).get()).docs;
+    (
+      await breedingsCollection()
+        .where("farmId", "==", caretaker.farmId)
+        .where("completed", "==", false)
+        .get()
+    ).docs;
   for (const doc of docs) {
     const data = doc.data();
     const sowIsMine = Boolean(data.sowId) && assignedSowIds.has(data.sowId);
@@ -611,7 +679,13 @@ const generateMyTaskNotifications = async (
   taskDocs
 ) => {
   const docs =
-    taskDocs ?? (await tasksCollection().where("farmId", "==", caretaker.farmId).get()).docs;
+    taskDocs ??
+    (
+      await tasksCollection()
+        .where("farmId", "==", caretaker.farmId)
+        .where("completed", "==", false)
+        .get()
+    ).docs;
   for (const doc of docs) {
     const data = doc.data();
     const visible = isTaskVisibleToCaretaker(
@@ -635,7 +709,12 @@ const generateMyTaskNotifications = async (
 const generateMySowAttentionAlerts = async (caretaker, settings, assignedSowIds, healthAssessmentDocs) => {
   const docs =
     healthAssessmentDocs ??
-    (await healthAssessmentsCollection().where("farmId", "==", caretaker.farmId).get()).docs;
+    (
+      await healthAssessmentsCollection()
+        .where("farmId", "==", caretaker.farmId)
+        .where("riskLevel", "in", ["high", "medium"])
+        .get()
+    ).docs;
   for (const doc of docs) {
     const data = doc.data();
     const sowIsMine = Boolean(data.sowId) && assignedSowIds.has(data.sowId);
@@ -708,7 +787,7 @@ const getMyNotifications = async (req, res) => {
 
     res.json({ success: true, notifications, unreadCount });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load notifications." });
   }
 };
@@ -740,7 +819,7 @@ const markMyNotificationRead = async (req, res) => {
     const saved = await ref.get();
     res.json({ success: true, notification: serializeNotification(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to update notification." });
   }
 };
@@ -778,7 +857,7 @@ const markAllMyNotificationsRead = async (req, res) => {
 
     res.json({ success: true, updated: unread.length });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to mark notifications as read." });
   }
 };

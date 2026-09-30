@@ -210,7 +210,7 @@ class _MailBadge extends StatelessWidget {
           borderRadius: circle ? null : BorderRadius.circular(16),
         ),
         child: Icon(
-          Icons.mail_outline,
+          Icons.mail_rounded,
           size: iconSize,
           color: AppColors.emerald600,
         ),

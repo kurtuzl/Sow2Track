@@ -51,7 +51,7 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
 
       case MyCaretakerLoadStatus.error:
         return _MessageScaffold(
-          icon: Icons.error_outline,
+          icon: Icons.error_rounded,
           iconColor: AppColors.red600,
           iconBackground: AppColors.red50,
           title: c.error ?? context.t('couldNotLoadMyCaretakerStatus'),
@@ -60,7 +60,7 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
 
       case MyCaretakerLoadStatus.notFound:
         return _MessageScaffold(
-          icon: Icons.mail_outline,
+          icon: Icons.mail_rounded,
           iconColor: AppColors.neutral400,
           iconBackground: AppColors.neutral100,
           title: context.t('noCaretakerInvitationTitle'),
@@ -73,7 +73,7 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
         if (record == null) {
           // Defensive — shouldn't happen when status is ready.
           return _MessageScaffold(
-            icon: Icons.mail_outline,
+            icon: Icons.mail_rounded,
             iconColor: AppColors.neutral400,
             iconBackground: AppColors.neutral100,
             title: context.t('noCaretakerInvitationTitle'),
@@ -91,7 +91,7 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
             // own linked-doc lookup already skips declined relationships
             // (Issue 8), so this case is unreachable from the backend today.
             return _MessageScaffold(
-              icon: Icons.mail_outline,
+              icon: Icons.mail_rounded,
               iconColor: AppColors.neutral400,
               iconBackground: AppColors.neutral100,
               title: context.t('noCaretakerInvitationTitle'),

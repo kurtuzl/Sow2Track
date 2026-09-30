@@ -67,7 +67,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
   Future<void> _delete() async {
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.delete_outline,
+      icon: Icons.delete_rounded,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteBreedingRecordTitle'),
@@ -109,7 +109,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
             child: Row(
               children: [
                 Icon(
-                  _isUnsuccessful ? Icons.cancel_outlined : Icons.error_outline,
+                  _isUnsuccessful ? Icons.cancel_rounded : Icons.error_rounded,
                   size: 16,
                   color: _isUnsuccessful
                       ? AppColors.red600
@@ -169,13 +169,13 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                       ),
                     ),
                     CardIconButton(
-                      icon: Icons.edit_outlined,
+                      icon: Icons.edit_rounded,
                       onPressed: _busy
                           ? null
                           : () => openEditBreedingSheet(context, b),
                     ),
                     CardIconButton(
-                      icon: Icons.delete_outline,
+                      icon: Icons.delete_rounded,
                       onPressed: _busy ? null : _delete,
                     ),
                   ],
@@ -183,7 +183,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    const Icon(Icons.calendar_today_outlined,
+                    const Icon(Icons.calendar_today_rounded,
                         size: 16, color: AppColors.neutral600),
                     const SizedBox(width: 8),
                     Text(
@@ -248,7 +248,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                         Expanded(
                           child: _FullButton(
                             label: context.t('confirmPregnant'),
-                            icon: Icons.check_circle_outline,
+                            icon: Icons.check_circle_rounded,
                             onPressed: _busy
                                 ? null
                                 : () => _run(
@@ -264,7 +264,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                         Expanded(
                           child: _FullButton(
                             label: context.t('unsuccessful'),
-                            icon: Icons.cancel_outlined,
+                            icon: Icons.cancel_rounded,
                             danger: true,
                             onPressed: _busy
                                 ? null

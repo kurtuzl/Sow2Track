@@ -1,3 +1,4 @@
+const { logFirestoreError } = require("../utils/logFirestoreError");
 const { db } = require("../config/firebase");
 const {
   ASSESSMENT_FIELDS,
@@ -270,7 +271,7 @@ const listAssessments = async (req, res) => {
 
     res.json({ success: true, assessments });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res
       .status(500)
       .json({ success: false, message: "Failed to load health assessments." });
@@ -317,7 +318,7 @@ const getMyHealthAssessments = async (req, res) => {
 
     res.json({ success: true, assessments });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({
       success: false,
       message: "Failed to load your assigned health assessments.",
@@ -422,7 +423,7 @@ const createMyAssessment = async (req, res) => {
         riskLevel: risk.riskLevel,
       });
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     const saved = await docRef.get();
@@ -430,7 +431,7 @@ const createMyAssessment = async (req, res) => {
       .status(201)
       .json({ success: true, assessment: serializeAssessment(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res
       .status(500)
       .json({ success: false, message: "Failed to save health assessment." });
@@ -501,7 +502,7 @@ const updateMyAssessment = async (req, res) => {
     const saved = await owned.ref.get();
     res.json({ success: true, assessment: serializeAssessment(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res
       .status(500)
       .json({ success: false, message: "Failed to update health assessment." });
@@ -596,7 +597,7 @@ const createAssessment = async (req, res) => {
       .status(201)
       .json({ success: true, assessment: serializeAssessment(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res
       .status(500)
       .json({ success: false, message: "Failed to save health assessment." });
@@ -669,7 +670,7 @@ const updateAssessment = async (req, res) => {
     const saved = await owned.ref.get();
     res.json({ success: true, assessment: serializeAssessment(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res
       .status(500)
       .json({ success: false, message: "Failed to update health assessment." });
@@ -689,7 +690,7 @@ const deleteAssessment = async (req, res) => {
     await owned.ref.delete();
     res.json({ success: true, message: "Health assessment deleted." });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res
       .status(500)
       .json({ success: false, message: "Failed to delete health assessment." });

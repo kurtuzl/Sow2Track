@@ -190,7 +190,7 @@ class _CaretakerNotificationCenterSheetState
         padding: const EdgeInsets.symmetric(vertical: 56, horizontal: 24),
         child: Column(
           children: [
-            const Icon(Icons.notifications_none,
+            const Icon(Icons.notifications_rounded,
                 size: 48, color: AppColors.neutral300),
             const SizedBox(height: 12),
             Text(
@@ -233,55 +233,55 @@ class _NotificationRow extends StatelessWidget {
     switch (notification.type) {
       case AppNotificationType.farrowingReminder:
         return (
-          icon: Icons.savings_outlined,
+          icon: Icons.savings_rounded,
           background: AppColors.emerald50,
           foreground: AppColors.emerald600,
         );
       case AppNotificationType.taskReminder:
         return (
-          icon: Icons.event_outlined,
+          icon: Icons.event_rounded,
           background: AppColors.blue50,
           foreground: AppColors.blue600,
         );
       case AppNotificationType.taskOverdue:
         return (
-          icon: Icons.event_busy_outlined,
+          icon: Icons.event_busy_rounded,
           background: AppColors.red50,
           foreground: AppColors.red600,
         );
       case AppNotificationType.taskAssigned:
         return (
-          icon: Icons.assignment_ind_outlined,
+          icon: Icons.assignment_ind_rounded,
           background: AppColors.emerald50,
           foreground: AppColors.emerald600,
         );
       case AppNotificationType.taskCompletedByOwner:
         return (
-          icon: Icons.check_circle_outline,
+          icon: Icons.check_circle_rounded,
           background: AppColors.blue50,
           foreground: AppColors.blue600,
         );
       case AppNotificationType.farmInvitation:
         return (
-          icon: Icons.mail_outline,
+          icon: Icons.mail_rounded,
           background: AppColors.purple50,
           foreground: AppColors.purple600,
         );
       case AppNotificationType.taskEditedByOwner:
         return (
-          icon: Icons.edit_outlined,
+          icon: Icons.edit_rounded,
           background: AppColors.blue50,
           foreground: AppColors.blue600,
         );
       case AppNotificationType.taskDeletedByOwner:
         return (
-          icon: Icons.delete_outline,
+          icon: Icons.delete_rounded,
           background: AppColors.red50,
           foreground: AppColors.red600,
         );
       case AppNotificationType.sowAssigned:
         return (
-          icon: Icons.savings_outlined,
+          icon: Icons.savings_rounded,
           background: AppColors.pink50,
           foreground: AppColors.pink700,
         );
@@ -301,7 +301,7 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.healthAssessmentCreated:
       case null:
         return (
-          icon: Icons.notifications_none,
+          icon: Icons.notifications_rounded,
           background: AppColors.amber50,
           foreground: AppColors.amber600,
         );

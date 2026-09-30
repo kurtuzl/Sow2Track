@@ -88,7 +88,7 @@ class _NotificationBell extends StatelessWidget {
       children: [
         IconButton(
           onPressed: () => openNotificationCenterSheet(context),
-          icon: const Icon(Icons.notifications_none,
+          icon: const Icon(Icons.notifications_rounded,
               color: AppColors.neutral700),
         ),
         if (count > 0)
@@ -149,40 +149,40 @@ class _AppDrawerState extends State<_AppDrawer> {
 
   static const _destinations = <_NavDestination>[
     _NavDestination(
-      icon: Icons.home_outlined,
+      icon: Icons.home_rounded,
       labelKey: 'navHome',
       route: '/',
       subtitleKey: 'sowsInGestation',
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.savings_outlined,
+      icon: Icons.savings_rounded,
       labelKey: 'navSowBoarManagement',
       route: '/sow',
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.calendar_today_outlined,
+      icon: Icons.calendar_today_rounded,
       labelKey: 'navCalendar',
       route: '/calendar',
       subtitleKey: 'calendarSubtitle',
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.check_box_outlined,
+      icon: Icons.check_box_rounded,
       labelKey: 'navTasks',
       route: '/tasks',
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.monitor_heart_outlined,
+      icon: Icons.monitor_heart_rounded,
       labelKey: 'navSowCondition',
       route: '/sow-condition',
       subtitleKey: 'sowConditionSubtitle',
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.group_outlined,
+      icon: Icons.group_rounded,
       labelKey: 'navCaretaker',
       route: '/caretaker',
       // Owner-only — enabled state computed dynamically in _buildDrawerRow,
@@ -191,7 +191,7 @@ class _AppDrawerState extends State<_AppDrawer> {
       // deferred phase.
     ),
     _NavDestination(
-      icon: Icons.settings_outlined,
+      icon: Icons.settings_rounded,
       labelKey: 'navSettings',
       route: '/settings',
     ),
@@ -501,7 +501,7 @@ class _FarmSwitcherPill extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const Icon(Icons.savings_outlined,
+            const Icon(Icons.savings_rounded,
                 size: 16, color: AppColors.white),
             const SizedBox(width: 8),
             Expanded(

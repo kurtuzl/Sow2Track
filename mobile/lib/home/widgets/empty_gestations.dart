@@ -20,7 +20,7 @@ class EmptyGestations extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(Icons.savings_outlined,
+          const Icon(Icons.savings_rounded,
               size: 64, color: AppColors.neutral300),
           const SizedBox(height: 16),
           Text(

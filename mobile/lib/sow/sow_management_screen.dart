@@ -354,7 +354,7 @@ class _SowsSection extends StatelessWidget {
             children: [
               if (c.sows.isEmpty)
                 _EmptyBox(
-                  icon: Icons.savings_outlined,
+                  icon: Icons.savings_rounded,
                   title: context.t('noSowsRegisteredYet'),
                   message: context.t('registerFirstSowPrompt'),
                 )
@@ -493,7 +493,7 @@ class _BoarsSection extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: SowStatCard(
-                        icon: Icons.savings_outlined,
+                        icon: Icons.savings_rounded,
                         label: context.t('totalBreedingAttempts'),
                         value: c.totalBreedingAttempts,
                         caption: context.t('acrossAllBoarsCaption'),
@@ -622,7 +622,7 @@ class _BoarDetailView extends StatelessWidget {
   Future<void> _archive(BuildContext context, Boar boar) async {
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.archive_outlined,
+      icon: Icons.archive_rounded,
       iconColor: AppColors.amber600,
       iconBackground: AppColors.amber100,
       title: context.tRead('archiveBoarTitle'),
@@ -656,7 +656,7 @@ class _BoarDetailView extends StatelessWidget {
   Future<void> _delete(BuildContext context, Boar boar) async {
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.delete_outline,
+      icon: Icons.delete_rounded,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteBoarTitle'),
@@ -841,7 +841,7 @@ class _BoarDetailBody extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             child: Row(
               children: [
-                const Icon(Icons.archive_outlined,
+                const Icon(Icons.archive_rounded,
                     size: 16, color: AppColors.amber600),
                 const SizedBox(width: 8),
                 Expanded(
@@ -973,13 +973,13 @@ class _DetailActions extends StatelessWidget {
       children: [
         IconButton(
           onPressed: onEdit,
-          icon: const Icon(Icons.edit_outlined),
+          icon: const Icon(Icons.edit_rounded),
           color: AppColors.emerald600,
           tooltip: context.t('edit'),
         ),
         IconButton(
           onPressed: archived ? onRestore : onArchive,
-          icon: Icon(archived ? Icons.restore : Icons.archive_outlined),
+          icon: Icon(archived ? Icons.restore : Icons.archive_rounded),
           color: archived ? AppColors.blue600 : AppColors.amber600,
           tooltip: archived ? context.t('restore') : context.t('archive'),
         ),
@@ -993,7 +993,7 @@ class _DetailActions extends StatelessWidget {
               value: 'delete',
               child: Row(
                 children: [
-                  const Icon(Icons.delete_outline, size: 18, color: AppColors.red600),
+                  const Icon(Icons.delete_rounded, size: 18, color: AppColors.red600),
                   const SizedBox(width: 12),
                   Text(
                     context.tRead('deleteBoarMenuItem'),
@@ -1284,7 +1284,7 @@ class _ArchivedShell extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: [
-                const Icon(Icons.archive_outlined,
+                const Icon(Icons.archive_rounded,
                     size: 16, color: AppColors.neutral500),
                 const SizedBox(width: 8),
                 Expanded(

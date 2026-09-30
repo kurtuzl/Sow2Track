@@ -209,7 +209,7 @@ class TaskCard extends StatelessWidget {
             children: [
               if (!completed) ...[
                 _IconButton(
-                  icon: Icons.edit_outlined,
+                  icon: Icons.edit_rounded,
                   tooltip: context.t('editTaskTitle'),
                   tint: AppColors.emerald50,
                   onTap: busy ? null : onEdit,
@@ -217,7 +217,7 @@ class TaskCard extends StatelessWidget {
                 const SizedBox(width: 4),
               ],
               _IconButton(
-                icon: Icons.delete_outline,
+                icon: Icons.delete_rounded,
                 tooltip: context.t('deleteTaskTitle'),
                 tint: AppColors.red50,
                 onTap: busy ? null : onDelete,

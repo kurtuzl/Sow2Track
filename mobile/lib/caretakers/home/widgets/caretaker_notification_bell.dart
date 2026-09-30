@@ -23,7 +23,7 @@ class CaretakerNotificationBell extends StatelessWidget {
       children: [
         IconButton(
           onPressed: () => openCaretakerNotificationCenterSheet(context),
-          icon: const Icon(Icons.notifications_none, color: AppColors.neutral700),
+          icon: const Icon(Icons.notifications_rounded, color: AppColors.neutral700),
         ),
         if (count > 0)
           Positioned(

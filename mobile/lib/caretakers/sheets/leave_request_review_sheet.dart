@@ -56,7 +56,7 @@ class _LeaveRequestReviewBodyState extends State<_LeaveRequestReviewBody> {
   Future<void> _approve() async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.person_remove_outlined,
+      icon: Icons.person_remove_rounded,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('approveLeaveRequestTitle'),
@@ -182,7 +182,7 @@ class _LeaveRequestReviewBodyState extends State<_LeaveRequestReviewBody> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.error_outline, size: 16, color: AppColors.red600),
+                const Icon(Icons.error_rounded, size: 16, color: AppColors.red600),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(

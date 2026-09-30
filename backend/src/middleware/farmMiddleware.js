@@ -1,5 +1,11 @@
 const { farmsCollection, ensureOwnerFarm } = require("../utils/farmContext");
 
+// See roleMiddleware.js's identical constant/comment — same quota-exhaustion
+// condition, same reasoning: this middleware also runs on every (Owner)
+// request, independent of and invisible to notificationScheduler.js's
+// cooldown.
+const isQuotaExhausted = (error) => Boolean(error) && error.code === 8;
+
 // resolveFarm — determines the farm this request operates on and puts it on
 // `req.farmId`. Runs after verifyToken (needs req.user.uid) and requireRole.
 //
@@ -38,7 +44,11 @@ const resolveFarm = async (req, res, next) => {
 
     next();
   } catch (error) {
-    console.error(error);
+    if (isQuotaExhausted(error)) {
+      console.warn("Firestore quota exhausted while resolving the active farm.");
+    } else {
+      console.error(error);
+    }
     res
       .status(500)
       .json({ success: false, message: "Failed to resolve the active farm." });

@@ -39,7 +39,7 @@ class NotJoinedFarmView extends StatelessWidget {
                 color: AppColors.neutral100,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.mail_outline, size: 36, color: AppColors.neutral400),
+              child: const Icon(Icons.mail_rounded, size: 36, color: AppColors.neutral400),
             ),
             const SizedBox(height: 20),
             Text(

@@ -1,3 +1,4 @@
+const { logFirestoreError } = require("../utils/logFirestoreError");
 const { getAuth } = require("firebase-admin/auth");
 
 const auth = getAuth();
@@ -29,7 +30,7 @@ const registerUser = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
 
     res.status(400).json({
       success: false,

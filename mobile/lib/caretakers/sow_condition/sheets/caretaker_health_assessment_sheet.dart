@@ -100,14 +100,14 @@ class _CaretakerHealthAssessmentSheetState
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.photo_camera_outlined,
+              leading: const Icon(Icons.photo_camera_rounded,
                   color: AppColors.neutral700),
               title: Text(context.tRead('takePhoto')),
               onTap: () =>
                   Navigator.of(sheetContext).pop(ImageSource.camera),
             ),
             ListTile(
-              leading: const Icon(Icons.photo_library_outlined,
+              leading: const Icon(Icons.photo_library_rounded,
                   color: AppColors.neutral700),
               title: Text(context.tRead('chooseFromGallery')),
               onTap: () =>

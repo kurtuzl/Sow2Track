@@ -103,7 +103,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
   Future<void> _delete(MyTaskController c, Task task) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.delete_outline,
+      icon: Icons.delete_rounded,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteThisTaskTitle'),
@@ -454,7 +454,7 @@ class _EmptyState extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(Icons.check_circle_outline, size: 64, color: AppColors.neutral300),
+          const Icon(Icons.check_circle_rounded, size: 64, color: AppColors.neutral300),
           const SizedBox(height: 16),
           Text(
             title,

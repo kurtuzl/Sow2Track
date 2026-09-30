@@ -105,7 +105,7 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
   Future<void> _remove(CaretakerController c, Caretaker caretaker) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.person_remove_outlined,
+      icon: Icons.person_remove_rounded,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('removeCaretakerTitle'),
@@ -383,7 +383,7 @@ class _EmptyState extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(Icons.group_outlined, size: 40, color: AppColors.neutral300),
+          const Icon(Icons.group_rounded, size: 40, color: AppColors.neutral300),
           const SizedBox(height: 12),
           Text(
             title,

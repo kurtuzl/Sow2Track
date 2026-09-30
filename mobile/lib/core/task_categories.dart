@@ -40,7 +40,7 @@ class CategoryConfig {
 const Map<TaskCategory, CategoryConfig> _config = {
   TaskCategory.farrowing: CategoryConfig(
     labelKey: 'categoryFarrowing',
-    icon: Icons.savings_outlined,
+    icon: Icons.savings_rounded,
     foreground: AppColors.emerald700,
     background: AppColors.emerald50,
     border: AppColors.emerald200,
@@ -58,7 +58,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.cleaning: CategoryConfig(
     labelKey: 'categoryCleaning',
-    icon: Icons.water_drop_outlined,
+    icon: Icons.water_drop_rounded,
     foreground: AppColors.purple700,
     background: AppColors.purple50,
     border: AppColors.purple200,
@@ -76,7 +76,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.assistedFarrowing: CategoryConfig(
     labelKey: 'categoryAssistedFarrowing',
-    icon: Icons.medical_services_outlined,
+    icon: Icons.medical_services_rounded,
     foreground: AppColors.teal700,
     background: AppColors.teal50,
     border: AppColors.teal200,

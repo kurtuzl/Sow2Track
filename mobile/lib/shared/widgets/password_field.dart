@@ -65,8 +65,8 @@ class _PasswordFieldState extends State<PasswordField> {
               onPressed: () => setState(() => _obscured = !_obscured),
               icon: Icon(
                 _obscured
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
+                    ? Icons.visibility_rounded
+                    : Icons.visibility_off_rounded,
                 size: 20,
                 color: AppColors.neutral500,
               ),

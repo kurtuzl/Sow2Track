@@ -168,7 +168,7 @@ class _TaskDetail extends StatelessWidget {
             Expanded(
               child: OutlinedButton.icon(
                 onPressed: onEdit,
-                icon: const Icon(Icons.edit_outlined, size: 16),
+                icon: const Icon(Icons.edit_rounded, size: 16),
                 label: Text(context.t('edit')),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.neutral700,
@@ -184,7 +184,7 @@ class _TaskDetail extends StatelessWidget {
               Expanded(
                 child: ElevatedButton.icon(
                   onPressed: onMarkDone,
-                  icon: const Icon(Icons.check_circle_outline, size: 16),
+                  icon: const Icon(Icons.check_circle_rounded, size: 16),
                   label: Text(context.t('markDone')),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.emerald600,

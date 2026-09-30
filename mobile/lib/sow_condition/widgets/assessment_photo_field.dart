@@ -179,7 +179,7 @@ class _AddButton extends StatelessWidget {
               if (loading)
                 _PulsingIcon(color: color)
               else
-                Icon(Icons.add_photo_alternate_outlined, size: 16, color: color),
+                Icon(Icons.add_photo_alternate_rounded, size: 16, color: color),
               const SizedBox(width: 8),
               Text(
                 loading
@@ -227,7 +227,7 @@ class _PulsingIconState extends State<_PulsingIcon>
   Widget build(BuildContext context) {
     return FadeTransition(
       opacity: Tween<double>(begin: 0.4, end: 1).animate(_c),
-      child: Icon(Icons.photo_camera_outlined, size: 16, color: widget.color),
+      child: Icon(Icons.photo_camera_rounded, size: 16, color: widget.color),
     );
   }
 }

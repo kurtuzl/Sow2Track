@@ -328,7 +328,7 @@ class _EmptyState extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(Icons.monitor_heart_outlined,
+          const Icon(Icons.monitor_heart_rounded,
               size: 64, color: AppColors.neutral300),
           const SizedBox(height: 16),
           Text(

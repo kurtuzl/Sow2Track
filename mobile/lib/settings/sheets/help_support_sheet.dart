@@ -33,7 +33,7 @@ Future<void> openHelpSupportSheet(BuildContext context) {
         _SectionLabel(context.tRead('contactMethodsTitle')),
         const SizedBox(height: 10),
         _InfoRow(
-          icon: Icons.mail_outline,
+          icon: Icons.mail_rounded,
           iconBg: AppColors.blue50,
           iconColor: AppColors.blue600,
           label: context.tRead('emailSupportLabel'),
@@ -41,7 +41,7 @@ Future<void> openHelpSupportSheet(BuildContext context) {
         ),
         const SizedBox(height: 10),
         _InfoRow(
-          icon: Icons.phone_outlined,
+          icon: Icons.phone_rounded,
           iconBg: AppColors.emerald50,
           iconColor: AppColors.emerald600,
           label: context.tRead('phoneSupportLabel'),
@@ -51,7 +51,7 @@ Future<void> openHelpSupportSheet(BuildContext context) {
         _SectionLabel(context.tRead('resourcesTitle')),
         const SizedBox(height: 10),
         _InfoRow(
-          icon: Icons.menu_book_outlined,
+          icon: Icons.menu_book_rounded,
           iconBg: AppColors.amber50,
           iconColor: AppColors.amber600,
           label: context.tRead('userGuideLabel'),

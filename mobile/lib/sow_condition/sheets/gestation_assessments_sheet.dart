@@ -119,7 +119,7 @@ class _Empty extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 56, horizontal: 24),
       child: Column(
         children: [
-          const Icon(Icons.favorite_border,
+          const Icon(Icons.favorite_rounded,
               size: 48, color: AppColors.neutral300),
           const SizedBox(height: 12),
           Text(
@@ -315,7 +315,7 @@ class _CycleCard extends StatelessWidget {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Icon(Icons.assignment_turned_in_outlined,
+                              const Icon(Icons.assignment_turned_in_rounded,
                                   size: 14, color: AppColors.emerald600),
                               const SizedBox(width: 8),
                               Expanded(

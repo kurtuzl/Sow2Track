@@ -1,3 +1,4 @@
+const { logFirestoreError } = require("../utils/logFirestoreError");
 const { db } = require("../config/firebase");
 
 const caretakersCollection = () => db.collection("caretakers");
@@ -99,7 +100,7 @@ const listCaretakers = async (req, res) => {
 
     res.json({ success: true, caretakers });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load caretakers." });
   }
 };
@@ -207,13 +208,13 @@ const inviteCaretaker = async (req, res) => {
       const farmName = farmSnap.exists ? farmSnap.data().farmName ?? null : null;
       await notifyCaretakerOfInvitation(ref.id, req.farmId, farmName, actingOwnerName(req));
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     const saved = await ref.get();
     res.status(201).json({ success: true, caretaker: await serializeCaretaker(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to send invitation." });
   }
 };
@@ -238,7 +239,7 @@ const resendInvitation = async (req, res) => {
     const saved = await ref.get();
     res.json({ success: true, caretaker: await serializeCaretaker(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to resend invitation." });
   }
 };
@@ -274,7 +275,7 @@ const removeCaretaker = async (req, res) => {
     await ref.delete();
     res.json({ success: true, message: "Caretaker removed." });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to remove caretaker." });
   }
 };
@@ -304,7 +305,7 @@ const declineLeaveRequest = async (req, res) => {
     const saved = await ref.get();
     res.json({ success: true, caretaker: await serializeCaretaker(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res
       .status(500)
       .json({ success: false, message: "Failed to decline the leave request." });
@@ -515,7 +516,7 @@ const getMyCaretakerRecord = async (req, res) => {
     const saved = await ref.get();
     res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load your caretaker record." });
   }
 };
@@ -568,13 +569,13 @@ const acceptInvitation = async (req, res) => {
         caretakerName: actingCaretakerName(req),
       });
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     const saved = await doc.ref.get();
     res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to accept the invitation." });
   }
 };
@@ -610,13 +611,13 @@ const declineInvitation = async (req, res) => {
         caretakerName: actingCaretakerName(req),
       });
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     const saved = await doc.ref.get();
     res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to decline the invitation." });
   }
 };
@@ -636,7 +637,7 @@ const getMyCaretakerRecordById = async (req, res) => {
     }
     res.json({ success: true, caretaker: await serializeCaretakerForSelf(doc) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load the invitation." });
   }
 };
@@ -684,13 +685,13 @@ const acceptInvitationById = async (req, res) => {
         caretakerName: actingCaretakerName(req),
       });
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     const saved = await doc.ref.get();
     res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to accept the invitation." });
   }
 };
@@ -721,13 +722,13 @@ const declineInvitationById = async (req, res) => {
         caretakerName: actingCaretakerName(req),
       });
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     const saved = await doc.ref.get();
     res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to decline the invitation." });
   }
 };
@@ -788,13 +789,13 @@ const requestLeaveFarm = async (req, res) => {
         activeTaskCount,
       });
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     const saved = await doc.ref.get();
     res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res
       .status(500)
       .json({ success: false, message: "Failed to request to leave the farm." });
@@ -824,7 +825,7 @@ const cancelLeaveRequest = async (req, res) => {
     const saved = await doc.ref.get();
     res.json({ success: true, caretaker: await serializeCaretakerForSelf(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res
       .status(500)
       .json({ success: false, message: "Failed to cancel the leave request." });

@@ -1,3 +1,4 @@
+const { logFirestoreError } = require("../utils/logFirestoreError");
 const { db } = require("../config/firebase");
 const {
   MIN_GESTATION_DAYS,
@@ -162,7 +163,7 @@ const getSows = async (req, res) => {
       sows
     });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
 
     res.status(500).json({
       success: false,
@@ -202,7 +203,7 @@ const getMySows = async (req, res) => {
 
     res.json({ success: true, sows });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({
       success: false,
       message: "Failed to load your assigned sows."
@@ -227,7 +228,7 @@ const getSowById = async (req, res) => {
       sow: serializeSow(doc)
     });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
 
     res.status(500).json({
       success: false,
@@ -308,7 +309,7 @@ const createSow = async (req, res) => {
       sow: serializeSow(saved)
     });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
 
     res.status(500).json({
       success: false,
@@ -438,7 +439,7 @@ const updateSow = async (req, res) => {
           tagId: updates.tagId ?? snap.data().tagId,
         });
       } catch (notifyError) {
-        console.error(notifyError);
+        logFirestoreError(notifyError);
       }
     }
 
@@ -449,7 +450,7 @@ const updateSow = async (req, res) => {
       sow: serializeSow(saved)
     });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
 
     res.status(500).json({
       success: false,
@@ -478,7 +479,7 @@ const deleteSow = async (req, res) => {
       message: "Sow deleted successfully."
     });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
 
     res.status(500).json({
       success: false,

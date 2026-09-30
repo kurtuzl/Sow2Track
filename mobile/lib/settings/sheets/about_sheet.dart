@@ -59,7 +59,7 @@ Future<void> openAboutSheet(BuildContext context) {
         const SizedBox(height: 10),
         Row(
           children: [
-            const Icon(Icons.mail_outline, size: 18, color: AppColors.emerald600),
+            const Icon(Icons.mail_rounded, size: 18, color: AppColors.emerald600),
             const SizedBox(width: 10),
             Text(
               context.tRead('contactSystemAdministrator'),
@@ -70,7 +70,7 @@ Future<void> openAboutSheet(BuildContext context) {
         const SizedBox(height: 8),
         Row(
           children: [
-            const Icon(Icons.phone_outlined, size: 18, color: AppColors.emerald600),
+            const Icon(Icons.phone_rounded, size: 18, color: AppColors.emerald600),
             const SizedBox(width: 10),
             Text(
               context.tRead('contactSystemAdministrator'),

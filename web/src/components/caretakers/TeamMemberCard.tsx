@@ -78,7 +78,7 @@ export function TeamMemberCard({
 
       <div className="mt-4 border-t border-neutral-100 pt-4">
         <Button type="button" variant="primary" fullWidth onClick={onAssignSows} disabled={busy}>
-          <PiggyBank className="size-4" />
+          <PiggyBank className="size-[18px]" />
           {t('assignSows')}
         </Button>
       </div>

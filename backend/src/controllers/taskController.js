@@ -1,3 +1,4 @@
+const { logFirestoreError } = require("../utils/logFirestoreError");
 const { db } = require("../config/firebase");
 
 const tasksCollection = () => db.collection("tasks");
@@ -237,7 +238,7 @@ const listTasks = async (req, res) => {
 
     res.json({ success: true, tasks });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load tasks." });
   }
 };
@@ -276,7 +277,7 @@ const listCaretakerManagementTasks = async (req, res) => {
 
     res.json({ success: true, tasks });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load caretaker tasks." });
   }
 };
@@ -354,14 +355,14 @@ const createTask = async (req, res) => {
           sowId,
         });
       } catch (notifyError) {
-        console.error(notifyError);
+        logFirestoreError(notifyError);
       }
     }
 
     const saved = await docRef.get();
     res.status(201).json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to create task." });
   }
 };
@@ -456,7 +457,7 @@ const updateTask = async (req, res) => {
           sowId: updates.sowId !== undefined ? updates.sowId : snap.data().sowId ?? null,
         });
       } catch (notifyError) {
-        console.error(notifyError);
+        logFirestoreError(notifyError);
       }
     } else if (
       finalAssignedTo &&
@@ -469,14 +470,14 @@ const updateTask = async (req, res) => {
           sowId: updates.sowId !== undefined ? updates.sowId : snap.data().sowId ?? null,
         });
       } catch (notifyError) {
-        console.error(notifyError);
+        logFirestoreError(notifyError);
       }
     }
 
     const saved = await ref.get();
     res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to update task." });
   }
 };
@@ -511,14 +512,14 @@ const completeTask = async (req, res) => {
           taskId: req.params.id,
         });
       } catch (notifyError) {
-        console.error(notifyError);
+        logFirestoreError(notifyError);
       }
     }
 
     const saved = await ref.get();
     res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to complete task." });
   }
 };
@@ -559,7 +560,7 @@ const reopenTask = async (req, res) => {
     const saved = await ref.get();
     res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to reopen task." });
   }
 };
@@ -587,13 +588,13 @@ const deleteTask = async (req, res) => {
           sowId: data.sowId ?? null,
         });
       } catch (notifyError) {
-        console.error(notifyError);
+        logFirestoreError(notifyError);
       }
     }
 
     res.json({ success: true, message: "Task deleted successfully." });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to delete task." });
   }
 };
@@ -642,7 +643,7 @@ const getMyTasks = async (req, res) => {
 
     res.json({ success: true, tasks });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load tasks." });
   }
 };
@@ -797,13 +798,13 @@ const completeMyTask = async (req, res) => {
         taskId: req.params.id,
       });
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     const saved = await ref.get();
     res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to complete task." });
   }
 };
@@ -849,13 +850,13 @@ const reopenMyTask = async (req, res) => {
         taskId: req.params.id,
       });
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     const saved = await ref.get();
     res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to reopen task." });
   }
 };
@@ -951,13 +952,13 @@ const createMyTask = async (req, res) => {
         taskId: docRef.id,
       });
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     const saved = await docRef.get();
     res.status(201).json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to create task." });
   }
 };
@@ -1066,14 +1067,14 @@ const updateMyTask = async (req, res) => {
           taskId: req.params.id,
         });
       } catch (notifyError) {
-        console.error(notifyError);
+        logFirestoreError(notifyError);
       }
     }
 
     const saved = await ref.get();
     res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to update task." });
   }
 };
@@ -1114,12 +1115,12 @@ const deleteMyTask = async (req, res) => {
         sowId: data.sowId ?? null,
       });
     } catch (notifyError) {
-      console.error(notifyError);
+      logFirestoreError(notifyError);
     }
 
     res.json({ success: true, message: "Task deleted successfully." });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to delete task." });
   }
 };

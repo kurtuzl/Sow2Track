@@ -189,7 +189,7 @@ class _EmptyHistory extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
       child: Column(
         children: [
-          const Icon(Icons.assignment_outlined,
+          const Icon(Icons.assignment_rounded,
               size: 48, color: AppColors.neutral300),
           const SizedBox(height: 12),
           Text(
@@ -409,7 +409,7 @@ class _HistoryCard extends StatelessWidget {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     foregroundColor: AppColors.neutral500,
                   ),
-                  icon: const Icon(Icons.edit_outlined, size: 12),
+                  icon: const Icon(Icons.edit_rounded, size: 12),
                   label: Text(
                     a.actionTaken.isEmpty
                         ? context.t('add')
@@ -435,7 +435,7 @@ class _HistoryCard extends StatelessWidget {
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: busy ? null : onSaveAction,
-                    icon: const Icon(Icons.save_outlined, size: 12),
+                    icon: const Icon(Icons.save_rounded, size: 12),
                     label: Text(context.t('save')),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.emerald600,
@@ -480,7 +480,7 @@ class _HistoryCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.assignment_turned_in_outlined,
+                  const Icon(Icons.assignment_turned_in_rounded,
                       size: 14, color: AppColors.emerald600),
                   const SizedBox(width: 8),
                   Expanded(

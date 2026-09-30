@@ -33,7 +33,7 @@ class GestationCard extends StatelessWidget {
   Future<void> _delete(BuildContext context) async {
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.delete_outline,
+      icon: Icons.delete_rounded,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteBreedingRecordTitle'),
@@ -102,12 +102,12 @@ class GestationCard extends StatelessWidget {
                 background: pill.bg,
               ),
               CardIconButton(
-                icon: Icons.edit_outlined,
+                icon: Icons.edit_rounded,
                 tooltip: context.t('edit'),
                 onPressed: () => openEditBreedingSheet(context, breeding),
               ),
               CardIconButton(
-                icon: Icons.delete_outline,
+                icon: Icons.delete_rounded,
                 tooltip: context.t('delete'),
                 onPressed: () => _delete(context),
               ),
@@ -115,7 +115,7 @@ class GestationCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           _IconLine(
-            icon: Icons.calendar_today_outlined,
+            icon: Icons.calendar_today_rounded,
             text: context.t(
               'expectedShort',
               {'date': formatDate(breeding.expectedFarrowingDate)},

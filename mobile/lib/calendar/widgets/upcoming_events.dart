@@ -215,7 +215,7 @@ class _EventCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          const Icon(Icons.person_outline, size: 13, color: AppColors.neutral400),
+                          const Icon(Icons.person_rounded, size: 13, color: AppColors.neutral400),
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(

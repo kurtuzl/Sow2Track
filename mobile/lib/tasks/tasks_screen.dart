@@ -83,7 +83,7 @@ class _TasksScreenState extends State<TasksScreen> {
   Future<void> _delete(TaskController c, Task task) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.delete_outline,
+      icon: Icons.delete_rounded,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteThisTaskTitle'),
@@ -428,7 +428,7 @@ class _EmptyState extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(24, 64, 24, 64),
       child: Column(
         children: [
-          const Icon(Icons.check_circle_outline,
+          const Icon(Icons.check_circle_rounded,
               size: 64, color: AppColors.neutral300),
           const SizedBox(height: 16),
           Text(

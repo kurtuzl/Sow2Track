@@ -233,7 +233,7 @@ class CaretakerTaskCard extends StatelessWidget {
               children: [
                 if (onEdit != null && !completed) ...[
                   _IconButton(
-                    icon: Icons.edit_outlined,
+                    icon: Icons.edit_rounded,
                     tooltip: context.t('editTaskTitle'),
                     tint: AppColors.emerald50,
                     onTap: busy ? null : onEdit,
@@ -242,7 +242,7 @@ class CaretakerTaskCard extends StatelessWidget {
                 ],
                 if (onDelete != null)
                   _IconButton(
-                    icon: Icons.delete_outline,
+                    icon: Icons.delete_rounded,
                     tooltip: context.t('deleteTaskTitle'),
                     tint: AppColors.red50,
                     onTap: busy ? null : onDelete,

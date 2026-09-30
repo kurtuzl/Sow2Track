@@ -339,7 +339,7 @@ class _FarmListView extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.info_outline,
+                      const Icon(Icons.info_rounded,
                           size: 16, color: AppColors.neutral400),
                       const SizedBox(width: 12),
                       Expanded(
@@ -558,7 +558,7 @@ class _ArchivedFarmRow extends StatelessWidget {
                 color: AppColors.neutral200,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(Icons.archive_outlined,
+              child: const Icon(Icons.archive_rounded,
                   size: 16, color: AppColors.neutral500),
             ),
             const SizedBox(width: 12),
@@ -641,7 +641,7 @@ class _FarmActionsMenu extends StatelessWidget {
             value: 'edit',
             child: Row(
               children: [
-                const Icon(Icons.edit_outlined,
+                const Icon(Icons.edit_rounded,
                     size: 18, color: AppColors.neutral700),
                 const SizedBox(width: 12),
                 Text(context.tRead('edit')),
@@ -659,7 +659,7 @@ class _FarmActionsMenu extends StatelessWidget {
                       : AppColors.amber700;
               return Row(
                 children: [
-                  Icon(isArchived ? Icons.restore : Icons.archive_outlined,
+                  Icon(isArchived ? Icons.restore : Icons.archive_rounded,
                       size: 18, color: color),
                   const SizedBox(width: 12),
                   Text(
@@ -678,7 +678,7 @@ class _FarmActionsMenu extends StatelessWidget {
             value: 'delete',
             child: Row(
               children: [
-                const Icon(Icons.delete_outline, size: 18, color: AppColors.red600),
+                const Icon(Icons.delete_rounded, size: 18, color: AppColors.red600),
                 const SizedBox(width: 12),
                 Text(context.tRead('delete'),
                     style: const TextStyle(color: AppColors.red600)),
@@ -747,7 +747,7 @@ class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
                     color: AppColors.red100,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.delete_outline,
+                  child: const Icon(Icons.delete_rounded,
                       size: 20, color: AppColors.red600),
                 ),
                 const SizedBox(width: 12),
@@ -957,15 +957,15 @@ class _FarmFormState extends State<_FarmForm> {
                 const SizedBox(height: 16),
                 _field(context.t('locationLabel'), _location,
                     hint: context.t('locationExamplePlaceholder'),
-                    icon: Icons.place_outlined),
+                    icon: Icons.place_rounded),
                 const SizedBox(height: 16),
                 _field(context.t('contactNumber'), _contact,
                     hint: context.t('contactNumberExamplePlaceholder'),
-                    icon: Icons.phone_outlined),
+                    icon: Icons.phone_rounded),
                 const SizedBox(height: 16),
                 _field(context.t('descriptionLabel'), _description,
                     hint: context.t('briefDescriptionPlaceholder'),
-                    icon: Icons.description_outlined,
+                    icon: Icons.description_rounded,
                     maxLines: 3),
               ],
             ),

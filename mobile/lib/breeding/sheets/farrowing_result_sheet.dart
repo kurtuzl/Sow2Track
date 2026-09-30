@@ -232,7 +232,7 @@ class _SumHint extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline, size: 16, color: color),
+          Icon(Icons.info_rounded, size: 16, color: color),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

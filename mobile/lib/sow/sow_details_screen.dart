@@ -81,7 +81,7 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
   Future<void> _archive(Sow sow) async {
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.archive_outlined,
+      icon: Icons.archive_rounded,
       iconColor: AppColors.amber600,
       iconBackground: AppColors.amber100,
       title: context.tRead('archiveSowTitle'),
@@ -104,7 +104,7 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
   Future<void> _delete(Sow sow) async {
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.delete_outline,
+      icon: Icons.delete_rounded,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteSowTitle'),
@@ -368,7 +368,7 @@ class _Header extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             child: Row(
               children: [
-                const Icon(Icons.archive_outlined,
+                const Icon(Icons.archive_rounded,
                     size: 16, color: AppColors.amber600),
                 const SizedBox(width: 8),
                 Expanded(
@@ -413,7 +413,7 @@ class _Actions extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         _PillButton(
-          icon: Icons.edit_outlined,
+          icon: Icons.edit_rounded,
           label: context.t('edit'),
           color: AppColors.emerald600,
           onTap: onEdit,
@@ -428,7 +428,7 @@ class _Actions extends StatelessWidget {
           )
         else
           _PillButton(
-            icon: Icons.archive_outlined,
+            icon: Icons.archive_rounded,
             label: context.t('archive'),
             color: AppColors.amber500,
             onTap: onArchive,
@@ -446,7 +446,7 @@ class _Actions extends StatelessWidget {
               value: 'delete',
               child: Row(
                 children: [
-                  const Icon(Icons.delete_outline, size: 18, color: AppColors.red600),
+                  const Icon(Icons.delete_rounded, size: 18, color: AppColors.red600),
                   const SizedBox(width: 12),
                   Text(
                     context.tRead('deleteSowMenuItem'),

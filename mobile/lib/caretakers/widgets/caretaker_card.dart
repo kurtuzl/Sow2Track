@@ -56,7 +56,7 @@ class PendingCaretakerCard extends StatelessWidget {
                 height: 40,
                 decoration: const BoxDecoration(color: AppColors.amber100, shape: BoxShape.circle),
                 alignment: Alignment.center,
-                child: const Icon(Icons.mail_outline, size: 20, color: AppColors.amber700),
+                child: const Icon(Icons.mail_rounded, size: 20, color: AppColors.amber700),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -220,7 +220,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.error_outline, size: 16, color: AppColors.amber700),
+                    const Icon(Icons.error_rounded, size: 16, color: AppColors.amber700),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -302,7 +302,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                   foregroundColor: AppColors.white,
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
-                icon: const Icon(Icons.savings_outlined, size: 18),
+                icon: const Icon(Icons.savings_rounded, size: 18),
                 label: Text(
                   context.t('assignSows'),
                   style: const TextStyle(fontWeight: FontWeight.w600),
@@ -351,7 +351,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                       backgroundColor: AppColors.purple50,
                       foregroundColor: AppColors.purple700,
                     ),
-                    icon: const Icon(Icons.assignment_outlined, size: 16),
+                    icon: const Icon(Icons.assignment_rounded, size: 16),
                     label: Text(context.t('assignTaskButton')),
                   ),
                 ),
@@ -424,7 +424,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.red600,
                 ),
-                icon: const Icon(Icons.person_remove_outlined, size: 16),
+                icon: const Icon(Icons.person_remove_rounded, size: 16),
                 label: Text(context.t('removeCaretaker')),
               ),
             ),

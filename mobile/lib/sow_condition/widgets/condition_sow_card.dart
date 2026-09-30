@@ -209,7 +209,7 @@ class ConditionSowCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _SecondaryButton(
-                        icon: Icons.visibility_outlined,
+                        icon: Icons.visibility_rounded,
                         label: context.t('viewAssessment'),
                         enabled: latest != null,
                         onTap: latest == null ? null : () => onView(latest),
@@ -230,7 +230,7 @@ class ConditionSowCard extends StatelessWidget {
                 _PrimaryButton(
                   icon: latest != null
                       ? Icons.refresh
-                      : Icons.assignment_turned_in_outlined,
+                      : Icons.assignment_turned_in_rounded,
                   label: latest != null
                       ? context.t('reassess')
                       : context.t('startAssessment'),

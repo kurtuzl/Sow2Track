@@ -169,28 +169,28 @@ class RecentActivityCard extends StatelessWidget {
   ({Color bg, IconData icon, Color iconColor}) _iconConfig(_ActivityItem item) {
     switch (item.type) {
       case _ActivityType.assessment:
-        return (bg: AppColors.emerald50, icon: Icons.monitor_heart_outlined, iconColor: AppColors.emerald600);
+        return (bg: AppColors.emerald50, icon: Icons.monitor_heart_rounded, iconColor: AppColors.emerald600);
       case _ActivityType.assessmentAlert:
         final high = item.riskLevel == HealthAssessment.riskHigh;
         return (
           bg: high ? AppColors.red50 : AppColors.amber50,
-          icon: Icons.monitor_heart_outlined,
+          icon: Icons.monitor_heart_rounded,
           iconColor: high ? AppColors.red600 : AppColors.amber700,
         );
       case _ActivityType.taskCompleted:
-        return (bg: AppColors.blue50, icon: Icons.check_circle_outline, iconColor: AppColors.blue600);
+        return (bg: AppColors.blue50, icon: Icons.check_circle_rounded, iconColor: AppColors.blue600);
       case _ActivityType.taskReopened:
         return (bg: AppColors.amber50, icon: Icons.replay, iconColor: AppColors.amber600);
       case _ActivityType.taskCreated:
-        return (bg: AppColors.purple50, icon: Icons.assignment_outlined, iconColor: AppColors.purple600);
+        return (bg: AppColors.purple50, icon: Icons.assignment_rounded, iconColor: AppColors.purple600);
       case _ActivityType.taskEdited:
-        return (bg: AppColors.blue50, icon: Icons.edit_outlined, iconColor: AppColors.blue600);
+        return (bg: AppColors.blue50, icon: Icons.edit_rounded, iconColor: AppColors.blue600);
       case _ActivityType.taskDeleted:
-        return (bg: AppColors.red50, icon: Icons.delete_outline, iconColor: AppColors.red600);
+        return (bg: AppColors.red50, icon: Icons.delete_rounded, iconColor: AppColors.red600);
       case _ActivityType.farrowingRecorded:
-        return (bg: AppColors.pink50, icon: Icons.savings_outlined, iconColor: AppColors.pink700);
+        return (bg: AppColors.pink50, icon: Icons.savings_rounded, iconColor: AppColors.pink700);
       case _ActivityType.caretakerJoined:
-        return (bg: AppColors.emerald50, icon: Icons.people_outline, iconColor: AppColors.emerald600);
+        return (bg: AppColors.emerald50, icon: Icons.people_rounded, iconColor: AppColors.emerald600);
     }
   }
 
@@ -248,7 +248,7 @@ class RecentActivityCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const Icon(Icons.bolt_outlined, size: 20, color: AppColors.emerald600),
+                const Icon(Icons.bolt_rounded, size: 20, color: AppColors.emerald600),
                 const SizedBox(width: 8),
                 Text(
                   context.t('recentActivityTitle'),
@@ -266,7 +266,7 @@ class RecentActivityCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
               child: Column(
                 children: [
-                  const Icon(Icons.bolt_outlined, size: 36, color: AppColors.neutral200),
+                  const Icon(Icons.bolt_rounded, size: 36, color: AppColors.neutral200),
                   const SizedBox(height: 8),
                   Text(
                     context.t('noRecentActivityTitle'),

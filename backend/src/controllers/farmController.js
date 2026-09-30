@@ -1,3 +1,4 @@
+const { logFirestoreError } = require("../utils/logFirestoreError");
 const { db } = require("../config/firebase");
 const {
   farmsCollection,
@@ -22,7 +23,7 @@ const listFarms = async (req, res) => {
     );
     res.json({ success: true, farms, currentFarmId });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to load farms." });
   }
 };
@@ -73,7 +74,7 @@ const createFarm = async (req, res) => {
     const saved = await ref.get();
     res.status(201).json({ success: true, farm: serializeFarm(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to create farm." });
   }
 };
@@ -158,7 +159,7 @@ const updateFarm = async (req, res) => {
     const saved = await ref.get();
     res.json({ success: true, farm: serializeFarm(saved) });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to update farm." });
   }
 };
@@ -183,7 +184,7 @@ const backfillFarms = async (req, res) => {
     const counts = await backfillOwnerRecords(req.user.uid, oldest);
     res.json({ success: true, farmId: oldest, stamped: counts });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res
       .status(500)
       .json({ success: false, message: "Failed to migrate records." });
@@ -250,7 +251,7 @@ const deleteFarm = async (req, res) => {
 
     res.json({ success: true, message: "Farm deleted." });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
     res.status(500).json({ success: false, message: "Failed to delete farm." });
   }
 };

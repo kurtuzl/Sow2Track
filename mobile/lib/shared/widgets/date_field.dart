@@ -62,7 +62,7 @@ class DateField extends StatelessWidget {
                     ),
                   ),
                 ),
-                const Icon(Icons.calendar_today_outlined,
+                const Icon(Icons.calendar_today_rounded,
                     size: 18, color: AppColors.neutral500),
               ],
             ),

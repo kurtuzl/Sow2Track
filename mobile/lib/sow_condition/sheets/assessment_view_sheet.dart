@@ -178,14 +178,14 @@ class _AssessmentViewState extends State<_AssessmentView> {
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            _heroMeta(Icons.calendar_today_outlined,
+                            _heroMeta(Icons.calendar_today_rounded,
                                 formatDate(a.assessmentDate)),
                             _heroDot(),
                             _heroMeta(null,
                                 context.t('gestationDayInline', {'day': a.gestationDay})),
                             if (a.submittedByName.isNotEmpty) ...[
                               _heroDot(),
-                              _heroMeta(Icons.person_outline, a.submittedByName),
+                              _heroMeta(Icons.person_rounded, a.submittedByName),
                             ],
                           ],
                         ),
@@ -308,7 +308,7 @@ class _AssessmentViewState extends State<_AssessmentView> {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     foregroundColor: AppColors.neutral500,
                   ),
-                  icon: const Icon(Icons.edit_outlined, size: 12),
+                  icon: const Icon(Icons.edit_rounded, size: 12),
                   label: Text(context.t('edit'), style: const TextStyle(fontSize: 12)),
                 ),
             ],
@@ -330,7 +330,7 @@ class _AssessmentViewState extends State<_AssessmentView> {
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: _saving ? null : _saveAction,
-                    icon: const Icon(Icons.save_outlined, size: 14),
+                    icon: const Icon(Icons.save_rounded, size: 14),
                     label: Text(_saving
                         ? context.t('savingEllipsis')
                         : context.t('save')),
@@ -371,7 +371,7 @@ class _AssessmentViewState extends State<_AssessmentView> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.assignment_turned_in_outlined,
+                const Icon(Icons.assignment_turned_in_rounded,
                     size: 16, color: AppColors.emerald600),
                 const SizedBox(width: 8),
                 Expanded(

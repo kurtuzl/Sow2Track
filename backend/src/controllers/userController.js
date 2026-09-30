@@ -1,3 +1,4 @@
+const { logFirestoreError } = require("../utils/logFirestoreError");
 const { db } = require("../config/firebase");
 
 // Phase 2 Preferences defaults — match the Figma Make prototype's
@@ -81,7 +82,7 @@ const createUserProfile = async (req, res) => {
       message: "User profile created successfully."
     });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
 
     res.status(500).json({
       success: false,
@@ -133,7 +134,7 @@ const getMyProfile = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
 
     res.status(500).json({
       success: false,
@@ -270,7 +271,7 @@ const updateMyProfile = async (req, res) => {
       notificationSettings: updates.notificationSettings
     });
   } catch (error) {
-    console.error(error);
+    logFirestoreError(error);
 
     res.status(500).json({
       success: false,

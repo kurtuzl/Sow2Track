@@ -135,7 +135,7 @@ class CaretakerDrawer extends StatelessWidget {
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(Icons.savings_outlined, size: 16, color: AppColors.white),
+                                  const Icon(Icons.savings_rounded, size: 16, color: AppColors.white),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
@@ -166,7 +166,7 @@ class CaretakerDrawer extends StatelessWidget {
               children: [
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.home_outlined,
+                    icon: Icons.home_rounded,
                     labelKey: 'caretakerNavHome',
                     subtitleKey: 'myAssignedSowsTitle',
                   ),
@@ -176,7 +176,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.calendar_today_outlined,
+                    icon: Icons.calendar_today_rounded,
                     labelKey: 'navCalendar',
                   ),
                   enabled: true,
@@ -185,7 +185,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.check_box_outlined,
+                    icon: Icons.check_box_rounded,
                     labelKey: 'navTasks',
                   ),
                   enabled: true,
@@ -194,7 +194,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.monitor_heart_outlined,
+                    icon: Icons.monitor_heart_rounded,
                     labelKey: 'navSowCondition',
                     subtitleKey: 'sowConditionSubtitle',
                   ),
@@ -205,7 +205,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.settings_outlined,
+                    icon: Icons.settings_rounded,
                     labelKey: 'navSettings',
                   ),
                   enabled: true,

@@ -146,7 +146,7 @@ class _CaretakerTaskDetail extends StatelessWidget {
         const SizedBox(height: 16),
         ElevatedButton.icon(
           onPressed: onMarkDone,
-          icon: const Icon(Icons.check_circle_outline, size: 16),
+          icon: const Icon(Icons.check_circle_rounded, size: 16),
           label: Text(context.t('markDone')),
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.emerald600,

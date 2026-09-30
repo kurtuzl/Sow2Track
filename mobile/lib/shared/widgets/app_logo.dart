@@ -22,7 +22,7 @@ class AppLogo extends StatelessWidget {
       ),
       alignment: Alignment.center,
       child: Icon(
-        Icons.savings_outlined,
+        Icons.savings_rounded,
         color: AppColors.white,
         size: size * 0.55,
       ),

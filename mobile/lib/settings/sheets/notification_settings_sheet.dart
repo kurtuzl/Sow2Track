@@ -189,7 +189,7 @@ class _NotificationSettingsFormState extends State<_NotificationSettingsForm> {
             ),
             child: Row(
               children: [
-                const Icon(Icons.settings_outlined,
+                const Icon(Icons.settings_rounded,
                     size: 20, color: AppColors.neutral600),
                 const SizedBox(width: 12),
                 Expanded(

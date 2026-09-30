@@ -92,7 +92,7 @@ class _AssignExistingTaskFormState extends State<_AssignExistingTaskForm> {
         padding: const EdgeInsets.symmetric(vertical: 32),
         child: Column(
           children: [
-            const Icon(Icons.check_circle_outline,
+            const Icon(Icons.check_circle_rounded,
                 size: 48, color: AppColors.neutral300),
             const SizedBox(height: 12),
             Text(

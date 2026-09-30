@@ -42,7 +42,7 @@ class FarmMembershipCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.savings_outlined, size: 20, color: AppColors.emerald600),
+              const Icon(Icons.savings_rounded, size: 20, color: AppColors.emerald600),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(

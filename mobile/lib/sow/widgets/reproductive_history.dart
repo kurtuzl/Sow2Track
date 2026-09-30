@@ -307,7 +307,7 @@ class _ViewAssessmentsButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.monitor_heart_outlined,
+              const Icon(Icons.monitor_heart_rounded,
                   size: 16, color: AppColors.emerald700),
               const SizedBox(width: 8),
               Text(

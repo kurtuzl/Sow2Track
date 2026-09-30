@@ -96,11 +96,25 @@ const runCaretakerGeneration = async (today, now) => {
 
   for (const [farmId, caretakers] of caretakersByFarm) {
     const sowsSnap = await db.collection("sows").where("farmId", "==", farmId).get();
-    const breedingsSnap = await db.collection("breedings").where("farmId", "==", farmId).get();
-    const tasksSnap = await db.collection("tasks").where("farmId", "==", farmId).get();
+    // completed/riskLevel pre-filters: pure read-volume optimizations, not
+    // behavior changes — see the matching comments on generateFarrowingReminders/
+    // generateTaskNotifications/generateSowAttentionAlerts in
+    // notificationController.js for why these are safe supersets of what the
+    // evaluate* functions would have accepted anyway.
+    const breedingsSnap = await db
+      .collection("breedings")
+      .where("farmId", "==", farmId)
+      .where("completed", "==", false)
+      .get();
+    const tasksSnap = await db
+      .collection("tasks")
+      .where("farmId", "==", farmId)
+      .where("completed", "==", false)
+      .get();
     const healthAssessmentsSnap = await db
       .collection("healthAssessments")
       .where("farmId", "==", farmId)
+      .where("riskLevel", "in", ["high", "medium"])
       .get();
 
     for (const caretaker of caretakers) {
@@ -139,13 +153,52 @@ const runCaretakerGeneration = async (today, now) => {
   }
 };
 
+// Firestore's gRPC status code for RESOURCE_EXHAUSTED (quota exceeded) — see
+// https://googleapis.dev/nodejs/firestore/latest/globals.html#GrpcStatus.
+const FIRESTORE_RESOURCE_EXHAUSTED = 8;
+const isQuotaExhausted = (error) => Boolean(error) && error.code === FIRESTORE_RESOURCE_EXHAUSTED;
+
+// How long to skip ticks after a quota-exhaustion is detected, before trying
+// again. This does not retry the failed operation — it's the existing 60s
+// `setInterval` (below) that keeps firing regardless; this just makes most of
+// those firings a no-op while quota is known to be unavailable, instead of
+// re-attempting (and re-logging the full failure for) every single one. Once
+// this window passes, the very next tick runs completely normally — if
+// Firestore has recovered, generation proceeds as usual; if not, this warning
+// fires once more and the cooldown re-arms. Deliberately a flat window, not
+// exponential backoff — quota exhaustion is an all-or-nothing daily condition
+// here, not a transient rate limit that benefits from escalating delays.
+const QUOTA_COOLDOWN_MS = 5 * 60_000; // 5 minutes
+
+// 0 means "not in cooldown". Set to a future timestamp once quota exhaustion
+// is detected; cleared implicitly once `Date.now()` passes it.
+let quotaCooldownUntil = 0;
+
 const runTick = async () => {
+  if (Date.now() < quotaCooldownUntil) {
+    // Quota was exhausted last time we checked and the cooldown hasn't
+    // elapsed yet — skip this tick entirely (no Firestore calls, no log
+    // spam). The scheduler keeps ticking every 60s the whole time; this is
+    // the only thing standing between that and hammering an already-known-
+    // exhausted quota every minute.
+    return;
+  }
+
   const today = manilaTodayString();
   const now = Date.now();
   try {
     await runOwnerGeneration(today, now);
     await runCaretakerGeneration(today, now);
   } catch (error) {
+    if (isQuotaExhausted(error)) {
+      quotaCooldownUntil = Date.now() + QUOTA_COOLDOWN_MS;
+      console.warn(
+        `Firestore quota exhausted. Notification scheduler paused temporarily (retrying in ${
+          QUOTA_COOLDOWN_MS / 60_000
+        } min).`
+      );
+      return;
+    }
     // Best-effort — one failed tick (e.g. a transient Firestore error) must
     // never crash the server; the next tick a minute later retries from
     // scratch, and idempotency means nothing is lost or duplicated either way.
@@ -155,8 +208,20 @@ const runTick = async () => {
 
 // Called once from server.js at boot. Returns the interval handle so it can
 // be cleared (used by tests — never called in normal operation).
+//
+// Guarded against being started twice in the same process: `server.js` only
+// calls this once today, but a second accidental call (e.g. a future require
+// that re-executes this module's caller) would otherwise create a second
+// `setInterval`, silently doubling every read this job makes. This does not
+// protect against separate OS processes (e.g. two `node server.js` instances,
+// or a dev tool that doesn't fully kill the old process before restarting) —
+// that's an environment/process-management concern, not something in-process
+// code can detect or prevent.
+let schedulerHandle = null;
 const startNotificationScheduler = () => {
-  return setInterval(runTick, TICK_INTERVAL_MS);
+  if (schedulerHandle) return schedulerHandle;
+  schedulerHandle = setInterval(runTick, TICK_INTERVAL_MS);
+  return schedulerHandle;
 };
 
 module.exports = { startNotificationScheduler, runTick };

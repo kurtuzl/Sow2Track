@@ -5,6 +5,7 @@ import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { sowApi } from '../../lib/api/sows'
 import { useLanguage } from '../../hooks/useLanguage'
+import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Caretaker, Sow } from '../../lib/types'
 
 interface Props {
@@ -26,6 +27,10 @@ interface Props {
 export function AssignSowsModal({ caretaker, sows, caretakers, onClose, onAssigned }: Props) {
   const { t } = useLanguage()
   const assignable = sows.filter((s) => !s.archived)
+  // Same `status` field the rest of the app (Calendar, sow detail) reads for
+  // gestation state — never a separate/derived notion of it here.
+  const inGestation = assignable.filter((s) => s.status === 'In Gestation')
+  const notInGestation = assignable.filter((s) => s.status !== 'In Gestation')
   const [selectedIds, setSelectedIds] = useState<string[]>(
     assignable.filter((s) => s.assignedTo === caretaker.id).map((s) => s.id),
   )
@@ -80,45 +85,26 @@ export function AssignSowsModal({ caretaker, sows, caretakers, onClose, onAssign
             {t('noAssignableSows')}
           </p>
         ) : (
-          <ul className="max-h-72 space-y-2 overflow-y-auto">
-            {assignable.map((sow) => {
-              const selected = selectedIds.includes(sow.id)
-              const elsewhereEmail = assignedElsewhereEmail(sow)
-              return (
-                <li key={sow.id}>
-                  <button
-                    type="button"
-                    onClick={() => toggle(sow)}
-                    disabled={Boolean(elsewhereEmail)}
-                    className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-colors ${
-                      elsewhereEmail
-                        ? 'cursor-not-allowed border-neutral-100 bg-neutral-50 opacity-60'
-                        : selected
-                          ? 'border-emerald-500 bg-emerald-50'
-                          : 'border-neutral-200 hover:bg-neutral-50'
-                    }`}
-                  >
-                    <div
-                      className={`mt-0.5 flex size-4 flex-shrink-0 items-center justify-center rounded border transition-colors ${
-                        selected ? 'border-emerald-600 bg-emerald-600' : 'border-neutral-300 bg-white'
-                      }`}
-                    >
-                      {selected && <Check className="size-2.5 text-white" />}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium text-neutral-900">
-                        {sow.tagId}
-                      </div>
-                      <div className="text-xs text-neutral-500">
-                        {sow.breed}
-                        {elsewhereEmail && ` · ${t('assignedToOtherCaretaker', { email: elsewhereEmail })}`}
-                      </div>
-                    </div>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+          <div className="max-h-72 space-y-4 overflow-y-auto">
+            <SowSection
+              title={t('inGestationSectionTitle')}
+              dotClass="bg-emerald-500"
+              sows={inGestation}
+              selectedIds={selectedIds}
+              onToggle={toggle}
+              assignedElsewhereEmail={assignedElsewhereEmail}
+              t={t}
+            />
+            <SowSection
+              title={t('notInGestationSectionTitle')}
+              dotClass="bg-neutral-300"
+              sows={notInGestation}
+              selectedIds={selectedIds}
+              onToggle={toggle}
+              assignedElsewhereEmail={assignedElsewhereEmail}
+              t={t}
+            />
+          </div>
         )}
 
         <Button
@@ -132,5 +118,80 @@ export function AssignSowsModal({ caretaker, sows, caretakers, onClose, onAssign
         </Button>
       </div>
     </Modal>
+  )
+}
+
+interface SowSectionProps {
+  title: string
+  /** Tailwind background class for the small section-header status dot. */
+  dotClass: string
+  sows: Sow[]
+  selectedIds: string[]
+  onToggle: (sow: Sow) => void
+  assignedElsewhereEmail: (sow: Sow) => string | null
+  t: (key: TranslationKey, values?: Record<string, string | number>) => string
+}
+
+// One "In Gestation" / "Not in Gestation" group — same checkbox-list item as
+// before, just partitioned under a compact header so the Owner can tell at a
+// glance which sows are currently pregnant. Reads `Sow.status`, the same
+// field the Calendar and sow detail views already use — never a separate
+// notion of gestation computed here.
+function SowSection({
+  title,
+  dotClass,
+  sows,
+  selectedIds,
+  onToggle,
+  assignedElsewhereEmail,
+  t,
+}: SowSectionProps) {
+  if (sows.length === 0) return null
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center gap-1.5 px-0.5">
+        <span className={`size-2 flex-shrink-0 rounded-full ${dotClass}`} />
+        <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">{title}</p>
+        <span className="text-xs text-neutral-400">({sows.length})</span>
+      </div>
+      <ul className="space-y-2">
+        {sows.map((sow) => {
+          const selected = selectedIds.includes(sow.id)
+          const elsewhereEmail = assignedElsewhereEmail(sow)
+          return (
+            <li key={sow.id}>
+              <button
+                type="button"
+                onClick={() => onToggle(sow)}
+                disabled={Boolean(elsewhereEmail)}
+                className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-colors ${
+                  elsewhereEmail
+                    ? 'cursor-not-allowed border-neutral-100 bg-neutral-50 opacity-60'
+                    : selected
+                      ? 'border-emerald-500 bg-emerald-50'
+                      : 'border-neutral-200 hover:bg-neutral-50'
+                }`}
+              >
+                <div
+                  className={`mt-0.5 flex size-4 flex-shrink-0 items-center justify-center rounded border transition-colors ${
+                    selected ? 'border-emerald-600 bg-emerald-600' : 'border-neutral-300 bg-white'
+                  }`}
+                >
+                  {selected && <Check className="size-2.5 text-white" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium text-neutral-900">{sow.tagId}</div>
+                  <div className="text-xs text-neutral-500">
+                    {sow.breed}
+                    {elsewhereEmail && ` · ${t('assignedToOtherCaretaker', { email: elsewhereEmail })}`}
+                  </div>
+                </div>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }

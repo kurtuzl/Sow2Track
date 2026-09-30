@@ -271,11 +271,15 @@ class ActiveCaretakerCard extends StatelessWidget {
                     children: [
                       Text(
                         caretaker.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.neutral900),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         caretaker.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
                       ),
                       const SizedBox(height: 4),
@@ -283,10 +287,36 @@ class ActiveCaretakerCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton(
-                  onPressed: busy ? null : onRemove,
-                  icon: const Icon(Icons.person_remove_outlined, color: AppColors.red600),
-                  tooltip: context.t('removeCaretaker'),
+              ],
+            ),
+
+            const SizedBox(height: 14),
+            const Divider(height: 1, color: AppColors.neutral100),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: busy ? null : onAssignSows,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.blue50,
+                      foregroundColor: AppColors.blue700,
+                    ),
+                    icon: const Icon(Icons.pets_outlined, size: 16),
+                    label: Text(context.t('assignSows')),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: busy ? null : onRemove,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.red50,
+                      foregroundColor: AppColors.red700,
+                    ),
+                    icon: const Icon(Icons.person_remove_outlined, size: 16),
+                    label: Text(context.t('removeCaretaker')),
+                  ),
                 ),
               ],
             ),

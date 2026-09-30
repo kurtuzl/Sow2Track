@@ -157,7 +157,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
 
   List<Task> _visible(MyTaskController c) {
     final byStatus = switch (_filter) {
-      _Filter.all => [...c.activeTasks, ...c.completedTasks],
+      _Filter.all => c.activeTasks,
       _Filter.missing => c.missingTasks,
       _Filter.completed => c.completedTasks,
     };

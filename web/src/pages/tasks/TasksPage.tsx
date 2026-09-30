@@ -82,7 +82,7 @@ export function TasksPage() {
         ? completedTasks
         : filter === 'missing'
           ? activeTasks.filter((t) => isOverdue(t))
-          : [...activeTasks, ...completedTasks]
+          : activeTasks
     if (categoryFilter === 'all') return byStatus
     return byStatus.filter((t) => t.category === categoryFilter)
   }, [filter, categoryFilter, activeTasks, completedTasks])

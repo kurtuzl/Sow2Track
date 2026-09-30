@@ -133,6 +133,67 @@ class _AssignSowsFormState extends State<_AssignSowsForm> {
       );
     }
 
+    final inGestation = assignable.where((s) => s.isInGestation).toList();
+    final notInGestation = assignable.where((s) => !s.isInGestation).toList();
+
+    Widget sowTile(Sow sow) {
+      final elsewhereEmail = _assignedElsewhereEmail(sow, caretakers);
+      return CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: selected.contains(sow.id),
+        onChanged: (_saving || elsewhereEmail != null)
+            ? null
+            : (checked) => setState(() {
+                  if (checked ?? false) {
+                    selected.add(sow.id);
+                  } else {
+                    selected.remove(sow.id);
+                  }
+                }),
+        title: Text(
+          sow.tagId,
+          style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.neutral900),
+        ),
+        subtitle: Text(
+          elsewhereEmail != null
+              ? context.tRead('assignedToOtherCaretaker', {'email': elsewhereEmail})
+              : sow.breed,
+          style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+        ),
+      );
+    }
+
+    Widget sectionHeader(String label, Color dotColor, int count) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        child: Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label.toUpperCase(),
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+                color: AppColors.neutral500,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              '($count)',
+              style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -140,35 +201,14 @@ class _AssignSowsFormState extends State<_AssignSowsForm> {
           context.t('selectSowsToAssignHint'),
           style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
         ),
-        const SizedBox(height: 8),
-        for (final sow in assignable)
-          Builder(builder: (context) {
-            final elsewhereEmail = _assignedElsewhereEmail(sow, caretakers);
-            return CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: selected.contains(sow.id),
-              onChanged: (_saving || elsewhereEmail != null)
-                  ? null
-                  : (checked) => setState(() {
-                        if (checked ?? false) {
-                          selected.add(sow.id);
-                        } else {
-                          selected.remove(sow.id);
-                        }
-                      }),
-              title: Text(
-                sow.tagId,
-                style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.neutral900),
-              ),
-              subtitle: Text(
-                elsewhereEmail != null
-                    ? context.tRead('assignedToOtherCaretaker', {'email': elsewhereEmail})
-                    : sow.breed,
-                style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-              ),
-            );
-          }),
+        if (inGestation.isNotEmpty) ...[
+          sectionHeader(context.t('inGestationSectionTitle'), AppColors.emerald500, inGestation.length),
+          for (final sow in inGestation) sowTile(sow),
+        ],
+        if (notInGestation.isNotEmpty) ...[
+          sectionHeader(context.t('notInGestationSectionTitle'), AppColors.neutral300, notInGestation.length),
+          for (final sow in notInGestation) sowTile(sow),
+        ],
         const SizedBox(height: 16),
         PrimaryButton(
           label: context.t('saveAssignedSows'),

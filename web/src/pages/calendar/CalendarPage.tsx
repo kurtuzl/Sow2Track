@@ -30,6 +30,7 @@ import {
   type CalendarFilterKey,
 } from '../../lib/taskCategories'
 import { useLanguage } from '../../hooks/useLanguage'
+import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, Caretaker, Sow, Task } from '../../lib/types'
 
 function isDateOverdue(dateStr: string): boolean {
@@ -59,6 +60,8 @@ interface CalEvent {
   sowId?: string | null
   /** The assigned caretaker's display name, when the task has one. */
   assignedToName?: string | null
+  /** `HH:mm` due time — tasks only, null/omitted when farrowing or no time set. */
+  time?: string | null
 }
 
 function buildGrid(year: number, month: number): { date: Date; isCurrentMonth: boolean }[] {
@@ -227,6 +230,7 @@ export function CalendarPage() {
         sourceId: task.id,
         sowId: task.sowId,
         assignedToName: assignee?.name ?? null,
+        time: task.dueTime || null,
       }
     },
     [sows, caretakers, t],
@@ -713,32 +717,14 @@ export function CalendarPage() {
                       </div>
                     ) : (
                       <div className="space-y-2 px-4 py-4">
-                        {getEventsForDate(selectedDayStr).map((event) => {
-                          const cfg = categoryConfig(event.category)
-                          const Icon = cfg.Icon
-                          return (
-                            <button
-                              key={event.id}
-                              type="button"
-                              onClick={() => setSelectedEvent(event)}
-                              className={`flex w-full items-center gap-3 rounded-xl p-3 text-left ${cfg.bgClass} transition-opacity hover:opacity-80`}
-                            >
-                              <div className="flex size-8 flex-shrink-0 items-center justify-center rounded-lg bg-white/70">
-                                <Icon className={`size-4 ${cfg.textClass}`} />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-bold text-neutral-900">{event.primary}</p>
-                                <p className="truncate text-xs text-neutral-500">{event.secondary}</p>
-                                {event.assignedToName && (
-                                  <p className="mt-0.5 truncate text-xs text-neutral-400">
-                                    {t('assignedToLine', { name: event.assignedToName })}
-                                  </p>
-                                )}
-                              </div>
-                              <span className="flex-shrink-0 text-xs text-neutral-400">{t('allDayLabel')}</span>
-                            </button>
-                          )
-                        })}
+                        {getEventsForDate(selectedDayStr).map((event) => (
+                          <CalendarEventCard
+                            key={event.id}
+                            event={event}
+                            onClick={() => setSelectedEvent(event)}
+                            t={t}
+                          />
+                        ))}
                       </div>
                     )
                   ) : sortedSidebarDates.length === 0 ? (
@@ -756,34 +742,14 @@ export function CalendarPage() {
                               {formatSidebarDate(dateStr)}
                             </p>
                             <div className="space-y-2">
-                              {events.map((event) => {
-                                const cfg = categoryConfig(event.category)
-                                const Icon = cfg.Icon
-                                return (
-                                  <button
-                                    key={event.id}
-                                    type="button"
-                                    onClick={() => setSelectedEvent(event)}
-                                    className={`flex w-full items-center gap-3 rounded-xl p-3 text-left ${cfg.bgClass} transition-opacity hover:opacity-80`}
-                                  >
-                                    <div className="flex size-8 flex-shrink-0 items-center justify-center rounded-lg bg-white/70">
-                                      <Icon className={`size-4 ${cfg.textClass}`} />
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                      <p className="truncate text-sm font-bold text-neutral-900">
-                                        {event.primary}
-                                      </p>
-                                      <p className="truncate text-xs text-neutral-500">{event.secondary}</p>
-                                      {event.assignedToName && (
-                                        <p className="mt-0.5 truncate text-xs text-neutral-400">
-                                          {t('assignedToLine', { name: event.assignedToName })}
-                                        </p>
-                                      )}
-                                    </div>
-                                    <span className="flex-shrink-0 text-xs text-neutral-400">{t('allDayLabel')}</span>
-                                  </button>
-                                )
-                              })}
+                              {events.map((event) => (
+                                <CalendarEventCard
+                                  key={event.id}
+                                  event={event}
+                                  onClick={() => setSelectedEvent(event)}
+                                  t={t}
+                                />
+                              ))}
                             </div>
                           </div>
                         )
@@ -1161,5 +1127,60 @@ export function CalendarPage() {
         </div>
       )}
     </div>
+  )
+}
+
+interface CalendarEventCardProps {
+  event: CalEvent
+  onClick: () => void
+  t: (key: TranslationKey, values?: Record<string, string | number>) => string
+}
+
+// A single "All Events" row — deliberately built as a real card (white
+// background, border, shadow, hover elevation, trailing chevron) rather than
+// a flat colored strip, so it reads unambiguously as a clickable list item,
+// not a static info box. Shared by both the "selected day" list and the
+// grouped "Upcoming Events" list — the two previously had separately
+// duplicated, harder-to-recognize-as-clickable markup.
+function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
+  const cfg = categoryConfig(event.category)
+  const Icon = cfg.Icon
+  const overdue = event.type === 'task' && isDateOverdue(event.date)
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group flex w-full items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md active:translate-y-0"
+    >
+      <div className={`flex size-10 flex-shrink-0 items-center justify-center rounded-xl ${cfg.bgClass}`}>
+        <Icon className={`size-5 ${cfg.textClass}`} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <p className="truncate text-sm font-bold text-neutral-900">{event.primary}</p>
+          {overdue && (
+            <span className="flex-shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-600">
+              {t('overdueBadge')}
+            </span>
+          )}
+        </div>
+        <span
+          className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${cfg.badgeClass}`}
+        >
+          {event.secondary}
+        </span>
+        <div className="mt-1 flex min-w-0 items-center gap-1 text-xs text-neutral-400">
+          <span className="flex-shrink-0">{event.time || t('allDayLabel')}</span>
+          {event.assignedToName && (
+            <>
+              <span className="flex-shrink-0">·</span>
+              <span className="truncate">{t('assignedToLine', { name: event.assignedToName })}</span>
+            </>
+          )}
+        </div>
+      </div>
+      <ChevronRight className="size-4 flex-shrink-0 text-neutral-300 transition-colors group-hover:text-emerald-500" />
+    </button>
   )
 }

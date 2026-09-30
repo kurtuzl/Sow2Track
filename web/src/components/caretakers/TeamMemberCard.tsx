@@ -1,4 +1,4 @@
-import { ChevronRight, ClipboardList, Edit, Plus, UserX } from 'lucide-react'
+import { ChevronRight, ClipboardList, PawPrint, Plus, UserX } from 'lucide-react'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker, Sow } from '../../lib/types'
 
@@ -58,44 +58,45 @@ export function TeamMemberCard({
         </div>
       )}
 
-      <div className="mb-4 flex items-start justify-between">
-        <div className="flex items-center gap-3">
+      <div className="flex items-start justify-between">
+        <div className="flex min-w-0 items-center gap-3">
           <div className="flex size-14 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100">
             <span className="text-xl font-bold text-emerald-700">
               {caretaker.name.charAt(0).toUpperCase()}
             </span>
           </div>
-          <div>
-            <h3 className="text-lg font-bold leading-tight text-neutral-900">{caretaker.name}</h3>
-            <p className="mt-0.5 text-sm text-neutral-500">{caretaker.email}</p>
+          <div className="min-w-0">
+            <h3 className="truncate text-lg font-bold leading-tight text-neutral-900">{caretaker.name}</h3>
+            <p className="mt-0.5 truncate text-sm text-neutral-500">{caretaker.email}</p>
             <span className="mt-1.5 inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
               {t('activeStatusLabel')}
             </span>
           </div>
         </div>
-        <div className="flex flex-shrink-0 gap-1">
-          <button
-            type="button"
-            onClick={onAssignSows}
-            disabled={busy}
-            title={t('assignSows')}
-            className="rounded-full p-2 text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <Edit className="size-5" />
-          </button>
-          <button
-            type="button"
-            onClick={onRemove}
-            disabled={busy}
-            title={t('removeCaretaker')}
-            className="rounded-full p-2 text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <UserX className="size-5" />
-          </button>
-        </div>
       </div>
 
-      <div className="mt-1 grid grid-cols-3 gap-3">
+      <div className="mt-4 flex gap-2 border-t border-neutral-100 pt-4">
+        <button
+          type="button"
+          onClick={onAssignSows}
+          disabled={busy}
+          className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <PawPrint className="size-4" />
+          {t('assignSows')}
+        </button>
+        <button
+          type="button"
+          onClick={onRemove}
+          disabled={busy}
+          className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <UserX className="size-4" />
+          {t('removeCaretaker')}
+        </button>
+      </div>
+
+      <div className="mt-4 grid grid-cols-3 gap-3">
         <div className="rounded-xl bg-neutral-50 p-3.5">
           <div className="text-2xl font-bold text-neutral-900">{assignedSows.length}</div>
           <div className="mt-1 text-sm text-neutral-500">{t('assignedSowsLabel')}</div>
@@ -110,7 +111,7 @@ export function TeamMemberCard({
         </div>
       </div>
 
-      <div className="mt-5 flex gap-2">
+      <div className="mt-4 flex gap-2 border-t border-neutral-100 pt-4">
         <button
           type="button"
           onClick={onAssignTask}
@@ -132,7 +133,7 @@ export function TeamMemberCard({
       </div>
 
       {assignedSows.length > 0 && (
-        <div className="mt-5 border-t border-neutral-100 pt-4">
+        <div className="mt-4 border-t border-neutral-100 pt-4">
           <div className="mb-2 text-sm font-medium text-neutral-500">{t('assignedSowsLabel')}</div>
           <div className="flex flex-wrap gap-2">
             {assignedSows.map((sow) => (

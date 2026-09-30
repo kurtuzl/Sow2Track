@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
 import '../models/breeding.dart';
@@ -24,12 +24,14 @@ enum CalCategory {
 class CalCategoryConfig {
   const CalCategoryConfig({
     required this.labelKey,
+    required this.icon,
     required this.pillBackground,
     required this.pillForeground,
     required this.dot,
   });
 
   final String labelKey;
+  final IconData icon;
   final Color pillBackground;
   final Color pillForeground;
   final Color dot;
@@ -38,42 +40,49 @@ class CalCategoryConfig {
 const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.expectedFarrowing: CalCategoryConfig(
     labelKey: 'expectedFarrowingTitle',
+    icon: Icons.child_friendly,
     pillBackground: AppColors.emerald50,
     pillForeground: AppColors.emerald700,
     dot: AppColors.emerald500,
   ),
   CalCategory.farrowing: CalCategoryConfig(
     labelKey: 'categoryFarrowing',
+    icon: Icons.savings_outlined,
     pillBackground: AppColors.green50,
     pillForeground: AppColors.green700,
     dot: AppColors.green500,
   ),
   CalCategory.feeding: CalCategoryConfig(
     labelKey: 'categoryFeeding',
+    icon: Icons.restaurant_outlined,
     pillBackground: AppColors.blue50,
     pillForeground: AppColors.blue700,
     dot: AppColors.blue500,
   ),
   CalCategory.cleaning: CalCategoryConfig(
     labelKey: 'categoryCleaning',
+    icon: Icons.water_drop_outlined,
     pillBackground: AppColors.purple50,
     pillForeground: AppColors.purple700,
     dot: AppColors.purple500,
   ),
   CalCategory.healthMonitoring: CalCategoryConfig(
     labelKey: 'categoryHealthMonitoring',
+    icon: Icons.thermostat,
     pillBackground: AppColors.amber50,
     pillForeground: AppColors.amber700,
     dot: AppColors.amber500,
   ),
   CalCategory.assistedFarrowing: CalCategoryConfig(
     labelKey: 'categoryAssistedFarrowing',
+    icon: Icons.medical_services_outlined,
     pillBackground: AppColors.teal50,
     pillForeground: AppColors.teal700,
     dot: AppColors.teal500,
   ),
   CalCategory.general: CalCategoryConfig(
     labelKey: 'categoryGeneral',
+    icon: Icons.circle_outlined,
     pillBackground: AppColors.neutral100,
     pillForeground: AppColors.neutral600,
     dot: AppColors.neutral400,

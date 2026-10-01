@@ -1,0 +1,331 @@
+-- ============================================================================
+-- Sow2Track — Neon PostgreSQL schema (first migration target)
+-- ============================================================================
+-- Source: the reviewed Firestore -> PostgreSQL migration package
+-- (schema audit -> correctness review -> 6 final migration decisions).
+-- This file is DESIGN OUTPUT ONLY: it has not been executed against any
+-- database, local or Neon. Review before running it anywhere.
+--
+-- Key decisions baked into this schema (see migration package for full
+-- rationale):
+--   1. Every table's primary key is TEXT, defaulting to gen_random_uuid()::text
+--      for NEW rows. Existing Firestore document IDs are preserved verbatim
+--      on migrated rows (no old-id -> new-id remapping table/system).
+--   2. tasks.due_time stays TEXT (preserves the "HH:mm" API/data shape as-is;
+--      no TIME conversion in this first migration).
+--   3. Only constraints required to preserve CURRENT application behavior are
+--      included: role/status/category/risk-level CHECKs, one-active-breeding
+--      -per-sow, litter-sum arithmetic, case-insensitive tag/boar-number
+--      uniqueness per farm, users.email UNIQUE.
+--   4. Optional/new "hardening" constraints (e.g. a notifications recipient
+--      CHECK requiring owner_id or caretaker_id to be set) are deliberately
+--      OMITTED — not required for 1:1 behavior with Firestore today.
+--   5. ON DELETE behavior (RESTRICT / SET NULL / CASCADE) matches the
+--      reviewed schema, including the deliberate choice of RESTRICT (not
+--      CASCADE) wherever Firestore today leaves silent orphans rather than
+--      cascading deletes — a NOT NULL FK cannot replicate "silent orphan",
+--      so RESTRICT is the closest non-silent equivalent.
+--   6. Firebase Authentication is unchanged. users.uid is the Firebase Auth
+--      UID (TEXT), not a PostgreSQL-generated value, and remains the
+--      identity key for the whole schema.
+--
+-- Extension required for gen_random_uuid(): pgcrypto (Neon has this
+-- available; enabling it is a one-line, reversible DDL statement, included
+-- below as the first statement for that reason).
+-- ============================================================================
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- ============================================================================
+-- 1. users
+-- ============================================================================
+-- users.uid is NOT a generated default — it is always the existing Firebase
+-- Auth UID, for both migrated rows and any new rows the (eventually
+-- rewritten) backend creates. Firebase Auth remains the identity provider
+-- (decision #6), so there is no gen_random_uuid() default here.
+CREATE TABLE users (
+  uid                   TEXT PRIMARY KEY,
+  email                 TEXT NOT NULL UNIQUE,
+  display_name          TEXT NOT NULL,
+  role                  TEXT NOT NULL CHECK (role IN ('Owner', 'Caretaker', 'Admin')),
+  -- farm_id / migrated_farm_id reference farms(id), but farms does not exist
+  -- yet at this point in the script (farms.owner_id references users.uid).
+  -- The FK constraints for these two columns are added further below, via
+  -- ALTER TABLE, immediately after farms is created — this is the one
+  -- unavoidable circular dependency in the schema (decision: resolve via a
+  -- deferred ALTER TABLE, not by dropping either FK).
+  farm_id               TEXT,
+  migrated_farm_id      TEXT,
+  pending_farm_name     TEXT,
+  language              TEXT NOT NULL DEFAULT 'en' CHECK (language IN ('en', 'tl')),
+  notification_settings JSONB NOT NULL DEFAULT '{"farrowingReminders":true,"taskReminders":true,"sowAttentionAlerts":true,"caretakerActivity":true,"farrowingPrepDays":7,"taskReminderDays":1,"taskReminderMinutes":15}',
+  created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at            TIMESTAMPTZ
+);
+
+-- ============================================================================
+-- 2. farms
+-- ============================================================================
+CREATE TABLE farms (
+  id           TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  owner_id     TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
+  farm_name    TEXT NOT NULL,
+  address      TEXT NOT NULL DEFAULT '',
+  phone        TEXT NOT NULL DEFAULT '',
+  description  TEXT NOT NULL DEFAULT '',
+  status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+  archived_at  TIMESTAMPTZ,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_farms_owner ON farms(owner_id);
+
+-- Close the users <-> farms circular dependency now that both tables exist.
+-- No delete-user feature exists anywhere in the app today, so ON DELETE
+-- SET NULL here is safe: it can only ever fire if a farm is deleted (farms
+-- has no delete feature either, only archive), not from a user deletion.
+ALTER TABLE users
+  ADD CONSTRAINT fk_users_farm
+    FOREIGN KEY (farm_id) REFERENCES farms(id) ON DELETE SET NULL,
+  ADD CONSTRAINT fk_users_migrated_farm
+    FOREIGN KEY (migrated_farm_id) REFERENCES farms(id) ON DELETE SET NULL;
+
+-- ============================================================================
+-- 3. caretakers
+-- ============================================================================
+CREATE TABLE caretakers (
+  id                    TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  farm_id               TEXT NOT NULL REFERENCES farms(id) ON DELETE RESTRICT,
+  owner_id              TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
+  email                 TEXT NOT NULL,
+  status                TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'declined')),
+  -- caretaker_uid is nullable: a caretaker record exists (as an invitation)
+  -- before the invited person has a Firebase Auth account / has accepted.
+  caretaker_uid         TEXT REFERENCES users(uid) ON DELETE SET NULL,
+  leave_request_status  TEXT CHECK (leave_request_status IN ('pending')),
+  leave_request_at      TIMESTAMPTZ,
+  invited_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  joined_at             TIMESTAMPTZ,
+  created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_caretakers_farm ON caretakers(farm_id);
+CREATE INDEX idx_caretakers_uid ON caretakers(caretaker_uid);
+-- Partial indexes matching the two "is this person already active
+-- somewhere" lookups the app performs today (invite-time and
+-- accept-time active-elsewhere checks).
+CREATE INDEX idx_caretakers_email_active ON caretakers(email) WHERE status = 'active';
+CREATE INDEX idx_caretakers_uid_active ON caretakers(caretaker_uid) WHERE status = 'active';
+
+-- ============================================================================
+-- 4. sows
+-- ============================================================================
+CREATE TABLE sows (
+  id                             TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  farm_id                        TEXT NOT NULL REFERENCES farms(id) ON DELETE RESTRICT,
+  owner_id                       TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
+  tag_id                         TEXT NOT NULL,
+  breed                          TEXT NOT NULL DEFAULT '',
+  weight                         TEXT NOT NULL DEFAULT '',
+  status                         TEXT NOT NULL DEFAULT 'Open' CHECK (status IN ('Open', 'In Gestation')),
+  notes                          TEXT NOT NULL DEFAULT '',
+  previous_gestation_days        INTEGER,
+  manual_previous_gestation_days INTEGER,
+  archived                       BOOLEAN NOT NULL DEFAULT false,
+  archived_at                    TIMESTAMPTZ,
+  assigned_to                    TEXT REFERENCES caretakers(id) ON DELETE SET NULL,
+  created_at                     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at                     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Case-insensitive per-farm uniqueness, matching the app's existing
+-- .toLowerCase() duplicate-tag check exactly (a plain UNIQUE(farm_id, tag_id)
+-- would be case-sensitive and therefore WEAKER than current behavior).
+CREATE UNIQUE INDEX uq_sow_tag_per_farm ON sows (farm_id, lower(tag_id));
+CREATE INDEX idx_sows_farm ON sows(farm_id);
+CREATE INDEX idx_sows_assigned ON sows(assigned_to);
+
+-- ============================================================================
+-- 5. boars
+-- ============================================================================
+CREATE TABLE boars (
+  id                 TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  farm_id            TEXT NOT NULL REFERENCES farms(id) ON DELETE RESTRICT,
+  owner_id           TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
+  boar_number        TEXT NOT NULL,
+  breed              TEXT NOT NULL DEFAULT '',
+  weight             TEXT NOT NULL DEFAULT '',
+  notes              TEXT NOT NULL DEFAULT '',
+  registration_date  DATE NOT NULL,
+  archived           BOOLEAN NOT NULL DEFAULT false,
+  archived_at        TIMESTAMPTZ,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Case-insensitive per-farm uniqueness, matching the app's existing
+-- .toLowerCase() duplicate-boar-number check.
+CREATE UNIQUE INDEX uq_boar_number_per_farm ON boars (farm_id, lower(boar_number));
+CREATE INDEX idx_boars_farm ON boars(farm_id);
+
+-- ============================================================================
+-- 6. breedings
+-- ============================================================================
+CREATE TABLE breedings (
+  id                      TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  farm_id                 TEXT NOT NULL REFERENCES farms(id) ON DELETE RESTRICT,
+  owner_id                TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
+  -- sow_id is NOT NULL + RESTRICT (not CASCADE): Firestore today never
+  -- cascades a sow's deletion into its breeding history, it just leaves the
+  -- records as-is. A NOT NULL FK cannot express "orphan silently", so
+  -- RESTRICT is the closest non-destructive equivalent — this is a known,
+  -- deliberate, non-silent behavior difference from today's Firestore
+  -- behavior (flagged during schema review, not a default picked silently).
+  sow_id                  TEXT NOT NULL REFERENCES sows(id) ON DELETE RESTRICT,
+  boar_id                 TEXT REFERENCES boars(id) ON DELETE SET NULL,
+  sow_number              TEXT NOT NULL,
+  breed                   TEXT NOT NULL DEFAULT '',
+  notes                   TEXT NOT NULL DEFAULT '',
+  breeding_date           DATE NOT NULL,
+  gestation_days          INTEGER NOT NULL,
+  expected_farrowing_date DATE NOT NULL,
+  pregnancy_status        TEXT NOT NULL DEFAULT 'pending' CHECK (pregnancy_status IN ('pending', 'confirmed', 'unsuccessful')),
+  breeding_attempts       JSONB NOT NULL DEFAULT '[]',
+  completed               BOOLEAN NOT NULL DEFAULT false,
+  farrowing_date          DATE,
+  total_born              INTEGER,
+  born_alive              INTEGER,
+  stillborn               INTEGER,
+  mummified               INTEGER,
+  farrowing_notes         TEXT NOT NULL DEFAULT '',
+  farrowed_by_role        TEXT CHECK (farrowed_by_role IN ('Owner', 'Caretaker')),
+  farrowed_by_user_id     TEXT REFERENCES users(uid) ON DELETE SET NULL,
+  farrowed_by_name        TEXT,
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- Behavior-preserving: only checked once a litter has actually been
+  -- recorded (total_born IS NULL covers every breeding that hasn't
+  -- farrowed yet).
+  CONSTRAINT chk_litter_sum CHECK (
+    total_born IS NULL OR (born_alive + stillborn + mummified = total_born)
+  )
+);
+
+-- Required behavior-preserving constraint: a sow can have at most one
+-- non-completed ("active") breeding at a time, matching the app's existing
+-- single-active-breeding business rule.
+CREATE UNIQUE INDEX uq_one_active_breeding_per_sow ON breedings(sow_id) WHERE NOT completed;
+CREATE INDEX idx_breedings_farm ON breedings(farm_id);
+CREATE INDEX idx_breedings_sow ON breedings(sow_id);
+
+-- ============================================================================
+-- 7. tasks
+-- ============================================================================
+CREATE TABLE tasks (
+  id               TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  farm_id          TEXT NOT NULL REFERENCES farms(id) ON DELETE RESTRICT,
+  owner_id         TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
+  sow_id           TEXT REFERENCES sows(id) ON DELETE SET NULL,
+  assigned_to      TEXT REFERENCES caretakers(id) ON DELETE SET NULL,
+  created_by       TEXT REFERENCES users(uid) ON DELETE SET NULL,
+  completed_by     TEXT REFERENCES users(uid) ON DELETE SET NULL,
+  title            TEXT NOT NULL,
+  description      TEXT NOT NULL DEFAULT '',
+  category         TEXT NOT NULL DEFAULT 'general'
+                     CHECK (category IN ('general', 'feeding', 'cleaning', 'health-monitoring', 'farrowing', 'assisted-farrowing')),
+  due_date         DATE NOT NULL,
+  -- Kept TEXT per decision #2: preserves the existing "HH:mm" API/data shape
+  -- exactly. No TIME conversion in this first migration.
+  due_time         TEXT NOT NULL DEFAULT '09:00',
+  completed        BOOLEAN NOT NULL DEFAULT false,
+  completed_at     DATE,
+  completion_notes TEXT,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_tasks_farm ON tasks(farm_id);
+CREATE INDEX idx_tasks_sow ON tasks(sow_id);
+CREATE INDEX idx_tasks_assigned ON tasks(assigned_to);
+CREATE INDEX idx_tasks_farm_completed ON tasks(farm_id, completed);
+
+-- ============================================================================
+-- 8. health_assessments
+-- ============================================================================
+CREATE TABLE health_assessments (
+  id                 TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  farm_id            TEXT NOT NULL REFERENCES farms(id) ON DELETE RESTRICT,
+  owner_id           TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
+  breeding_id        TEXT NOT NULL REFERENCES breedings(id) ON DELETE RESTRICT,
+  sow_id             TEXT NOT NULL REFERENCES sows(id) ON DELETE RESTRICT,
+  -- submitted_by is NOT NULL + RESTRICT (not SET NULL): SET NULL on a
+  -- NOT NULL column is self-contradictory. No delete-user feature exists
+  -- anywhere in the app, so RESTRICT is the safe, non-contradictory choice
+  -- (fixed during schema review from an earlier, invalid SET NULL draft).
+  submitted_by       TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
+  sow_number         TEXT NOT NULL,
+  submitted_by_name  TEXT NOT NULL,
+  assessment_date    DATE NOT NULL,
+  gestation_day      INTEGER NOT NULL,
+  appetite           TEXT NOT NULL CHECK (appetite IN ('normal', 'reduced', 'no-appetite')),
+  activity_level     TEXT NOT NULL CHECK (activity_level IN ('normal', 'less-active', 'very-inactive')),
+  movement           TEXT NOT NULL CHECK (movement IN ('normal', 'difficulty-walking')),
+  physical_condition TEXT NOT NULL CHECK (physical_condition IN ('no-concern', 'swelling', 'wound-or-injury')),
+  behavior           TEXT NOT NULL CHECK (behavior IN ('normal', 'unusual')),
+  other_signs        TEXT NOT NULL CHECK (other_signs IN ('none', 'unusual-discharge', 'other-concern')),
+  notes              TEXT NOT NULL DEFAULT '',
+  action_taken       TEXT NOT NULL DEFAULT '',
+  action_taken_by    TEXT NOT NULL DEFAULT '',
+  -- TEXT[], not JSONB: photos is an array of plain base64 strings, the same
+  -- shape as risk_indicators below — not an array of objects.
+  photos             TEXT[] NOT NULL DEFAULT '{}',
+  risk_level         TEXT NOT NULL CHECK (risk_level IN ('low', 'medium', 'high')),
+  risk_indicators    TEXT[] NOT NULL DEFAULT '{}',
+  recommendation     TEXT NOT NULL,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_assessments_farm ON health_assessments(farm_id);
+CREATE INDEX idx_assessments_breeding ON health_assessments(breeding_id);
+CREATE INDEX idx_assessments_farm_risk ON health_assessments(farm_id, risk_level);
+
+-- ============================================================================
+-- 9. notifications
+-- ============================================================================
+CREATE TABLE notifications (
+  id                    TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  -- event_key is UNIQUE but nullable: Postgres UNIQUE allows any number of
+  -- NULLs (they never collide), which exactly matches the existing
+  -- Firestore idempotent-create pattern (doc-id-as-eventKey for recurring
+  -- notification types; no eventKey at all for one-shot types).
+  event_key             TEXT UNIQUE,
+  type                  TEXT NOT NULL CHECK (type IN (
+                           'farmInvitation', 'sowAssigned', 'taskAssigned', 'taskCompleted',
+                           'taskCompletedByOwner', 'taskCreated', 'taskDeleted', 'taskDeletedByOwner',
+                           'taskEdited', 'taskEditedByOwner', 'taskOverdue', 'taskReminder', 'taskReopened',
+                           'farrowingRecorded', 'farrowingReminder', 'healthAssessmentCreated',
+                           'sowAttention', 'caretakerJoined', 'invitationDeclined', 'caretakerLeaveRequested'
+                         )),
+  farm_id               TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
+  -- owner_id / caretaker_id: deliberately nullable, no CHECK requiring one of
+  -- them to be set (the optional "chk_recipient" hardening constraint from
+  -- the schema review is intentionally OMITTED per decision #4 — not
+  -- required to preserve current 1:1 behavior).
+  owner_id              TEXT REFERENCES users(uid) ON DELETE CASCADE,
+  caretaker_id          TEXT REFERENCES caretakers(id) ON DELETE CASCADE,
+  sow_id                TEXT REFERENCES sows(id) ON DELETE SET NULL,
+  breeding_id           TEXT REFERENCES breedings(id) ON DELETE SET NULL,
+  task_id               TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  health_assessment_id  TEXT REFERENCES health_assessments(id) ON DELETE SET NULL,
+  data                  JSONB NOT NULL DEFAULT '{}',
+  read                  BOOLEAN NOT NULL DEFAULT false,
+  read_at               TIMESTAMPTZ,
+  created_at            TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_notifications_owner ON notifications(owner_id);
+CREATE INDEX idx_notifications_caretaker ON notifications(caretaker_id);
+CREATE INDEX idx_notifications_farm ON notifications(farm_id);

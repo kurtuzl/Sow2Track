@@ -45,7 +45,7 @@ export function InviteCaretakerModal({ onClose, onInvited }: Props) {
       onClose()
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        setError(t('duplicateCaretakerInvite'))
+        setError(err.reason === 'active-elsewhere' ? t('caretakerActiveElsewhere') : t('duplicateCaretakerInvite'))
       } else {
         toast.error(err instanceof Error ? err.message : t('couldNotSendInvitation'))
       }

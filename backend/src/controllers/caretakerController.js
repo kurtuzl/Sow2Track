@@ -46,6 +46,24 @@ const pickUnlinkedCaretaker = (candidates) => {
   return unlinked.sort((a, b) => toMillis(b.invitedAt) - toMillis(a.invitedAt))[0];
 };
 
+// Pure: true when [candidates] (every caretaker doc for an invited email,
+// regardless of farm, as plain {status, farmId} objects) contains one that's
+// already "active" on a DIFFERENT farm than [farmId] — the Owner's invite
+// must then be blocked outright before it's ever created. This is the same
+// Issue 9 one-farm-at-a-time rule `hasActiveElsewhere` already enforces at
+// accept time (see acceptInvitationById/acceptInvitationByEmail below) —
+// completing it here closes the gap where an Owner could still send (and the
+// Caretaker would still see/be notified of) an invitation that Issue 9 would
+// have refused the moment they tried to accept it anyway. A separate
+// function rather than reusing `hasActiveElsewhere` directly: this one
+// matches by email across farms (the invitee may have no account/caretakerUid
+// yet), not by caretakerUid for one already-linked account. False when none
+// match, including when the only active doc is on the SAME farm being
+// invited to (that case is caught separately by inviteCaretaker's existing
+// same-farm duplicate check). Exported for unit tests.
+const isActiveOnAnotherFarm = (candidates, farmId) =>
+  candidates.some((c) => c.status === "active" && c.farmId !== farmId);
+
 // Shape returned to clients. `status` is "pending" | "active" | "declined"
 // (accept/decline). `leaveRequest` (Phase 9) is `{ status: "pending",
 // requestedAt }` while the caretaker has an outstanding request to leave the
@@ -156,6 +174,26 @@ const inviteCaretaker = async (req, res) => {
       return res
         .status(400)
         .json({ success: false, message: "A valid email is required." });
+    }
+
+    // A caretaker who is already ACTIVE on a different farm can't be invited
+    // here at all — one caretaker is expected to work one farm at a time.
+    // Checked by email across every farm (not just this one), separately from
+    // the same-farm duplicate check below. `reason` is additive on the
+    // response so clients that want to show this specific message can, while
+    // older/other callers that only read `message` still get a correct,
+    // human-readable string.
+    const activeElsewhereSnap = await caretakersCollection()
+      .where("email", "==", email)
+      .where("status", "==", "active")
+      .get();
+    const candidates = activeElsewhereSnap.docs.map((doc) => doc.data());
+    if (isActiveOnAnotherFarm(candidates, req.farmId)) {
+      return res.status(409).json({
+        success: false,
+        message: "This person is already an active caretaker on another farm.",
+        reason: "active-elsewhere",
+      });
     }
 
     // Filtered in JS (not a second Firestore .where) to match this codebase's
@@ -853,6 +891,7 @@ module.exports = {
   pickUnlinkedCaretaker,
   pickLinkedCaretaker,
   hasActiveElsewhere,
+  isActiveOnAnotherFarm,
   buildOwnerNotification,
   buildCaretakerInvitationNotification,
 };

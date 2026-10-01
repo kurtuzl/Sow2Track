@@ -16,6 +16,7 @@ const {
   pickUnlinkedCaretaker,
   pickLinkedCaretaker,
   hasActiveElsewhere,
+  isActiveOnAnotherFarm,
   buildOwnerNotification,
   buildCaretakerInvitationNotification,
 } = require("../src/controllers/caretakerController");
@@ -165,6 +166,30 @@ test("hasActiveElsewhere — false when every other relationship is pending or d
   assert.equal(hasActiveElsewhere([]), false);
   assert.equal(hasActiveElsewhere([{ status: "pending" }]), false);
   assert.equal(hasActiveElsewhere([{ status: "declined" }, { status: "pending" }]), false);
+});
+
+test("isActiveOnAnotherFarm — true when an active doc exists on a different farm (Issue 9, invite-time)", () => {
+  assert.equal(
+    isActiveOnAnotherFarm([{ status: "active", farmId: "farm-2" }], "farm-1"),
+    true
+  );
+  assert.equal(
+    isActiveOnAnotherFarm(
+      [{ status: "pending", farmId: "farm-1" }, { status: "active", farmId: "farm-2" }],
+      "farm-1"
+    ),
+    true
+  );
+});
+
+test("isActiveOnAnotherFarm — false when the only active doc is on the SAME farm being invited to", () => {
+  assert.equal(isActiveOnAnotherFarm([{ status: "active", farmId: "farm-1" }], "farm-1"), false);
+});
+
+test("isActiveOnAnotherFarm — false when no candidate is active anywhere", () => {
+  assert.equal(isActiveOnAnotherFarm([], "farm-1"), false);
+  assert.equal(isActiveOnAnotherFarm([{ status: "pending", farmId: "farm-2" }], "farm-1"), false);
+  assert.equal(isActiveOnAnotherFarm([{ status: "declined", farmId: "farm-2" }], "farm-1"), false);
 });
 
 test("buildCaretakerInvitationNotification — shape carries farmName/ownerName, no sow/task/breeding/assessment refs", () => {

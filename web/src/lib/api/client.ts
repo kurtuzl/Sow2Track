@@ -5,11 +5,18 @@ export const API_BASE_URL =
 
 export class ApiError extends Error {
   status: number
+  /** Optional machine-readable sub-reason for the error, when the backend's
+   *  response body includes one (e.g. "active-elsewhere") — lets a caller
+   *  distinguish between different causes of the same status code without
+   *  matching on the human-readable `message` text. Undefined when the
+   *  backend didn't send one. */
+  reason?: string
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, reason?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.reason = reason
   }
 }
 
@@ -83,7 +90,8 @@ export async function apiRequest<T>(
     const message =
       (data as { message?: string } | null)?.message ??
       `Request failed with status ${response.status}`
-    throw new ApiError(message, response.status)
+    const reason = (data as { reason?: string } | null)?.reason
+    throw new ApiError(message, response.status, reason)
   }
 
   return data as T

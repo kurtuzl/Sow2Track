@@ -1,6 +1,11 @@
 const express = require("express");
 const cors = require("cors");
-const { db } = require("./src/config/firebase");
+// Side-effect-only: initializes the Firebase Admin default app (the one
+// remaining reason this module is still required here — nothing in this
+// file uses its `db`/`auth` exports directly anymore). Must run before
+// authRoutes is required below: authController.js calls getAuth() at module
+// load time, which throws if no default app has been initialized yet.
+require("./src/config/firebase");
 const userRoutes = require("./src/routes/userRoutes");
 const authRoutes = require("./src/routes/authRoutes");
 const farmRoutes = require("./src/routes/farmRoutes");
@@ -46,23 +51,6 @@ app.get("/", (req, res) => {
   res.json({
     message: "Sow2Track backend is running!"
   });
-});
-
-app.get("/test-firebase", async (req, res) => {
-  try {
-    await db.collection("test").limit(1).get();
-
-    res.json({
-      success: true,
-      message: "Firebase connection is working!"
-    });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({
-      success: false,
-      message: "Firebase connection failed"
-    });
-  }
 });
 
 app.listen(PORT, () => {

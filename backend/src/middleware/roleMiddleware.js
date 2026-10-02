@@ -1,47 +1,54 @@
-const { db } = require("../config/firebase");
+const { pool } = require("../config/postgres");
 
-// Firestore's gRPC status code for RESOURCE_EXHAUSTED (quota exceeded) — same
-// condition jobs/notificationScheduler.js's cooldown handles for its own
-// background ticks. This middleware runs on every authenticated request
-// (a completely separate trigger from the scheduler's setInterval), so during
-// a quota outage it was an independent source of a full stack trace printed
-// per request — the scheduler's cooldown has no visibility into this code
-// path at all. Only this specific error gets the quiet, one-line treatment;
-// every other error here still logs in full, unchanged.
-const isQuotaExhausted = (error) => Boolean(error) && error.code === 8;
+// Maps a PostgreSQL users row to the camelCase shape req.userProfile had
+// when this read Firestore's users/{uid} document (userDoc.data()) — every
+// downstream consumer (caretakerController.js/taskController.js/
+// breedingController.js/healthAssessmentController.js/notificationController.js,
+// plus the /owner-test debug route) reads camelCase fields such as
+// req.userProfile.displayName/.email/.role. migratedFarmId is deliberately
+// left out: it is PostgreSQL-only bookkeeping introduced by this project's
+// migration itself (see farmContext.js), never a field the Firestore
+// document had.
+const serializeUserProfile = (row) => ({
+  uid: row.uid,
+  email: row.email,
+  displayName: row.display_name,
+  role: row.role,
+  farmId: row.farm_id,
+  pendingFarmName: row.pending_farm_name,
+  language: row.language,
+  notificationSettings: row.notification_settings,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at
+});
 
 const requireRole = (allowedRoles) => {
   return async (req, res, next) => {
     try {
       const uid = req.user.uid;
 
-      const userDoc = await db.collection("users").doc(uid).get();
+      const { rows } = await pool.query(`SELECT * FROM users WHERE uid = $1`, [uid]);
+      const row = rows[0];
 
-      if (!userDoc.exists) {
+      if (!row) {
         return res.status(404).json({
           success: false,
           message: "User profile not found."
         });
       }
 
-      const userData = userDoc.data();
-
-      if (!allowedRoles.includes(userData.role)) {
+      if (!allowedRoles.includes(row.role)) {
         return res.status(403).json({
           success: false,
           message: "You do not have permission to access this resource."
         });
       }
 
-      req.userProfile = userData;
+      req.userProfile = serializeUserProfile(row);
 
       next();
     } catch (error) {
-      if (isQuotaExhausted(error)) {
-        console.warn("Firestore quota exhausted while verifying user role.");
-      } else {
-        console.error(error);
-      }
+      console.error(error);
 
       res.status(500).json({
         success: false,

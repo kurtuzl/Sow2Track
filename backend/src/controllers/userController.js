@@ -1,5 +1,4 @@
-const { logFirestoreError } = require("../utils/logFirestoreError");
-const { db } = require("../config/firebase");
+const { pool } = require("../config/postgres");
 
 // Phase 2 Preferences defaults — match the Figma Make prototype's
 // AppContext.tsx exactly (farrowingPrepDays: 7, all toggles default on).
@@ -16,6 +15,11 @@ const { db } = require("../config/firebase");
 // the now-removed 1440 value safely falls back to the new default, and
 // getMyProfile's merge for why the default reaches accounts that have never
 // saved this field at all.
+//
+// Matches the PostgreSQL users.notification_settings column's own DEFAULT
+// (see scripts/neon-schema.sql) — duplicated here (not read off the schema)
+// so this merge logic has no runtime dependency on the database's default
+// literal matching this object.
 const DEFAULT_NOTIFICATION_SETTINGS = {
   farrowingReminders: true,
   taskReminders: true,
@@ -36,6 +40,12 @@ const DEFAULT_NOTIFICATION_SETTINGS = {
 const normalizeTaskReminderMinutes = (minutes) =>
   minutes === 1440 ? 15 : minutes;
 
+// POST /api/users/profile — called once, immediately after Firebase Auth
+// signup. Mirrors the Firestore `.set(profile)` (full overwrite, no merge)
+// this replaces: ON CONFLICT (uid) DO UPDATE overwrites exactly the columns
+// this endpoint has ever written (including created_at, matching the old
+// behavior of resetting it on every call) — farm_id/language/
+// notification_settings are never touched here either way, same as before.
 const createUserProfile = async (req, res) => {
   try {
     // The uid always comes from the verified ID token — never the request body —
@@ -59,30 +69,33 @@ const createUserProfile = async (req, res) => {
       });
     }
 
-    const profile = {
-      uid,
-      email,
-      displayName,
-      role,
-      createdAt: new Date()
-    };
-
     // Owner-only, optional: the farm name entered at signup, held here only
     // until ensureOwnerFarm's bootstrap consumes it when creating this
     // Owner's very first farm (see farmContext.js). Never used for
     // Caretaker/Admin signups, which have no farm of their own.
-    if (role === "Owner" && typeof farmName === "string" && farmName.trim()) {
-      profile.pendingFarmName = farmName.trim();
-    }
+    const pendingFarmName =
+      role === "Owner" && typeof farmName === "string" && farmName.trim()
+        ? farmName.trim()
+        : null;
 
-    await db.collection("users").doc(uid).set(profile);
+    await pool.query(
+      `INSERT INTO users (uid, email, display_name, role, pending_farm_name, created_at)
+       VALUES ($1, $2, $3, $4, $5, now())
+       ON CONFLICT (uid) DO UPDATE SET
+         email = EXCLUDED.email,
+         display_name = EXCLUDED.display_name,
+         role = EXCLUDED.role,
+         pending_farm_name = EXCLUDED.pending_farm_name,
+         created_at = EXCLUDED.created_at`,
+      [uid, email, displayName, role, pendingFarmName]
+    );
 
     res.status(201).json({
       success: true,
       message: "User profile created successfully."
     });
   } catch (error) {
-    logFirestoreError(error);
+    console.error(error);
 
     res.status(500).json({
       success: false,
@@ -93,31 +106,30 @@ const createUserProfile = async (req, res) => {
 
 // GET /api/users/me — returns the authenticated caller's own profile.
 // Requires a valid Firebase ID token (verifyToken) but NOT any role; every
-// signed-in user may read their own role/displayName. Reads the existing
-// Firestore users/{uid} document — the same source roleMiddleware uses.
+// signed-in user may read their own role/displayName. Reads the PostgreSQL
+// users table — the same source roleMiddleware uses.
 const getMyProfile = async (req, res) => {
   try {
     const uid = req.user.uid;
 
-    const userDoc = await db.collection("users").doc(uid).get();
+    const { rows } = await pool.query(`SELECT * FROM users WHERE uid = $1`, [uid]);
+    const row = rows[0];
 
-    if (!userDoc.exists) {
+    if (!row) {
       return res.status(404).json({
         success: false,
         message: "User profile not found."
       });
     }
 
-    const data = userDoc.data();
-
     res.json({
       success: true,
       user: {
-        uid: data.uid || uid,
-        email: data.email || null,
-        displayName: data.displayName || null,
-        role: data.role || null,
-        language: data.language || "en",
+        uid: row.uid || uid,
+        email: row.email || null,
+        displayName: row.display_name || null,
+        role: row.role || null,
+        language: row.language || "en",
         // A merge, not `||`: an account that already saved SOME settings
         // (i.e. every pre-Phase-4G account) must still pick up defaults for
         // fields it has never saved — notably `taskReminderMinutes` — rather
@@ -125,16 +137,16 @@ const getMyProfile = async (req, res) => {
         // with that field silently missing.
         notificationSettings: {
           ...DEFAULT_NOTIFICATION_SETTINGS,
-          ...(data.notificationSettings || {}),
+          ...(row.notification_settings || {}),
           taskReminderMinutes: normalizeTaskReminderMinutes(
-            (data.notificationSettings || {}).taskReminderMinutes ??
+            (row.notification_settings || {}).taskReminderMinutes ??
               DEFAULT_NOTIFICATION_SETTINGS.taskReminderMinutes
           )
         }
       }
     });
   } catch (error) {
-    logFirestoreError(error);
+    console.error(error);
 
     res.status(500).json({
       success: false,
@@ -161,6 +173,15 @@ const getMyProfile = async (req, res) => {
 // prototype's localStorage so they follow the Owner across Web and Mobile.
 // Neither triggers any actual behavior yet (no app-wide translation, no
 // notification delivery) — see userController.js's DEFAULT_NOTIFICATION_SETTINGS.
+//
+// The farmId check-then-write below is not wrapped in a PostgreSQL
+// transaction: it is the same non-transactional "validate, then write"
+// pattern already used throughout this codebase (e.g. farmController.js's
+// updateFarm, sowController.js's deleteSow) for a single caller updating
+// their own single row — a farm being archived in the instant between the
+// SELECT and the UPDATE is a harmless, self-healing race (farmContext.js's
+// ensureOwnerFarm corrects an invalid/archived selection on the caller's next
+// request), not a multi-row atomicity requirement a transaction exists for.
 const updateMyProfile = async (req, res) => {
   try {
     const uid = req.user.uid;
@@ -179,7 +200,9 @@ const updateMyProfile = async (req, res) => {
       });
     }
 
-    const updates = { updatedAt: new Date() };
+    const setClauses = ["updated_at = now()"];
+    const values = [];
+    const result = {};
 
     if (farmId !== undefined) {
       if (typeof farmId !== "string" || !farmId.trim()) {
@@ -189,23 +212,29 @@ const updateMyProfile = async (req, res) => {
         });
       }
 
-      const farmSnap = await db.collection("farms").doc(farmId).get();
+      const { rows: farmRows } = await pool.query(
+        `SELECT owner_id, status FROM farms WHERE id = $1`,
+        [farmId]
+      );
+      const farm = farmRows[0];
 
-      if (!farmSnap.exists || farmSnap.data().ownerId !== uid) {
+      if (!farm || farm.owner_id !== uid) {
         return res.status(404).json({
           success: false,
           message: "Farm not found."
         });
       }
 
-      if (farmSnap.data().status === "archived") {
+      if (farm.status === "archived") {
         return res.status(409).json({
           success: false,
           message: "This farm has been archived. Select another farm."
         });
       }
 
-      updates.farmId = farmId;
+      values.push(farmId);
+      setClauses.push(`farm_id = $${values.length}`);
+      result.farmId = farmId;
     }
 
     if (displayName !== undefined) {
@@ -218,7 +247,9 @@ const updateMyProfile = async (req, res) => {
         });
       }
 
-      updates.displayName = trimmed;
+      values.push(trimmed);
+      setClauses.push(`display_name = $${values.length}`);
+      result.displayName = trimmed;
     }
 
     if (email !== undefined) {
@@ -231,7 +262,9 @@ const updateMyProfile = async (req, res) => {
         });
       }
 
-      updates.email = trimmed;
+      values.push(trimmed);
+      setClauses.push(`email = $${values.length}`);
+      result.email = trimmed;
     }
 
     if (language !== undefined) {
@@ -242,7 +275,9 @@ const updateMyProfile = async (req, res) => {
         });
       }
 
-      updates.language = language;
+      values.push(language);
+      setClauses.push(`language = $${values.length}`);
+      result.language = language;
     }
 
     if (notificationSettings !== undefined) {
@@ -257,21 +292,27 @@ const updateMyProfile = async (req, res) => {
         });
       }
 
-      updates.notificationSettings = notificationSettings;
+      values.push(JSON.stringify(notificationSettings));
+      setClauses.push(`notification_settings = $${values.length}`);
+      result.notificationSettings = notificationSettings;
     }
 
-    await db.collection("users").doc(uid).set(updates, { merge: true });
+    values.push(uid);
+    await pool.query(
+      `UPDATE users SET ${setClauses.join(", ")} WHERE uid = $${values.length}`,
+      values
+    );
 
     res.json({
       success: true,
-      farmId: updates.farmId,
-      displayName: updates.displayName,
-      email: updates.email,
-      language: updates.language,
-      notificationSettings: updates.notificationSettings
+      farmId: result.farmId,
+      displayName: result.displayName,
+      email: result.email,
+      language: result.language,
+      notificationSettings: result.notificationSettings
     });
   } catch (error) {
-    logFirestoreError(error);
+    console.error(error);
 
     res.status(500).json({
       success: false,
@@ -284,6 +325,6 @@ module.exports = {
   createUserProfile,
   getMyProfile,
   updateMyProfile,
-  // exported for unit tests (pure function — no Firestore call)
+  // exported for unit tests (pure function — no database call)
   normalizeTaskReminderMinutes
 };

@@ -1,4 +1,7 @@
-const { logFirestoreError } = require("../utils/logFirestoreError");
+const { pool } = require("../config/postgres");
+// Deliberate, narrow exceptions to this file otherwise being pure PostgreSQL:
+// (1) deleteBreeding's historical health-assessment safety check, (2) the
+// owner-notify-on-farrowing write. See the comments at each site for why.
 const { db } = require("../config/firebase");
 const {
   DEFAULT_GESTATION_DAYS,
@@ -8,90 +11,62 @@ const {
   withLastAttempt,
 } = require("../utils/gestation");
 
-const COLLECTION = "breedings";
-const SOWS = "sows";
-const BOARS = "boars";
-const CARETAKERS = "caretakers";
-const NOTIFICATIONS = "notifications";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// A document belongs to the request's active farm. farmId is the scoping
-// mechanism; the ownerId check is defense-in-depth.
-const inFarm = (data, req) =>
-  data && data.farmId === req.farmId && data.ownerId === req.user.uid;
+const isUniqueViolation = (error) => error && error.code === "23505";
+const isForeignKeyViolation = (error) => error && error.code === "23503";
 
-// Resolves the CALLER's own caretaker relationship from their verified
-// Firebase uid — never from a client-supplied id, and never via `resolveFarm`
-// (Owner-only, doesn't run before this route). Only an "active" relationship
-// counts; pending/declined resolve to null, same as sowController.js.
-const findMyActiveCaretaker = async (req) => {
-  const snap = await db
-    .collection(CARETAKERS)
-    .where("caretakerUid", "==", req.user.uid)
-    .get();
-  if (snap.empty) return null;
-  const doc = snap.docs[0];
-  return doc.data().status === "active" ? doc : null;
+const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
+
+// Columns selected on every read — date columns are cast to text so they
+// always come back as plain "YYYY-MM-DD" strings (matching the Firestore
+// shape this replaces), independent of node-postgres's DATE type parsing.
+const SELECT_COLUMNS = `id, sow_id, sow_number, breed,
+  breeding_date::text AS breeding_date, gestation_days,
+  expected_farrowing_date::text AS expected_farrowing_date, boar_id, notes,
+  pregnancy_status, breeding_attempts, completed,
+  farrowing_date::text AS farrowing_date, total_born, born_alive, stillborn,
+  mummified, farrowing_notes, farrowed_by_role, farrowed_by_user_id,
+  farrowed_by_name, farm_id, owner_id, created_at, updated_at`;
+
+// Runs `fn(client)` inside BEGIN/COMMIT, rolling back and rethrowing on any
+// failure. Used by every handler that changes more than one PostgreSQL row
+// across tables (a breeding plus a sow), per this migration's requirement
+// that such operations be transactional.
+const withTransaction = async (fn) => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
-// Pure: breedings already scoped to one farm, filtered to only those for a
-// sow in `mySowIds`. Extracted so the exact filter getMyBreedings relies on
-// is unit-testable without a Firestore connection.
-const filterMyBreedings = (breedingDocsData, mySowIds) =>
-  breedingDocsData.filter((b) => mySowIds.has(b.sowId));
+// A row belongs to the request's active farm. farm_id is the scoping
+// mechanism; the owner_id check is defense-in-depth.
+const inFarm = (row, req) =>
+  row && row.farm_id === req.farmId && row.owner_id === req.user.uid;
 
-// Pure: true when `caretaker` (their own already-resolved `{ id, farmId }`)
-// may record a farrowing for `breedingData` whose sow is `sowData` — active
-// caretaker (guaranteed by the caller having resolved via
-// `findMyActiveCaretaker`), same farm, and the sow assigned to them. There is
-// no separate "farrowing access" grant anymore — assignment alone is
-// sufficient, and an unassigned sow remains inaccessible regardless. Does not
-// check `completed` (that gets its own 409, not a 404, in the handler).
-// Exported for unit tests (no Firestore call).
-const isFarrowableByCaretaker = (breedingData, sowData, caretaker) =>
-  Boolean(breedingData) &&
-  Boolean(sowData) &&
-  Boolean(caretaker) &&
-  breedingData.farmId === caretaker.farmId &&
-  sowData.assignedTo === caretaker.id;
-
-// Resolves the caller's active caretaker relationship and verifies a single
-// breeding both belongs to their farm and is one they're allowed to farrow
-// (sow assigned to them — see `isFarrowableByCaretaker`). Returns
-// `{ caretaker, ref, data }` on success or `null` otherwise (caller should
-// respond 404) — a Caretaker can never record a farrowing for an arbitrary
-// breeding by guessing its id, and a client-supplied caretakerId is never
-// accepted or trusted.
-const resolveMyFarrowableBreeding = async (req, breedingId) => {
-  const caretakerDoc = await findMyActiveCaretaker(req);
-  if (!caretakerDoc) return null;
-  const caretaker = {
-    id: caretakerDoc.id,
-    farmId: caretakerDoc.data().farmId,
-  };
-
-  const ref = db.collection(COLLECTION).doc(breedingId);
-  const snap = await ref.get();
-  if (!snap.exists) return null;
-  const data = snap.data();
-
-  const sowSnap = await db.collection(SOWS).doc(data.sowId).get();
-  const sowData = sowSnap.exists ? sowSnap.data() : null;
-
-  if (!isFarrowableByCaretaker(data, sowData, caretaker)) return null;
-  return { caretaker, ref, data };
-};
-
-// Confirm a boarId points at a registered boar in the request's active farm
-// that is not archived. Returns null on success, or { status, message }.
-// Only new writes / explicit boar changes are validated — existing breeding
-// records keep whatever boarId string they were saved with.
-const checkBoar = async (boarId, req) => {
-  const snap = await db.collection(BOARS).doc(String(boarId)).get();
-  if (!snap.exists || !inFarm(snap.data(), req)) {
+// Confirm a boarId points at a registered, non-archived boar in the active
+// farm. `exec` is either the shared pool (read-only validation outside a
+// transaction) or a checked-out transaction client. boars now live in
+// PostgreSQL (boarController.js) — this reads that same table, not Firestore.
+const checkBoar = async (exec, boarId, req) => {
+  const { rows } = await exec.query(
+    `SELECT farm_id, owner_id, archived FROM boars WHERE id = $1`,
+    [boarId]
+  );
+  const row = rows[0];
+  if (!row || row.farm_id !== req.farmId || row.owner_id !== req.user.uid) {
     return { status: 404, message: "Selected boar not found." };
   }
-  if (snap.data().archived) {
+  if (row.archived) {
     return {
       status: 409,
       message: "That boar is archived. Restore it or choose another boar.",
@@ -100,50 +75,166 @@ const checkBoar = async (boarId, req) => {
   return null;
 };
 
-// Confirm a sowId points at a sow in the request's active farm.
-const checkSow = async (sowId, req) => {
-  const snap = await db.collection(SOWS).doc(String(sowId)).get();
-  return snap.exists && inFarm(snap.data(), req);
+// Confirm a sowId points at a sow in the active farm. sows now live in
+// PostgreSQL (sowController.js) — this reads that same table, not Firestore.
+const checkSow = async (exec, sowId, req) => {
+  const { rows } = await exec.query(`SELECT farm_id, owner_id FROM sows WHERE id = $1`, [
+    sowId,
+  ]);
+  const row = rows[0];
+  return Boolean(row) && row.farm_id === req.farmId && row.owner_id === req.user.uid;
 };
 
-const toISO = (value) =>
-  value && typeof value.toDate === "function"
-    ? value.toDate().toISOString()
-    : value ?? null;
-
-const serializeBreeding = (doc) => {
-  const data = doc.data();
-  return {
-    id: doc.id,
-    sowId: data.sowId,
-    sowNumber: data.sowNumber,
-    breed: data.breed ?? "",
-    breedingDate: data.breedingDate,
-    gestationDays: data.gestationDays,
-    expectedFarrowingDate: data.expectedFarrowingDate,
-    boarId: data.boarId ?? "",
-    notes: data.notes ?? "",
-    pregnancyStatus: data.pregnancyStatus,
-    breedingAttempts: Array.isArray(data.breedingAttempts)
-      ? data.breedingAttempts
-      : [],
-    completed: Boolean(data.completed),
-    farrowingDate: data.farrowingDate ?? null,
-    totalBorn: data.totalBorn ?? null,
-    bornAlive: data.bornAlive ?? null,
-    stillborn: data.stillborn ?? null,
-    mummified: data.mummified ?? null,
-    farrowingNotes: data.farrowingNotes ?? "",
-    farrowedBy: data.farrowedBy ?? null,
-    actualGestationDays:
-      data.completed && data.farrowingDate
-        ? actualGestationDays(data.breedingDate, data.farrowingDate)
-        : null,
-    farmId: data.farmId ?? null,
-    ownerId: data.ownerId,
-    createdAt: toISO(data.createdAt),
-  };
+// Best-effort sync of the denormalised sow.status, scoped to `farmId` — an
+// UPDATE with a WHERE clause that matches nothing is a safe no-op, the same
+// guarantee the original read-then-write version gave. `exec` is always a
+// transaction client here (every caller changes both a breeding and a sow).
+const setSowStatus = async (exec, sowId, farmId, status) => {
+  if (!sowId) return;
+  await exec.query(`UPDATE sows SET status = $1, updated_at = now() WHERE id = $2 AND farm_id = $3`, [
+    status,
+    sowId,
+    farmId,
+  ]);
 };
+
+// Whole days between two YYYY-MM-DD dates, parsed as UTC so the result is
+// unaffected by DST/timezone.
+const actualGestationDays = (breedingDate, farrowingDate) => {
+  const start = new Date(`${breedingDate}T00:00:00Z`);
+  const end = new Date(`${farrowingDate}T00:00:00Z`);
+  return Math.round((end.getTime() - start.getTime()) / 86400000);
+};
+
+// Recompute the effective sow.previousGestationDays from her completed
+// farrowing history — same chronology rule as before (newest by createdAt,
+// breedingDate as tiebreaker; farrowingDate is never the tiebreaker, since
+// two cycles can share one). `exec` is always a transaction client here.
+const syncPreviousGestationDays = async (exec, sowId, farmId) => {
+  if (!sowId) return;
+  const { rows: sowRows } = await exec.query(
+    `SELECT manual_previous_gestation_days FROM sows WHERE id = $1 AND farm_id = $2`,
+    [sowId, farmId]
+  );
+  if (sowRows.length === 0) return;
+  const manual = sowRows[0].manual_previous_gestation_days ?? null;
+
+  const { rows: breedingRows } = await exec.query(
+    `SELECT breeding_date::text AS breeding_date, farrowing_date::text AS farrowing_date, created_at
+     FROM breedings
+     WHERE sow_id = $1 AND farm_id = $2 AND completed = true AND farrowing_date IS NOT NULL`,
+    [sowId, farmId]
+  );
+
+  const createdIso = (b) => toISO(b.created_at) || "";
+  const sorted = [...breedingRows].sort((a, b) => {
+    const byCreated = createdIso(b).localeCompare(createdIso(a));
+    if (byCreated !== 0) return byCreated;
+    return String(b.breeding_date).localeCompare(String(a.breeding_date));
+  });
+
+  let value = manual;
+  for (const breeding of sorted) {
+    const days = actualGestationDays(breeding.breeding_date, breeding.farrowing_date);
+    if (Number.isInteger(days) && days >= MIN_GESTATION_DAYS && days <= MAX_GESTATION_DAYS) {
+      value = days;
+      break;
+    }
+  }
+
+  await exec.query(`UPDATE sows SET previous_gestation_days = $1, updated_at = now() WHERE id = $2`, [
+    value,
+    sowId,
+  ]);
+};
+
+// Resolves the CALLER's own caretaker relationship from their verified
+// Firebase uid — never from a client-supplied id. Reads PostgreSQL's
+// caretakers table (same table sows.assigned_to's foreign key targets —
+// see sowController.js's identical function and this migration's report for
+// why this, not Firestore, is what must be queried here).
+const findMyActiveCaretaker = async (uid) => {
+  const { rows } = await pool.query(`SELECT id, farm_id, status FROM caretakers WHERE caretaker_uid = $1`, [
+    uid,
+  ]);
+  const row = rows[0];
+  return row && row.status === "active" ? row : null;
+};
+
+// Pure: breedings already scoped to one farm, filtered to only those for a
+// sow in `mySowIds`. No longer used internally by getMyBreedings (the SQL
+// query below filters directly), but kept exported — myHomeEndpoints.test.js
+// (shared across sow/breeding/health-assessment controllers) still tests it.
+const filterMyBreedings = (breedings, mySowIds) =>
+  breedings.filter((b) => mySowIds.has(b.sowId));
+
+// Pure: true when `caretaker` (their own already-resolved {id, farm_id}) may
+// record a farrowing for `breedingRow` whose sow is `sowRow` — active
+// caretaker (guaranteed by the caller having resolved via
+// findMyActiveCaretaker), same farm, and the sow assigned to them. Exported
+// for unit tests.
+const isFarrowableByCaretaker = (breedingRow, sowRow, caretaker) =>
+  Boolean(breedingRow) &&
+  Boolean(sowRow) &&
+  Boolean(caretaker) &&
+  breedingRow.farm_id === caretaker.farm_id &&
+  sowRow.assigned_to === caretaker.id;
+
+// Resolves the caller's active caretaker relationship and verifies a single
+// breeding both belongs to their farm and is one they're allowed to farrow.
+// Returns { caretaker, breedingRow } on success or null (caller responds 404).
+const resolveMyFarrowableBreeding = async (req, breedingId) => {
+  const caretaker = await findMyActiveCaretaker(req.user.uid);
+  if (!caretaker) return null;
+
+  const { rows: breedingRows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [
+    breedingId,
+  ]);
+  const breedingRow = breedingRows[0];
+  if (!breedingRow) return null;
+
+  const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+    breedingRow.sow_id,
+  ]);
+  const sowRow = sowRows[0] || null;
+
+  if (!isFarrowableByCaretaker(breedingRow, sowRow, caretaker)) return null;
+  return { caretaker, breedingRow };
+};
+
+// Shape returned to clients — matches the Breeding type used by the
+// Sow2Track Web UI (web/src/lib/types.ts).
+const serializeBreeding = (row) => ({
+  id: row.id,
+  sowId: row.sow_id,
+  sowNumber: row.sow_number,
+  breed: row.breed ?? "",
+  breedingDate: row.breeding_date,
+  gestationDays: row.gestation_days,
+  expectedFarrowingDate: row.expected_farrowing_date,
+  boarId: row.boar_id ?? "",
+  notes: row.notes ?? "",
+  pregnancyStatus: row.pregnancy_status,
+  breedingAttempts: Array.isArray(row.breeding_attempts) ? row.breeding_attempts : [],
+  completed: Boolean(row.completed),
+  farrowingDate: row.farrowing_date ?? null,
+  totalBorn: row.total_born ?? null,
+  bornAlive: row.born_alive ?? null,
+  stillborn: row.stillborn ?? null,
+  mummified: row.mummified ?? null,
+  farrowingNotes: row.farrowing_notes ?? "",
+  farrowedBy: row.farrowed_by_role
+    ? { role: row.farrowed_by_role, userId: row.farrowed_by_user_id, name: row.farrowed_by_name }
+    : null,
+  // Computed at read time, never stored — same rule as before.
+  actualGestationDays:
+    row.completed && row.farrowing_date
+      ? actualGestationDays(row.breeding_date, row.farrowing_date)
+      : null,
+  farmId: row.farm_id ?? null,
+  ownerId: row.owner_id,
+  createdAt: toISO(row.created_at),
+});
 
 // Validate the litter payload shared by POST /:id/farrow and the farrowing-record
 // edit path in PATCH /:id. Returns { error } or { value }.
@@ -175,557 +266,20 @@ const parseFarrowingResult = (body) => {
   return { value };
 };
 
-// Fetch a breeding and confirm it belongs to the request's active farm.
-const getOwned = async (id, req) => {
-  const ref = db.collection(COLLECTION).doc(id);
-  const snap = await ref.get();
-  if (!snap.exists || !inFarm(snap.data(), req)) return null;
-  return { ref, data: snap.data() };
-};
-
-// Best-effort sync of the denormalised sow.status. Only touches a sow that is
-// in `farmId` — takes the farm id explicitly (not `req`) so both the Owner
-// and Caretaker authorized paths can share this exact function: Owner call
-// sites pass `req.farmId` (already resolved by `resolveFarm`, identical to
-// what `inFarm` was checking), Caretaker call sites pass the caller's own
-// resolved caretaker-record farmId. Behavior for Owner is unchanged — same
-// farmId, same query, same update.
-const setSowStatus = async (sowId, farmId, status) => {
-  if (!sowId) return;
-  const ref = db.collection(SOWS).doc(sowId);
-  const snap = await ref.get();
-  if (snap.exists && snap.data().farmId === farmId) {
-    await ref.update({ status, updatedAt: new Date() });
-  }
-};
-
-// All breeding records for one sow (sow ids are globally unique, so a single
-// equality filter needs no composite index).
-const sowBreedingsOf = async (sowId) =>
-  db.collection(COLLECTION).where("sowId", "==", sowId).get();
-
-// Whole days between two YYYY-MM-DD dates, parsed as UTC so the result is
-// unaffected by DST/timezone.
-const actualGestationDays = (breedingDate, farrowingDate) => {
-  const start = new Date(`${breedingDate}T00:00:00Z`);
-  const end = new Date(`${farrowingDate}T00:00:00Z`);
-  return Math.round((end.getTime() - start.getTime()) / 86400000);
-};
-
 // Pure: builds the structured farrowedBy actor persisted on a farrowing
 // record. `role` is fixed by which authenticated route called this (never
-// client input); `uid` is req.user.uid; `profile` is req.userProfile — the
-// users/{uid} doc already resolved by requireRole for both the Owner and
-// Caretaker farrow routes, so no extra Firestore read is needed here.
+// client input); `uid` is req.user.uid; `profile` is req.userProfile.
 const buildFarrowedBy = (role, uid, profile) => ({
   role,
   userId: uid,
   name: profile?.displayName || profile?.email || role,
 });
 
-// Recompute the effective sow.previousGestationDays from her completed
-// farrowing history. Called after any change that can affect which farrowing
-// is most recent (recording one, editing its date, or deleting/undoing one).
-//
-// previousGestationDays is the effective value Web/Mobile read. It is derived
-// each time, not accumulated: manualPreviousGestationDays (set only via sow
-// registration/edit — see sowController.js) is the durable fallback, and the
-// most recent completed farrowing with a plausible actual duration (105-125
-// days) takes priority over it. A completed farrowing with an implausible
-// actual duration is treated as invalid and skipped in favor of an earlier
-// one, or the manual value if none remain. manualPreviousGestationDays itself
-// is never written here. Never touches a sow outside `farmId`.
-//
-// Takes `farmId` explicitly (not `req`) for the same reason as `setSowStatus`
-// above — this lets both the Owner and Caretaker authorized paths share the
-// identical chronology/validity logic. Owner call sites pass `req.farmId`
-// (behavior-equivalent to the previous `inFarm(data, req)` check, since
-// `req.farmId` is already resolved and owner-scoped by `resolveFarm`).
-const syncPreviousGestationDays = async (sowId, farmId) => {
-  if (!sowId) return;
-  const sowRef = db.collection(SOWS).doc(sowId);
-  const sowSnap = await sowRef.get();
-  if (!sowSnap.exists || sowSnap.data().farmId !== farmId) return;
-
-  const manual = sowSnap.data().manualPreviousGestationDays ?? null;
-
-  // Newest-first, matching SowDetailsPage.tsx's compareChronology: primarily by
-  // createdAt (when the record was actually entered — breedingDate can be
-  // back-dated, so it doesn't reliably reflect cycle order), breedingDate only
-  // as the tiebreaker. Deliberately NOT farrowingDate — two cycles can share
-  // the same farrowingDate, and that must not decide which one is "latest".
-  const createdIso = (breeding) => toISO(breeding.createdAt) || "";
-
-  const sowBreedings = await sowBreedingsOf(sowId);
-  const completed = sowBreedings.docs
-    .filter((d) => d.data().farmId === farmId && d.data().completed && d.data().farrowingDate)
-    .map((d) => d.data())
-    .sort((a, b) => {
-      const byCreated = createdIso(b).localeCompare(createdIso(a));
-      if (byCreated !== 0) return byCreated;
-      return String(b.breedingDate).localeCompare(String(a.breedingDate));
-    });
-
-  let value = manual;
-  for (const breeding of completed) {
-    const days = actualGestationDays(breeding.breedingDate, breeding.farrowingDate);
-    if (Number.isInteger(days) && days >= MIN_GESTATION_DAYS && days <= MAX_GESTATION_DAYS) {
-      value = days;
-      break;
-    }
-  }
-
-  await sowRef.update({ previousGestationDays: value, updatedAt: new Date() });
-};
-
-const respond = async (res, ref) => {
-  const saved = await ref.get();
-  res.json({ success: true, breeding: serializeBreeding(saved) });
-};
-
-const listBreedings = async (req, res) => {
-  try {
-    const snap = await db
-      .collection(COLLECTION)
-      .where("farmId", "==", req.farmId)
-      .get();
-
-    const breedings = snap.docs
-      .map(serializeBreeding)
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-
-    res.json({ success: true, breedings });
-  } catch (error) {
-    logFirestoreError(error);
-    res.status(500).json({ success: false, message: "Failed to load breedings." });
-  }
-};
-
-// GET /api/breedings/mine — Caretaker-only. Every breeding for a sow assigned
-// to the CALLER's own (active) caretaker relationship, scoped to that
-// relationship's farm. The caretaker id is resolved server-side from the
-// verified uid — a Caretaker cannot request another Caretaker's breedings.
-const getMyBreedings = async (req, res) => {
-  try {
-    const caretaker = await findMyActiveCaretaker(req);
-    if (!caretaker) {
-      return res.status(404).json({
-        success: false,
-        message: "No active caretaker relationship found for this account.",
-      });
-    }
-    const farmId = caretaker.data().farmId;
-
-    const sowsSnap = await db.collection(SOWS).where("farmId", "==", farmId).get();
-    const mySowIds = new Set(
-      sowsSnap.docs
-        .filter((doc) => doc.data().assignedTo === caretaker.id)
-        .map((doc) => doc.id)
-    );
-
-    const snap = await db.collection(COLLECTION).where("farmId", "==", farmId).get();
-    const plain = snap.docs.map((doc) => ({ id: doc.id, sowId: doc.data().sowId }));
-    const myIds = new Set(filterMyBreedings(plain, mySowIds).map((b) => b.id));
-
-    const breedings = snap.docs
-      .filter((doc) => myIds.has(doc.id))
-      .map(serializeBreeding)
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-
-    res.json({ success: true, breedings });
-  } catch (error) {
-    logFirestoreError(error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to load your assigned breedings.",
-    });
-  }
-};
-
-const createBreeding = async (req, res) => {
-  try {
-    const body = req.body || {};
-    const { sowId, sowNumber, breedingDate, boarId } = body;
-
-    if (!sowId || !sowNumber || !breedingDate || !boarId) {
-      return res.status(400).json({
-        success: false,
-        message: "sowId, sowNumber, breedingDate, and boarId are required.",
-      });
-    }
-    if (!DATE_RE.test(breedingDate)) {
-      return res.status(400).json({
-        success: false,
-        message: "breedingDate must be in YYYY-MM-DD format.",
-      });
-    }
-
-    // The sow must belong to the active farm.
-    if (!(await checkSow(sowId, req))) {
-      return res.status(404).json({ success: false, message: "Sow not found." });
-    }
-
-    const gestationDays =
-      body.gestationDays === undefined
-        ? DEFAULT_GESTATION_DAYS
-        : Number(body.gestationDays);
-    if (
-      !Number.isInteger(gestationDays) ||
-      gestationDays < MIN_GESTATION_DAYS ||
-      gestationDays > MAX_GESTATION_DAYS
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: `gestationDays must be an integer between ${MIN_GESTATION_DAYS} and ${MAX_GESTATION_DAYS}.`,
-      });
-    }
-
-    // One active breeding per sow.
-    const sowBreedings = await sowBreedingsOf(sowId);
-    if (
-      sowBreedings.docs.some(
-        (d) => inFarm(d.data(), req) && !d.data().completed
-      )
-    ) {
-      return res.status(409).json({
-        success: false,
-        message: `${sowNumber} already has an active breeding. Complete the current gestation before adding a new one.`,
-      });
-    }
-
-    const cleanBoar = String(boarId).trim();
-
-    // boarId must reference a registered, non-archived boar in the active farm.
-    const boarError = await checkBoar(cleanBoar, req);
-    if (boarError) {
-      return res
-        .status(boarError.status)
-        .json({ success: false, message: boarError.message });
-    }
-    const now = new Date();
-    const doc = {
-      sowId,
-      sowNumber,
-      breed: typeof body.breed === "string" ? body.breed.trim() : "",
-      breedingDate,
-      gestationDays,
-      expectedFarrowingDate: computeEFD(breedingDate, gestationDays),
-      boarId: cleanBoar,
-      notes: typeof body.notes === "string" ? body.notes.trim() : "",
-      pregnancyStatus: "pending",
-      breedingAttempts: [
-        { date: breedingDate, boarId: cleanBoar, result: "pending" },
-      ],
-      completed: false,
-      farmId: req.farmId,
-      ownerId: req.user.uid,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const ref = await db.collection(COLLECTION).add(doc);
-    const saved = await ref.get();
-    res.status(201).json({ success: true, breeding: serializeBreeding(saved) });
-  } catch (error) {
-    logFirestoreError(error);
-    res.status(500).json({ success: false, message: "Failed to create breeding." });
-  }
-};
-
-const updateBreeding = async (req, res) => {
-  try {
-    const owned = await getOwned(req.params.id, req);
-    if (!owned) {
-      return res.status(404).json({ success: false, message: "Breeding not found." });
-    }
-
-    const body = req.body || {};
-    const isFarrowingEdit = body.farrowingDate !== undefined;
-    const updates = { updatedAt: new Date() };
-
-    if (body.breedingDate !== undefined) {
-      if (!DATE_RE.test(body.breedingDate)) {
-        return res.status(400).json({
-          success: false,
-          message: "breedingDate must be in YYYY-MM-DD format.",
-        });
-      }
-      updates.breedingDate = body.breedingDate;
-    }
-    if (body.gestationDays !== undefined) {
-      const days = Number(body.gestationDays);
-      if (
-        !Number.isInteger(days) ||
-        days < MIN_GESTATION_DAYS ||
-        days > MAX_GESTATION_DAYS
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: `gestationDays must be an integer between ${MIN_GESTATION_DAYS} and ${MAX_GESTATION_DAYS}.`,
-        });
-      }
-      updates.gestationDays = days;
-    }
-    if (body.boarId !== undefined) {
-      const cleanBoar = String(body.boarId).trim();
-      const boarError = await checkBoar(cleanBoar, req);
-      if (boarError) {
-        return res
-          .status(boarError.status)
-          .json({ success: false, message: boarError.message });
-      }
-      updates.boarId = cleanBoar;
-    }
-    if (typeof body.notes === "string" && body.farrowingDate === undefined) {
-      updates.notes = body.notes.trim();
-    }
-
-    // Farrowing-record edit (from the "Edit Farrowing Record" modal).
-    if (body.farrowingDate !== undefined) {
-      const { error, value } = parseFarrowingResult(body);
-      if (error) {
-        return res.status(400).json({ success: false, message: error });
-      }
-      Object.assign(updates, value);
-    }
-
-    if (updates.breedingDate !== undefined || updates.gestationDays !== undefined) {
-      updates.expectedFarrowingDate = computeEFD(
-        updates.breedingDate ?? owned.data.breedingDate,
-        updates.gestationDays ?? owned.data.gestationDays
-      );
-    }
-
-    await owned.ref.update(updates);
-
-    // A farrowing-record edit can change which cycle is "most recent completed".
-    if (isFarrowingEdit) {
-      await syncPreviousGestationDays(owned.data.sowId, req.farmId);
-    }
-
-    await respond(res, owned.ref);
-  } catch (error) {
-    logFirestoreError(error);
-    res.status(500).json({ success: false, message: "Failed to update breeding." });
-  }
-};
-
-const confirmPregnancy = async (req, res) => {
-  try {
-    const owned = await getOwned(req.params.id, req);
-    if (!owned) {
-      return res.status(404).json({ success: false, message: "Breeding not found." });
-    }
-    await owned.ref.update({
-      pregnancyStatus: "confirmed",
-      breedingAttempts: withLastAttempt(owned.data.breedingAttempts, "confirmed"),
-      updatedAt: new Date(),
-    });
-    await setSowStatus(owned.data.sowId, req.farmId, "In Gestation");
-    await respond(res, owned.ref);
-  } catch (error) {
-    logFirestoreError(error);
-    res.status(500).json({ success: false, message: "Failed to confirm pregnancy." });
-  }
-};
-
-const markUnsuccessful = async (req, res) => {
-  try {
-    const owned = await getOwned(req.params.id, req);
-    if (!owned) {
-      return res.status(404).json({ success: false, message: "Breeding not found." });
-    }
-    await owned.ref.update({
-      pregnancyStatus: "unsuccessful",
-      breedingAttempts: withLastAttempt(owned.data.breedingAttempts, "unsuccessful"),
-      updatedAt: new Date(),
-    });
-    await setSowStatus(owned.data.sowId, req.farmId, "Open");
-    await respond(res, owned.ref);
-  } catch (error) {
-    logFirestoreError(error);
-    res.status(500).json({ success: false, message: "Failed to update breeding." });
-  }
-};
-
-const rebreed = async (req, res) => {
-  try {
-    const owned = await getOwned(req.params.id, req);
-    if (!owned) {
-      return res.status(404).json({ success: false, message: "Breeding not found." });
-    }
-
-    const body = req.body || {};
-    if (!body.breedingDate || !DATE_RE.test(body.breedingDate)) {
-      return res.status(400).json({
-        success: false,
-        message: "breedingDate (YYYY-MM-DD) is required.",
-      });
-    }
-
-    const boarId = (body.boarId ? String(body.boarId) : owned.data.boarId || "").trim();
-
-    // Validate only an explicitly-chosen new boar; a carried-over boarId from the
-    // previous attempt is left as-is even if that boar was since archived.
-    if (body.boarId) {
-      const boarError = await checkBoar(boarId, req);
-      if (boarError) {
-        return res
-          .status(boarError.status)
-          .json({ success: false, message: boarError.message });
-      }
-    }
-
-    const attempts = Array.isArray(owned.data.breedingAttempts)
-      ? [...owned.data.breedingAttempts]
-      : [];
-    attempts.push({ date: body.breedingDate, boarId, result: "pending" });
-
-    await owned.ref.update({
-      breedingDate: body.breedingDate,
-      boarId,
-      pregnancyStatus: "pending",
-      expectedFarrowingDate: computeEFD(
-        body.breedingDate,
-        owned.data.gestationDays
-      ),
-      breedingAttempts: attempts,
-      updatedAt: new Date(),
-    });
-    await respond(res, owned.ref);
-  } catch (error) {
-    logFirestoreError(error);
-    res.status(500).json({ success: false, message: "Failed to rebreed sow." });
-  }
-};
-
-const deleteBreeding = async (req, res) => {
-  try {
-    const owned = await getOwned(req.params.id, req);
-    if (!owned) {
-      return res.status(404).json({ success: false, message: "Breeding not found." });
-    }
-
-    // If this was the sow's only active breeding, put the sow back to "Open".
-    const sowBreedings = await sowBreedingsOf(owned.data.sowId);
-    const otherActive = sowBreedings.docs.some(
-      (d) => d.id !== req.params.id && inFarm(d.data(), req) && !d.data().completed
-    );
-
-    await owned.ref.delete();
-    if (!otherActive) {
-      await setSowStatus(owned.data.sowId, req.farmId, "Open");
-    }
-
-    res.json({ success: true, message: "Breeding record deleted." });
-  } catch (error) {
-    logFirestoreError(error);
-    res.status(500).json({ success: false, message: "Failed to delete breeding." });
-  }
-};
-
-// POST /api/breedings/:id/farrow — record the farrowing result and complete the
-// gestation. Farm-scoped.
-const farrowBreeding = async (req, res) => {
-  try {
-    const owned = await getOwned(req.params.id, req);
-    if (!owned) {
-      return res.status(404).json({ success: false, message: "Breeding not found." });
-    }
-    if (owned.data.completed) {
-      return res.status(409).json({
-        success: false,
-        message: "This breeding already has a farrowing record.",
-      });
-    }
-
-    const { error, value } = parseFarrowingResult(req.body || {});
-    if (error) {
-      return res.status(400).json({ success: false, message: error });
-    }
-
-    await owned.ref.update({
-      completed: true,
-      ...value,
-      farrowedBy: buildFarrowedBy("Owner", req.user.uid, req.userProfile),
-      updatedAt: new Date(),
-    });
-
-    // This is now the sow's most recent completed cycle.
-    await syncPreviousGestationDays(owned.data.sowId, req.farmId);
-
-    // The gestation is over — free the sow unless it has another active breeding.
-    const sowBreedings = await sowBreedingsOf(owned.data.sowId);
-    const otherActive = sowBreedings.docs.some(
-      (d) => d.id !== req.params.id && inFarm(d.data(), req) && !d.data().completed
-    );
-    if (!otherActive) {
-      await setSowStatus(owned.data.sowId, req.farmId, "Open");
-    }
-
-    await respond(res, owned.ref);
-  } catch (error) {
-    logFirestoreError(error);
-    res.status(500).json({ success: false, message: "Failed to record farrowing." });
-  }
-};
-
-// DELETE /api/breedings/:id/farrow — remove the farrowing record and reopen the
-// gestation. Farm-scoped.
-const deleteFarrowingRecord = async (req, res) => {
-  try {
-    const owned = await getOwned(req.params.id, req);
-    if (!owned) {
-      return res.status(404).json({ success: false, message: "Breeding not found." });
-    }
-    if (!owned.data.completed) {
-      return res.status(409).json({
-        success: false,
-        message: "This breeding has no farrowing record to delete.",
-      });
-    }
-
-    await owned.ref.update({
-      completed: false,
-      farrowingDate: null,
-      totalBorn: null,
-      bornAlive: null,
-      stillborn: null,
-      mummified: null,
-      farrowingNotes: "",
-      farrowedBy: null,
-      updatedAt: new Date(),
-    });
-
-    // This record no longer counts as completed — recompute from whatever
-    // completed farrowing is now the most recent (or clear to null if none).
-    await syncPreviousGestationDays(owned.data.sowId, req.farmId);
-
-    // The pregnancy was previously confirmed — put the sow back in gestation.
-    if (owned.data.pregnancyStatus === "confirmed") {
-      await setSowStatus(owned.data.sowId, req.farmId, "In Gestation");
-    }
-
-    await respond(res, owned.ref);
-  } catch (error) {
-    logFirestoreError(error);
-    res
-      .status(500)
-      .json({ success: false, message: "Failed to delete farrowing record." });
-  }
-};
-
-// ── Phase 11 — Owner-notify-on-Caretaker-action ─────────────────────────────
-// One-shot action-event notification for the Owner, written inline at the
-// moment the caretaker's own farrowing record commits — the inverse of the
-// Caretaker-as-recipient notifications in notificationController.js. Not
-// idempotent by design (no eventKey-as-doc-id dedup): recording a farrowing
-// is a one-shot event. `ownerId` comes from the breeding's own existing
-// `ownerId` field (set by the Owner at breeding creation — the same field
-// every Owner-scoped `inFarm` check already reads), `farmId` from the
-// already-resolved caretaker record — never a client-supplied value.
-// Duplicated (rather than imported) per this project's per-controller
-// convention — see caretakerController.js's identical-shaped helper.
+// ── Owner-notify-on-Caretaker-action ─────────────────────────────────────
+// One-shot action-event notification for the Owner, written at the moment
+// the caretaker's own farrowing record commits. Still written directly to
+// Firestore: notificationController.js/notificationScheduler.js are not
+// migrated yet, and this is a notification side-effect, not breeding data.
 
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
  *  data} notification payload for a recorded farrowing. Exported for tests. */
@@ -749,7 +303,7 @@ const buildOwnerNotification = (type, fields) => {
 const notifyOwner = async (ownerId, farmId, type, fields) => {
   const notification = buildOwnerNotification(type, fields);
   if (!notification) return;
-  await db.collection(NOTIFICATIONS).add({
+  await db.collection("notifications").add({
     ownerId,
     farmId,
     ...notification,
@@ -759,20 +313,561 @@ const notifyOwner = async (ownerId, farmId, type, fields) => {
   });
 };
 
-// POST /api/breedings/mine/:id/farrow — Phase 7. The signed-in Caretaker
-// records a farrowing for one of their own farrowable breedings (active
-// caretaker + sow assigned to them). Reuses the
-// exact same validation (`parseFarrowingResult`) and synchronization
-// (`syncPreviousGestationDays`, `setSowStatus`) the Owner path uses — nothing
-// here re-implements or duplicates that logic.
+// GET /api/breedings
+const listBreedings = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${SELECT_COLUMNS} FROM breedings WHERE farm_id = $1 ORDER BY created_at DESC`,
+      [req.farmId]
+    );
+    res.json({ success: true, breedings: rows.map(serializeBreeding) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load breedings." });
+  }
+};
+
+// GET /api/breedings/mine — Caretaker-only.
+const getMyBreedings = async (req, res) => {
+  try {
+    const caretaker = await findMyActiveCaretaker(req.user.uid);
+    if (!caretaker) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT ${SELECT_COLUMNS} FROM breedings
+       WHERE farm_id = $1
+         AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2)
+       ORDER BY created_at DESC`,
+      [caretaker.farm_id, caretaker.id]
+    );
+
+    res.json({ success: true, breedings: rows.map(serializeBreeding) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to load your assigned breedings.",
+    });
+  }
+};
+
+// POST /api/breedings — create. Duplicate-active-breeding detection is
+// enforced by the database's uq_one_active_breeding_per_sow unique index
+// (partial, WHERE NOT completed); the pre-check below exists only to give a
+// precise, sow-number-naming message — the actual guarantee is the index.
+const createBreeding = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const { sowId, sowNumber, breedingDate, boarId } = body;
+
+    if (!sowId || !sowNumber || !breedingDate || !boarId) {
+      return res.status(400).json({
+        success: false,
+        message: "sowId, sowNumber, breedingDate, and boarId are required.",
+      });
+    }
+    if (!DATE_RE.test(breedingDate)) {
+      return res.status(400).json({
+        success: false,
+        message: "breedingDate must be in YYYY-MM-DD format.",
+      });
+    }
+
+    if (!(await checkSow(pool, sowId, req))) {
+      return res.status(404).json({ success: false, message: "Sow not found." });
+    }
+
+    const gestationDays =
+      body.gestationDays === undefined ? DEFAULT_GESTATION_DAYS : Number(body.gestationDays);
+    if (
+      !Number.isInteger(gestationDays) ||
+      gestationDays < MIN_GESTATION_DAYS ||
+      gestationDays > MAX_GESTATION_DAYS
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `gestationDays must be an integer between ${MIN_GESTATION_DAYS} and ${MAX_GESTATION_DAYS}.`,
+      });
+    }
+
+    const { rows: activeRows } = await pool.query(
+      `SELECT 1 FROM breedings WHERE sow_id = $1 AND farm_id = $2 AND NOT completed LIMIT 1`,
+      [sowId, req.farmId]
+    );
+    if (activeRows.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message: `${sowNumber} already has an active breeding. Complete the current gestation before adding a new one.`,
+      });
+    }
+
+    const cleanBoar = String(boarId).trim();
+    const boarError = await checkBoar(pool, cleanBoar, req);
+    if (boarError) {
+      return res.status(boarError.status).json({ success: false, message: boarError.message });
+    }
+
+    const breedingAttempts = [{ date: breedingDate, boarId: cleanBoar, result: "pending" }];
+
+    let result;
+    try {
+      result = await pool.query(
+        `INSERT INTO breedings (
+           sow_id, sow_number, breed, breeding_date, gestation_days, expected_farrowing_date,
+           boar_id, notes, pregnancy_status, breeding_attempts, completed, farm_id, owner_id
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, false, $10, $11)
+         RETURNING ${SELECT_COLUMNS}`,
+        [
+          sowId,
+          sowNumber,
+          typeof body.breed === "string" ? body.breed.trim() : "",
+          breedingDate,
+          gestationDays,
+          computeEFD(breedingDate, gestationDays),
+          cleanBoar,
+          typeof body.notes === "string" ? body.notes.trim() : "",
+          JSON.stringify(breedingAttempts),
+          req.farmId,
+          req.user.uid,
+        ]
+      );
+    } catch (insertError) {
+      if (isUniqueViolation(insertError)) {
+        return res.status(409).json({
+          success: false,
+          message: `${sowNumber} already has an active breeding. Complete the current gestation before adding a new one.`,
+        });
+      }
+      throw insertError;
+    }
+
+    res.status(201).json({ success: true, breeding: serializeBreeding(result.rows[0]) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to create breeding." });
+  }
+};
+
+// PATCH /api/breedings/:id — general field edit, or a farrowing-record edit
+// (from the "Edit Farrowing Record" modal) when farrowingDate is present.
+// The farrowing-edit path also resyncs the sow's previousGestationDays, so
+// the whole handler runs inside one transaction.
+const updateBreeding = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const isFarrowingEdit = body.farrowingDate !== undefined;
+
+    if (body.breedingDate !== undefined && !DATE_RE.test(body.breedingDate)) {
+      return res.status(400).json({
+        success: false,
+        message: "breedingDate must be in YYYY-MM-DD format.",
+      });
+    }
+    let days;
+    if (body.gestationDays !== undefined) {
+      days = Number(body.gestationDays);
+      if (!Number.isInteger(days) || days < MIN_GESTATION_DAYS || days > MAX_GESTATION_DAYS) {
+        return res.status(400).json({
+          success: false,
+          message: `gestationDays must be an integer between ${MIN_GESTATION_DAYS} and ${MAX_GESTATION_DAYS}.`,
+        });
+      }
+    }
+    let farrowingValue;
+    if (isFarrowingEdit) {
+      const { error, value } = parseFarrowingResult(body);
+      if (error) {
+        return res.status(400).json({ success: false, message: error });
+      }
+      farrowingValue = value;
+    }
+
+    const { rows: existingRows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [
+      req.params.id,
+    ]);
+    const current = existingRows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+
+    if (body.boarId !== undefined) {
+      const boarError = await checkBoar(pool, String(body.boarId).trim(), req);
+      if (boarError) {
+        return res.status(boarError.status).json({ success: false, message: boarError.message });
+      }
+    }
+
+    const setClauses = ["updated_at = now()"];
+    const values = [];
+
+    if (body.breedingDate !== undefined) {
+      values.push(body.breedingDate);
+      setClauses.push(`breeding_date = $${values.length}`);
+    }
+    if (days !== undefined) {
+      values.push(days);
+      setClauses.push(`gestation_days = $${values.length}`);
+    }
+    if (body.boarId !== undefined) {
+      values.push(String(body.boarId).trim());
+      setClauses.push(`boar_id = $${values.length}`);
+    }
+    if (typeof body.notes === "string" && !isFarrowingEdit) {
+      values.push(body.notes.trim());
+      setClauses.push(`notes = $${values.length}`);
+    }
+    if (isFarrowingEdit) {
+      values.push(farrowingValue.farrowingDate);
+      setClauses.push(`farrowing_date = $${values.length}`);
+      values.push(farrowingValue.totalBorn);
+      setClauses.push(`total_born = $${values.length}`);
+      values.push(farrowingValue.bornAlive);
+      setClauses.push(`born_alive = $${values.length}`);
+      values.push(farrowingValue.stillborn);
+      setClauses.push(`stillborn = $${values.length}`);
+      values.push(farrowingValue.mummified);
+      setClauses.push(`mummified = $${values.length}`);
+      values.push(farrowingValue.farrowingNotes);
+      setClauses.push(`farrowing_notes = $${values.length}`);
+    }
+    if (body.breedingDate !== undefined || days !== undefined) {
+      values.push(computeEFD(body.breedingDate ?? current.breeding_date, days ?? current.gestation_days));
+      setClauses.push(`expected_farrowing_date = $${values.length}`);
+    }
+
+    values.push(req.params.id);
+
+    const saved = await withTransaction(async (client) => {
+      const { rows: updatedRows } = await client.query(
+        `UPDATE breedings SET ${setClauses.join(", ")} WHERE id = $${values.length} RETURNING ${SELECT_COLUMNS}`,
+        values
+      );
+      if (isFarrowingEdit) {
+        // A farrowing-record edit can change which cycle is "most recent completed".
+        await syncPreviousGestationDays(client, current.sow_id, req.farmId);
+      }
+      return updatedRows[0];
+    });
+
+    res.json({ success: true, breeding: serializeBreeding(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to update breeding." });
+  }
+};
+
+// POST /api/breedings/:id/confirm
+const confirmPregnancy = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [
+      req.params.id,
+    ]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+
+    const saved = await withTransaction(async (client) => {
+      const nextAttempts = withLastAttempt(current.breeding_attempts, "confirmed");
+      const { rows: updatedRows } = await client.query(
+        `UPDATE breedings SET pregnancy_status = 'confirmed', breeding_attempts = $1, updated_at = now()
+         WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
+        [JSON.stringify(nextAttempts), req.params.id]
+      );
+      await setSowStatus(client, current.sow_id, req.farmId, "In Gestation");
+      return updatedRows[0];
+    });
+
+    res.json({ success: true, breeding: serializeBreeding(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to confirm pregnancy." });
+  }
+};
+
+// POST /api/breedings/:id/unsuccessful
+const markUnsuccessful = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [
+      req.params.id,
+    ]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+
+    const saved = await withTransaction(async (client) => {
+      const nextAttempts = withLastAttempt(current.breeding_attempts, "unsuccessful");
+      const { rows: updatedRows } = await client.query(
+        `UPDATE breedings SET pregnancy_status = 'unsuccessful', breeding_attempts = $1, updated_at = now()
+         WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
+        [JSON.stringify(nextAttempts), req.params.id]
+      );
+      await setSowStatus(client, current.sow_id, req.farmId, "Open");
+      return updatedRows[0];
+    });
+
+    res.json({ success: true, breeding: serializeBreeding(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to update breeding." });
+  }
+};
+
+// POST /api/breedings/:id/rebreed — single-table (breeding only; the
+// original never touches the sow here either), so no transaction is needed.
+const rebreed = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [
+      req.params.id,
+    ]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+
+    const body = req.body || {};
+    if (!body.breedingDate || !DATE_RE.test(body.breedingDate)) {
+      return res.status(400).json({
+        success: false,
+        message: "breedingDate (YYYY-MM-DD) is required.",
+      });
+    }
+
+    const boarId = (body.boarId ? String(body.boarId) : current.boar_id || "").trim();
+
+    // Validate only an explicitly-chosen new boar; a carried-over boarId from
+    // the previous attempt is left as-is even if that boar was since archived.
+    if (body.boarId) {
+      const boarError = await checkBoar(pool, boarId, req);
+      if (boarError) {
+        return res.status(boarError.status).json({ success: false, message: boarError.message });
+      }
+    }
+
+    const attempts = Array.isArray(current.breeding_attempts) ? [...current.breeding_attempts] : [];
+    attempts.push({ date: body.breedingDate, boarId, result: "pending" });
+
+    const { rows: updatedRows } = await pool.query(
+      `UPDATE breedings SET breeding_date = $1, boar_id = $2, pregnancy_status = 'pending',
+         expected_farrowing_date = $3, breeding_attempts = $4, updated_at = now()
+       WHERE id = $5 RETURNING ${SELECT_COLUMNS}`,
+      [
+        body.breedingDate,
+        boarId,
+        computeEFD(body.breedingDate, current.gestation_days),
+        JSON.stringify(attempts),
+        req.params.id,
+      ]
+    );
+
+    res.json({ success: true, breeding: serializeBreeding(updatedRows[0]) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to rebreed sow." });
+  }
+};
+
+// DELETE /api/breedings/:id — hard delete. Farm-scoped.
+//
+// Unlike the Firestore version this replaces, this never silently deletes a
+// breeding that still has historical health-assessment records: PostgreSQL's
+// health_assessments.breeding_id has ON DELETE RESTRICT, and the explicit
+// pre-check below also covers Firestore directly — healthAssessmentController.js
+// is not migrated yet and still writes only to Firestore, so PostgreSQL's
+// health_assessments table (populated once, at the original bulk migration)
+// cannot see anything created since. See this migration's report.
+const deleteBreeding = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT farm_id, owner_id, sow_id FROM breedings WHERE id = $1`, [
+      req.params.id,
+    ]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+
+    const { rows: pgAssessmentRows } = await pool.query(
+      `SELECT 1 FROM health_assessments WHERE breeding_id = $1 LIMIT 1`,
+      [req.params.id]
+    );
+    let hasHistory = pgAssessmentRows.length > 0;
+    if (!hasHistory) {
+      const snap = await db
+        .collection("healthAssessments")
+        .where("breedingId", "==", req.params.id)
+        .limit(1)
+        .get();
+      hasHistory = !snap.empty;
+    }
+    if (hasHistory) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "This breeding has health assessment records and cannot be deleted. Remove them first.",
+      });
+    }
+
+    try {
+      await withTransaction(async (client) => {
+        const { rows: otherActiveRows } = await client.query(
+          `SELECT 1 FROM breedings WHERE sow_id = $1 AND id != $2 AND farm_id = $3 AND NOT completed LIMIT 1`,
+          [current.sow_id, req.params.id, req.farmId]
+        );
+        await client.query(`DELETE FROM breedings WHERE id = $1`, [req.params.id]);
+        if (otherActiveRows.length === 0) {
+          await setSowStatus(client, current.sow_id, req.farmId, "Open");
+        }
+      });
+    } catch (txError) {
+      if (isForeignKeyViolation(txError)) {
+        return res.status(409).json({
+          success: false,
+          message:
+            "This breeding has health assessment records and cannot be deleted. Remove them first.",
+        });
+      }
+      throw txError;
+    }
+
+    res.json({ success: true, message: "Breeding record deleted." });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to delete breeding." });
+  }
+};
+
+// POST /api/breedings/:id/farrow — record the farrowing result and complete
+// the gestation. Farm-scoped. Multi-row (breeding + sow), so transactional.
+const farrowBreeding = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [
+      req.params.id,
+    ]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    if (current.completed) {
+      return res.status(409).json({
+        success: false,
+        message: "This breeding already has a farrowing record.",
+      });
+    }
+
+    const { error, value } = parseFarrowingResult(req.body || {});
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
+    }
+
+    const farrowedBy = buildFarrowedBy("Owner", req.user.uid, req.userProfile);
+
+    const saved = await withTransaction(async (client) => {
+      const { rows: updatedRows } = await client.query(
+        `UPDATE breedings SET completed = true, farrowing_date = $1, total_born = $2, born_alive = $3,
+           stillborn = $4, mummified = $5, farrowing_notes = $6, farrowed_by_role = $7,
+           farrowed_by_user_id = $8, farrowed_by_name = $9, updated_at = now()
+         WHERE id = $10 RETURNING ${SELECT_COLUMNS}`,
+        [
+          value.farrowingDate,
+          value.totalBorn,
+          value.bornAlive,
+          value.stillborn,
+          value.mummified,
+          value.farrowingNotes,
+          farrowedBy.role,
+          farrowedBy.userId,
+          farrowedBy.name,
+          req.params.id,
+        ]
+      );
+
+      // This is now the sow's most recent completed cycle.
+      await syncPreviousGestationDays(client, current.sow_id, req.farmId);
+
+      // The gestation is over — free the sow unless it has another active breeding.
+      const { rows: otherActiveRows } = await client.query(
+        `SELECT 1 FROM breedings WHERE sow_id = $1 AND id != $2 AND farm_id = $3 AND NOT completed LIMIT 1`,
+        [current.sow_id, req.params.id, req.farmId]
+      );
+      if (otherActiveRows.length === 0) {
+        await setSowStatus(client, current.sow_id, req.farmId, "Open");
+      }
+
+      return updatedRows[0];
+    });
+
+    res.json({ success: true, breeding: serializeBreeding(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to record farrowing." });
+  }
+};
+
+// DELETE /api/breedings/:id/farrow — remove the farrowing record and reopen
+// the gestation. Farm-scoped. Multi-row (breeding + sow), so transactional.
+const deleteFarrowingRecord = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [
+      req.params.id,
+    ]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    if (!current.completed) {
+      return res.status(409).json({
+        success: false,
+        message: "This breeding has no farrowing record to delete.",
+      });
+    }
+
+    const saved = await withTransaction(async (client) => {
+      const { rows: updatedRows } = await client.query(
+        `UPDATE breedings SET completed = false, farrowing_date = NULL, total_born = NULL,
+           born_alive = NULL, stillborn = NULL, mummified = NULL, farrowing_notes = '',
+           farrowed_by_role = NULL, farrowed_by_user_id = NULL, farrowed_by_name = NULL,
+           updated_at = now()
+         WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+        [req.params.id]
+      );
+
+      // This record no longer counts as completed — recompute from whatever
+      // completed farrowing is now the most recent (or clear to null if none).
+      await syncPreviousGestationDays(client, current.sow_id, req.farmId);
+
+      // The pregnancy was previously confirmed — put the sow back in gestation.
+      if (current.pregnancy_status === "confirmed") {
+        await setSowStatus(client, current.sow_id, req.farmId, "In Gestation");
+      }
+
+      return updatedRows[0];
+    });
+
+    res.json({ success: true, breeding: serializeBreeding(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to delete farrowing record." });
+  }
+};
+
+// POST /api/breedings/mine/:id/farrow — the signed-in Caretaker records a
+// farrowing for one of their own farrowable breedings. Reuses the exact same
+// validation/synchronization the Owner path uses.
 const farrowMyBreeding = async (req, res) => {
   try {
     const resolved = await resolveMyFarrowableBreeding(req, req.params.id);
     if (!resolved) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
-    const { caretaker, ref, data } = resolved;
-    if (data.completed) {
+    const { caretaker, breedingRow } = resolved;
+    if (breedingRow.completed) {
       return res.status(409).json({
         success: false,
         message: "This breeding already has a farrowing record.",
@@ -786,46 +881,58 @@ const farrowMyBreeding = async (req, res) => {
 
     const farrowedBy = buildFarrowedBy("Caretaker", req.user.uid, req.userProfile);
 
-    await ref.update({
-      completed: true,
-      ...value,
-      farrowedBy,
-      updatedAt: new Date(),
+    const saved = await withTransaction(async (client) => {
+      const { rows: updatedRows } = await client.query(
+        `UPDATE breedings SET completed = true, farrowing_date = $1, total_born = $2, born_alive = $3,
+           stillborn = $4, mummified = $5, farrowing_notes = $6, farrowed_by_role = $7,
+           farrowed_by_user_id = $8, farrowed_by_name = $9, updated_at = now()
+         WHERE id = $10 RETURNING ${SELECT_COLUMNS}`,
+        [
+          value.farrowingDate,
+          value.totalBorn,
+          value.bornAlive,
+          value.stillborn,
+          value.mummified,
+          value.farrowingNotes,
+          farrowedBy.role,
+          farrowedBy.userId,
+          farrowedBy.name,
+          req.params.id,
+        ]
+      );
+
+      await syncPreviousGestationDays(client, breedingRow.sow_id, caretaker.farm_id);
+
+      const { rows: otherActiveRows } = await client.query(
+        `SELECT 1 FROM breedings WHERE sow_id = $1 AND id != $2 AND farm_id = $3 AND NOT completed LIMIT 1`,
+        [breedingRow.sow_id, req.params.id, caretaker.farm_id]
+      );
+      if (otherActiveRows.length === 0) {
+        await setSowStatus(client, breedingRow.sow_id, caretaker.farm_id, "Open");
+      }
+
+      return updatedRows[0];
     });
 
     // Phase 11 — notify the Owner. Never blocks the caretaker's own farrow
-    // response if it fails.
+    // response if it fails. Still written directly to Firestore — see this
+    // migration's report.
     try {
-      await notifyOwner(data.ownerId, caretaker.farmId, "farrowingRecorded", {
+      await notifyOwner(breedingRow.owner_id, caretaker.farm_id, "farrowingRecorded", {
         caretakerName: farrowedBy.name,
-        sowId: data.sowId,
+        sowId: breedingRow.sow_id,
         breedingId: req.params.id,
-        sowNumber: data.sowNumber,
+        sowNumber: breedingRow.sow_number,
         bornAlive: value.bornAlive,
         totalBorn: value.totalBorn,
       });
     } catch (notifyError) {
-      logFirestoreError(notifyError);
+      console.error(notifyError);
     }
 
-    // This is now the sow's most recent completed cycle.
-    await syncPreviousGestationDays(data.sowId, caretaker.farmId);
-
-    // The gestation is over — free the sow unless it has another active breeding.
-    const sowBreedings = await sowBreedingsOf(data.sowId);
-    const otherActive = sowBreedings.docs.some(
-      (d) =>
-        d.id !== req.params.id &&
-        d.data().farmId === caretaker.farmId &&
-        !d.data().completed
-    );
-    if (!otherActive) {
-      await setSowStatus(data.sowId, caretaker.farmId, "Open");
-    }
-
-    await respond(res, ref);
+    res.json({ success: true, breeding: serializeBreeding(saved) });
   } catch (error) {
-    logFirestoreError(error);
+    console.error(error);
     res.status(500).json({ success: false, message: "Failed to record farrowing." });
   }
 };
@@ -842,7 +949,7 @@ module.exports = {
   deleteFarrowingRecord,
   getMyBreedings,
   farrowMyBreeding,
-  // exported for unit tests (pure functions — no Firestore call)
+  // exported for unit tests (pure functions — no database call)
   filterMyBreedings,
   isFarrowableByCaretaker,
   actualGestationDays,

@@ -1,228 +1,670 @@
-// Caretaker Farrowing Access (Phase 7) unit tests. Follows the same approach
-// as taskController.test.js/sowController.test.js: only the pure function
-// exported by breedingController.js is exercised directly (no Firestore
-// connection), since this backend has no test-double for firebase-admin.
-// Same-farm scoping and rejecting a pending/declined/inactive caretaker are
-// Firestore-orchestrating (`findMyActiveCaretaker`'s query + status check,
-// identical in shape to the already-covered pattern in sowController.js/
-// taskController.js) and are covered by the manual verification checklist
-// instead.
+// breedingController (PostgreSQL) behavior tests. Same stubbing approach as
+// sowController.test.js: pool.query is a response queue consumed in call
+// order for non-transactional calls; pool.connect() returns a fake
+// transaction client (its own response queue) for transactional handlers.
+// db.collection(...) is stubbed for the two remaining Firestore touch points
+// (deleteBreeding's historical-record check, the owner notification). No
+// real database connection is made to either store.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
+const { pool } = require("../src/config/postgres");
+const { db } = require("../src/config/firebase");
 const {
+  listBreedings,
+  getMyBreedings,
+  createBreeding,
+  updateBreeding,
+  confirmPregnancy,
+  markUnsuccessful,
+  rebreed,
+  deleteBreeding,
+  farrowBreeding,
+  deleteFarrowingRecord,
+  farrowMyBreeding,
+  filterMyBreedings,
   isFarrowableByCaretaker,
   actualGestationDays,
   buildFarrowedBy,
-  serializeBreeding,
   buildOwnerNotification,
 } = require("../src/controllers/breedingController");
 
-// A fake Firestore doc snapshot — serializeBreeding only ever calls .id and
-// .data(), never touches Firestore itself, so this is enough to unit test it
-// directly without a real connection.
-const fakeDoc = (id, data) => ({ id, data: () => data });
+const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
 
-const CARETAKER = { id: "caretaker-1", farmId: "farm-1" };
+function queuePool(responses) {
+  let i = 0;
+  pool.query = async () => {
+    const next = responses[i++];
+    if (next instanceof Error) throw next;
+    return next;
+  };
+}
 
-test("isFarrowableByCaretaker — true for correct farm + assigned sow", () => {
-  assert.equal(
-    isFarrowableByCaretaker(
-      { farmId: "farm-1" },
-      { assignedTo: "caretaker-1" },
-      CARETAKER,
-    ),
-    true,
-  );
+function queueTransaction(clientResponses) {
+  let i = 0;
+  const calls = [];
+  const client = {
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      const next = clientResponses[i++];
+      if (next instanceof Error) throw next;
+      return next ?? {};
+    },
+    release: () => {},
+  };
+  pool.connect = async () => client;
+  return calls;
+}
+
+function mockFirestore({ emptyFor = {}, onAdd } = {}) {
+  db.collection = (name) => ({
+    where: () => ({
+      limit: () => ({
+        get: async () => ({ empty: emptyFor[name] !== false }),
+      }),
+    }),
+    add: async (doc) => {
+      if (onAdd) onAdd(name, doc);
+      return { id: "notif-1" };
+    },
+  });
+}
+
+function makeRes() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    },
+  };
+}
+
+function uniqueViolation() {
+  const err = new Error('duplicate key value violates unique constraint "uq_one_active_breeding_per_sow"');
+  err.code = "23505";
+  return err;
+}
+
+function foreignKeyViolation() {
+  const err = new Error("violates foreign key constraint");
+  err.code = "23503";
+  return err;
+}
+
+const BREEDING_ROW = {
+  id: "b1",
+  sow_id: "s1",
+  sow_number: "SOW-01",
+  breed: "Yorkshire",
+  breeding_date: "2026-01-01",
+  gestation_days: 114,
+  expected_farrowing_date: "2026-04-25",
+  boar_id: "bo1",
+  notes: "",
+  pregnancy_status: "pending",
+  breeding_attempts: [{ date: "2026-01-01", boarId: "bo1", result: "pending" }],
+  completed: false,
+  farrowing_date: null,
+  total_born: null,
+  born_alive: null,
+  stillborn: null,
+  mummified: null,
+  farrowing_notes: "",
+  farrowed_by_role: null,
+  farrowed_by_user_id: null,
+  farrowed_by_name: null,
+  farm_id: "farm-1",
+  owner_id: "owner-1",
+  created_at: new Date("2026-01-01T00:00:00.000Z"),
+};
+
+// ── Pure helpers ─────────────────────────────────────────────────────────
+
+test("isFarrowableByCaretaker — true only when same farm and sow assigned to the caretaker", () => {
+  const breeding = { farm_id: "farm-1" };
+  const sow = { assigned_to: "c1" };
+  const caretaker = { id: "c1", farm_id: "farm-1" };
+  assert.equal(isFarrowableByCaretaker(breeding, sow, caretaker), true);
+  assert.equal(isFarrowableByCaretaker({ farm_id: "farm-2" }, sow, caretaker), false);
+  assert.equal(isFarrowableByCaretaker(breeding, { assigned_to: "someone-else" }, caretaker), false);
+  assert.equal(isFarrowableByCaretaker(null, sow, caretaker), false);
 });
 
-test("isFarrowableByCaretaker — false for a different farm's breeding", () => {
-  assert.equal(
-    isFarrowableByCaretaker(
-      { farmId: "farm-2" },
-      { assignedTo: "caretaker-1" },
-      CARETAKER,
-    ),
-    false,
-  );
+test("filterMyBreedings — only breedings for a sow in mySowIds", () => {
+  const mySowIds = new Set(["s1", "s3"]);
+  const breedings = [{ id: "b1", sowId: "s1" }, { id: "b2", sowId: "s2" }, { id: "b3", sowId: "s3" }];
+  assert.deepEqual(filterMyBreedings(breedings, mySowIds).map((b) => b.id), ["b1", "b3"]);
 });
 
-test("isFarrowableByCaretaker — false when the sow is not assigned to this caretaker", () => {
-  assert.equal(
-    isFarrowableByCaretaker(
-      { farmId: "farm-1" },
-      { assignedTo: "caretaker-2" },
-      CARETAKER,
-    ),
-    false,
-  );
-});
-
-test("isFarrowableByCaretaker — false when the sow is unassigned", () => {
-  assert.equal(
-    isFarrowableByCaretaker(
-      { farmId: "farm-1" },
-      { assignedTo: null },
-      CARETAKER,
-    ),
-    false,
-  );
-});
-
-test("isFarrowableByCaretaker — false for a missing breeding", () => {
-  assert.equal(
-    isFarrowableByCaretaker(null, { assignedTo: "caretaker-1" }, CARETAKER),
-    false,
-  );
-});
-
-test("isFarrowableByCaretaker — false for a missing sow", () => {
-  assert.equal(
-    isFarrowableByCaretaker({ farmId: "farm-1" }, null, CARETAKER),
-    false,
-  );
-});
-
-test("isFarrowableByCaretaker — false for a missing/null caretaker (no active relationship)", () => {
-  assert.equal(
-    isFarrowableByCaretaker(
-      { farmId: "farm-1" },
-      { assignedTo: "caretaker-1" },
-      null,
-    ),
-    false,
-  );
-});
-
-// Reproductive History — actualGestationDays (existing calc, also reused by
-// syncPreviousGestationDays) and buildFarrowedBy (new, structured actor).
-
-test("actualGestationDays — whole-day diff between breedingDate and farrowingDate", () => {
+test("actualGestationDays — whole UTC days between two YYYY-MM-DD dates", () => {
   assert.equal(actualGestationDays("2026-01-01", "2026-04-25"), 114);
 });
 
-test("actualGestationDays — unaffected by DST-crossing local dates (UTC-anchored)", () => {
-  assert.equal(actualGestationDays("2026-03-01", "2026-06-23"), 114);
+test("buildFarrowedBy — prefers displayName, falls back to email, then role", () => {
+  assert.deepEqual(buildFarrowedBy("Owner", "u1", { displayName: "Kurt", email: "k@x.com" }), {
+    role: "Owner",
+    userId: "u1",
+    name: "Kurt",
+  });
+  assert.equal(buildFarrowedBy("Owner", "u1", { email: "k@x.com" }).name, "k@x.com");
+  assert.equal(buildFarrowedBy("Caretaker", "u1", null).name, "Caretaker");
 });
 
-test("buildFarrowedBy — Owner, uses profile displayName", () => {
+test("buildOwnerNotification — farrowingRecorded payload shape; null for other types", () => {
   assert.deepEqual(
-    buildFarrowedBy("Owner", "uid-owner-1", { displayName: "Juan Dela Cruz", email: "juan@example.com" }),
-    { role: "Owner", userId: "uid-owner-1", name: "Juan Dela Cruz" },
+    buildOwnerNotification("farrowingRecorded", {
+      sowId: "s1",
+      breedingId: "b1",
+      caretakerName: "Ana",
+      sowNumber: "SOW-01",
+      bornAlive: 8,
+      totalBorn: 9,
+    }),
+    {
+      type: "farrowingRecorded",
+      sowId: "s1",
+      breedingId: "b1",
+      taskId: null,
+      healthAssessmentId: null,
+      data: { caretakerName: "Ana", sowNumber: "SOW-01", bornAlive: 8, totalBorn: 9 },
+    }
   );
+  assert.equal(buildOwnerNotification("taskAssigned", {}), null);
 });
 
-test("buildFarrowedBy — Caretaker, uses profile displayName", () => {
-  assert.deepEqual(
-    buildFarrowedBy("Caretaker", "uid-caretaker-1", { displayName: "Maria Santos", email: "maria@example.com" }),
-    { role: "Caretaker", userId: "uid-caretaker-1", name: "Maria Santos" },
+// ── listBreedings / getMyBreedings ──────────────────────────────────────
+
+test("listBreedings — scoped to farmId, serialized including actualGestationDays", async () => {
+  queuePool([
+    {
+      rows: [
+        { ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-25", pregnancy_status: "confirmed" },
+      ],
+    },
+  ]);
+  const res = makeRes();
+
+  await listBreedings({ farmId: "farm-1" }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.breedings[0].actualGestationDays, 114);
+});
+
+test("listBreedings — 500 on database failure", async () => {
+  queuePool([new Error("connection lost")]);
+  const res = makeRes();
+  await listBreedings({ farmId: "farm-1" }, res);
+  assert.equal(res.statusCode, 500);
+});
+
+test("getMyBreedings — 404 when no active caretaker relationship", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await getMyBreedings({ user: { uid: "caretaker-uid" } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("getMyBreedings — 200 with breedings for the caller's assigned sows", async () => {
+  queuePool([{ rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] }, { rows: [BREEDING_ROW] }]);
+  const res = makeRes();
+  await getMyBreedings({ user: { uid: "caretaker-uid" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.breedings[0].id, "b1");
+});
+
+// ── createBreeding ───────────────────────────────────────────────────────
+
+test("createBreeding — 400 when required fields are missing", async () => {
+  const res = makeRes();
+  await createBreeding({ ...REQ, body: { sowId: "s1" } }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("createBreeding — 400 on a malformed breedingDate", async () => {
+  const res = makeRes();
+  await createBreeding(
+    { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "01/01/2026", boarId: "bo1" } },
+    res
   );
+  assert.equal(res.statusCode, 400);
 });
 
-test("buildFarrowedBy — falls back to email when displayName is missing", () => {
-  assert.deepEqual(
-    buildFarrowedBy("Caretaker", "uid-caretaker-2", { displayName: "", email: "noname@example.com" }),
-    { role: "Caretaker", userId: "uid-caretaker-2", name: "noname@example.com" },
+test("createBreeding — 404 when the sow is not found", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await createBreeding(
+    { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
+    res
   );
+  assert.equal(res.statusCode, 404);
 });
 
-test("buildFarrowedBy — falls back to role when both displayName and email are missing", () => {
-  assert.deepEqual(
-    buildFarrowedBy("Owner", "uid-owner-2", {}),
-    { role: "Owner", userId: "uid-owner-2", name: "Owner" },
+test("createBreeding — 400 on invalid gestationDays", async () => {
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }]);
+  const res = makeRes();
+  await createBreeding(
+    {
+      ...REQ,
+      body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1", gestationDays: 999 },
+    },
+    res
   );
+  assert.equal(res.statusCode, 400);
 });
 
-test("serializeBreeding — a legacy completed record (no stored actualGestationDays/farrowedBy) still computes actualGestationDays from breedingDate/farrowingDate", () => {
-  const doc = fakeDoc("b-legacy", {
-    sowId: "sow-1",
-    sowNumber: "SW-001",
-    breedingDate: "2026-01-01",
-    gestationDays: 114,
-    expectedFarrowingDate: "2026-04-25",
-    pregnancyStatus: "confirmed",
-    completed: true,
-    farrowingDate: "2026-04-25",
-    ownerId: "owner-1",
-    // Deliberately no actualGestationDays or farrowedBy keys at all — this is
-    // the shape of a record completed before those fields existed.
-  });
-
-  const result = serializeBreeding(doc);
-
-  assert.equal(result.actualGestationDays, 114);
-  assert.equal(result.farrowedBy, null);
+test("createBreeding — 409 when the sow already has an active breeding (pre-check)", async () => {
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, { rows: [{ x: 1 }] }]);
+  const res = makeRes();
+  await createBreeding(
+    { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
+    res
+  );
+  assert.equal(res.statusCode, 409);
 });
 
-test("serializeBreeding — a completed record missing farrowingDate returns actualGestationDays null", () => {
-  const doc = fakeDoc("b-malformed", {
-    sowId: "sow-1",
-    sowNumber: "SW-001",
-    breedingDate: "2026-01-01",
-    gestationDays: 114,
-    expectedFarrowingDate: "2026-04-25",
-    pregnancyStatus: "confirmed",
-    completed: true,
-    ownerId: "owner-1",
-  });
-
-  assert.equal(serializeBreeding(doc).actualGestationDays, null);
+test("createBreeding — 404 when the boar is not found", async () => {
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, { rows: [] }, { rows: [] }]);
+  const res = makeRes();
+  await createBreeding(
+    { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
+    res
+  );
+  assert.equal(res.statusCode, 404);
 });
 
-test("serializeBreeding — an active (incomplete) record returns actualGestationDays null even if both dates happen to be present", () => {
-  const doc = fakeDoc("b-active", {
-    sowId: "sow-1",
-    sowNumber: "SW-001",
-    breedingDate: "2026-01-01",
-    gestationDays: 114,
-    expectedFarrowingDate: "2026-04-25",
-    pregnancyStatus: "confirmed",
-    completed: false,
-    farrowingDate: "2026-04-25",
-    ownerId: "owner-1",
-  });
-
-  assert.equal(serializeBreeding(doc).actualGestationDays, null);
+test("createBreeding — 409 when the boar is archived", async () => {
+  queuePool([
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: true }] },
+  ]);
+  const res = makeRes();
+  await createBreeding(
+    { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
+    res
+  );
+  assert.equal(res.statusCode, 409);
 });
 
-// ── Phase 11 — Owner-notify-on-Caretaker-action ─────────────────────────────
-
-test("buildOwnerNotification — farrowingRecorded carries caretakerName, sowNumber, litter counts", () => {
-  const result = buildOwnerNotification("farrowingRecorded", {
-    caretakerName: "Maria Santos",
-    sowId: "sow-1",
-    breedingId: "breeding-1",
-    sowNumber: "SW-001",
-    bornAlive: 8,
-    totalBorn: 10,
-  });
-  assert.deepEqual(result, {
-    type: "farrowingRecorded",
-    sowId: "sow-1",
-    breedingId: "breeding-1",
-    taskId: null,
-    healthAssessmentId: null,
-    data: { caretakerName: "Maria Santos", sowNumber: "SW-001", bornAlive: 8, totalBorn: 10 },
-  });
+test("createBreeding — 201 on success", async () => {
+  queuePool([
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] },
+    { rows: [BREEDING_ROW] },
+  ]);
+  const res = makeRes();
+  await createBreeding(
+    { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
+    res
+  );
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.breeding.sowId, "s1");
 });
 
-test("buildOwnerNotification — missing litter counts default to 0, never throws", () => {
-  const result = buildOwnerNotification("farrowingRecorded", {
-    caretakerName: "Maria",
-    sowId: "sow-1",
-    breedingId: "breeding-1",
-    sowNumber: "SW-001",
-  });
-  assert.deepEqual(result.data, {
-    caretakerName: "Maria",
-    sowNumber: "SW-001",
-    bornAlive: 0,
-    totalBorn: 0,
-  });
+test("createBreeding — 409 via the DB's unique constraint as a race-safety fallback", async () => {
+  queuePool([
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] },
+    uniqueViolation(),
+  ]);
+  const res = makeRes();
+  await createBreeding(
+    { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
+    res
+  );
+  assert.equal(res.statusCode, 409);
 });
 
-test("buildOwnerNotification — unknown type returns null (this controller only builds farrowingRecorded)", () => {
-  assert.equal(buildOwnerNotification("caretakerJoined", {}), null);
-  assert.equal(buildOwnerNotification("taskCompleted", {}), null);
+// ── updateBreeding ───────────────────────────────────────────────────────
+
+test("updateBreeding — 404 when not found", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await updateBreeding({ params: { id: "b1" }, ...REQ, body: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("updateBreeding — 400 on malformed breedingDate", async () => {
+  const res = makeRes();
+  await updateBreeding({ params: { id: "b1" }, ...REQ, body: { breedingDate: "bad" } }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("updateBreeding — plain field edit (no farrowingDate) runs a single-query transaction", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const calls = queueTransaction([{}, { rows: [{ ...BREEDING_ROW, breed: "Landrace" }] }, {}]);
+  const res = makeRes();
+
+  await updateBreeding({ params: { id: "b1" }, ...REQ, body: { breed: "Landrace" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.breeding.breed, "Landrace");
+  assert.equal(calls[0].sql, "BEGIN");
+  assert.equal(calls[calls.length - 1].sql, "COMMIT");
+});
+
+test("updateBreeding — a farrowing-record edit also resyncs previousGestationDays", async () => {
+  queuePool([{ rows: [{ ...BREEDING_ROW, completed: true }] }]);
+  queueTransaction([
+    {}, // BEGIN
+    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-20", total_born: 10, born_alive: 10, stillborn: 0, mummified: 0 }] }, // UPDATE breedings
+    { rows: [{ manual_previous_gestation_days: 114 }] }, // sync: SELECT sows
+    { rows: [] }, // sync: SELECT breedings
+    {}, // sync: UPDATE sows
+    {}, // COMMIT
+  ]);
+  const res = makeRes();
+
+  await updateBreeding(
+    {
+      params: { id: "b1" },
+      ...REQ,
+      body: { farrowingDate: "2026-04-20", totalBorn: 10, bornAlive: 10, stillborn: 0, mummified: 0 },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.breeding.farrowingDate, "2026-04-20");
+});
+
+test("updateBreeding — 404 when the new boarId doesn't resolve", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }, { rows: [] }]);
+  const res = makeRes();
+  await updateBreeding({ params: { id: "b1" }, ...REQ, body: { boarId: "ghost" } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+// ── confirmPregnancy / markUnsuccessful ─────────────────────────────────
+
+test("confirmPregnancy — 404 when not found", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await confirmPregnancy({ params: { id: "b1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("confirmPregnancy — confirms and sets sow status to In Gestation (transactional)", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const calls = queueTransaction([
+    {},
+    { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] },
+    {},
+    {},
+  ]);
+  const res = makeRes();
+
+  await confirmPregnancy({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.breeding.pregnancyStatus, "confirmed");
+  assert.match(calls[2].sql, /UPDATE sows SET status/);
+  assert.deepEqual(calls[2].params, ["In Gestation", "s1", "farm-1"]);
+});
+
+test("markUnsuccessful — sets pregnancyStatus unsuccessful and sow back to Open", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const calls = queueTransaction([
+    {},
+    { rows: [{ ...BREEDING_ROW, pregnancy_status: "unsuccessful" }] },
+    {},
+    {},
+  ]);
+  const res = makeRes();
+
+  await markUnsuccessful({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.breeding.pregnancyStatus, "unsuccessful");
+  assert.deepEqual(calls[2].params, ["Open", "s1", "farm-1"]);
+});
+
+test("confirmPregnancy — rolls back and returns 500 when the sow update fails", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const calls = queueTransaction([
+    {},
+    { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] },
+    new Error("sow update failed"),
+  ]);
+  const res = makeRes();
+
+  await confirmPregnancy({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(calls[calls.length - 1].sql, "ROLLBACK");
+});
+
+// ── rebreed ──────────────────────────────────────────────────────────────
+
+test("rebreed — 400 when breedingDate is missing", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const res = makeRes();
+  await rebreed({ params: { id: "b1" }, ...REQ, body: {} }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("rebreed — carries forward the previous boarId unvalidated when none is supplied", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }, { rows: [{ ...BREEDING_ROW, breeding_date: "2026-02-01" }] }]);
+  const res = makeRes();
+  await rebreed({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-02-01" } }, res);
+  assert.equal(res.statusCode, 200);
+});
+
+test("rebreed — validates an explicitly-chosen new boar", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }, { rows: [] }]);
+  const res = makeRes();
+  await rebreed({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-02-01", boarId: "ghost" } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+// ── deleteBreeding ───────────────────────────────────────────────────────
+
+test("deleteBreeding — 404 when not found", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("deleteBreeding — 409 when PostgreSQL health_assessments still reference it", async () => {
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [{ x: 1 }] }]);
+  mockFirestore({});
+  const res = makeRes();
+  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("deleteBreeding — 409 when a still-Firestore health assessment references it", async () => {
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }]);
+  mockFirestore({ emptyFor: { healthAssessments: false } });
+  const res = makeRes();
+  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("deleteBreeding — 200 and reopens the sow when it had no other active breeding", async () => {
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }]);
+  mockFirestore({});
+  const calls = queueTransaction([{}, { rows: [] }, {}, {}, {}]);
+  const res = makeRes();
+
+  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.ok(calls.some((c) => /UPDATE sows SET status/.test(c.sql)));
+});
+
+test("deleteBreeding — does not touch the sow when another active breeding remains", async () => {
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }]);
+  mockFirestore({});
+  const calls = queueTransaction([{}, { rows: [{ x: 1 }] }, {}, {}]);
+  const res = makeRes();
+
+  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.ok(!calls.some((c) => /UPDATE sows/.test(c.sql)));
+});
+
+test("deleteBreeding — 409 if the DELETE itself hits a foreign-key violation (race fallback)", async () => {
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }]);
+  mockFirestore({});
+  queueTransaction([{}, { rows: [] }, foreignKeyViolation()]);
+  const res = makeRes();
+
+  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 409);
+});
+
+// ── farrowBreeding ───────────────────────────────────────────────────────
+
+test("farrowBreeding — 404 when not found", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await farrowBreeding({ params: { id: "b1" }, ...REQ, body: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("farrowBreeding — 409 when already completed", async () => {
+  queuePool([{ rows: [{ ...BREEDING_ROW, completed: true }] }]);
+  const res = makeRes();
+  await farrowBreeding({ params: { id: "b1" }, ...REQ, body: {} }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("farrowBreeding — 400 when litter totals don't add up", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const res = makeRes();
+  await farrowBreeding(
+    {
+      params: { id: "b1" },
+      ...REQ,
+      body: { farrowingDate: "2026-04-25", totalBorn: 10, bornAlive: 5, stillborn: 2, mummified: 1 },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 400);
+});
+
+test("farrowBreeding — 200, syncs previousGestationDays, and reopens the sow", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  queueTransaction([
+    {}, // BEGIN
+    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-25", total_born: 10, born_alive: 9, stillborn: 1, mummified: 0, farrowed_by_role: "Owner", farrowed_by_user_id: "owner-1", farrowed_by_name: "Kurt" }] }, // UPDATE breedings
+    { rows: [{ manual_previous_gestation_days: null }] }, // sync: SELECT sows
+    { rows: [] }, // sync: SELECT breedings
+    {}, // sync: UPDATE sows
+    { rows: [] }, // otherActive check
+    {}, // setSowStatus
+    {}, // COMMIT
+  ]);
+  const res = makeRes();
+
+  await farrowBreeding(
+    {
+      params: { id: "b1" },
+      ...REQ,
+      body: { farrowingDate: "2026-04-25", totalBorn: 10, bornAlive: 9, stillborn: 1, mummified: 0 },
+      userProfile: { displayName: "Kurt" },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.breeding.completed, true);
+  assert.deepEqual(res.body.breeding.farrowedBy, { role: "Owner", userId: "owner-1", name: "Kurt" });
+});
+
+// ── deleteFarrowingRecord ────────────────────────────────────────────────
+
+test("deleteFarrowingRecord — 409 when there is no farrowing record", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const res = makeRes();
+  await deleteFarrowingRecord({ params: { id: "b1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("deleteFarrowingRecord — clears the record, resyncs, and reopens gestation if previously confirmed", async () => {
+  queuePool([{ rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "confirmed" }] }]);
+  const calls = queueTransaction([
+    {}, // BEGIN
+    { rows: [{ ...BREEDING_ROW, completed: false }] }, // UPDATE breedings
+    { rows: [{ manual_previous_gestation_days: 114 }] }, // sync: SELECT sows
+    { rows: [] }, // sync: SELECT breedings
+    {}, // sync: UPDATE sows
+    {}, // setSowStatus (In Gestation)
+    {}, // COMMIT
+  ]);
+  const res = makeRes();
+
+  await deleteFarrowingRecord({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.ok(calls.some((c) => c.params && c.params[0] === "In Gestation"));
+});
+
+// ── farrowMyBreeding (Caretaker) ─────────────────────────────────────────
+
+test("farrowMyBreeding — 404 when no active caretaker relationship", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await farrowMyBreeding({ params: { id: "b1" }, user: { uid: "caretaker-uid" }, body: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("farrowMyBreeding — 404 when the sow isn't assigned to the caller", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: "someone-else" }] },
+  ]);
+  const res = makeRes();
+  await farrowMyBreeding({ params: { id: "b1" }, user: { uid: "caretaker-uid" }, body: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("farrowMyBreeding — 200 and notifies the Owner", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: "c1" }] },
+  ]);
+  queueTransaction([
+    {},
+    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-25", total_born: 8, born_alive: 8, stillborn: 0, mummified: 0, farrowed_by_role: "Caretaker", farrowed_by_user_id: "caretaker-uid", farrowed_by_name: "Ana" }] },
+    { rows: [{ manual_previous_gestation_days: null }] },
+    { rows: [] },
+    {},
+    { rows: [] },
+    {},
+    {},
+  ]);
+  let notified = null;
+  mockFirestore({ onAdd: (name, doc) => (notified = { name, doc }) });
+  const res = makeRes();
+
+  await farrowMyBreeding(
+    {
+      params: { id: "b1" },
+      user: { uid: "caretaker-uid" },
+      userProfile: { displayName: "Ana" },
+      body: { farrowingDate: "2026-04-25", totalBorn: 8, bornAlive: 8, stillborn: 0, mummified: 0 },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(notified.name, "notifications");
+  assert.equal(notified.doc.type, "farrowingRecorded");
+  assert.equal(notified.doc.ownerId, "owner-1");
 });

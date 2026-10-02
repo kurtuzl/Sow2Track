@@ -15,6 +15,30 @@ export function formatDate(value: string | null | undefined): string {
   return `${month}/${day}/${date.getFullYear()}`
 }
 
+/** A Date's time-of-day as 12-hour clock with AM/PM, e.g. "2:05 PM". Shared
+ *  by every place that shows a notification/activity timestamp's time (not
+ *  just its date), so the whole app uses one consistent clock format. */
+export function formatTime12h(date: Date): string {
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  const period = date.getHours() >= 12 ? 'PM' : 'AM'
+  const hours12 = date.getHours() % 12 || 12
+  return `${hours12}:${minutes} ${period}`
+}
+
+/** A stored "HH:mm" time string (task.dueTime's own wire format — never a
+ *  full Date/ISO) as 12-hour clock with AM/PM, e.g. "09:00" -> "9:00 AM",
+ *  "00:00" -> "12:00 AM". Returns `value` unchanged if it isn't "HH:mm". */
+export function formatTimeString12h(value: string | null | undefined): string {
+  if (!value) return ''
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value)
+  if (!match) return value
+  const hours = Number(match[1])
+  const minutes = match[2]
+  const period = hours >= 12 ? 'PM' : 'AM'
+  const hours12 = hours % 12 || 12
+  return `${hours12}:${minutes} ${period}`
+}
+
 /** A Date whose local fields are "now" in the Philippines (UTC+8). */
 export function getManilaNow(): Date {
   const now = new Date()

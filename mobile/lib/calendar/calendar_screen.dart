@@ -138,6 +138,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       breedings: breedingC.breedings,
       tasks: [...taskC.tasks, ...taskC.caretakerManagementTasks],
       sows: taskC.sows,
+      includeCompletedTasks: true,
     );
     final categoryFiltered = [
       for (final e in allEvents)
@@ -281,15 +282,30 @@ class _CalendarScreenState extends State<CalendarScreen> {
       },
       // Hidden when assigned to a Caretaker — that's their task to complete,
       // not the Owner's (see `event_detail_sheet.dart`'s doc comment).
-      onMarkDone: assignedCaretakerName == null ? () => _markTaskDone(taskC, t) : null,
+      onMarkDone: !t.completed && assignedCaretakerName == null
+          ? () => _toggleTaskCompletion(taskC, t)
+          : null,
+      // Only when the Owner themselves completed it — mirrors the backend's
+      // canReopenTask and CaretakerDetailModal.tsx's `byOwner` gate (see
+      // event_detail_sheet.dart's doc comment). A task the Caretaker
+      // completed never gets this button here.
+      onUndo: t.completed && t.completedByRole == 'owner'
+          ? () => _toggleTaskCompletion(taskC, t)
+          : null,
     );
   }
 
-  Future<void> _markTaskDone(TaskController taskC, Task task) async {
+  Future<void> _toggleTaskCompletion(TaskController taskC, Task task) async {
     Navigator.of(context).pop();
+    final wasCompleted = task.completed;
     try {
       await taskC.toggleCompletion(task);
-      if (mounted) showSnack(context, context.tRead('taskMarkedDone'));
+      if (mounted) {
+        showSnack(
+          context,
+          context.tRead(wasCompleted ? 'taskMarkedIncomplete' : 'taskMarkedDone'),
+        );
+      }
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     }
@@ -324,7 +340,7 @@ class _ExpectedFarrowingSheet extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    return GestationCard(breeding: breeding);
+    return GestationCard(breeding: breeding, lockFarrowingDateToToday: true);
   }
 }
 

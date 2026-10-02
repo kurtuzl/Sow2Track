@@ -46,7 +46,11 @@ class CaretakerExpectedFarrowingSheet extends StatelessWidget {
       gestationDay: c.gestationDay(b),
       progressPercent: c.progressPercent(b),
       latestAssessment: c.latestAssessment(b.id),
-      onFarrowed: () => openCaretakerFarrowingResultSheet(context, b),
+      onFarrowed: () => openCaretakerFarrowingResultSheet(
+        context,
+        b,
+        lockDateToToday: true,
+      ),
     );
   }
 }

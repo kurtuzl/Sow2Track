@@ -3,7 +3,6 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
   Activity,
-  Building2,
   Calendar,
   Check,
   CheckSquare,
@@ -15,6 +14,7 @@ import {
   PiggyBank,
   Plus,
   Settings,
+  Tractor,
   Users,
   type LucideIcon,
 } from 'lucide-react'
@@ -147,7 +147,7 @@ function FarmSwitcher() {
               }}
               className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-neutral-600 transition-colors hover:bg-neutral-50"
             >
-              <Building2 className="size-3.5 flex-shrink-0 text-neutral-400" />
+              <Tractor className="size-3.5 flex-shrink-0 text-neutral-400" />
               <span>{t('manageFarms')}</span>
             </button>
           </div>

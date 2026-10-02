@@ -94,7 +94,7 @@ class CaretakerTaskCard extends StatelessWidget {
       ..write(overdue ? context.t('overdueDash') : '')
       ..write(formatDate(task.dueDate));
     if (task.dueTime.isNotEmpty) {
-      meta.write(context.t('atTime', {'time': task.dueTime}));
+      meta.write(context.t('atTime', {'time': formatTimeString12h(task.dueTime)}));
     }
 
     final card = Container(

@@ -235,10 +235,14 @@ class _NotificationRow extends StatelessWidget {
           foreground: AppColors.emerald600,
         );
       case AppNotificationType.taskReminder:
+        // Teal, not blue — Task Reminder and Task Completed used to share
+        // the exact same blue, distinguishable only by icon shape at a
+        // glance. taskEdited keeps blue; this and Completed (below) now each
+        // have their own color too.
         return (
           icon: Icons.event_rounded,
-          background: AppColors.blue50,
-          foreground: AppColors.blue600,
+          background: AppColors.teal50,
+          foreground: AppColors.teal600,
         );
       case AppNotificationType.taskOverdue:
         return (
@@ -279,10 +283,11 @@ class _NotificationRow extends StatelessWidget {
           foreground: AppColors.purple600,
         );
       case AppNotificationType.taskCompleted:
+        // Emerald (success/done), not blue — see Task Reminder above.
         return (
           icon: Icons.assignment_turned_in_rounded,
-          background: AppColors.blue50,
-          foreground: AppColors.blue600,
+          background: AppColors.emerald50,
+          foreground: AppColors.emerald600,
         );
       case AppNotificationType.farrowingRecorded:
         return (
@@ -483,7 +488,7 @@ class _NotificationRow extends StatelessWidget {
 
   String _formatCreatedAt(DateTime? value) {
     if (value == null) return '';
-    return DateFormat('MM/dd/yyyy').format(value);
+    return DateFormat('MM/dd/yyyy · h:mm a').format(value);
   }
 
   @override

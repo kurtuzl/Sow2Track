@@ -21,21 +21,33 @@ import '../../../state/my_home_controller.dart';
 /// `BreedingController` — a Caretaker's own data flow end to end, per the
 /// established "duplicate rather than touch Owner files" precedent (this
 /// form has no Owner-specific coupling; only the submit target differs).
+/// [lockDateToToday] — when recording from the Calendar's farrowing event,
+/// the farrowing date is always "today" and is shown as a fixed, disabled
+/// field rather than an editable date picker (mirrors the Owner's
+/// farrowing_result_sheet.dart).
 Future<void> openCaretakerFarrowingResultSheet(
   BuildContext context,
-  Breeding breeding,
-) {
+  Breeding breeding, {
+  bool lockDateToToday = false,
+}) {
   return showAppBottomSheet<void>(
     context,
     title: context.tRead('farrowingResult'),
-    child: _CaretakerFarrowingResultForm(breeding: breeding),
+    child: _CaretakerFarrowingResultForm(
+      breeding: breeding,
+      lockDateToToday: lockDateToToday,
+    ),
   );
 }
 
 class _CaretakerFarrowingResultForm extends StatefulWidget {
-  const _CaretakerFarrowingResultForm({required this.breeding});
+  const _CaretakerFarrowingResultForm({
+    required this.breeding,
+    this.lockDateToToday = false,
+  });
 
   final Breeding breeding;
+  final bool lockDateToToday;
 
   @override
   State<_CaretakerFarrowingResultForm> createState() =>
@@ -115,7 +127,7 @@ class _CaretakerFarrowingResultFormState
           DateField(
             label: context.t('farrowingDate'),
             value: _farrowingDate,
-            enabled: !_saving,
+            enabled: !_saving && !widget.lockDateToToday,
             onChanged: (v) => setState(() => _farrowingDate = v),
           ),
           const SizedBox(height: 16),

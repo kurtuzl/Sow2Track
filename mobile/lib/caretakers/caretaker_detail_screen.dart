@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
+import '../core/date_utils.dart';
 import '../core/errors.dart';
 import '../core/task_categories.dart';
 import '../i18n/t.dart';
@@ -454,8 +455,9 @@ class _ActiveTaskTile extends StatelessWidget {
         DateTime(due.year, due.month, due.day)
             .isBefore(DateTime(today.year, today.month, today.day));
     final cfg = categoryConfig(task.category);
-    final dueTimeSuffix =
-        task.dueTime.isNotEmpty ? context.t('atTime', {'time': task.dueTime}) : '';
+    final dueTimeSuffix = task.dueTime.isNotEmpty
+        ? context.t('atTime', {'time': formatTimeString12h(task.dueTime)})
+        : '';
     final formattedDueDate =
         due != null ? DateFormat('MM/dd/yyyy').format(due) : task.dueDate;
     final dueLine =

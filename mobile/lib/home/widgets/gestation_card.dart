@@ -16,9 +16,17 @@ import '../../state/breeding_controller.dart';
 
 /// A confirmed-gestation card — Figma `Home.tsx` confirmed section.
 class GestationCard extends StatelessWidget {
-  const GestationCard({super.key, required this.breeding});
+  const GestationCard({
+    super.key,
+    required this.breeding,
+    this.lockFarrowingDateToToday = false,
+  });
 
   final Breeding breeding;
+
+  /// Set from the Calendar's "Expected Farrowing" sheet — see
+  /// openFarrowingResultSheet's own doc comment for why.
+  final bool lockFarrowingDateToToday;
 
   ({Color fg, Color bg}) _daysPill(int daysRemaining) {
     if (daysRemaining <= 7) {
@@ -176,7 +184,11 @@ class GestationCard extends StatelessWidget {
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              onPressed: () => openFarrowingResultSheet(context, breeding),
+              onPressed: () => openFarrowingResultSheet(
+                context,
+                breeding,
+                lockDateToToday: lockFarrowingDateToToday,
+              ),
               child: Text(context.t('farrowed')),
             ),
           ),

@@ -5,7 +5,7 @@ import { Modal } from '../ui/Modal'
 import { EditTaskModal } from '../tasks/EditTaskModal'
 import { taskApi } from '../../lib/api/tasks'
 import { categoryConfig } from '../../lib/taskCategories'
-import { formatDate, getManilaToday } from '../../lib/dates'
+import { formatDate, formatTimeString12h, getManilaToday } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker, Sow, Task } from '../../lib/types'
 
@@ -284,7 +284,7 @@ export function CaretakerDetailModal({
                             >
                               {overdue ? `${t('overdueLabel')} · ` : ''}
                               {formatDate(task.dueDate)}
-                              {task.dueTime ? ` ${t('atTimeLabel', { time: task.dueTime })}` : ''}
+                              {task.dueTime ? ` ${t('atTimeLabel', { time: formatTimeString12h(task.dueTime) })}` : ''}
                             </span>
                           </div>
                         </div>

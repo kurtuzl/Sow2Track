@@ -238,10 +238,14 @@ class _NotificationRow extends StatelessWidget {
           foreground: AppColors.emerald600,
         );
       case AppNotificationType.taskReminder:
+        // Teal, not blue — Task Reminder and Task Completed used to share
+        // the exact same blue, distinguishable only by icon shape at a
+        // glance. taskEditedByOwner keeps blue; Completed (below) now has
+        // its own color too.
         return (
           icon: Icons.event_rounded,
-          background: AppColors.blue50,
-          foreground: AppColors.blue600,
+          background: AppColors.teal50,
+          foreground: AppColors.teal600,
         );
       case AppNotificationType.taskOverdue:
         return (
@@ -250,16 +254,21 @@ class _NotificationRow extends StatelessWidget {
           foreground: AppColors.red600,
         );
       case AppNotificationType.taskAssigned:
+        // Purple ("a new task appeared"), matching taskCreated's color on the
+        // Owner side — freed up from emerald, which now belongs solely to
+        // taskCompletedByOwner (below) to stay consistent with Task
+        // Completed's color on the Owner side.
         return (
           icon: Icons.assignment_ind_rounded,
-          background: AppColors.emerald50,
-          foreground: AppColors.emerald600,
+          background: AppColors.purple50,
+          foreground: AppColors.purple600,
         );
       case AppNotificationType.taskCompletedByOwner:
+        // Emerald (success/done), not blue — see Task Reminder above.
         return (
           icon: Icons.check_circle_rounded,
-          background: AppColors.blue50,
-          foreground: AppColors.blue600,
+          background: AppColors.emerald50,
+          foreground: AppColors.emerald600,
         );
       case AppNotificationType.farmInvitation:
         return (
@@ -409,7 +418,7 @@ class _NotificationRow extends StatelessWidget {
 
   String _formatCreatedAt(DateTime? value) {
     if (value == null) return '';
-    return DateFormat('MM/dd/yyyy').format(value);
+    return DateFormat('MM/dd/yyyy · h:mm a').format(value);
   }
 
   @override

@@ -4,7 +4,6 @@ import {
   AlertCircle,
   Archive,
   Bell,
-  Building2,
   Check,
   ChevronRight,
   HelpCircle,
@@ -17,6 +16,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Tractor,
   Trash2,
   User,
 } from 'lucide-react'
@@ -309,7 +309,7 @@ export function SettingsPage() {
                     } ${isArchived ? 'opacity-50' : ''}`}
                   >
                     <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50">
-                      <Building2 className="size-5 text-emerald-600" />
+                      <Tractor className="size-5 text-emerald-600" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">

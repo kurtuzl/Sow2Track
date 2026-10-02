@@ -147,6 +147,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       breedings: homeC.breedings,
       tasks: taskC.tasks,
       sows: homeC.sows,
+      includeCompletedTasks: true,
     );
     final categoryFiltered = [
       for (final e in allEvents)

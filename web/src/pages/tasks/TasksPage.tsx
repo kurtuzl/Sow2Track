@@ -8,8 +8,8 @@ import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { taskApi } from '../../lib/api/tasks'
 import { sowApi } from '../../lib/api/sows'
 import { caretakerApi } from '../../lib/api/caretakers'
-import { categoryConfig, TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
-import { formatDate, getManilaToday, parseISODate } from '../../lib/dates'
+import { categoryConfig, TASK_CATEGORY_OPTIONS, taskStatus } from '../../lib/taskCategories'
+import { formatDate, formatTimeString12h } from '../../lib/dates'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
@@ -17,9 +17,11 @@ import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 
 type Filter = 'all' | 'missing' | 'completed'
 
+// Delegates to the shared taskStatus() (lib/taskCategories.ts) — also used
+// by the Calendar page's own Status display — so "overdue" is defined once,
+// not recalculated separately per page.
 function isOverdue(task: Task): boolean {
-  if (task.completed) return false
-  return parseISODate(task.dueDate).getTime() < getManilaToday().getTime()
+  return taskStatus(task) === 'overdue'
 }
 
 function sortByDeadline(tasks: Task[]): Task[] {
@@ -133,7 +135,19 @@ export function TasksPage() {
   }
 
   function handleUpdated(task: Task) {
-    setTasks((prev) => sortByDeadline(prev.map((t) => (t.id === task.id ? task : t))))
+    // This page only ever loads via taskApi.list() (GET /api/tasks), which
+    // the backend scopes to isOwnerTask rows: unassigned, or assigned but
+    // completed by the Owner. Editing a task here to assign it to a
+    // Caretaker makes it fail that same test, so it must be dropped from
+    // this list — otherwise it would keep showing as an Owner task here
+    // AND start showing as a Caretaker task on Caretaker Management/Calendar,
+    // which already both re-fetch assignment-scoped lists independently.
+    const stillOwnerTask = !task.assignedTo || task.completedByRole === 'owner'
+    setTasks((prev) =>
+      stillOwnerTask
+        ? sortByDeadline(prev.map((t) => (t.id === task.id ? task : t)))
+        : prev.filter((t) => t.id !== task.id),
+    )
     setEditingTask(null)
   }
 
@@ -343,7 +357,7 @@ export function TasksPage() {
                           >
                             {overdue ? t('overdueDash') : ''}
                             {formatDate(task.dueDate)}
-                            {task.dueTime && t('atTime', { time: task.dueTime })}
+                            {task.dueTime && t('atTime', { time: formatTimeString12h(task.dueTime) })}
                           </span>
                         </div>
 

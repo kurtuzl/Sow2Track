@@ -11,7 +11,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useLanguage } from '../../hooks/useLanguage'
-import { formatDate, getManilaToday } from '../../lib/dates'
+import { formatDate, formatTime12h, getManilaToday } from '../../lib/dates'
 import type { AppNotification, HealthAssessment } from '../../lib/types'
 
 type ActivityType =
@@ -141,7 +141,13 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
           }),
           sub: a.sowNumber,
           riskLevel: a.riskLevel,
-          time: a.assessmentDate ? `${a.assessmentDate}T12:00:00` : '',
+          // The actual submission timestamp, not assessmentDate (a plain
+          // calendar date the caretaker can backdate) — otherwise same-day
+          // assessments all collapse to the same noon sort key and lose
+          // their real order relative to each other and to every other
+          // activity type here, which all already sort by a real timestamp
+          // (notification.createdAt).
+          time: a.createdAt || (a.assessmentDate ? `${a.assessmentDate}T12:00:00` : ''),
         })
       }
     }
@@ -155,14 +161,21 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
   const yesterday = new Date(today)
   yesterday.setDate(yesterday.getDate() - 1)
 
+  // Date label + time-of-day, e.g. "Today · 14:05" — every activity type
+  // here now carries a real timestamp (see the activity memo above), so the
+  // clock time is always meaningful, not just a relative day label.
   function formatActivityTime(iso: string): string {
     const date = new Date(iso)
     if (Number.isNaN(date.getTime())) return ''
     const dateStart = new Date(date)
     dateStart.setHours(0, 0, 0, 0)
-    if (dateStart.getTime() === today.getTime()) return t('activityToday')
-    if (dateStart.getTime() === yesterday.getTime()) return t('activityYesterday')
-    return formatDate(iso)
+    const dateLabel =
+      dateStart.getTime() === today.getTime()
+        ? t('activityToday')
+        : dateStart.getTime() === yesterday.getTime()
+          ? t('activityYesterday')
+          : formatDate(iso)
+    return `${dateLabel} · ${formatTime12h(date)}`
   }
 
   const ICON_CONFIG: Record<

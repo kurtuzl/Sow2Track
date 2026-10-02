@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AlertCircle,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Edit,
   Filter,
   Lightbulb,
   PiggyBank,
+  RotateCcw,
   Trash2,
   X,
 } from 'lucide-react'
@@ -20,21 +23,18 @@ import { breedingApi } from '../../lib/api/breedings'
 import { taskApi } from '../../lib/api/tasks'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
-import { formatDate, getManilaNow, getManilaToday, parseISODate, toISODate } from '../../lib/dates'
+import { formatDate, formatTimeString12h, getManilaNow, toISODate } from '../../lib/dates'
 import {
   CALENDAR_FILTER_TABS,
   CALENDAR_LEGEND,
   categoryConfig,
   tabClasses,
+  taskStatus,
   type CalendarFilterKey,
 } from '../../lib/taskCategories'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, Caretaker, Sow, Task } from '../../lib/types'
-
-function isDateOverdue(dateStr: string): boolean {
-  return parseISODate(dateStr).getTime() < getManilaToday().getTime()
-}
 
 const MONTH_PICKER_LABELS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -61,6 +61,11 @@ interface CalEvent {
   assignedToName?: string | null
   /** `HH:mm` due time — tasks only, null/omitted when farrowing or no time set. */
   time?: string | null
+  /** Tasks only — a completed task still becomes an event (see
+   *  getEventsForDate's own comment for why) and needs this to render its
+   *  muted "Completed" state instead of Upcoming/Overdue. Always false for
+   *  farrowing events, which are never completed-but-shown this way. */
+  completed?: boolean
 }
 
 function buildGrid(year: number, month: number): { date: Date; isCurrentMonth: boolean }[] {
@@ -230,6 +235,7 @@ export function CalendarPage() {
         sowId: task.sowId,
         assignedToName: assignee?.name ?? null,
         time: task.dueTime || null,
+        completed: task.completed,
       }
     },
     [sows, caretakers, t],
@@ -248,6 +254,10 @@ export function CalendarPage() {
     [activeFilter],
   )
 
+  // Tasks are NOT filtered by completed here (unlike breedings, and unlike
+  // allEvents below) — a completed task must stay visible in the Selected
+  // Day panel, just rendered muted (see CalendarEventCard), not vanish the
+  // moment it's done.
   const getEventsForDate = useCallback(
     (dateStr: string): CalEvent[] => {
       const events: CalEvent[] = []
@@ -255,7 +265,7 @@ export function CalendarPage() {
         if (!b.completed && b.expectedFarrowingDate === dateStr) events.push(breedingToEvent(b))
       })
       tasks.forEach((t) => {
-        if (!t.completed && t.dueDate === dateStr) events.push(taskToEvent(t))
+        if (t.dueDate === dateStr) events.push(taskToEvent(t))
       })
       return events.filter(matchesFilter)
     },
@@ -319,6 +329,29 @@ export function CalendarPage() {
       const updated = await taskApi.complete(selTask.id)
       setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
       toast.success(t('taskMarkedDone'))
+      setSelectedEvent(null)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateTaskCalendar'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Mirrors CaretakerDetailModal.tsx's own handleReopenTask/`byOwner` gate —
+  // the backend's canReopenTask only allows the person who completed a task
+  // to undo it. On this Owner-only app, completedByRole === 'owner' is
+  // exactly that (the farm has exactly one owner), so this button is only
+  // ever rendered when the call is guaranteed to succeed, never for a task a
+  // Caretaker completed (their own My Tasks screen is the only place that
+  // can undo those). Reuses taskApi.reopen() — same endpoint TasksPage.tsx
+  // uses — updates the same row in place, no new task created.
+  async function handleUndoTaskCompletion() {
+    if (!selTask) return
+    setBusy(true)
+    try {
+      const updated = await taskApi.reopen(selTask.id)
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
+      toast.success(t('taskMarkedIncomplete'))
       setSelectedEvent(null)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateTaskCalendar'))
@@ -799,7 +832,8 @@ export function CalendarPage() {
             {(() => {
               const cfg = categoryConfig(selectedEvent.category)
               const Icon = cfg.Icon
-              const taskOverdue = selTask ? !selTask.completed && isDateOverdue(selTask.dueDate) : false
+              const selTaskStatus = selTask ? taskStatus(selTask) : null
+              const taskOverdue = selTaskStatus === 'overdue'
               return (
                 <>
                   <div className="flex items-center justify-between border-b border-neutral-100 px-6 py-4">
@@ -947,18 +981,33 @@ export function CalendarPage() {
                             >
                               {taskOverdue ? t('overduePrefix') : ''}
                               {formatDate(selTask.dueDate)}
-                              {selTask.dueTime ? ` · ${selTask.dueTime}` : ''}
+                              {selTask.dueTime ? ` · ${formatTimeString12h(selTask.dueTime)}` : ''}
                             </p>
                           </div>
                           <div className="rounded-xl bg-neutral-50 p-3.5">
                             <p className="mb-1 text-xs text-neutral-500">{t('statusLabel')}</p>
-                            <p
-                              className={`text-sm font-semibold ${
-                                selTask.completed ? 'text-emerald-600' : 'text-blue-600'
+                            <div
+                              className={`flex items-center gap-1.5 text-sm font-semibold ${
+                                selTaskStatus === 'completed'
+                                  ? 'text-emerald-600'
+                                  : selTaskStatus === 'overdue'
+                                    ? 'text-red-600'
+                                    : 'text-blue-600'
                               }`}
                             >
-                              {selTask.completed ? t('filterCompleted') : t('taskStatusActive')}
-                            </p>
+                              {selTaskStatus === 'completed' ? (
+                                <CheckCircle2 className="size-4 flex-shrink-0" />
+                              ) : selTaskStatus === 'overdue' ? (
+                                <AlertCircle className="size-4 flex-shrink-0" />
+                              ) : (
+                                <Clock className="size-4 flex-shrink-0" />
+                              )}
+                              {selTaskStatus === 'completed'
+                                ? t('filterCompleted')
+                                : selTaskStatus === 'overdue'
+                                  ? t('overdueLabel')
+                                  : t('taskStatusUpcoming')}
+                            </div>
                           </div>
                           <div className="rounded-xl bg-neutral-50 p-3.5">
                             <p className="mb-1 text-xs text-neutral-500">{t('categoryLabel')}</p>
@@ -981,16 +1030,16 @@ export function CalendarPage() {
                               <p className="text-xs text-neutral-500">{t('caretakerRoleWord')}</p>
                             </div>
                           )}
-                          <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">{t('taskNotesLabel')}</p>
-                            <p
-                              className={`text-sm ${
-                                selTask.description ? 'text-neutral-700' : 'italic text-neutral-400'
-                              }`}
-                            >
-                              {selTask.description || t('noNotesAdded')}
-                            </p>
-                          </div>
+                          {(selTask.completionNotes || selTask.description) && (
+                            <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
+                              <p className="mb-1 text-xs text-neutral-500">
+                                {selTask.completionNotes ? t('completionNotesLabel') : t('taskNotesLabel')}
+                              </p>
+                              <p className="text-sm text-neutral-700">
+                                {selTask.completionNotes || selTask.description}
+                              </p>
+                            </div>
+                          )}
                         </div>
                       </>
                     )}
@@ -1045,7 +1094,7 @@ export function CalendarPage() {
                       >
                         <Edit className="size-4" /> {t('edit')}
                       </button>
-                      {!selAssignedCaretakerName && (
+                      {!selTask.completed && !selAssignedCaretakerName && (
                         <button
                           type="button"
                           onClick={handleMarkTaskDone}
@@ -1053,6 +1102,16 @@ export function CalendarPage() {
                           className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <CheckCircle2 className="size-4" /> {t('markDone')}
+                        </button>
+                      )}
+                      {selTask.completed && selTask.completedByRole === 'owner' && (
+                        <button
+                          type="button"
+                          onClick={handleUndoTaskCompletion}
+                          disabled={busy}
+                          className="flex items-center gap-1.5 rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <RotateCcw className="size-4" /> {t('reopenTaskButton')}
                         </button>
                       )}
                     </div>
@@ -1086,6 +1145,7 @@ export function CalendarPage() {
       {farrowingFor && (
         <FarrowingResultModal
           breeding={farrowingFor}
+          lockDateToToday
           onClose={() => setFarrowingFor(null)}
           onSaved={handleFarrowingSaved}
         />
@@ -1143,38 +1203,62 @@ interface CalendarEventCardProps {
 // duplicated, harder-to-recognize-as-clickable markup.
 function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
   const cfg = categoryConfig(event.category)
-  const Icon = cfg.Icon
-  const overdue = event.type === 'task' && isDateOverdue(event.date)
+  // Farrowing events are never completed-but-shown this way (getEventsForDate
+  // excludes a completed breeding outright), so `status` is only meaningful
+  // for tasks — the shared taskStatus() keeps this in lockstep with the Tasks
+  // page and the task-details modal below.
+  const status = event.type === 'task' ? taskStatus({ completed: event.completed ?? false, dueDate: event.date }) : null
+  const completed = status === 'completed'
+  const overdue = status === 'overdue'
+  const Icon = completed ? CheckCircle2 : cfg.Icon
 
   return (
     <button
       type="button"
       onClick={onClick}
       className={`group flex w-full items-center gap-3 rounded-xl border p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 ${
-        overdue
-          ? 'border-red-200 bg-red-50 hover:border-red-300'
-          : 'border-neutral-200 bg-white hover:border-emerald-300'
+        completed
+          ? 'border-neutral-200 bg-neutral-50 opacity-70 hover:border-neutral-300'
+          : overdue
+            ? 'border-red-200 bg-red-50 hover:border-red-300'
+            : 'border-neutral-200 bg-white hover:border-emerald-300'
       }`}
     >
-      <div className={`flex size-10 flex-shrink-0 items-center justify-center rounded-xl ${cfg.bgClass}`}>
-        <Icon className={`size-5 ${cfg.textClass}`} />
+      <div
+        className={`flex size-10 flex-shrink-0 items-center justify-center rounded-xl ${
+          completed ? 'bg-neutral-200' : cfg.bgClass
+        }`}
+      >
+        <Icon className={`size-5 ${completed ? 'text-neutral-500' : cfg.textClass}`} />
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <p className="truncate text-sm font-bold text-neutral-900">{event.primary}</p>
+          <p
+            className={`truncate text-sm font-bold ${
+              completed ? 'text-neutral-500 line-through' : 'text-neutral-900'
+            }`}
+          >
+            {event.primary}
+          </p>
           {overdue && (
             <span className="flex-shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-600">
               {t('overdueBadge')}
             </span>
           )}
         </div>
-        <span
-          className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${cfg.badgeClass}`}
-        >
-          {event.secondary}
-        </span>
+        {completed ? (
+          <span className="mt-0.5 inline-block rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] font-semibold text-neutral-600">
+            {t('filterCompleted')}
+          </span>
+        ) : (
+          <span
+            className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${cfg.badgeClass}`}
+          >
+            {event.secondary}
+          </span>
+        )}
         <div className="mt-1 flex min-w-0 items-center gap-1 text-xs text-neutral-400">
-          <span className="flex-shrink-0">{event.time || t('allDayLabel')}</span>
+          <span className="flex-shrink-0">{event.time ? formatTimeString12h(event.time) : t('allDayLabel')}</span>
           {event.assignedToName && (
             <>
               <span className="flex-shrink-0">·</span>
@@ -1185,7 +1269,7 @@ function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
       </div>
       <ChevronRight
         className={`size-4 flex-shrink-0 text-neutral-300 transition-colors ${
-          overdue ? 'group-hover:text-red-500' : 'group-hover:text-emerald-500'
+          overdue ? 'group-hover:text-red-500' : completed ? '' : 'group-hover:text-emerald-500'
         }`}
       />
     </button>

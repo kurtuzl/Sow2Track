@@ -2,9 +2,9 @@ import {
   Bell,
   CalendarClock,
   CheckCircle2,
-  ClipboardCheck,
   ClipboardList,
   Edit,
+  HeartPulse,
   LogOut,
   MailX,
   PiggyBank,
@@ -13,24 +13,40 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
-import { formatDate } from '../../lib/dates'
+import { formatDate, formatTime12h } from '../../lib/dates'
 import type { AppNotification } from '../../lib/types'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
 
+// Date + time-of-day, e.g. "10/02/2026 · 2:05 PM" — createdAt is a real
+// TIMESTAMPTZ from the backend, so the clock time is always meaningful, not
+// just the calendar day formatDate() alone would show. Mirrors mobile's
+// notification_center_sheet.dart's _formatCreatedAt.
+function formatNotificationTime(iso: string | null | undefined): string {
+  if (!iso) return formatDate(iso)
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return formatDate(iso)
+  return `${formatDate(iso)} · ${formatTime12h(date)}`
+}
+
 // Icon + tint per type — no new colours invented, reuses the app's existing
-// emerald/blue/red/amber palette the same way riskStyles.ts / taskCategories.ts
-// do. Phase 11 adds purple for the Owner-notify-on-Caretaker-action types and
-// pink for Farrowing Recorded, matching the Figma spec's icon/colour choices.
+// emerald/blue/red/amber/teal palette the same way riskStyles.ts /
+// taskCategories.ts do. Phase 11 adds purple for the Owner-notify-on-
+// Caretaker-action types and pink for Farrowing Recorded, matching the Figma
+// spec's icon/colour choices. Task Reminder (teal) and Task Completed
+// (emerald) were previously both blue, distinguishable only by icon shape —
+// each now has its own colour, matching mobile's notification_center_sheet.dart.
 const TYPE_STYLE: Record<AppNotification['type'], { Icon: typeof Bell; className: string }> = {
   farrowingReminder: { Icon: PiggyBank, className: 'bg-emerald-50 text-emerald-600' },
-  taskReminder: { Icon: CalendarClock, className: 'bg-blue-50 text-blue-600' },
+  taskReminder: { Icon: CalendarClock, className: 'bg-teal-50 text-teal-600' },
   taskOverdue: { Icon: CalendarClock, className: 'bg-red-50 text-red-600' },
-  sowAttention: { Icon: Bell, className: 'bg-amber-50 text-amber-600' },
+  // HeartPulse, not the generic Bell (which doubles as this file's own
+  // fallback icon type) — matches mobile's monitor_heart_rounded.
+  sowAttention: { Icon: HeartPulse, className: 'bg-amber-50 text-amber-600' },
   caretakerJoined: { Icon: Users, className: 'bg-purple-50 text-purple-600' },
   invitationDeclined: { Icon: MailX, className: 'bg-purple-50 text-purple-600' },
   caretakerLeaveRequested: { Icon: LogOut, className: 'bg-purple-50 text-purple-600' },
-  taskCompleted: { Icon: ClipboardCheck, className: 'bg-blue-50 text-blue-600' },
+  taskCompleted: { Icon: CheckCircle2, className: 'bg-emerald-50 text-emerald-600' },
   farrowingRecorded: { Icon: PiggyBank, className: 'bg-pink-50 text-pink-700' },
   // Requirement 17 — the rest of the Caretaker actions that notify the Owner.
   taskReopened: { Icon: RotateCcw, className: 'bg-amber-50 text-amber-600' },
@@ -178,7 +194,7 @@ export function NotificationItem({
           )}
         </div>
         <p className="mt-0.5 line-clamp-2 text-sm text-neutral-600">{body}</p>
-        <p className="mt-1 text-xs text-neutral-400">{formatDate(notification.createdAt)}</p>
+        <p className="mt-1 text-xs text-neutral-400">{formatNotificationTime(notification.createdAt)}</p>
       </div>
       {!notification.read && <CheckCircle2 className="mt-1 size-4 flex-shrink-0 text-neutral-300" />}
     </button>

@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { taskApi } from '../../lib/api/tasks'
-import { formatDate } from '../../lib/dates'
+import { formatDate, formatTimeString12h } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker, Task } from '../../lib/types'
 
@@ -119,7 +119,7 @@ export function AssignTaskModal({ caretaker, onClose, onAssigned }: Props) {
                           </div>
                           <div className="text-xs text-neutral-500">
                             {formatDate(task.dueDate)}
-                            {task.dueTime && t('atTime', { time: task.dueTime })}
+                            {task.dueTime && t('atTime', { time: formatTimeString12h(task.dueTime) })}
                           </div>
                         </div>
                       </button>

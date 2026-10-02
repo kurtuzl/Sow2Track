@@ -104,7 +104,31 @@ class SowSingleSelect extends StatelessWidget {
         for (final sow in sows)
           DropdownMenuItem<String?>(
             value: sow.id,
-            child: Text('${sow.tagId} — ${sow.breed.isEmpty ? '—' : sow.breed}'),
+            // Gestation status shown the same way _SowPickerRow shows it
+            // (SowMultiSelect, above) — the same existing sow.status field,
+            // not a separate source of truth, so this single-sow picker
+            // (used when the Owner creates a task for a Caretaker) and the
+            // multi-sow picker (used for the Owner's own tasks) stay
+            // consistent with each other.
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${sow.tagId} — ${sow.breed.isEmpty ? '—' : sow.breed}',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  sow.status,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: sow.isInGestation ? AppColors.emerald600 : AppColors.blue500,
+                  ),
+                ),
+              ],
+            ),
           ),
       ],
       onChanged: enabled ? onChanged : null,

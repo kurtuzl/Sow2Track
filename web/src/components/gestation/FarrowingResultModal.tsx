@@ -7,7 +7,7 @@ import { TextField } from '../ui/TextField'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi, type FarrowingResultInput } from '../../lib/api/breedings'
-import { getTodayString } from '../../lib/dates'
+import { formatDate, getTodayString } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding } from '../../lib/types'
 
@@ -15,6 +15,11 @@ interface FarrowingResultModalProps {
   breeding: Breeding
   /** Edit an already-recorded result instead of completing the gestation. */
   editMode?: boolean
+  /** When recording from the Calendar's farrowing event, the farrowing date
+   *  is always "today" (the event the Owner is actually completing right
+   *  now) and is shown as a fixed value, not an editable date field — never
+   *  combined with `editMode`, which Calendar never sets. */
+  lockDateToToday?: boolean
   onClose: () => void
   onSaved: (breeding: Breeding) => void
 }
@@ -24,6 +29,7 @@ interface FarrowingResultModalProps {
 export function FarrowingResultModal({
   breeding,
   editMode = false,
+  lockDateToToday = false,
   onClose,
   onSaved,
 }: FarrowingResultModalProps) {
@@ -103,12 +109,23 @@ export function FarrowingResultModal({
       description={`${breeding.sowNumber}${breeding.breed ? ` · ${breeding.breed}` : ''}`}
     >
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
-        <DateField
-          label={t('farrowingDate')}
-          required
-          value={farrowingDate}
-          onChange={setFarrowingDate}
-        />
+        {lockDateToToday ? (
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-neutral-700">
+              {t('farrowingDate')}
+            </label>
+            <div className="flex w-full items-center rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700">
+              {formatDate(farrowingDate)}
+            </div>
+          </div>
+        ) : (
+          <DateField
+            label={t('farrowingDate')}
+            required
+            value={farrowingDate}
+            onChange={setFarrowingDate}
+          />
+        )}
 
         <div className="grid grid-cols-2 gap-4">
           <TextField

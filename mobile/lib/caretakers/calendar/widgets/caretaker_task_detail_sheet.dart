@@ -46,6 +46,9 @@ class _CaretakerTaskDetail extends StatelessWidget {
     final cfg = categoryConfig(task.category);
     final description = task.description.trim();
     final dueTime = task.dueTime.trim();
+    // Shared with TaskController/MyTaskController's own isOverdue() (see
+    // core/date_utils.dart) — not a separate calculation.
+    final status = taskStatus(completed: task.completed, dueDate: task.dueDate);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -91,7 +94,7 @@ class _CaretakerTaskDetail extends StatelessWidget {
                       TextSpan(text: formatDate(task.dueDate)),
                       if (dueTime.isNotEmpty)
                         TextSpan(
-                          text: ' · $dueTime',
+                          text: ' · ${formatTimeString12h(dueTime)}',
                           style: const TextStyle(
                             fontWeight: FontWeight.w400,
                             color: AppColors.neutral500,
@@ -106,14 +109,7 @@ class _CaretakerTaskDetail extends StatelessWidget {
             Expanded(
               child: _InfoBox(
                 label: context.t('statusLabel'),
-                child: Text(
-                  task.completed ? context.t('filterCompleted') : context.t('taskStatusActive'),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: task.completed ? AppColors.emerald600 : AppColors.blue600,
-                  ),
-                ),
+                child: _StatusValue(status: status),
               ),
             ),
           ],
@@ -155,6 +151,35 @@ class _CaretakerTaskDetail extends StatelessWidget {
             minimumSize: const Size.fromHeight(48),
             textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The Status box's value — Completed (green) / Overdue (red) / Upcoming
+/// (blue), each with its own icon, replacing the old flat "Active"/
+/// "Completed" binary. Mirrors Owner's event_detail_sheet.dart.
+class _StatusValue extends StatelessWidget {
+  const _StatusValue({required this.status});
+
+  final TaskStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, color, labelKey) = switch (status) {
+      TaskStatus.completed => (Icons.check_circle_rounded, AppColors.emerald600, 'filterCompleted'),
+      TaskStatus.overdue => (Icons.error_rounded, AppColors.red600, 'overdue'),
+      TaskStatus.upcoming => (Icons.schedule_rounded, AppColors.blue600, 'taskStatusUpcoming'),
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 6),
+        Text(
+          context.t(labelKey),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color),
         ),
       ],
     );

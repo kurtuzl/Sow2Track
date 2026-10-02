@@ -160,7 +160,8 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
             <option value="">{t('noSpecificSow')}</option>
             {activeSows.map((sow) => (
               <option key={sow.id} value={sow.id}>
-                {sow.tagId} — {sow.breed || '—'}
+                {sow.tagId} — {sow.breed || '—'} ·{' '}
+                {t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
               </option>
             ))}
           </select>

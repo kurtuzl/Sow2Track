@@ -114,6 +114,7 @@ class CalEvent {
     this.time,
     this.sowId,
     this.assignedTo,
+    this.completed = false,
   });
 
   final String id;
@@ -145,13 +146,26 @@ class CalEvent {
   /// list loaded), not here — this stays a pure projection of `Task`.
   final String? assignedTo;
 
+  /// Tasks only — a completed task can still become an event when
+  /// [buildCalendarEvents] is called with `includeCompletedTasks: true` (the
+  /// Selected Day panel), and needs this to render its muted "Completed"
+  /// state. Always false for a farrowing event, which [buildCalendarEvents]
+  /// never includes once completed, so there is no completed-farrowing
+  /// event to represent.
+  final bool completed;
+
   bool get isTask => type == CalEventType.task;
 }
 
 /// Builds the merged event list exactly as Figma `Calendar.tsx` does:
 ///  - one `expected-farrowing` event per **non-completed** breeding, on its
 ///    `expectedFarrowingDate`, titled `"<sowNumber> — Expected Farrowing"`;
-///  - one task event per **non-completed** task, on its `dueDate`.
+///  - one task event per task, on its `dueDate` — completed ones included
+///    only when [includeCompletedTasks] is true (the Calendar screens'
+///    Selected Day / All Events list, so a completed task stays visible
+///    there instead of vanishing); every other caller (e.g. Home's own
+///    "upcoming" projection) keeps the original completed-excluded
+///    behavior by leaving this at its default.
 ///
 /// No separate calendar-events collection — a pure projection of the live
 /// `/api/breedings` and `/api/tasks` data. Sorted by date ascending.
@@ -159,6 +173,7 @@ List<CalEvent> buildCalendarEvents({
   required List<Breeding> breedings,
   required List<Task> tasks,
   required List<Sow> sows,
+  bool includeCompletedTasks = false,
 }) {
   final events = <CalEvent>[];
 
@@ -184,7 +199,7 @@ List<CalEvent> buildCalendarEvents({
   }
 
   for (final t in tasks) {
-    if (t.completed) continue;
+    if (t.completed && !includeCompletedTasks) continue;
     final sow = sowById(t.sowId);
     events.add(CalEvent(
       id: 'task-${t.id}',
@@ -195,6 +210,7 @@ List<CalEvent> buildCalendarEvents({
       date: t.dueDate,
       time: t.dueTime,
       sourceId: t.id,
+      completed: t.completed,
       sowId: t.sowId,
       assignedTo: t.assignedTo,
     ));

@@ -12,12 +12,22 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 /// category + sow chips, a Due/Status box row, an "Assigned To" box (only
 /// when the task belongs to a Caretaker — never shown for the Owner's own
 /// unassigned tasks, so the Owner is never confused into thinking a
-/// caretaker-assigned task is their own), then a Notes section (the task's
-/// own [Task.description] field, labelled "Notes" here — same backend field
-/// the Tasks page shows, never a calendar-only copy), and finally
+/// caretaker-assigned task is their own), then a Notes section — the
+/// Caretaker's submitted [Task.completionNotes] when present (so the Owner
+/// can see what the Caretaker actually wrote when completing it), falling
+/// back to the task's own [Task.description] otherwise, hidden entirely when
+/// neither exists. The Owner never sees a "No notes added" placeholder here —
+/// that empty-state message is the Caretaker's own workflow (see
+/// caretaker_task_detail_sheet.dart), not the Owner's. Finally
 /// `[Edit] [Mark as Done]`. [onMarkDone] is omitted entirely (button hidden)
 /// when the task is assigned to a Caretaker — Requirement: prevent the Owner
-/// from thinking they personally need to complete it.
+/// from thinking they personally need to complete it. For an already-
+/// completed task, [onUndo] replaces it with an "Undo"/reopen button — but
+/// only when the caller passes one; the caller (calendar_screen.dart) only
+/// ever does so when `task.completedByRole == 'owner'`, mirroring the
+/// backend's canReopenTask (only the person who completed a task may reopen
+/// it) and CaretakerDetailModal.tsx's `byOwner` gate on Web, so a task a
+/// Caretaker completed never gets an Undo button here.
 Future<void> openTaskDetailSheet(
   BuildContext context, {
   required Task task,
@@ -25,6 +35,7 @@ Future<void> openTaskDetailSheet(
   String? assignedCaretakerName,
   required VoidCallback onEdit,
   VoidCallback? onMarkDone,
+  VoidCallback? onUndo,
 }) {
   return showAppBottomSheet<void>(
     context,
@@ -35,6 +46,7 @@ Future<void> openTaskDetailSheet(
       assignedCaretakerName: assignedCaretakerName,
       onEdit: onEdit,
       onMarkDone: onMarkDone,
+      onUndo: onUndo,
     ),
   );
 }
@@ -46,6 +58,7 @@ class _TaskDetail extends StatelessWidget {
     required this.assignedCaretakerName,
     required this.onEdit,
     required this.onMarkDone,
+    this.onUndo,
   });
 
   final Task task;
@@ -53,12 +66,18 @@ class _TaskDetail extends StatelessWidget {
   final String? assignedCaretakerName;
   final VoidCallback onEdit;
   final VoidCallback? onMarkDone;
+  final VoidCallback? onUndo;
 
   @override
   Widget build(BuildContext context) {
     final cfg = categoryConfig(task.category);
+    final completionNotes = (task.completionNotes ?? '').trim();
     final description = task.description.trim();
+    final notes = completionNotes.isNotEmpty ? completionNotes : description;
     final dueTime = task.dueTime.trim();
+    // Shared with TaskController/MyTaskController's own isOverdue() (see
+    // core/date_utils.dart) — not a separate calculation.
+    final status = taskStatus(completed: task.completed, dueDate: task.dueDate);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -104,7 +123,7 @@ class _TaskDetail extends StatelessWidget {
                       TextSpan(text: formatDate(task.dueDate)),
                       if (dueTime.isNotEmpty)
                         TextSpan(
-                          text: ' · $dueTime',
+                          text: ' · ${formatTimeString12h(dueTime)}',
                           style: const TextStyle(
                             fontWeight: FontWeight.w400,
                             color: AppColors.neutral500,
@@ -119,14 +138,7 @@ class _TaskDetail extends StatelessWidget {
             Expanded(
               child: _InfoBox(
                 label: context.t('statusLabel'),
-                child: Text(
-                  task.completed ? context.t('filterCompleted') : context.t('taskStatusActive'),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: task.completed ? AppColors.emerald600 : AppColors.blue600,
-                  ),
-                ),
+                child: _StatusValue(status: status),
               ),
             ),
           ],
@@ -149,19 +161,22 @@ class _TaskDetail extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 12),
-        _InfoBox(
-          label: context.t('taskNotesLabel'),
-          child: Text(
-            description.isNotEmpty ? description : context.t('noNotesAdded'),
-            style: TextStyle(
-              fontSize: 14,
-              height: 1.4,
-              color: description.isNotEmpty ? AppColors.neutral700 : AppColors.neutral400,
-              fontStyle: description.isNotEmpty ? FontStyle.normal : FontStyle.italic,
+        if (notes.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _InfoBox(
+            label: context.t(
+              completionNotes.isNotEmpty ? 'completionNotesLabel' : 'taskNotesLabel',
+            ),
+            child: Text(
+              notes,
+              style: const TextStyle(
+                fontSize: 14,
+                height: 1.4,
+                color: AppColors.neutral700,
+              ),
             ),
           ),
-        ),
+        ],
         const SizedBox(height: 16),
         Row(
           children: [
@@ -197,7 +212,55 @@ class _TaskDetail extends StatelessWidget {
                 ),
               ),
             ],
+            if (onUndo != null) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: onUndo,
+                  icon: const Icon(Icons.replay_rounded, size: 16),
+                  label: Text(context.t('reopenTaskButton')),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.amber50,
+                    foregroundColor: AppColors.amber700,
+                    elevation: 0,
+                    minimumSize: const Size.fromHeight(48),
+                    textStyle:
+                        const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// The Status box's value — Completed (green) / Overdue (red) / Upcoming
+/// (blue), each with its own icon, replacing the old flat "Active"/
+/// "Completed" binary. Shared between the Owner's and Caretaker's task
+/// detail sheets.
+class _StatusValue extends StatelessWidget {
+  const _StatusValue({required this.status});
+
+  final TaskStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, color, labelKey) = switch (status) {
+      TaskStatus.completed => (Icons.check_circle_rounded, AppColors.emerald600, 'filterCompleted'),
+      TaskStatus.overdue => (Icons.error_rounded, AppColors.red600, 'overdue'),
+      TaskStatus.upcoming => (Icons.schedule_rounded, AppColors.blue600, 'taskStatusUpcoming'),
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 6),
+        Text(
+          context.t(labelKey),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color),
         ),
       ],
     );

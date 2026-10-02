@@ -13,18 +13,34 @@ import '../../shared/widgets/snack.dart';
 import '../../state/breeding_controller.dart';
 
 /// Figma `modals/FarrowingResultModal.tsx` → `POST /api/breedings/:id/farrow`.
-Future<void> openFarrowingResultSheet(BuildContext context, Breeding breeding) {
+///
+/// [lockDateToToday] — when recording from the Calendar's farrowing event,
+/// the farrowing date is always "today" (the event the Owner is actually
+/// completing right now) and is shown as a fixed, disabled field rather than
+/// an editable date picker.
+Future<void> openFarrowingResultSheet(
+  BuildContext context,
+  Breeding breeding, {
+  bool lockDateToToday = false,
+}) {
   return showAppBottomSheet<void>(
     context,
     title: context.tRead('farrowingResult'),
-    child: _FarrowingResultForm(breeding: breeding),
+    child: _FarrowingResultForm(
+      breeding: breeding,
+      lockDateToToday: lockDateToToday,
+    ),
   );
 }
 
 class _FarrowingResultForm extends StatefulWidget {
-  const _FarrowingResultForm({required this.breeding});
+  const _FarrowingResultForm({
+    required this.breeding,
+    this.lockDateToToday = false,
+  });
 
   final Breeding breeding;
+  final bool lockDateToToday;
 
   @override
   State<_FarrowingResultForm> createState() => _FarrowingResultFormState();
@@ -102,7 +118,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
           DateField(
             label: context.t('farrowingDate'),
             value: _farrowingDate,
-            enabled: !_saving,
+            enabled: !_saving && !widget.lockDateToToday,
             onChanged: (v) => setState(() => _farrowingDate = v),
           ),
           const SizedBox(height: 16),

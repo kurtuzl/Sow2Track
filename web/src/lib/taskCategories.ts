@@ -7,7 +7,8 @@ import {
   Wheat,
   type LucideIcon,
 } from 'lucide-react'
-import type { TaskCategory } from './types'
+import { getManilaToday, parseISODate } from './dates'
+import type { Task, TaskCategory } from './types'
 import type { TranslationKey } from './i18n/translations'
 
 /**
@@ -94,6 +95,20 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
     dotClass: 'bg-neutral-400',
     badgeClass: 'bg-neutral-100 text-neutral-600 border-neutral-200',
   },
+}
+
+export type TaskStatus = 'completed' | 'overdue' | 'upcoming'
+
+/**
+ * The single shared "is this task overdue" definition — due date before
+ * today's Manila calendar date, and not completed — used by both the Tasks
+ * page and the Calendar page so the two never compute it differently. Takes
+ * a `Pick` rather than a full `Task` so callers (e.g. the Calendar's own
+ * `CalEvent` shape) don't need every Task field just to check this.
+ */
+export function taskStatus(task: Pick<Task, 'completed' | 'dueDate'>): TaskStatus {
+  if (task.completed) return 'completed'
+  return parseISODate(task.dueDate).getTime() < getManilaToday().getTime() ? 'overdue' : 'upcoming'
 }
 
 /** Looks up a category's display config, falling back to "general". */

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
@@ -142,7 +143,13 @@ class RecentActivityCard extends StatelessWidget {
               {'name': a.submittedByName, 'sow': a.sowNumber}),
           sub: a.sowNumber,
           riskLevel: a.riskLevel,
-          time: DateTime.tryParse('${a.assessmentDate}T12:00:00'),
+          // The actual submission timestamp, not assessmentDate (a plain
+          // calendar date the caretaker can backdate) — otherwise same-day
+          // assessments all collapse to the same noon sort key and lose
+          // their real order relative to each other and to every other
+          // activity type here, which all already sort by a real timestamp
+          // (notification.createdAt).
+          time: a.createdAt ?? DateTime.tryParse('${a.assessmentDate}T12:00:00'),
         ));
       }
     }
@@ -155,15 +162,22 @@ class RecentActivityCard extends StatelessWidget {
     return items.take(12).toList();
   }
 
+  // Date label + time-of-day, e.g. "Today · 2:05 PM" — every activity type
+  // here now carries a real timestamp (see _buildActivity), so the clock
+  // time is always meaningful, not just a relative day label.
   String _formatActivityTime(BuildContext context, DateTime? time) {
     if (time == null) return '';
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final yesterday = today.subtract(const Duration(days: 1));
     final day = DateTime(time.year, time.month, time.day);
-    if (day == today) return context.tRead('activityToday');
-    if (day == yesterday) return context.tRead('activityYesterday');
-    return '${time.month.toString().padLeft(2, '0')}/${time.day.toString().padLeft(2, '0')}/${time.year}';
+    final clock = DateFormat('h:mm a').format(time);
+    final dateLabel = day == today
+        ? context.tRead('activityToday')
+        : day == yesterday
+            ? context.tRead('activityYesterday')
+            : '${time.month.toString().padLeft(2, '0')}/${time.day.toString().padLeft(2, '0')}/${time.year}';
+    return '$dateLabel · $clock';
   }
 
   ({Color bg, IconData icon, Color iconColor}) _iconConfig(_ActivityItem item) {

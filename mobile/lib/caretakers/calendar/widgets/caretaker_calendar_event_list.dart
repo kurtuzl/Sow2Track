@@ -94,9 +94,13 @@ class CaretakerCalendarEventList extends StatelessWidget {
 }
 
 /// Whether [event] is an overdue (not-yet-done, past-due) task — farrowing
-/// events are never "overdue" (there's no due-time concept for them).
+/// events are never "overdue" (there's no due-time concept for them). A
+/// completed task is never "overdue" either, even if its due date has
+/// passed — see `_EventCard`'s own completed/muted styling for that state.
 bool _isOverdue(CalEvent event) =>
-    event.type == CalEventType.task && event.date.compareTo(todayString()) < 0;
+    event.type == CalEventType.task &&
+    !event.completed &&
+    event.date.compareTo(todayString()) < 0;
 
 class _EventCard extends StatelessWidget {
   const _EventCard({required this.event, required this.onTap});
@@ -109,104 +113,122 @@ class _EventCard extends StatelessWidget {
     final cfg = calCategoryConfig(event.category);
     final time = event.time;
     final dateLine = time != null && time.isNotEmpty
-        ? '${formatDate(event.date)} · $time'
+        ? '${formatDate(event.date)} · ${formatTimeString12h(time)}'
         : formatDate(event.date);
     final title = event.type == CalEventType.farrowing
         ? '${event.title} — ${context.t('expectedFarrowingTitle')}'
         : event.title;
     final overdue = _isOverdue(event);
+    final completed = event.type == CalEventType.task && event.completed;
 
     return Material(
-      color: overdue ? AppColors.red50 : AppColors.white,
+      color: completed ? AppColors.neutral50 : (overdue ? AppColors.red50 : AppColors.white),
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         highlightColor: overdue ? AppColors.red100 : AppColors.emerald50,
         splashColor: overdue ? AppColors.red100 : AppColors.emerald50,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: overdue ? AppColors.red200 : AppColors.neutral200),
-            boxShadow: const [
-              BoxShadow(color: Color(0x1A000000), blurRadius: 6, offset: Offset(0, 3)),
-            ],
-          ),
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: cfg.pillBackground,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                alignment: Alignment.center,
-                child: Icon(cfg.icon, size: 22, color: cfg.pillForeground),
+        child: Opacity(
+          opacity: completed ? 0.7 : 1,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: completed ? AppColors.neutral200 : (overdue ? AppColors.red200 : AppColors.neutral200),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              height: 1.3,
-                              color: AppColors.neutral900,
+              boxShadow: const [
+                BoxShadow(color: Color(0x1A000000), blurRadius: 6, offset: Offset(0, 3)),
+              ],
+            ),
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: completed ? AppColors.neutral200 : cfg.pillBackground,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    completed ? Icons.check_circle_rounded : cfg.icon,
+                    size: 22,
+                    color: completed ? AppColors.neutral500 : cfg.pillForeground,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                height: 1.3,
+                                color: completed ? AppColors.neutral500 : AppColors.neutral900,
+                                decoration: completed ? TextDecoration.lineThrough : TextDecoration.none,
+                              ),
                             ),
                           ),
+                          if (overdue) ...[
+                            const SizedBox(width: 6),
+                            _StatusBadge(
+                              label: context.t('overdue'),
+                              background: AppColors.red100,
+                              foreground: AppColors.red600,
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      if (completed)
+                        _Pill(
+                          label: context.t('filterCompleted'),
+                          background: AppColors.neutral200,
+                          foreground: AppColors.neutral600,
+                        )
+                      else
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            _Pill(
+                              label: context.t(cfg.labelKey),
+                              background: cfg.pillBackground,
+                              foreground: cfg.pillForeground,
+                            ),
+                            if (event.sowNumber != null) _SowPill(label: event.sowNumber!),
+                          ],
                         ),
-                        if (overdue) ...[
-                          const SizedBox(width: 6),
-                          _StatusBadge(
-                            label: context.t('overdue'),
-                            background: AppColors.red100,
-                            foreground: AppColors.red600,
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Icon(Icons.schedule, size: 13, color: AppColors.neutral400),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              dateLine,
+                              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                            ),
                           ),
                         ],
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        _Pill(
-                          label: context.t(cfg.labelKey),
-                          background: cfg.pillBackground,
-                          foreground: cfg.pillForeground,
-                        ),
-                        if (event.sowNumber != null) _SowPill(label: event.sowNumber!),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        const Icon(Icons.schedule, size: 13, color: AppColors.neutral400),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            dateLine,
-                            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 4),
-              const Icon(Icons.chevron_right, size: 22, color: AppColors.neutral300),
-            ],
+                const SizedBox(width: 4),
+                const Icon(Icons.chevron_right, size: 22, color: AppColors.neutral300),
+              ],
+            ),
           ),
         ),
       ),

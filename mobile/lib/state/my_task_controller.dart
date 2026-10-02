@@ -100,13 +100,11 @@ class MyTaskController extends ChangeNotifier {
     return null;
   }
 
-  bool isOverdue(Task task) {
-    if (task.completed) return false;
-    final due = parseDate(task.dueDate);
-    if (due == null) return false;
-    final now = nowInManila();
-    return due.isBefore(DateTime(now.year, now.month, now.day));
-  }
+  /// Delegates to the shared taskStatus() (core/date_utils.dart), also used
+  /// by the Calendar screens' own Status display, so "overdue" is defined
+  /// once, not recalculated separately per controller/screen.
+  bool isOverdue(Task task) =>
+      taskStatus(completed: task.completed, dueDate: task.dueDate) == TaskStatus.overdue;
 
   List<Task> get missingTasks => activeTasks.where(isOverdue).toList();
 

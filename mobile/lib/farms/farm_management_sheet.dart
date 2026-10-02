@@ -409,7 +409,7 @@ class _ActiveFarmCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  Icons.warehouse,
+                  Icons.agriculture_rounded,
                   size: 20,
                   color: isCurrent ? AppColors.emerald700 : AppColors.neutral500,
                 ),
@@ -1110,7 +1110,7 @@ class _SheetHeader extends StatelessWidget {
               color: AppColors.emerald100,
               borderRadius: BorderRadius.circular(iconRadius),
             ),
-            child: Icon(Icons.warehouse,
+            child: Icon(Icons.agriculture_rounded,
                 size: iconSize * 0.45, color: AppColors.emerald700),
           ),
           const SizedBox(width: 12),

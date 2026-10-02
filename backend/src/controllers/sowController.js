@@ -1,71 +1,75 @@
-const { logFirestoreError } = require("../utils/logFirestoreError");
+const { pool } = require("../config/postgres");
+// Deliberate, narrow exceptions to this file otherwise being pure PostgreSQL:
+// (1) deleteSow's historical-record safety check, (2) the caretaker-assigned
+// notification write. See the comments at each site for why.
 const { db } = require("../config/firebase");
 const {
   MIN_GESTATION_DAYS,
   MAX_GESTATION_DAYS
 } = require("../utils/gestation");
 
-const sowsCollection = () => db.collection("sows");
-const caretakersCollection = () => db.collection("caretakers");
-const notificationsCollection = () => db.collection("notifications");
+const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
 
-const toISO = (value) =>
-  value && typeof value.toDate === "function"
-    ? value.toDate().toISOString()
-    : value ?? null;
+const isUniqueViolation = (error) => error && error.code === "23505";
+const isForeignKeyViolation = (error) => error && error.code === "23503";
 
-// A document belongs to the request's active farm. `farmId` is the scoping
-// mechanism; the `ownerId` check is defense-in-depth (resolveFarm already
+// A row belongs to the request's active farm. farm_id is the scoping
+// mechanism; the owner_id check is defense-in-depth (resolveFarm already
 // proved req.farmId is an active farm owned by the caller).
-const inFarm = (data, req) =>
-  data && data.farmId === req.farmId && data.ownerId === req.user.uid;
+const inFarm = (row, req) =>
+  row && row.farm_id === req.farmId && row.owner_id === req.user.uid;
 
 // Pure: a sow may only be assigned to a caretaker who (a) belongs to the same
 // farm as the request and (b) is currently "active" — a pending or declined
-// caretaker can never receive a sow assignment. Mirrors `inFarm` above and
-// `taskController.js`'s `assertCaretakerInFarm`, with the added status check
-// Phase 3 requires (Task.assignedTo's own eligibility rule is unchanged and
-// intentionally not touched here).
-const isAssignableCaretaker = (data, req) =>
-  Boolean(data) &&
-  data.farmId === req.farmId &&
-  data.ownerId === req.user.uid &&
-  data.status === "active";
+// caretaker can never receive a sow assignment. `row` is a row from
+// PostgreSQL's caretakers table (farm_id/owner_id/status columns) — this is
+// the table sows.assigned_to's foreign key actually targets, so assignment
+// validation must read it, not Firestore's caretakers collection (which
+// caretakerController.js, not yet migrated, still writes to — see this
+// migration's report for the consequence).
+const isAssignableCaretaker = (row, req) =>
+  Boolean(row) &&
+  row.farm_id === req.farmId &&
+  row.owner_id === req.user.uid &&
+  row.status === "active";
 
 const assertAssignableCaretaker = async (caretakerId, req) => {
-  const snap = await caretakersCollection().doc(caretakerId).get();
-  return snap.exists && isAssignableCaretaker(snap.data(), req);
+  const { rows } = await pool.query(
+    `SELECT farm_id, owner_id, status FROM caretakers WHERE id = $1`,
+    [caretakerId]
+  );
+  return isAssignableCaretaker(rows[0], req);
 };
 
 // Resolves the CALLER's own caretaker relationship from their verified
-// Firebase uid — never from a client-supplied id, and never via `resolveFarm`
-// (which is Owner-only and doesn't run before this route). Returns the
-// caretaker doc snapshot only if it is currently "active"; null otherwise
-// (no relationship at all, or still pending/declined).
-const findMyActiveCaretaker = async (req) => {
-  const snap = await caretakersCollection()
-    .where("caretakerUid", "==", req.user.uid)
-    .get();
-  if (snap.empty) return null;
-  const doc = snap.docs[0];
-  return doc.data().status === "active" ? doc : null;
+// Firebase uid — never from a client-supplied id. Returns the PostgreSQL
+// caretakers row only if it is currently "active"; null otherwise (no
+// relationship at all, or still pending/declined).
+const findMyActiveCaretaker = async (uid) => {
+  const { rows } = await pool.query(
+    `SELECT id, farm_id, status FROM caretakers WHERE caretaker_uid = $1`,
+    [uid]
+  );
+  const row = rows[0];
+  return row && row.status === "active" ? row : null;
 };
 
-// Pure: sows already scoped to one farm (by the Firestore query in
-// getMySows), filtered to only those assigned to `caretakerId`. Extracted so
-// the exact filter the Caretaker-facing endpoint relies on is unit-testable
-// without a Firestore connection.
-const filterMySows = (sowDocsData, caretakerId) =>
-  sowDocsData.filter((s) => s.assignedTo === caretakerId);
+// Pure: sows already scoped to one farm, filtered to only those assigned to
+// `caretakerId`. No longer used internally by getMySows (the SQL query below
+// filters by assigned_to directly), but kept exported — myHomeEndpoints.test.js
+// (shared across sow/breeding/health-assessment controllers) still tests it.
+const filterMySows = (sows, caretakerId) =>
+  sows.filter((s) => s.assignedTo === caretakerId);
 
 // ── Owner-assigns-sow-to-Caretaker notification ─────────────────────────────
-// One-shot, per-assignment-event notification for the assigned Caretaker,
-// mirroring `taskController.js`'s `taskAssigned` notification for the same
-// event shape on tasks. Written directly with `.add()` rather than through an
-// eventKey, since this is a one-shot action-event, not a lazily-regenerated
-// reminder — a genuine reassignment is a new event and should notify again.
-// Duplicated (rather than imported) per this project's per-controller
-// convention — see taskController.js's identical-shaped helper.
+// One-shot, per-assignment-event notification for the assigned Caretaker.
+// Still written directly to Firestore: notificationController.js/
+// notificationScheduler.js are not migrated yet, and this is a notification
+// side-effect, not sow data. The caretakerId used here is always one that
+// passed assertAssignableCaretaker above (so it exists in PostgreSQL's
+// caretakers table) — and since caretaker document IDs were preserved
+// 1:1 across the original bulk migration, it remains a valid Firestore
+// caretaker id too, for exactly the caretakers that exist in both databases.
 
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
  *  data} notification payload for a Caretaker-facing sow-assignment event.
@@ -85,7 +89,7 @@ const buildCaretakerNotification = (type, fields) => {
 const notifyCaretaker = async (caretakerId, farmId, type, fields) => {
   const notification = buildCaretakerNotification(type, fields);
   if (!notification) return;
-  await notificationsCollection().add({
+  await db.collection("notifications").add({
     caretakerId,
     farmId,
     ...notification,
@@ -121,64 +125,42 @@ const parsePreviousGestationDays = (raw) => {
 
 // Shape returned to clients — matches the Sow type used by the Sow2Track Web UI
 // (web/src/lib/types.ts).
-const serializeSow = (doc) => {
-  const data = doc.data();
-  return {
-    id: doc.id,
-    tagId: data.tagId,
-    breed: data.breed || "",
-    weight: data.weight || "",
-    status: data.status || "Open",
-    notes: data.notes || "",
-    // A sow's own previously-recorded gestation length, if any — offered
-    // alongside the 114-day standard when creating a breeding for this sow.
-    previousGestationDays: data.previousGestationDays ?? null,
-    archived: data.archived ?? false,
-    archivedAt: toISO(data.archivedAt),
-    // A `caretakers` doc id, or null when unassigned. Mirrors `Task.assignedTo`.
-    assignedTo: data.assignedTo ?? null,
-    farmId: data.farmId ?? null,
-    ownerId: data.ownerId,
-    createdAt:
-      data.createdAt && typeof data.createdAt.toDate === "function"
-        ? data.createdAt.toDate().toISOString()
-        : data.createdAt || null
-  };
-};
+const serializeSow = (row) => ({
+  id: row.id,
+  tagId: row.tag_id,
+  breed: row.breed,
+  weight: row.weight,
+  status: row.status,
+  notes: row.notes,
+  previousGestationDays: row.previous_gestation_days ?? null,
+  archived: row.archived,
+  archivedAt: toISO(row.archived_at),
+  assignedTo: row.assigned_to ?? null,
+  farmId: row.farm_id,
+  ownerId: row.owner_id,
+  createdAt: toISO(row.created_at),
+});
 
-// GET /api/sows — every sow in the request's active farm. A single equality
-// filter needs no composite Firestore index.
+// GET /api/sows — every sow in the request's active farm.
 const getSows = async (req, res) => {
   try {
-    const snapshot = await sowsCollection()
-      .where("farmId", "==", req.farmId)
-      .get();
-
-    const sows = snapshot.docs
-      .map(serializeSow)
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-
-    res.json({
-      success: true,
-      sows
-    });
+    const { rows } = await pool.query(
+      `SELECT * FROM sows WHERE farm_id = $1 ORDER BY created_at DESC`,
+      [req.farmId]
+    );
+    res.json({ success: true, sows: rows.map(serializeSow) });
   } catch (error) {
-    logFirestoreError(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to load sows."
-    });
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load sows." });
   }
 };
 
 // GET /api/sows/mine — Caretaker-only. Every sow assigned to the CALLER's own
-// (active) caretaker relationship, scoped to that relationship's farm. The
-// caretaker id is resolved server-side from the verified uid — never accepted
-// from the client — so a Caretaker cannot request another Caretaker's sows.
+// (active) caretaker relationship. The caretaker id is resolved server-side
+// from the verified uid — never accepted from the client.
 const getMySows = async (req, res) => {
   try {
-    const caretaker = await findMyActiveCaretaker(req);
+    const caretaker = await findMyActiveCaretaker(req.user.uid);
     if (!caretaker) {
       return res.status(404).json({
         success: false,
@@ -186,24 +168,14 @@ const getMySows = async (req, res) => {
       });
     }
 
-    const snapshot = await sowsCollection()
-      .where("farmId", "==", caretaker.data().farmId)
-      .get();
+    const { rows } = await pool.query(
+      `SELECT * FROM sows WHERE farm_id = $1 AND assigned_to = $2 ORDER BY created_at DESC`,
+      [caretaker.farm_id, caretaker.id]
+    );
 
-    const plain = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      assignedTo: doc.data().assignedTo
-    }));
-    const myIds = new Set(filterMySows(plain, caretaker.id).map((s) => s.id));
-
-    const sows = snapshot.docs
-      .filter((doc) => myIds.has(doc.id))
-      .map(serializeSow)
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-
-    res.json({ success: true, sows });
+    res.json({ success: true, sows: rows.map(serializeSow) });
   } catch (error) {
-    logFirestoreError(error);
+    console.error(error);
     res.status(500).json({
       success: false,
       message: "Failed to load your assigned sows."
@@ -214,30 +186,24 @@ const getMySows = async (req, res) => {
 // GET /api/sows/:id — one sow, only if it belongs to the active farm.
 const getSowById = async (req, res) => {
   try {
-    const doc = await sowsCollection().doc(req.params.id).get();
+    const { rows } = await pool.query(`SELECT * FROM sows WHERE id = $1`, [req.params.id]);
+    const row = rows[0];
 
-    if (!doc.exists || !inFarm(doc.data(), req)) {
-      return res.status(404).json({
-        success: false,
-        message: "Sow not found."
-      });
+    if (!row || !inFarm(row, req)) {
+      return res.status(404).json({ success: false, message: "Sow not found." });
     }
 
-    res.json({
-      success: true,
-      sow: serializeSow(doc)
-    });
+    res.json({ success: true, sow: serializeSow(row) });
   } catch (error) {
-    logFirestoreError(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to load sow."
-    });
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load sow." });
   }
 };
 
-// POST /api/sows — register a new sow in the active farm.
+// POST /api/sows — register a new sow in the active farm. Duplicate tag-id
+// detection (case-insensitive, per farm) is enforced by the database's
+// uq_sow_tag_per_farm unique index on (farm_id, lower(tag_id)) — catching its
+// violation here is race-free, unlike a separate pre-check query would be.
 const createSow = async (req, res) => {
   try {
     const body = req.body || {};
@@ -247,244 +213,237 @@ const createSow = async (req, res) => {
     const notes = typeof body.notes === "string" ? body.notes.trim() : "";
 
     if (!tagId) {
-      return res.status(400).json({
-        success: false,
-        message: "tagId is required."
-      });
+      return res.status(400).json({ success: false, message: "tagId is required." });
     }
 
-    const previousGestation = parsePreviousGestationDays(
-      body.previousGestationDays
-    );
+    const previousGestation = parsePreviousGestationDays(body.previousGestationDays);
     if (previousGestation.error) {
-      return res.status(400).json({
-        success: false,
-        message: previousGestation.error
-      });
+      return res.status(400).json({ success: false, message: previousGestation.error });
     }
+    const initialPreviousGestationDays = previousGestation.skip ? null : previousGestation.value;
 
-    // Reject a Sow ID that already exists in this farm (case-insensitive).
-    const existing = await sowsCollection()
-      .where("farmId", "==", req.farmId)
-      .get();
-
-    const duplicate = existing.docs.some(
-      (doc) => (doc.data().tagId || "").toLowerCase() === tagId.toLowerCase()
-    );
-
-    if (duplicate) {
-      return res.status(409).json({
-        success: false,
-        message: "This Sow ID already exists. Please use a different ID."
-      });
-    }
-
-    const now = new Date();
-
-    const initialPreviousGestationDays = previousGestation.skip
-      ? null
-      : previousGestation.value;
-
-    const docRef = await sowsCollection().add({
-      tagId,
-      breed,
-      weight,
-      status: "Open",
-      notes,
-      previousGestationDays: initialPreviousGestationDays,
-      // Preserved separately from previousGestationDays so a later completed
-      // farrowing can supersede the effective value without losing what the
-      // user actually entered (see breedingController.syncPreviousGestationDays).
-      manualPreviousGestationDays: initialPreviousGestationDays,
-      farmId: req.farmId,
-      ownerId: req.user.uid,
-      createdAt: now,
-      updatedAt: now
-    });
-
-    const saved = await docRef.get();
-
-    res.status(201).json({
-      success: true,
-      sow: serializeSow(saved)
-    });
-  } catch (error) {
-    logFirestoreError(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to create sow."
-    });
-  }
-};
-
-// PATCH /api/sows/:id - edit fields and/or archive/restore. Farm-scoped.
-const updateSow = async (req, res) => {
-  try {
-    const ref = sowsCollection().doc(req.params.id);
-    const snap = await ref.get();
-
-    if (!snap.exists || !inFarm(snap.data(), req)) {
-      return res.status(404).json({
-        success: false,
-        message: "Sow not found."
-      });
-    }
-
-    const body = req.body || {};
-    const updates = { updatedAt: new Date() };
-
-    if (typeof body.tagId === "string") {
-      const nextTag = body.tagId.trim();
-
-      if (!nextTag) {
-        return res.status(400).json({
-          success: false,
-          message: "tagId cannot be empty."
-        });
-      }
-
-      const owned = await sowsCollection()
-        .where("farmId", "==", req.farmId)
-        .get();
-
-      const clash = owned.docs.some(
-        (doc) =>
-          doc.id !== req.params.id &&
-          (doc.data().tagId || "").toLowerCase() === nextTag.toLowerCase()
+    let result;
+    try {
+      result = await pool.query(
+        `INSERT INTO sows (
+           farm_id, owner_id, tag_id, breed, weight, status, notes,
+           previous_gestation_days, manual_previous_gestation_days
+         )
+         VALUES ($1, $2, $3, $4, $5, 'Open', $6, $7, $7)
+         RETURNING *`,
+        [req.farmId, req.user.uid, tagId, breed, weight, notes, initialPreviousGestationDays]
       );
-
-      if (clash) {
+    } catch (insertError) {
+      if (isUniqueViolation(insertError)) {
         return res.status(409).json({
           success: false,
           message: "This Sow ID already exists. Please use a different ID."
         });
       }
+      throw insertError;
+    }
 
-      updates.tagId = nextTag;
+    res.status(201).json({ success: true, sow: serializeSow(result.rows[0]) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to create sow." });
+  }
+};
+
+// PATCH /api/sows/:id - edit fields and/or archive/restore. Farm-scoped.
+// Every SET column name below comes from a fixed whitelist, never from user
+// input; only values are parameterized.
+const updateSow = async (req, res) => {
+  try {
+    const { rows: existingRows } = await pool.query(`SELECT * FROM sows WHERE id = $1`, [
+      req.params.id,
+    ]);
+    const current = existingRows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Sow not found." });
+    }
+
+    const body = req.body || {};
+    const setClauses = ["updated_at = now()"];
+    const values = [];
+    let nextTagId; // tracked only to feed the assignment notification's tagId fallback below
+
+    if (typeof body.tagId === "string") {
+      const nextTag = body.tagId.trim();
+      if (!nextTag) {
+        return res.status(400).json({ success: false, message: "tagId cannot be empty." });
+      }
+      nextTagId = nextTag;
+      values.push(nextTag);
+      setClauses.push(`tag_id = $${values.length}`);
     }
 
     if (typeof body.breed === "string") {
-      updates.breed = body.breed.trim();
+      values.push(body.breed.trim());
+      setClauses.push(`breed = $${values.length}`);
     }
-
     if (typeof body.weight === "string") {
-      updates.weight = body.weight.trim();
+      values.push(body.weight.trim());
+      setClauses.push(`weight = $${values.length}`);
     }
-
     if (typeof body.notes === "string") {
-      updates.notes = body.notes.trim();
+      values.push(body.notes.trim());
+      setClauses.push(`notes = $${values.length}`);
     }
 
-    const previousGestation = parsePreviousGestationDays(
-      body.previousGestationDays
-    );
+    const previousGestation = parsePreviousGestationDays(body.previousGestationDays);
     if (previousGestation.error) {
-      return res.status(400).json({
-        success: false,
-        message: previousGestation.error
-      });
+      return res.status(400).json({ success: false, message: previousGestation.error });
     }
     if (!previousGestation.skip) {
-      updates.previousGestationDays = previousGestation.value;
       // Keep the manual baseline in sync with whatever the user just entered
       // (or cleared) so it survives as the fallback after a completed
       // farrowing later overwrites the effective value.
-      updates.manualPreviousGestationDays = previousGestation.value;
+      values.push(previousGestation.value);
+      setClauses.push(`previous_gestation_days = $${values.length}`);
+      values.push(previousGestation.value);
+      setClauses.push(`manual_previous_gestation_days = $${values.length}`);
     }
 
+    let nextArchived; // undefined = not touched this request
     if (typeof body.archived === "boolean") {
-      updates.archived = body.archived;
-      updates.archivedAt = body.archived ? new Date() : null;
+      nextArchived = body.archived;
+      values.push(body.archived);
+      setClauses.push(`archived = $${values.length}`);
+      values.push(body.archived ? new Date() : null);
+      setClauses.push(`archived_at = $${values.length}`);
     }
 
+    let nextAssignedTo; // undefined = not touched this request
     if (body.assignedTo !== undefined) {
       if (body.assignedTo === null || body.assignedTo === "") {
-        updates.assignedTo = null;
+        nextAssignedTo = null;
+        values.push(null);
+        setClauses.push(`assigned_to = $${values.length}`);
       } else {
         // Effective archived state accounts for an `archived` field arriving
         // in this same request (e.g. a client that races an unarchive with an
         // assignment) rather than only the pre-update snapshot.
-        const effectiveArchived =
-          updates.archived !== undefined
-            ? updates.archived
-            : Boolean(snap.data().archived);
+        const effectiveArchived = nextArchived !== undefined ? nextArchived : Boolean(current.archived);
         if (effectiveArchived) {
-          return res.status(400).json({
-            success: false,
-            message: "Cannot assign an archived sow."
-          });
+          return res.status(400).json({ success: false, message: "Cannot assign an archived sow." });
         }
 
         const assignable = await assertAssignableCaretaker(body.assignedTo, req);
         if (!assignable) {
-          return res.status(400).json({
-            success: false,
-            message: "Caretaker not found or not active."
-          });
+          return res.status(400).json({ success: false, message: "Caretaker not found or not active." });
         }
-        updates.assignedTo = body.assignedTo;
+
+        nextAssignedTo = body.assignedTo;
+        values.push(body.assignedTo);
+        setClauses.push(`assigned_to = $${values.length}`);
       }
     }
 
-    const previousAssignedTo = snap.data().assignedTo ?? null;
-    await ref.update(updates);
+    values.push(req.params.id);
+    let result;
+    try {
+      result = await pool.query(
+        `UPDATE sows SET ${setClauses.join(", ")} WHERE id = $${values.length} RETURNING *`,
+        values
+      );
+    } catch (updateError) {
+      if (isUniqueViolation(updateError)) {
+        return res.status(409).json({
+          success: false,
+          message: "This Sow ID already exists. Please use a different ID."
+        });
+      }
+      throw updateError;
+    }
+    const saved = result.rows[0];
 
     // Notify the newly assigned Caretaker, if any. Never blocks the Owner's
     // own update response if it fails.
-    if (shouldNotifyAssignment(previousAssignedTo, updates.assignedTo)) {
+    const previousAssignedTo = current.assigned_to ?? null;
+    if (shouldNotifyAssignment(previousAssignedTo, nextAssignedTo)) {
       try {
-        await notifyCaretaker(updates.assignedTo, req.farmId, "sowAssigned", {
+        await notifyCaretaker(nextAssignedTo, req.farmId, "sowAssigned", {
           sowId: req.params.id,
-          tagId: updates.tagId ?? snap.data().tagId,
+          tagId: nextTagId ?? current.tag_id,
         });
       } catch (notifyError) {
-        logFirestoreError(notifyError);
+        console.error(notifyError);
       }
     }
 
-    const saved = await ref.get();
-
-    res.json({
-      success: true,
-      sow: serializeSow(saved)
-    });
+    res.json({ success: true, sow: serializeSow(saved) });
   } catch (error) {
-    logFirestoreError(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to update sow."
-    });
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to update sow." });
   }
 };
 
 // DELETE /api/sows/:id - hard delete. Farm-scoped.
+//
+// Unlike the Firestore version this replaces (which deleted unconditionally,
+// silently leaving any referencing breeding/task/health-assessment documents
+// behind), this never silently deletes historical breeding or
+// health-assessment records. A sow with any referencing breeding or health
+// assessment is rejected with 409. A referencing PostgreSQL task row (if any
+// — from the one-time bulk migration) is auto-nulled by the schema's
+// ON DELETE SET NULL, matching this project's existing stance that tasks are
+// not "historical records" the same way breedings/assessments are.
+//
+// Checks BOTH databases: breedingController.js/healthAssessmentController.js
+// are not migrated yet and still write only to Firestore, so PostgreSQL's
+// breedings/health_assessments tables (populated once, at the original bulk
+// migration) cannot see anything created or changed since. See this
+// migration's report for why this is necessary, not optional.
 const deleteSow = async (req, res) => {
   try {
-    const ref = sowsCollection().doc(req.params.id);
-    const snap = await ref.get();
+    const { rows } = await pool.query(`SELECT farm_id, owner_id FROM sows WHERE id = $1`, [
+      req.params.id,
+    ]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Sow not found." });
+    }
 
-    if (!snap.exists || !inFarm(snap.data(), req)) {
-      return res.status(404).json({
+    const [{ rows: pgBreedingRows }, { rows: pgAssessmentRows }] = await Promise.all([
+      pool.query(`SELECT 1 FROM breedings WHERE sow_id = $1 LIMIT 1`, [req.params.id]),
+      pool.query(`SELECT 1 FROM health_assessments WHERE sow_id = $1 LIMIT 1`, [req.params.id]),
+    ]);
+    let hasHistory = pgBreedingRows.length > 0 || pgAssessmentRows.length > 0;
+
+    if (!hasHistory) {
+      const [breedingSnap, assessmentSnap] = await Promise.all([
+        db.collection("breedings").where("sowId", "==", req.params.id).limit(1).get(),
+        db.collection("healthAssessments").where("sowId", "==", req.params.id).limit(1).get(),
+      ]);
+      hasHistory = !breedingSnap.empty || !assessmentSnap.empty;
+    }
+
+    if (hasHistory) {
+      return res.status(409).json({
         success: false,
-        message: "Sow not found."
+        message:
+          "This sow has breeding or health assessment records and cannot be deleted. Remove them first.",
       });
     }
 
-    await ref.delete();
+    try {
+      await pool.query(`DELETE FROM sows WHERE id = $1`, [req.params.id]);
+    } catch (deleteError) {
+      if (isForeignKeyViolation(deleteError)) {
+        return res.status(409).json({
+          success: false,
+          message:
+            "This sow has breeding or health assessment records and cannot be deleted. Remove them first.",
+        });
+      }
+      throw deleteError;
+    }
 
-    res.json({
-      success: true,
-      message: "Sow deleted successfully."
-    });
+    res.json({ success: true, message: "Sow deleted successfully." });
   } catch (error) {
-    logFirestoreError(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to delete sow."
-    });
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to delete sow." });
   }
 };
 
@@ -495,7 +454,7 @@ module.exports = {
   updateSow,
   deleteSow,
   getMySows,
-  // exported for unit tests (pure functions — no Firestore call)
+  // exported for unit tests (pure functions — no database call)
   isAssignableCaretaker,
   filterMySows,
   buildCaretakerNotification,

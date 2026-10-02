@@ -1,11 +1,4 @@
 const { pool } = require("../config/postgres");
-// Deliberate, narrow exception to this file otherwise being pure PostgreSQL:
-// displayName/email lookups on the `users` collection — userController.js is
-// not migrated and remains the live source for profile data (PostgreSQL's
-// users.display_name is a frozen snapshot from the original bulk migration
-// and goes stale the moment a user edits their profile). See each call site
-// below.
-const { db } = require("../config/firebase");
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -74,14 +67,16 @@ const isActiveOnAnotherFarm = (candidates, farmId) =>
 // `leaveRequest` is `{ status: "pending", requestedAt }` while the caretaker
 // has an outstanding request to leave the farm, or null otherwise.
 // `name` is the caretaker's own account display name, resolved from
-// Firestore's users/{caretakerUid}.displayName for a linked (accepted)
-// caretaker — falling back to `email` when not yet linked or unset. See the
-// top-of-file comment for why this reads Firestore, not PostgreSQL.
+// PostgreSQL's users.display_name for a linked (accepted) caretaker —
+// falling back to `email` when not yet linked or unset.
 const serializeCaretaker = async (row) => {
   let name = row.email;
   if (row.caretaker_uid) {
-    const userSnap = await db.collection("users").doc(row.caretaker_uid).get();
-    name = (userSnap.exists && userSnap.data().displayName) || row.email;
+    const { rows: userRows } = await pool.query(
+      `SELECT display_name, email FROM users WHERE uid = $1`,
+      [row.caretaker_uid]
+    );
+    name = userRows[0]?.display_name || row.email;
   }
   return {
     id: row.id,
@@ -327,10 +322,11 @@ const serializeCaretakerForSelf = async (row) => {
   const base = await serializeCaretaker(row);
   let ownerName = null;
   if (row.owner_id) {
-    const ownerSnap = await db.collection("users").doc(row.owner_id).get();
-    ownerName = ownerSnap.exists
-      ? ownerSnap.data().displayName || ownerSnap.data().email || null
-      : null;
+    const { rows: ownerRows } = await pool.query(
+      `SELECT display_name, email FROM users WHERE uid = $1`,
+      [row.owner_id]
+    );
+    ownerName = ownerRows[0] ? ownerRows[0].display_name || ownerRows[0].email || null : null;
   }
   if (!base.farmId) return { ...base, farmName: null, ownerName };
 

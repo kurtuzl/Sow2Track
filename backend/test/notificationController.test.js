@@ -3,15 +3,14 @@
 // the Firestore version — they operate on plain camelCase objects the
 // handlers construct, not raw rows, so no storage-shape change was needed).
 // Handler-level tests below stub pool.query (a response queue consumed in
-// call order) and db.collection(...) for the one remaining Firestore touch
-// point (notificationSettings — userController.js is not migrated; see this
-// migration's report). No real database connection is made to either store.
+// call order). No real database connection is made — this controller is pure
+// PostgreSQL now (the notificationSettings lookup read Firestore while
+// userController.js was unmigrated; it now reads users.notification_settings).
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { pool } = require("../src/config/postgres");
-const { db } = require("../src/config/firebase");
 const {
   evaluateFarrowingReminder,
   evaluateTaskNotification,
@@ -44,25 +43,6 @@ function queuePool(responses) {
     return next;
   };
   return calls;
-}
-
-// notificationController.js's only remaining Firestore read is the
-// notificationSettings preference lookup (userController.js is not
-// migrated).
-function mockFirestoreUsers(settingsByUid = {}) {
-  db.collection = (name) => {
-    if (name === "users") {
-      return {
-        doc: (uid) => ({
-          get: async () => ({
-            exists: Boolean(settingsByUid[uid]),
-            data: () => ({ notificationSettings: settingsByUid[uid] || {} }),
-          }),
-        }),
-      };
-    }
-    throw new Error(`Unexpected Firestore collection access in test: ${name}`);
-  };
 }
 
 function makeRes() {
@@ -697,8 +677,8 @@ test("generateFarrowingReminders — produces no INSERT when nothing is eligible
 // ── listNotifications (Owner) ────────────────────────────────────────────
 
 test("listNotifications — generates due notifications then returns the farm's own list, newest first", async () => {
-  mockFirestoreUsers({ "owner-1": {} });
   const calls = queuePool([
+    { rows: [{ notification_settings: {} }] }, // loadNotificationSettings
     { rows: [] }, // generateFarrowingReminders: breedings
     { rows: [] }, // generateTaskNotifications: tasks
     { rows: [] }, // generateSowAttentionAlerts: health_assessments
@@ -722,7 +702,6 @@ test("listNotifications — generates due notifications then returns the farm's 
 });
 
 test("listNotifications — 500 on a PostgreSQL error", async () => {
-  mockFirestoreUsers({ "owner-1": {} });
   queuePool([new Error("connection lost")]);
   const res = makeRes();
 
@@ -817,11 +796,11 @@ test("getMyNotifications — a pending-only Caretaker still gets 200 with just t
 });
 
 test("getMyNotifications — an active Caretaker triggers generation before returning the list", async () => {
-  mockFirestoreUsers({ "caretaker-uid": {} });
   const calls = queuePool([
     { rows: [{ id: "c1", status: "active", caretaker_uid: "caretaker-uid", email: "maria@farm.com" }] }, // linked
     { rows: [] }, // by-email (already linked, still queried)
     { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] }, // findMyActiveCaretaker
+    { rows: [{ notification_settings: {} }] }, // loadNotificationSettings
     { rows: [] }, // assigned sows
     { rows: [] }, // generateMyFarrowingReminders: breedings
     { rows: [] }, // generateMyTaskNotifications: tasks
@@ -833,7 +812,7 @@ test("getMyNotifications — an active Caretaker triggers generation before retu
   await getMyNotifications({ user: { uid: "caretaker-uid" }, userProfile: { email: "maria@farm.com" } }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(calls.length, 8);
+  assert.equal(calls.length, 9);
 });
 
 test("markMyNotificationRead — 404 when the notification doesn't belong to any of the caller's relationships", async () => {

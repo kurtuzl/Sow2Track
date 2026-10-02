@@ -1,12 +1,4 @@
 const { pool } = require("../config/postgres");
-// Deliberate, narrow exception to this file otherwise being pure PostgreSQL:
-// reading a user's own notificationSettings preference. userController.js is
-// not migrated yet and remains the live source for profile/preference data
-// (PostgreSQL's users.notification_settings is a frozen snapshot from the
-// original bulk migration and goes stale the moment a user edits their
-// notification settings). See the two call sites below (listNotifications /
-// getMyNotifications) and this migration's report.
-const { db } = require("../config/firebase");
 
 // Mirrors userController.js's DEFAULT_NOTIFICATION_SETTINGS exactly, kept as
 // a local copy (not imported) so this file never needs to modify
@@ -25,6 +17,22 @@ const DEFAULT_NOTIFICATION_SETTINGS = {
 // that value already stored reads back as the new default (15) instead, with
 // no data migration.
 const normalizeTaskReminderMinutes = (minutes) => (minutes === 1440 ? 15 : minutes);
+
+// This user's notificationSettings, defaults-merged and normalized — shared
+// by listNotifications/getMyNotifications (Owner and Caretaker self-service
+// respectively), the only two places this file needs another account's
+// stored preferences.
+const loadNotificationSettings = async (uid) => {
+  const { rows } = await pool.query(`SELECT notification_settings FROM users WHERE uid = $1`, [uid]);
+  const stored = rows[0]?.notification_settings || {};
+  return {
+    ...DEFAULT_NOTIFICATION_SETTINGS,
+    ...stored,
+    taskReminderMinutes: normalizeTaskReminderMinutes(
+      stored.taskReminderMinutes ?? DEFAULT_NOTIFICATION_SETTINGS.taskReminderMinutes
+    ),
+  };
+};
 
 // A row belongs to the request's active farm.
 const inFarm = (row, req) =>
@@ -256,15 +264,7 @@ const generateSowAttentionAlerts = async (req, settings) => {
 // that farm/owner, newest first.
 const listNotifications = async (req, res) => {
   try {
-    const userSnap = await db.collection("users").doc(req.user.uid).get(); // see top-of-file comment
-    const storedSettings = (userSnap.exists && userSnap.data().notificationSettings) || {};
-    const settings = {
-      ...DEFAULT_NOTIFICATION_SETTINGS,
-      ...storedSettings,
-      taskReminderMinutes: normalizeTaskReminderMinutes(
-        storedSettings.taskReminderMinutes ?? DEFAULT_NOTIFICATION_SETTINGS.taskReminderMinutes
-      ),
-    };
+    const settings = await loadNotificationSettings(req.user.uid);
 
     const today = manilaTodayString();
     await generateFarrowingReminders(req, settings, today);
@@ -615,15 +615,7 @@ const getMyNotifications = async (req, res) => {
     if (caretakerRow) {
       const caretaker = { id: caretakerRow.id, farmId: caretakerRow.farm_id };
 
-      const userSnap = await db.collection("users").doc(req.user.uid).get(); // see top-of-file comment
-      const storedSettings = (userSnap.exists && userSnap.data().notificationSettings) || {};
-      const settings = {
-        ...DEFAULT_NOTIFICATION_SETTINGS,
-        ...storedSettings,
-        taskReminderMinutes: normalizeTaskReminderMinutes(
-          storedSettings.taskReminderMinutes ?? DEFAULT_NOTIFICATION_SETTINGS.taskReminderMinutes
-        ),
-      };
+      const settings = await loadNotificationSettings(req.user.uid);
 
       const { rows: sowRows } = await pool.query(
         `SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2`,

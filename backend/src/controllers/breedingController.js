@@ -1,8 +1,4 @@
 const { pool } = require("../config/postgres");
-// Deliberate, narrow exception to this file otherwise being pure PostgreSQL:
-// deleteBreeding's historical health-assessment safety check
-// (healthAssessmentController.js is not migrated). See that site for why.
-const { db } = require("../config/firebase");
 const {
   DEFAULT_GESTATION_DAYS,
   MIN_GESTATION_DAYS,
@@ -686,10 +682,14 @@ const rebreed = async (req, res) => {
 // Unlike the Firestore version this replaces, this never silently deletes a
 // breeding that still has historical health-assessment records: PostgreSQL's
 // health_assessments.breeding_id has ON DELETE RESTRICT, and the explicit
-// pre-check below also covers Firestore directly — healthAssessmentController.js
-// is not migrated yet and still writes only to Firestore, so PostgreSQL's
-// health_assessments table (populated once, at the original bulk migration)
-// cannot see anything created since. See this migration's report.
+// pre-check below is now the sole, authoritative check — healthAssessmentController.js
+// is fully migrated, so its table is live, not a frozen bulk-migration
+// snapshot. An earlier Firestore fallback here (for when that controller was
+// not yet migrated) has been removed — it was not just redundant but a
+// latent correctness risk: a health assessment properly deleted via the
+// PostgreSQL-based healthAssessmentController.js is never removed from
+// Firestore, so that fallback could have reported stale history for a
+// breeding PostgreSQL correctly says has none.
 const deleteBreeding = async (req, res) => {
   try {
     const { rows } = await pool.query(`SELECT farm_id, owner_id, sow_id FROM breedings WHERE id = $1`, [
@@ -704,15 +704,7 @@ const deleteBreeding = async (req, res) => {
       `SELECT 1 FROM health_assessments WHERE breeding_id = $1 LIMIT 1`,
       [req.params.id]
     );
-    let hasHistory = pgAssessmentRows.length > 0;
-    if (!hasHistory) {
-      const snap = await db
-        .collection("healthAssessments")
-        .where("breedingId", "==", req.params.id)
-        .limit(1)
-        .get();
-      hasHistory = !snap.empty;
-    }
+    const hasHistory = pgAssessmentRows.length > 0;
     if (hasHistory) {
       return res.status(409).json({
         success: false,

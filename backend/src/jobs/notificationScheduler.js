@@ -1,8 +1,4 @@
 const { pool } = require("../config/postgres");
-// Deliberate, narrow exception to this file otherwise being pure PostgreSQL:
-// reading a user's own notificationSettings preference — see
-// notificationController.js's identical top-of-file comment for why.
-const { db } = require("../config/firebase");
 const {
   DEFAULT_NOTIFICATION_SETTINGS,
   normalizeTaskReminderMinutes,
@@ -30,8 +26,8 @@ const {
 const TICK_INTERVAL_MS = 60_000; // 1 minute.
 
 const settingsFor = async (uid) => {
-  const snap = await db.collection("users").doc(uid).get(); // see top-of-file comment
-  const stored = (snap.exists && snap.data().notificationSettings) || {};
+  const { rows } = await pool.query(`SELECT notification_settings FROM users WHERE uid = $1`, [uid]);
+  const stored = rows[0]?.notification_settings || {};
   return {
     ...DEFAULT_NOTIFICATION_SETTINGS,
     ...stored,

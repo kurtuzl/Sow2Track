@@ -1,17 +1,16 @@
 // notificationScheduler (PostgreSQL) tests. Same stubbing approach as
 // notificationController.test.js: pool.query is a response queue consumed in
 // call order (shared with the generate* functions it calls, since both
-// modules use the same pool singleton). db.collection(...) is stubbed for
-// the one remaining Firestore touch point (notificationSettings —
-// userController.js is not migrated). No real database connection or timer
-// is created — startNotificationScheduler's interval is cleared immediately
-// after the one test that exercises it.
+// modules use the same pool singleton). No real database connection or timer
+// is created — this job is pure PostgreSQL now (settingsFor read Firestore
+// while userController.js was unmigrated; it now reads
+// users.notification_settings). startNotificationScheduler's interval is
+// cleared immediately after the one test that exercises it.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { pool } = require("../src/config/postgres");
-const { db } = require("../src/config/firebase");
 const {
   runTick,
   runOwnerGeneration,
@@ -31,22 +30,6 @@ function queuePool(responses) {
   return calls;
 }
 
-function mockFirestoreUsers(settingsByUid = {}) {
-  db.collection = (name) => {
-    if (name === "users") {
-      return {
-        doc: (uid) => ({
-          get: async () => ({
-            exists: Boolean(settingsByUid[uid]),
-            data: () => ({ notificationSettings: settingsByUid[uid] || {} }),
-          }),
-        }),
-      };
-    }
-    throw new Error(`Unexpected Firestore collection access in test: ${name}`);
-  };
-}
-
 // ── runOwnerGeneration ───────────────────────────────────────────────────
 
 test("runOwnerGeneration — queries only non-archived farms", async () => {
@@ -57,9 +40,9 @@ test("runOwnerGeneration — queries only non-archived farms", async () => {
 });
 
 test("runOwnerGeneration — runs all three generators per farm using that farm's own Owner settings", async () => {
-  mockFirestoreUsers({ "owner-1": {} });
   const calls = queuePool([
     { rows: [{ id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ notification_settings: {} }] }, // settingsFor(owner-1)
     { rows: [] }, // generateFarrowingReminders: breedings
     { rows: [] }, // generateTaskNotifications: tasks
     { rows: [] }, // generateSowAttentionAlerts: health_assessments
@@ -67,16 +50,16 @@ test("runOwnerGeneration — runs all three generators per farm using that farm'
 
   await runOwnerGeneration("2026-01-01", Date.now());
 
-  assert.equal(calls.length, 4);
-  assert.match(calls[1].sql, /FROM breedings/);
-  assert.match(calls[2].sql, /FROM tasks/);
-  assert.match(calls[3].sql, /FROM health_assessments/);
+  assert.equal(calls.length, 5);
+  assert.match(calls[2].sql, /FROM breedings/);
+  assert.match(calls[3].sql, /FROM tasks/);
+  assert.match(calls[4].sql, /FROM health_assessments/);
 });
 
 test("runOwnerGeneration — an eligible farrowing reminder is upserted idempotently (farrowing reminders)", async () => {
-  mockFirestoreUsers({ "owner-1": {} });
   const calls = queuePool([
     { rows: [{ id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ notification_settings: {} }] }, // settingsFor(owner-1)
     { rows: [{ id: "b1", sow_id: "s1", sow_number: "SOW-01", expected_farrowing_date: "2026-01-05" }] },
     {}, // upsert INSERT (generateFarrowingReminders finishes its own loop before the next generator runs)
     { rows: [] }, // generateTaskNotifications: tasks
@@ -92,9 +75,9 @@ test("runOwnerGeneration — an eligible farrowing reminder is upserted idempote
 });
 
 test("runOwnerGeneration — an overdue task produces a taskOverdue upsert (overdue tasks)", async () => {
-  mockFirestoreUsers({ "owner-1": {} });
   const calls = queuePool([
     { rows: [{ id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ notification_settings: {} }] }, // settingsFor(owner-1)
     { rows: [] }, // generateFarrowingReminders: breedings (none eligible)
     { rows: [{ id: "t1", sow_id: null, title: "Feed sows", due_date: "2025-01-01", due_time: "09:00" }] },
     {}, // upsert INSERT
@@ -109,9 +92,9 @@ test("runOwnerGeneration — an overdue task produces a taskOverdue upsert (over
 });
 
 test("runOwnerGeneration — a high/medium-risk health assessment produces a sowAttention upsert (sow attention)", async () => {
-  mockFirestoreUsers({ "owner-1": {} });
   const calls = queuePool([
     { rows: [{ id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ notification_settings: {} }] }, // settingsFor(owner-1)
     { rows: [] },
     { rows: [] },
     { rows: [{ id: "a1", sow_id: "s1", breeding_id: "b1", sow_number: "SOW-01", risk_level: "high" }] },
@@ -126,9 +109,9 @@ test("runOwnerGeneration — a high/medium-risk health assessment produces a sow
 });
 
 test("runOwnerGeneration — disabled taskReminders preference silences both reminder and overdue (notification settings)", async () => {
-  mockFirestoreUsers({ "owner-1": { taskReminders: false } });
   const calls = queuePool([
     { rows: [{ id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ notification_settings: { taskReminders: false } }] }, // settingsFor(owner-1)
     { rows: [] },
     { rows: [{ id: "t1", sow_id: null, title: "Feed sows", due_date: "2025-01-01", due_time: "09:00" }] },
     { rows: [] },
@@ -149,7 +132,6 @@ test("runCaretakerGeneration — queries only active caretakers with a linked ui
 });
 
 test("runCaretakerGeneration — fetches each farm's domain data ONCE, shared across every caretaker on it", async () => {
-  mockFirestoreUsers({ "caretaker-uid-1": {}, "caretaker-uid-2": {} });
   const calls = queuePool([
     {
       rows: [
@@ -161,18 +143,21 @@ test("runCaretakerGeneration — fetches each farm's domain data ONCE, shared ac
     { rows: [] }, // SELECT breedings for farm-1 (shared)
     { rows: [] }, // SELECT tasks for farm-1 (shared)
     { rows: [] }, // SELECT health_assessments for farm-1 (shared)
+    { rows: [{ notification_settings: {} }] }, // settingsFor(caretaker-uid-1)
+    { rows: [{ notification_settings: {} }] }, // settingsFor(caretaker-uid-2)
   ]);
 
   await runCaretakerGeneration("2026-01-01", Date.now());
 
-  // 1 caretaker query + 4 shared per-farm queries = 5 total, regardless of
-  // how many caretakers (2, here) are on that farm — the actual fix for the
-  // old "N times the reads for N caretakers" read-volume problem.
-  assert.equal(calls.length, 5);
+  // 1 caretaker query + 4 shared per-farm queries + 1 settingsFor PER
+  // caretaker (2, here) = 7 total — the 4 shared farm-level queries are
+  // still the actual fix for the old "N times the reads for N caretakers"
+  // read-volume problem; only the per-caretaker settings lookup still scales
+  // with caretaker count, same as it always has.
+  assert.equal(calls.length, 7);
 });
 
 test("runCaretakerGeneration — a sow assigned to one caretaker produces no event for a different caretaker on the same farm", async () => {
-  mockFirestoreUsers({ "caretaker-uid-1": {}, "caretaker-uid-2": {} });
   const calls = queuePool([
     {
       rows: [
@@ -184,7 +169,9 @@ test("runCaretakerGeneration — a sow assigned to one caretaker produces no eve
     { rows: [{ id: "b1", sow_id: "s1", sow_number: "SOW-01", expected_farrowing_date: "2026-01-05" }] },
     { rows: [] }, // tasks (all 4 farm-level queries run before the per-caretaker loop)
     { rows: [] }, // health_assessments
+    { rows: [{ notification_settings: {} }] }, // settingsFor(c1)
     {}, // upsert — fires only for c1 (sow assigned to them), inside the caretaker loop
+    { rows: [{ notification_settings: {} }] }, // settingsFor(c2)
   ]);
 
   await runCaretakerGeneration("2026-01-01", Date.now());

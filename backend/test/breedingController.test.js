@@ -2,15 +2,13 @@
 // sowController.test.js: pool.query is a response queue consumed in call
 // order for non-transactional calls; pool.connect() returns a fake
 // transaction client (its own response queue) for transactional handlers.
-// db.collection(...) is stubbed for the two remaining Firestore touch points
-// (deleteBreeding's historical-record check, the owner notification). No
-// real database connection is made to either store.
+// No real database connection is made — this controller is pure PostgreSQL
+// now.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { pool } = require("../src/config/postgres");
-const { db } = require("../src/config/firebase");
 const {
   listBreedings,
   getMyBreedings,
@@ -58,20 +56,6 @@ function queueTransaction(clientResponses) {
   };
   pool.connect = async () => client;
   return calls;
-}
-
-function mockFirestore({ emptyFor = {}, onAdd } = {}) {
-  db.collection = (name) => ({
-    where: () => ({
-      limit: () => ({
-        get: async () => ({ empty: emptyFor[name] !== false }),
-      }),
-    }),
-    add: async (doc) => {
-      if (onAdd) onAdd(name, doc);
-      return { id: "notif-1" };
-    },
-  });
 }
 
 function makeRes() {
@@ -480,15 +464,6 @@ test("deleteBreeding — 404 when not found", async () => {
 
 test("deleteBreeding — 409 when PostgreSQL health_assessments still reference it", async () => {
   queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [{ x: 1 }] }]);
-  mockFirestore({});
-  const res = makeRes();
-  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
-  assert.equal(res.statusCode, 409);
-});
-
-test("deleteBreeding — 409 when a still-Firestore health assessment references it", async () => {
-  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }]);
-  mockFirestore({ emptyFor: { healthAssessments: false } });
   const res = makeRes();
   await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
   assert.equal(res.statusCode, 409);
@@ -496,7 +471,6 @@ test("deleteBreeding — 409 when a still-Firestore health assessment references
 
 test("deleteBreeding — 200 and reopens the sow when it had no other active breeding", async () => {
   queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }]);
-  mockFirestore({});
   const calls = queueTransaction([{}, { rows: [] }, {}, {}, {}]);
   const res = makeRes();
 
@@ -508,7 +482,6 @@ test("deleteBreeding — 200 and reopens the sow when it had no other active bre
 
 test("deleteBreeding — does not touch the sow when another active breeding remains", async () => {
   queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }]);
-  mockFirestore({});
   const calls = queueTransaction([{}, { rows: [{ x: 1 }] }, {}, {}]);
   const res = makeRes();
 
@@ -520,7 +493,6 @@ test("deleteBreeding — does not touch the sow when another active breeding rem
 
 test("deleteBreeding — 409 if the DELETE itself hits a foreign-key violation (race fallback)", async () => {
   queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }]);
-  mockFirestore({});
   queueTransaction([{}, { rows: [] }, foreignKeyViolation()]);
   const res = makeRes();
 

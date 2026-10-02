@@ -1,16 +1,15 @@
-// Caretaker (Owner-side) unit tests. Follows the same approach as
-// notificationController.test.js: only the pure helper functions exported by
-// caretakerController.js are exercised directly (no Firestore connection),
-// since this backend has no test-double for firebase-admin. The
-// Firestore-orchestrating handlers (listCaretakers, inviteCaretaker,
-// resendInvitation, removeCaretaker) are covered by the
-// manual verification checklist in the implementation report instead.
+// Caretaker (Owner-side) unit tests. Same stubbing approach as
+// farmController.test.js/sowController.test.js: the shared pool's .query()
+// is reassigned to a response queue consumed in call order. No real database
+// connection is made, and no Firestore mock is needed — this controller is
+// pure PostgreSQL now (the two users.display_name/email lookups in
+// serializeCaretaker/serializeCaretakerForSelf used to read Firestore while
+// userController.js was unmigrated; both now read PostgreSQL).
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { pool } = require("../src/config/postgres");
-const { db } = require("../src/config/firebase");
 const {
   normalizeEmail,
   isValidEmail,
@@ -62,28 +61,6 @@ function queueTransaction(clientResponses) {
   };
   pool.connect = async () => client;
   return calls;
-}
-
-// db.collection("users").doc(id).get() -> { exists, data() }, and
-// db.collection("notifications").add(doc) -> records the doc for assertions.
-// caretakerController.js's only remaining Firestore reads are the two
-// users/{uid}.displayName lookups (serializeCaretaker/serializeCaretakerForSelf
-// — userController.js is not migrated; see this migration's report).
-// Notifications and farm-name lookups are PostgreSQL now.
-function mockFirestore({ users = {} } = {}) {
-  db.collection = (name) => {
-    if (name === "users") {
-      return {
-        doc: (id) => ({
-          get: async () => ({
-            exists: Boolean(users[id]),
-            data: () => users[id] || {},
-          }),
-        }),
-      };
-    }
-    throw new Error(`Unexpected Firestore collection access in test: ${name}`);
-  };
 }
 
 function makeRes() {
@@ -352,7 +329,6 @@ test("inviteCaretaker — resets a previously-declined invitation in place (Issu
     { rows: [{ ...CARETAKER_ROW, status: "pending" }] },
     { rows: [{ farm_name: "Green Valley" }] },
   ]);
-  mockFirestore({});
   const res = makeRes();
 
   await inviteCaretaker({ ...REQ, body: { email: "maria@farm.com" } }, res);
@@ -446,9 +422,10 @@ test("getMyCaretakerRecord — links an unlinked invitation found by the caller'
     { rows: [] },
     { rows: [CARETAKER_ROW] },
     { rows: [{ ...CARETAKER_ROW, caretaker_uid: "caretaker-uid" }] },
-    { rows: [] },
+    { rows: [{ display_name: "Maria", email: "maria@farm.com" }] }, // serializeCaretaker's users lookup
+    { rows: [{ display_name: "Kurt", email: "owner@farm.com" }] }, // serializeCaretakerForSelf's owner lookup
+    { rows: [] }, // farm_name lookup
   ]);
-  mockFirestore({});
   const res = makeRes();
 
   await getMyCaretakerRecord(
@@ -473,9 +450,9 @@ test("acceptInvitation — 200 activates and notifies the Owner", async () => {
     { rows: [] },
     { rows: [{ ...CARETAKER_ROW, status: "active" }] },
     {}, // notifyOwner's INSERT INTO notifications
+    { rows: [{ display_name: "Kurt", email: "owner@farm.com" }] }, // serializeCaretakerForSelf's owner lookup
     { rows: [] }, // serializeCaretakerForSelf's farm_name lookup
   ]);
-  mockFirestore({});
   const res = makeRes();
 
   await acceptInvitation({ user: { uid: "caretaker-uid" }, userProfile: { displayName: "Maria" } }, res);
@@ -501,9 +478,9 @@ test("declineInvitation — 200 declines and notifies the Owner", async () => {
     { rows: [{ ...CARETAKER_ROW, status: "pending" }] },
     { rows: [{ ...CARETAKER_ROW, status: "declined" }] },
     {}, // notifyOwner's INSERT INTO notifications
+    { rows: [{ display_name: "Kurt", email: "owner@farm.com" }] }, // serializeCaretakerForSelf's owner lookup
     { rows: [] }, // serializeCaretakerForSelf's farm_name lookup
   ]);
-  mockFirestore({});
   const res = makeRes();
 
   await declineInvitation({ user: { uid: "caretaker-uid" }, userProfile: { displayName: "Maria" } }, res);
@@ -536,9 +513,9 @@ test("requestLeaveFarm — 200 sets the pending request and notifies the Owner w
     { rows: [{ count: 3 }] },
     { rows: [{ count: 2 }] },
     {}, // notifyOwner's INSERT INTO notifications
+    { rows: [{ display_name: "Kurt", email: "owner@farm.com" }] }, // serializeCaretakerForSelf's owner lookup
     { rows: [] }, // serializeCaretakerForSelf's farm_name lookup
   ]);
-  mockFirestore({});
   const res = makeRes();
 
   await requestLeaveFarm({ user: { uid: "caretaker-uid" }, userProfile: { displayName: "Maria" } }, res);
@@ -564,7 +541,8 @@ test("cancelLeaveRequest — 200 clears the request", async () => {
   queuePool([
     { rows: [{ ...CARETAKER_ROW, leave_request_status: "pending" }] },
     { rows: [{ ...CARETAKER_ROW, leave_request_status: null }] },
-    { rows: [] },
+    { rows: [{ display_name: "Kurt", email: "owner@farm.com" }] }, // serializeCaretakerForSelf's owner lookup
+    { rows: [] }, // farm_name lookup
   ]);
   const res = makeRes();
   await cancelLeaveRequest({ user: { uid: "caretaker-uid" } }, res);

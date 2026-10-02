@@ -1,14 +1,19 @@
 const { pool } = require("../config/postgres");
-// Deliberate, narrow exception to this file otherwise being pure PostgreSQL —
-// see the comment on deleteFarm's FARM_SCOPED_COLLECTIONS loop for why.
-const { db } = require("../config/firebase");
 // Imported as a module object (not destructured) so tests can stub
-// farmContext.ensureOwnerFarm / farmContext.backfillOwnerRecords directly —
-// both now shared with farmMiddleware.js (see this migration's report).
+// farmContext.ensureOwnerFarm directly — also shared with farmMiddleware.js.
 const farmContext = require("../utils/farmContext");
 
 const trimOrEmpty = (v) => (typeof v === "string" ? v.trim() : "");
 const byNewestRow = (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+const isForeignKeyViolation = (error) => error && error.code === "23503";
+
+// Every farm-scoped table, checked before a farm is deleted. All five are
+// PostgreSQL now (boarController.js/sowController.js/breedingController.js/
+// taskController.js/healthAssessmentController.js) — this used to be a
+// mixed Postgres+Firestore check (boars only in Postgres, the rest via a
+// now-stale Firestore read left over from before those controllers
+// migrated); it is a plain PostgreSQL check across the board now.
+const FARM_SCOPED_TABLES = ["boars", "sows", "breedings", "tasks", "health_assessments"];
 
 // GET /api/farms — every farm the caller owns (active + archived) plus the
 // caller's currently-selected farmId. Bootstraps the owner's default farm on
@@ -149,14 +154,13 @@ const updateFarm = async (req, res) => {
   }
 };
 
-// POST /api/farms/backfill — idempotent migration a client can call
-// defensively (not currently used by Web/Mobile). Ensures the owner has a
-// default farm, then stamps every farmId-less farm-owned record still in
-// Firestore (sows/breedings/tasks/healthAssessments) with the owner's
-// initial/default farm — never the currently-selected farm, which may have
-// been switched. "boars" is absent from the stamped counts below (reported
-// as a fixed 0): it now lives in PostgreSQL, where farm_id is NOT NULL, so
-// no boar row can ever need backfilling.
+// POST /api/farms/backfill — idempotent, defensive endpoint a client can
+// call (not currently used by Web/Mobile). Ensures the owner has a default
+// farm. The original Firestore version also stamped a missing farmId onto
+// any farm-owned record that lacked one; every farm-scoped table now has
+// farm_id NOT NULL in PostgreSQL, so no record can ever need backfilling —
+// the `stamped` counts are therefore always zero, kept only for
+// response-shape stability.
 const backfillFarms = async (req, res) => {
   try {
     await farmContext.ensureOwnerFarm(req.user.uid);
@@ -165,9 +169,12 @@ const backfillFarms = async (req, res) => {
       [req.user.uid]
     );
     const oldest = [...active].sort(byNewestRow).slice(-1)[0].id;
-    const stamped = await farmContext.backfillOwnerRecords(req.user.uid, oldest);
 
-    res.json({ success: true, farmId: oldest, stamped: { boars: 0, ...stamped } });
+    res.json({
+      success: true,
+      farmId: oldest,
+      stamped: { sows: 0, boars: 0, breedings: 0, tasks: 0, healthAssessments: 0 },
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to migrate records." });
@@ -176,16 +183,19 @@ const backfillFarms = async (req, res) => {
 
 // DELETE /api/farms/:id — permanently remove a farm. Archiving first is NOT
 // required. Deletion is deliberately narrow and never cascades: the farm
-// must have zero remaining records across every farm-scoped table/collection
-// (PostgreSQL boars, plus farmContext.FARM_SCOPED_COLLECTIONS's still-
-// Firestore collections), otherwise the Owner is told to clear those records
-// first.
+// must have zero remaining records across every farm-scoped table
+// (FARM_SCOPED_TABLES above), otherwise the Owner is told to clear those
+// records first. Previously this read Firestore for everything except
+// boars — now stale, since sows/breedings/tasks/health_assessments are all
+// PostgreSQL-backed and that Firestore copy stopped being written to once
+// each of those controllers migrated. This is a plain PostgreSQL check now.
 //
-// The Firestore read below is the one deliberate exception to this file
-// otherwise being pure PostgreSQL, and exists for data-safety, not
-// convenience: removing it would let a farm be deleted while it still has
-// live Firestore sows/breedings/tasks/health assessments, orphaning them
-// against a farm_id that no longer resolves to anything.
+// The FK-violation catch around the DELETE itself is defense-in-depth, not
+// the primary guard: the pre-check above already reports the same 409 for
+// the common case, but a CHECK-then-DELETE always has a race window (a
+// record could be inserted between the two), and every farm-scoped table's
+// farm_id has ON DELETE RESTRICT — so a race here would otherwise surface as
+// an unhandled 500 instead of the same clean 409.
 const deleteFarm = async (req, res) => {
   try {
     const { rows: existingRows } = await pool.query(
@@ -197,19 +207,14 @@ const deleteFarm = async (req, res) => {
       return res.status(404).json({ success: false, message: "Farm not found." });
     }
 
-    const { rows: boarRows } = await pool.query(
-      `SELECT 1 FROM boars WHERE farm_id = $1 LIMIT 1`,
-      [req.params.id]
-    );
-    let hasRecords = boarRows.length > 0;
-
-    if (!hasRecords) {
-      for (const name of farmContext.FARM_SCOPED_COLLECTIONS) {
-        const snap = await db.collection(name).where("farmId", "==", req.params.id).limit(1).get();
-        if (!snap.empty) {
-          hasRecords = true;
-          break;
-        }
+    let hasRecords = false;
+    for (const table of FARM_SCOPED_TABLES) {
+      const { rows } = await pool.query(`SELECT 1 FROM ${table} WHERE farm_id = $1 LIMIT 1`, [
+        req.params.id,
+      ]);
+      if (rows.length > 0) {
+        hasRecords = true;
+        break;
       }
     }
 
@@ -222,7 +227,19 @@ const deleteFarm = async (req, res) => {
       });
     }
 
-    await pool.query(`DELETE FROM farms WHERE id = $1`, [req.params.id]);
+    try {
+      await pool.query(`DELETE FROM farms WHERE id = $1`, [req.params.id]);
+    } catch (deleteError) {
+      if (isForeignKeyViolation(deleteError)) {
+        return res.status(409).json({
+          success: false,
+          message:
+            "This farm still has records (sows, boars, breedings, tasks, or " +
+            "health assessments). Remove them before deleting the farm.",
+        });
+      }
+      throw deleteError;
+    }
 
     // If the deleted farm was the caller's currently-selected farm, move the
     // selection to another of the owner's active farms. If none remain, the

@@ -1,15 +1,14 @@
 // farmController (PostgreSQL) behavior tests. Same stubbing approach as
 // boarController.test.js: the shared pool's .query() is reassigned to a
-// response queue consumed in call order. deleteFarm also performs one
-// deliberate Firestore read (see the comment in farmController.js), so
-// db.collection(...) is stubbed here too. No real database connection is
-// made to either store.
+// response queue consumed in call order. No Firestore mock is needed at
+// all — this file is pure PostgreSQL now (deleteFarm's child-record check
+// used to fall back to Firestore for sows/breedings/tasks/health_assessments;
+// all five are PostgreSQL-backed now, so that fallback was removed).
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { pool } = require("../src/config/postgres");
-const { db } = require("../src/config/firebase");
 const farmContext = require("../src/utils/farmContext");
 const {
   listFarms,
@@ -21,23 +20,20 @@ const {
 
 function queueResponses(responses) {
   let i = 0;
-  pool.query = async () => {
+  const calls = [];
+  pool.query = async (sql, params) => {
+    calls.push({ sql, params });
     const next = responses[i++];
     if (next instanceof Error) throw next;
     return next;
   };
+  return calls;
 }
 
-// db.collection(name).where(...).limit(1).get() -> { empty }. `emptyFor` maps
-// a collection name to whether that collection should report empty.
-function mockFirestore(emptyFor) {
-  db.collection = (name) => ({
-    where: () => ({
-      limit: () => ({
-        get: async () => ({ empty: emptyFor[name] !== false }),
-      }),
-    }),
-  });
+function foreignKeyViolation() {
+  const err = new Error("violates foreign key constraint");
+  err.code = "23503";
+  return err;
 }
 
 function makeRes() {
@@ -217,15 +213,9 @@ test("updateFarm — archiving the selected farm reassigns users.farm_id to anot
   assert.equal(res.body.farm.status, "archived");
 });
 
-test("backfillFarms — bootstraps via farmContext, stamps via farmContext, boars always 0", async () => {
+test("backfillFarms — bootstraps via farmContext and returns an always-zero stamped count", async () => {
   const originalEnsureOwnerFarm = farmContext.ensureOwnerFarm;
-  const originalBackfillOwnerRecords = farmContext.backfillOwnerRecords;
   farmContext.ensureOwnerFarm = async () => ({ farms: [], currentFarmId: "farm-1" });
-  farmContext.backfillOwnerRecords = async (uid, farmId) => {
-    assert.equal(uid, "owner-1");
-    assert.equal(farmId, "farm-1");
-    return { sows: 2, breedings: 0, tasks: 1, healthAssessments: 0 };
-  };
   try {
     queueResponses([{ rows: [FARM_ROW] }]); // SELECT active farms for oldest-lookup
     const req = { user: { uid: "owner-1" } };
@@ -235,10 +225,9 @@ test("backfillFarms — bootstraps via farmContext, stamps via farmContext, boar
 
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.farmId, "farm-1");
-    assert.deepEqual(res.body.stamped, { boars: 0, sows: 2, breedings: 0, tasks: 1, healthAssessments: 0 });
+    assert.deepEqual(res.body.stamped, { sows: 0, boars: 0, breedings: 0, tasks: 0, healthAssessments: 0 });
   } finally {
     farmContext.ensureOwnerFarm = originalEnsureOwnerFarm;
-    farmContext.backfillOwnerRecords = originalBackfillOwnerRecords;
   }
 });
 
@@ -252,60 +241,92 @@ test("deleteFarm — 404 when the farm doesn't belong to the caller", async () =
   assert.equal(res.statusCode, 404);
 });
 
-test("deleteFarm — 409 when PostgreSQL boars still reference the farm", async () => {
-  queueResponses([{ rows: [{ owner_id: "owner-1" }] }, { rows: [{ "?column?": 1 }] }]);
-  mockFirestore({});
+test("deleteFarm — 409 when PostgreSQL boars still reference the farm (checked first)", async () => {
+  const calls = queueResponses([{ rows: [{ owner_id: "owner-1" }] }, { rows: [{ "?column?": 1 }] }]);
   const req = { params: { id: "farm-1" }, user: { uid: "owner-1" } };
   const res = makeRes();
 
   await deleteFarm(req, res);
 
   assert.equal(res.statusCode, 409);
+  assert.match(calls[1].sql, /FROM boars WHERE farm_id/);
 });
 
-test("deleteFarm — 409 when a still-Firestore collection (e.g. sows) still references the farm", async () => {
-  queueResponses([{ rows: [{ owner_id: "owner-1" }] }, { rows: [] }]);
-  mockFirestore({ sows: false });
-  const req = { params: { id: "farm-1" }, user: { uid: "owner-1" } };
-  const res = makeRes();
-
-  await deleteFarm(req, res);
-
-  assert.equal(res.statusCode, 409);
-});
-
-test("deleteFarm — 200 when no records remain anywhere, no farm_id reassignment needed", async () => {
+test("deleteFarm — 409 when a later table in the check (e.g. sows) still references the farm", async () => {
   queueResponses([
-    { rows: [{ owner_id: "owner-1" }] }, // existence check
-    { rows: [] }, // boars check
+    { rows: [{ owner_id: "owner-1" }] },
+    { rows: [] }, // boars — clear
+    { rows: [{ "?column?": 1 }] }, // sows — still has records
+  ]);
+  const req = { params: { id: "farm-1" }, user: { uid: "owner-1" } };
+  const res = makeRes();
+
+  await deleteFarm(req, res);
+
+  assert.equal(res.statusCode, 409);
+});
+
+test("deleteFarm — checks all five farm-scoped tables (boars, sows, breedings, tasks, health_assessments)", async () => {
+  const calls = queueResponses([
+    { rows: [{ owner_id: "owner-1" }] },
+    { rows: [] }, // boars
+    { rows: [] }, // sows
+    { rows: [] }, // breedings
+    { rows: [] }, // tasks
+    { rows: [] }, // health_assessments
     {}, // DELETE FROM farms
     { rows: [{ farm_id: "farm-2" }] }, // users.farm_id does NOT match the deleted farm
   ]);
-  mockFirestore({});
   const req = { params: { id: "farm-1" }, user: { uid: "owner-1" } };
   const res = makeRes();
 
   await deleteFarm(req, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.success, true);
+  const checkedTables = calls.slice(1, 6).map((c) => c.sql);
+  assert.ok(checkedTables.some((sql) => /FROM boars/.test(sql)));
+  assert.ok(checkedTables.some((sql) => /FROM sows/.test(sql)));
+  assert.ok(checkedTables.some((sql) => /FROM breedings/.test(sql)));
+  assert.ok(checkedTables.some((sql) => /FROM tasks/.test(sql)));
+  assert.ok(checkedTables.some((sql) => /FROM health_assessments/.test(sql)));
 });
 
 test("deleteFarm — reassigns users.farm_id when the deleted farm was the selected one", async () => {
   const otherFarm = { id: "farm-2", created_at: new Date("2026-02-01T00:00:00.000Z") };
   queueResponses([
     { rows: [{ owner_id: "owner-1" }] },
-    { rows: [] },
-    {},
+    { rows: [] }, // boars
+    { rows: [] }, // sows
+    { rows: [] }, // breedings
+    { rows: [] }, // tasks
+    { rows: [] }, // health_assessments
+    {}, // DELETE FROM farms
     { rows: [{ farm_id: "farm-1" }] },
     { rows: [otherFarm] },
     {},
   ]);
-  mockFirestore({});
   const req = { params: { id: "farm-1" }, user: { uid: "owner-1" } };
   const res = makeRes();
 
   await deleteFarm(req, res);
 
   assert.equal(res.statusCode, 200);
+});
+
+test("deleteFarm — 409 if the DELETE itself hits a foreign-key violation (race fallback)", async () => {
+  queueResponses([
+    { rows: [{ owner_id: "owner-1" }] },
+    { rows: [] }, // boars
+    { rows: [] }, // sows
+    { rows: [] }, // breedings
+    { rows: [] }, // tasks
+    { rows: [] }, // health_assessments
+    foreignKeyViolation(), // DELETE FROM farms races with a concurrent insert
+  ]);
+  const req = { params: { id: "farm-1" }, user: { uid: "owner-1" } };
+  const res = makeRes();
+
+  await deleteFarm(req, res);
+
+  assert.equal(res.statusCode, 409);
 });

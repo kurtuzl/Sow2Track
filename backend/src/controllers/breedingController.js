@@ -1,7 +1,7 @@
 const { pool } = require("../config/postgres");
-// Deliberate, narrow exceptions to this file otherwise being pure PostgreSQL:
-// (1) deleteBreeding's historical health-assessment safety check, (2) the
-// owner-notify-on-farrowing write. See the comments at each site for why.
+// Deliberate, narrow exception to this file otherwise being pure PostgreSQL:
+// deleteBreeding's historical health-assessment safety check
+// (healthAssessmentController.js is not migrated). See that site for why.
 const { db } = require("../config/firebase");
 const {
   DEFAULT_GESTATION_DAYS,
@@ -277,9 +277,10 @@ const buildFarrowedBy = (role, uid, profile) => ({
 
 // ── Owner-notify-on-Caretaker-action ─────────────────────────────────────
 // One-shot action-event notification for the Owner, written at the moment
-// the caretaker's own farrowing record commits. Still written directly to
-// Firestore: notificationController.js/notificationScheduler.js are not
-// migrated yet, and this is a notification side-effect, not breeding data.
+// the caretaker's own farrowing record commits. notificationController.js is
+// now PostgreSQL-only for notification storage, so this writes to the same
+// notifications table it reads. No event_key: a one-shot action-event, not a
+// lazily-regenerated reminder — a repeated action is a new event.
 
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
  *  data} notification payload for a recorded farrowing. Exported for tests. */
@@ -303,14 +304,20 @@ const buildOwnerNotification = (type, fields) => {
 const notifyOwner = async (ownerId, farmId, type, fields) => {
   const notification = buildOwnerNotification(type, fields);
   if (!notification) return;
-  await db.collection("notifications").add({
-    ownerId,
-    farmId,
-    ...notification,
-    read: false,
-    readAt: null,
-    createdAt: new Date(),
-  });
+  await pool.query(
+    `INSERT INTO notifications (type, farm_id, owner_id, sow_id, breeding_id, task_id, health_assessment_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      notification.type,
+      farmId,
+      ownerId,
+      notification.sowId ?? null,
+      notification.breedingId ?? null,
+      notification.taskId ?? null,
+      notification.healthAssessmentId ?? null,
+      JSON.stringify(notification.data ?? {}),
+    ]
+  );
 };
 
 // GET /api/breedings
@@ -915,8 +922,7 @@ const farrowMyBreeding = async (req, res) => {
     });
 
     // Phase 11 — notify the Owner. Never blocks the caretaker's own farrow
-    // response if it fails. Still written directly to Firestore — see this
-    // migration's report.
+    // response if it fails.
     try {
       await notifyOwner(breedingRow.owner_id, caretaker.farm_id, "farrowingRecorded", {
         caretakerName: farrowedBy.name,

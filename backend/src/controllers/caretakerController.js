@@ -1,11 +1,10 @@
 const { pool } = require("../config/postgres");
-// Deliberate, narrow exceptions to this file otherwise being pure PostgreSQL:
-// (1) displayName/email lookups on the `users` collection — userController.js
-// is not migrated and remains the live source for profile data (PostgreSQL's
+// Deliberate, narrow exception to this file otherwise being pure PostgreSQL:
+// displayName/email lookups on the `users` collection — userController.js is
+// not migrated and remains the live source for profile data (PostgreSQL's
 // users.display_name is a frozen snapshot from the original bulk migration
-// and goes stale the moment a user edits their profile); (2) every
-// notification write — notificationController.js is not migrated either.
-// See each call site below.
+// and goes stale the moment a user edits their profile). See each call site
+// below.
 const { db } = require("../config/firebase");
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -129,19 +128,25 @@ const buildCaretakerInvitationNotification = (farmName, ownerName) => ({
   data: { farmName: farmName || "", ownerName: ownerName || "" },
 });
 
-// Firestore write for buildCaretakerInvitationNotification's payload —
-// notificationController.js is not migrated yet. Not idempotent by design: a
-// re-invite after decline is a genuinely new invitation event.
+// PostgreSQL write for buildCaretakerInvitationNotification's payload. No
+// event_key: not idempotent by design — a re-invite after decline is a
+// genuinely new invitation event and should notify again.
 const notifyCaretakerOfInvitation = async (caretakerId, farmId, farmName, ownerName) => {
   const notification = buildCaretakerInvitationNotification(farmName, ownerName);
-  await db.collection("notifications").add({
-    caretakerId,
-    farmId,
-    ...notification,
-    read: false,
-    readAt: null,
-    createdAt: new Date(),
-  });
+  await pool.query(
+    `INSERT INTO notifications (type, farm_id, caretaker_id, sow_id, breeding_id, task_id, health_assessment_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      notification.type,
+      farmId,
+      caretakerId,
+      notification.sowId ?? null,
+      notification.breedingId ?? null,
+      notification.taskId ?? null,
+      notification.healthAssessmentId ?? null,
+      JSON.stringify(notification.data ?? {}),
+    ]
+  );
 };
 
 // POST /api/caretakers — invite a caretaker by email. Always creates (or
@@ -339,8 +344,9 @@ const serializeCaretakerForSelf = async (row) => {
 };
 
 // ── Owner-notify-on-Caretaker-action ─────────────────────────────────────
-// One-shot action-event notifications for the Owner. Still written directly
-// to Firestore: notificationController.js is not migrated yet.
+// One-shot action-event notifications for the Owner, written to the same
+// PostgreSQL notifications table notificationController.js reads. No
+// event_key: a one-shot action-event, not a lazily-regenerated reminder.
 
 // Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
 // data} notification payload for the Caretaker-action types this controller
@@ -369,14 +375,20 @@ const buildOwnerNotification = (type, fields) => {
 const notifyOwner = async (ownerId, farmId, type, fields) => {
   const notification = buildOwnerNotification(type, fields);
   if (!notification) return;
-  await db.collection("notifications").add({
-    ownerId,
-    farmId,
-    ...notification,
-    read: false,
-    readAt: null,
-    createdAt: new Date(),
-  });
+  await pool.query(
+    `INSERT INTO notifications (type, farm_id, owner_id, sow_id, breeding_id, task_id, health_assessment_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      notification.type,
+      farmId,
+      ownerId,
+      notification.sowId ?? null,
+      notification.breedingId ?? null,
+      notification.taskId ?? null,
+      notification.healthAssessmentId ?? null,
+      JSON.stringify(notification.data ?? {}),
+    ]
+  );
 };
 
 // "Name • fallback to email • fallback to role".

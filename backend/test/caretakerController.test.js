@@ -38,11 +38,14 @@ const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
 
 function queuePool(responses) {
   let i = 0;
-  pool.query = async () => {
+  const calls = [];
+  pool.query = async (sql, params) => {
+    calls.push({ sql, params });
     const next = responses[i++];
     if (next instanceof Error) throw next;
     return next;
   };
+  return calls;
 }
 
 function queueTransaction(clientResponses) {
@@ -63,7 +66,11 @@ function queueTransaction(clientResponses) {
 
 // db.collection("users").doc(id).get() -> { exists, data() }, and
 // db.collection("notifications").add(doc) -> records the doc for assertions.
-function mockFirestore({ users = {}, onNotify } = {}) {
+// caretakerController.js's only remaining Firestore reads are the two
+// users/{uid}.displayName lookups (serializeCaretaker/serializeCaretakerForSelf
+// — userController.js is not migrated; see this migration's report).
+// Notifications and farm-name lookups are PostgreSQL now.
+function mockFirestore({ users = {} } = {}) {
   db.collection = (name) => {
     if (name === "users") {
       return {
@@ -75,15 +82,7 @@ function mockFirestore({ users = {}, onNotify } = {}) {
         }),
       };
     }
-    if (name === "farms") {
-      return { doc: () => ({ get: async () => ({ exists: false, data: () => ({}) }) }) };
-    }
-    return {
-      add: async (doc) => {
-        if (onNotify) onNotify(doc);
-        return { id: "notif-1" };
-      },
-    };
+    throw new Error(`Unexpected Firestore collection access in test: ${name}`);
   };
 }
 
@@ -327,22 +326,23 @@ test("inviteCaretaker — 409 duplicate invitation already exists on this farm",
 });
 
 test("inviteCaretaker — 201 creates a new pending invitation and notifies the Caretaker", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [] },
     { rows: [] },
     { rows: [CARETAKER_ROW] },
     { rows: [{ farm_name: "Green Valley" }] },
+    {}, // notifyCaretakerOfInvitation's INSERT INTO notifications
   ]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
   const res = makeRes();
 
   await inviteCaretaker({ ...REQ, body: { email: "maria@farm.com" }, userProfile: { displayName: "Kurt" } }, res);
 
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.caretaker.email, "maria@farm.com");
-  assert.equal(notified.type, "farmInvitation");
-  assert.equal(notified.data.farmName, "Green Valley");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "farmInvitation"); // type
+  assert.equal(JSON.parse(notifyCall.params[7]).farmName, "Green Valley"); // data
 });
 
 test("inviteCaretaker — resets a previously-declined invitation in place (Issue 8)", async () => {
@@ -468,21 +468,23 @@ test("acceptInvitation — 409 when already active on another farm (Issue 9)", a
 });
 
 test("acceptInvitation — 200 activates and notifies the Owner", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ ...CARETAKER_ROW, status: "pending" }] },
     { rows: [] },
     { rows: [{ ...CARETAKER_ROW, status: "active" }] },
-    { rows: [] },
+    {}, // notifyOwner's INSERT INTO notifications
+    { rows: [] }, // serializeCaretakerForSelf's farm_name lookup
   ]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
+  mockFirestore({});
   const res = makeRes();
 
   await acceptInvitation({ user: { uid: "caretaker-uid" }, userProfile: { displayName: "Maria" } }, res);
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.caretaker.status, "active");
-  assert.equal(notified.type, "caretakerJoined");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "caretakerJoined"); // type
 });
 
 test("acceptInvitationById — 409 when the invitation is no longer pending", async () => {
@@ -495,20 +497,22 @@ test("acceptInvitationById — 409 when the invitation is no longer pending", as
 });
 
 test("declineInvitation — 200 declines and notifies the Owner", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ ...CARETAKER_ROW, status: "pending" }] },
     { rows: [{ ...CARETAKER_ROW, status: "declined" }] },
-    { rows: [] },
+    {}, // notifyOwner's INSERT INTO notifications
+    { rows: [] }, // serializeCaretakerForSelf's farm_name lookup
   ]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
+  mockFirestore({});
   const res = makeRes();
 
   await declineInvitation({ user: { uid: "caretaker-uid" }, userProfile: { displayName: "Maria" } }, res);
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.caretaker.status, "declined");
-  assert.equal(notified.type, "invitationDeclined");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "invitationDeclined"); // type
 });
 
 test("requestLeaveFarm — 404 when no relationship exists", async () => {
@@ -526,21 +530,27 @@ test("requestLeaveFarm — 409 when not currently active", async () => {
 });
 
 test("requestLeaveFarm — 200 sets the pending request and notifies the Owner with sow/task counts", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ ...CARETAKER_ROW, status: "active" }] },
     { rows: [{ ...CARETAKER_ROW, status: "active", leave_request_status: "pending", leave_request_at: new Date() }] },
     { rows: [{ count: 3 }] },
     { rows: [{ count: 2 }] },
-    { rows: [] },
+    {}, // notifyOwner's INSERT INTO notifications
+    { rows: [] }, // serializeCaretakerForSelf's farm_name lookup
   ]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
+  mockFirestore({});
   const res = makeRes();
 
   await requestLeaveFarm({ user: { uid: "caretaker-uid" }, userProfile: { displayName: "Maria" } }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(notified.data, { caretakerName: "Maria", assignedSowCount: 3, activeTaskCount: 2 });
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.deepEqual(JSON.parse(notifyCall.params[7]), {
+    caretakerName: "Maria",
+    assignedSowCount: 3,
+    activeTaskCount: 2,
+  });
 });
 
 test("cancelLeaveRequest — 409 when there is no pending request", async () => {

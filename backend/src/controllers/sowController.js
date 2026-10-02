@@ -1,8 +1,4 @@
 const { pool } = require("../config/postgres");
-// Deliberate, narrow exceptions to this file otherwise being pure PostgreSQL:
-// (1) deleteSow's historical-record safety check, (2) the caretaker-assigned
-// notification write. See the comments at each site for why.
-const { db } = require("../config/firebase");
 const {
   MIN_GESTATION_DAYS,
   MAX_GESTATION_DAYS
@@ -63,13 +59,10 @@ const filterMySows = (sows, caretakerId) =>
 
 // ── Owner-assigns-sow-to-Caretaker notification ─────────────────────────────
 // One-shot, per-assignment-event notification for the assigned Caretaker.
-// Still written directly to Firestore: notificationController.js/
-// notificationScheduler.js are not migrated yet, and this is a notification
-// side-effect, not sow data. The caretakerId used here is always one that
-// passed assertAssignableCaretaker above (so it exists in PostgreSQL's
-// caretakers table) — and since caretaker document IDs were preserved
-// 1:1 across the original bulk migration, it remains a valid Firestore
-// caretaker id too, for exactly the caretakers that exist in both databases.
+// notificationController.js is now PostgreSQL-only for notification storage,
+// so this writes to the same notifications table it reads. No event_key:
+// this is a one-shot action-event, not a lazily-regenerated reminder — a
+// genuine reassignment is a new event and should notify again.
 
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
  *  data} notification payload for a Caretaker-facing sow-assignment event.
@@ -89,14 +82,20 @@ const buildCaretakerNotification = (type, fields) => {
 const notifyCaretaker = async (caretakerId, farmId, type, fields) => {
   const notification = buildCaretakerNotification(type, fields);
   if (!notification) return;
-  await db.collection("notifications").add({
-    caretakerId,
-    farmId,
-    ...notification,
-    read: false,
-    readAt: null,
-    createdAt: new Date(),
-  });
+  await pool.query(
+    `INSERT INTO notifications (type, farm_id, caretaker_id, sow_id, breeding_id, task_id, health_assessment_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      notification.type,
+      farmId,
+      caretakerId,
+      notification.sowId ?? null,
+      notification.breedingId ?? null,
+      notification.taskId ?? null,
+      notification.healthAssessmentId ?? null,
+      JSON.stringify(notification.data ?? {}),
+    ]
+  );
 };
 
 // Pure: a sow-assignment notification fires only when `assignedTo` is part of
@@ -390,11 +389,14 @@ const updateSow = async (req, res) => {
 // ON DELETE SET NULL, matching this project's existing stance that tasks are
 // not "historical records" the same way breedings/assessments are.
 //
-// Checks BOTH databases: breedingController.js/healthAssessmentController.js
-// are not migrated yet and still write only to Firestore, so PostgreSQL's
-// breedings/health_assessments tables (populated once, at the original bulk
-// migration) cannot see anything created or changed since. See this
-// migration's report for why this is necessary, not optional.
+// PostgreSQL is the sole, authoritative check: breedingController.js and
+// healthAssessmentController.js are both fully migrated now, so their tables
+// are live, not a frozen bulk-migration snapshot. An earlier Firestore
+// fallback here (for when those two controllers were not yet migrated) has
+// been removed — it was not just redundant but a latent correctness risk: a
+// breeding/assessment properly deleted via the PostgreSQL-based controllers
+// is never removed from Firestore, so that fallback could have reported
+// stale history for a sow PostgreSQL correctly says has none.
 const deleteSow = async (req, res) => {
   try {
     const { rows } = await pool.query(`SELECT farm_id, owner_id FROM sows WHERE id = $1`, [
@@ -409,15 +411,7 @@ const deleteSow = async (req, res) => {
       pool.query(`SELECT 1 FROM breedings WHERE sow_id = $1 LIMIT 1`, [req.params.id]),
       pool.query(`SELECT 1 FROM health_assessments WHERE sow_id = $1 LIMIT 1`, [req.params.id]),
     ]);
-    let hasHistory = pgBreedingRows.length > 0 || pgAssessmentRows.length > 0;
-
-    if (!hasHistory) {
-      const [breedingSnap, assessmentSnap] = await Promise.all([
-        db.collection("breedings").where("sowId", "==", req.params.id).limit(1).get(),
-        db.collection("healthAssessments").where("sowId", "==", req.params.id).limit(1).get(),
-      ]);
-      hasHistory = !breedingSnap.empty || !assessmentSnap.empty;
-    }
+    const hasHistory = pgBreedingRows.length > 0 || pgAssessmentRows.length > 0;
 
     if (hasHistory) {
       return res.status(409).json({

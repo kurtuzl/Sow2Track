@@ -1,18 +1,17 @@
-// Phase 4 — notification generator tests (timing, idempotency-key
-// determinism, preference gating, scoping). Uses Node's built-in test runner
-// (`node --test`) so no new dependency is added to the backend.
-//
-// These exercise the pure `evaluate*` functions exported by
-// notificationController.js directly — no Firestore connection is created,
-// so this suite never touches real data and needs no test project/emulator.
-// Firestore-orchestration code (the `generate*`/`listNotifications` functions
-// that call `.get()`/`.set()`) is covered by the manual verification checklist
-// in the Phase 4 report instead, since this backend has no test-double for
-// firebase-admin and adding one is outside the approved Phase 4 scope.
+// notificationController (PostgreSQL) tests. The pure `evaluate*`/`myCaretakerIds`/
+// `isTaskVisibleToCaretaker` functions are exercised directly (unchanged from
+// the Firestore version — they operate on plain camelCase objects the
+// handlers construct, not raw rows, so no storage-shape change was needed).
+// Handler-level tests below stub pool.query (a response queue consumed in
+// call order) and db.collection(...) for the one remaining Firestore touch
+// point (notificationSettings — userController.js is not migrated; see this
+// migration's report). No real database connection is made to either store.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
+const { pool } = require("../src/config/postgres");
+const { db } = require("../src/config/firebase");
 const {
   evaluateFarrowingReminder,
   evaluateTaskNotification,
@@ -26,7 +25,77 @@ const {
   manilaTodayString,
   inFarm,
   myCaretakerIds,
+  listNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+  getMyNotifications,
+  markMyNotificationRead,
+  markAllMyNotificationsRead,
+  generateFarrowingReminders,
 } = require("../src/controllers/notificationController");
+
+function queuePool(responses) {
+  let i = 0;
+  const calls = [];
+  pool.query = async (sql, params) => {
+    calls.push({ sql, params });
+    const next = responses[i++];
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  return calls;
+}
+
+// notificationController.js's only remaining Firestore read is the
+// notificationSettings preference lookup (userController.js is not
+// migrated).
+function mockFirestoreUsers(settingsByUid = {}) {
+  db.collection = (name) => {
+    if (name === "users") {
+      return {
+        doc: (uid) => ({
+          get: async () => ({
+            exists: Boolean(settingsByUid[uid]),
+            data: () => ({ notificationSettings: settingsByUid[uid] || {} }),
+          }),
+        }),
+      };
+    }
+    throw new Error(`Unexpected Firestore collection access in test: ${name}`);
+  };
+}
+
+function makeRes() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    },
+  };
+}
+
+const NOTIFICATION_ROW = {
+  id: "n1",
+  event_key: null,
+  type: "taskAssigned",
+  farm_id: "farm-1",
+  owner_id: "owner-1",
+  caretaker_id: null,
+  sow_id: null,
+  breeding_id: null,
+  task_id: "t1",
+  health_assessment_id: null,
+  data: { taskTitle: "Feed sows" },
+  read: false,
+  read_at: null,
+  created_at: new Date("2026-03-01T00:00:00.000Z"),
+};
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
 
@@ -53,10 +122,10 @@ test("manilaTodayString — returns a YYYY-MM-DD string", () => {
   assert.match(manilaTodayString(), /^\d{4}-\d{2}-\d{2}$/);
 });
 
-test("inFarm — matches only when both farmId and ownerId match the request", () => {
-  assert.equal(inFarm({ farmId: "farm-1", ownerId: "owner-1" }, REQ), true);
-  assert.equal(inFarm({ farmId: "farm-2", ownerId: "owner-1" }, REQ), false);
-  assert.equal(inFarm({ farmId: "farm-1", ownerId: "owner-2" }, REQ), false);
+test("inFarm — matches only when both farm_id and owner_id match the request", () => {
+  assert.equal(inFarm({ farm_id: "farm-1", owner_id: "owner-1" }, REQ), true);
+  assert.equal(inFarm({ farm_id: "farm-2", owner_id: "owner-1" }, REQ), false);
+  assert.equal(inFarm({ farm_id: "farm-1", owner_id: "owner-2" }, REQ), false);
   assert.equal(inFarm(null, REQ), null);
 });
 
@@ -588,4 +657,234 @@ test("myCaretakerIds — multiple pending invitations on different farms remain 
 
 test("myCaretakerIds — no relationship at all returns an empty list", () => {
   assert.deepEqual(myCaretakerIds([], "uid-1", "maria@farm.com"), []);
+});
+
+// ── Idempotency / ON CONFLICT (requirement: no read-before-write) ────────
+
+test("generateFarrowingReminders — issues one idempotent INSERT ... ON CONFLICT (event_key) DO NOTHING, no existence-check read", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "b1", sow_id: "s1", sow_number: "SOW-01", expected_farrowing_date: "2026-01-05" }] },
+    {},
+  ]);
+
+  await generateFarrowingReminders({ farmId: "farm-1", user: { uid: "owner-1" } }, SETTINGS, "2026-01-01");
+
+  // Exactly 2 calls: the SELECT breedings, then the single upsert — no
+  // separate existence-check SELECT in between (the old Firestore
+  // knownEventKeys-cache workaround is gone; PostgreSQL's UNIQUE constraint
+  // makes it unnecessary).
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].sql, /INSERT INTO notifications/);
+  assert.match(calls[1].sql, /ON CONFLICT \(event_key\) DO NOTHING/);
+  assert.equal(calls[1].params[0], "farrowingReminder_b1"); // event_key
+  assert.equal(calls[1].params[1], "farrowingReminder"); // type
+});
+
+test("generateFarrowingReminders — produces no INSERT when nothing is eligible (e.g. preference disabled)", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "b1", sow_id: "s1", sow_number: "SOW-01", expected_farrowing_date: "2026-01-05" }] },
+  ]);
+
+  await generateFarrowingReminders(
+    { farmId: "farm-1", user: { uid: "owner-1" } },
+    { ...SETTINGS, farrowingReminders: false },
+    "2026-01-01"
+  );
+
+  assert.equal(calls.length, 1); // only the SELECT — no upsert attempted
+});
+
+// ── listNotifications (Owner) ────────────────────────────────────────────
+
+test("listNotifications — generates due notifications then returns the farm's own list, newest first", async () => {
+  mockFirestoreUsers({ "owner-1": {} });
+  const calls = queuePool([
+    { rows: [] }, // generateFarrowingReminders: breedings
+    { rows: [] }, // generateTaskNotifications: tasks
+    { rows: [] }, // generateSowAttentionAlerts: health_assessments
+    {
+      rows: [
+        NOTIFICATION_ROW,
+        { ...NOTIFICATION_ROW, id: "n2", read: true, created_at: new Date("2026-02-01T00:00:00.000Z") },
+      ],
+    },
+  ]);
+  const res = makeRes();
+
+  await listNotifications({ farmId: "farm-1", user: { uid: "owner-1" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.notifications.length, 2);
+  assert.equal(res.body.unreadCount, 1);
+  const listCall = calls[calls.length - 1];
+  assert.match(listCall.sql, /SELECT \* FROM notifications WHERE farm_id = \$1 AND owner_id = \$2/);
+  assert.deepEqual(listCall.params, ["farm-1", "owner-1"]);
+});
+
+test("listNotifications — 500 on a PostgreSQL error", async () => {
+  mockFirestoreUsers({ "owner-1": {} });
+  queuePool([new Error("connection lost")]);
+  const res = makeRes();
+
+  await listNotifications({ farmId: "farm-1", user: { uid: "owner-1" } }, res);
+
+  assert.equal(res.statusCode, 500);
+});
+
+// ── markNotificationRead / markAllNotificationsRead (Owner) ─────────────
+
+test("markNotificationRead — 404 when not found / wrong farm", async () => {
+  queuePool([{ rows: [{ ...NOTIFICATION_ROW, farm_id: "farm-2" }] }]);
+  const res = makeRes();
+
+  await markNotificationRead({ params: { id: "n1" }, farmId: "farm-1", user: { uid: "owner-1" } }, res);
+
+  assert.equal(res.statusCode, 404);
+});
+
+test("markNotificationRead — 200 marks an unread notification read", async () => {
+  const calls = queuePool([
+    { rows: [NOTIFICATION_ROW] },
+    { rows: [{ ...NOTIFICATION_ROW, read: true, read_at: new Date("2026-03-02T00:00:00.000Z") }] },
+  ]);
+  const res = makeRes();
+
+  await markNotificationRead({ params: { id: "n1" }, farmId: "farm-1", user: { uid: "owner-1" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.notification.read, true);
+  assert.match(calls[1].sql, /UPDATE notifications SET read = true, read_at = now\(\)/);
+});
+
+test("markNotificationRead — already-read notification is a no-op (no UPDATE issued)", async () => {
+  const calls = queuePool([{ rows: [{ ...NOTIFICATION_ROW, read: true }] }]);
+  const res = makeRes();
+
+  await markNotificationRead({ params: { id: "n1" }, farmId: "farm-1", user: { uid: "owner-1" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.length, 1); // only the SELECT
+});
+
+test("markAllNotificationsRead — one atomic UPDATE scoped to farm + owner, returns the row count", async () => {
+  const calls = queuePool([{ rowCount: 4 }]);
+  const res = makeRes();
+
+  await markAllNotificationsRead({ farmId: "farm-1", user: { uid: "owner-1" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.updated, 4);
+  assert.match(calls[0].sql, /UPDATE notifications SET read = true, read_at = now\(\) WHERE farm_id = \$1 AND owner_id = \$2 AND read = false/);
+  assert.deepEqual(calls[0].params, ["farm-1", "owner-1"]);
+});
+
+test("markAllNotificationsRead — 500 on a PostgreSQL error", async () => {
+  queuePool([new Error("connection lost")]);
+  const res = makeRes();
+
+  await markAllNotificationsRead({ farmId: "farm-1", user: { uid: "owner-1" } }, res);
+
+  assert.equal(res.statusCode, 500);
+});
+
+// ── getMyNotifications / markMyNotificationRead / markAllMyNotificationsRead (Caretaker) ──
+
+test("getMyNotifications — 404 when the caller has no caretaker relationship at all", async () => {
+  queuePool([{ rows: [] }, { rows: [] }]); // findMyCaretakerDocs: linked + by-email, both empty
+  const res = makeRes();
+
+  await getMyNotifications({ user: { uid: "caretaker-uid" }, userProfile: {} }, res);
+
+  assert.equal(res.statusCode, 404);
+});
+
+test("getMyNotifications — a pending-only Caretaker still gets 200 with just their invitation notification(s)", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", status: "pending", caretaker_uid: "caretaker-uid", email: "maria@farm.com" }] }, // linked
+    { rows: [] }, // by-email
+    { rows: [] }, // findMyActiveCaretaker — not active, so no generation runs
+    { rows: [{ ...NOTIFICATION_ROW, id: "n3", type: "farmInvitation", owner_id: null, caretaker_id: "c1" }] },
+  ]);
+  const res = makeRes();
+
+  await getMyNotifications({ user: { uid: "caretaker-uid" }, userProfile: { email: "maria@farm.com" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.notifications[0].type, "farmInvitation");
+  const listCall = calls[calls.length - 1];
+  assert.match(listCall.sql, /caretaker_id = ANY\(\$1::text\[\]\)/);
+  assert.deepEqual(listCall.params, [["c1"]]);
+});
+
+test("getMyNotifications — an active Caretaker triggers generation before returning the list", async () => {
+  mockFirestoreUsers({ "caretaker-uid": {} });
+  const calls = queuePool([
+    { rows: [{ id: "c1", status: "active", caretaker_uid: "caretaker-uid", email: "maria@farm.com" }] }, // linked
+    { rows: [] }, // by-email (already linked, still queried)
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] }, // findMyActiveCaretaker
+    { rows: [] }, // assigned sows
+    { rows: [] }, // generateMyFarrowingReminders: breedings
+    { rows: [] }, // generateMyTaskNotifications: tasks
+    { rows: [] }, // generateMySowAttentionAlerts: health_assessments
+    { rows: [NOTIFICATION_ROW] },
+  ]);
+  const res = makeRes();
+
+  await getMyNotifications({ user: { uid: "caretaker-uid" }, userProfile: { email: "maria@farm.com" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.length, 8);
+});
+
+test("markMyNotificationRead — 404 when the notification doesn't belong to any of the caller's relationships", async () => {
+  queuePool([
+    { rows: [{ id: "c1", status: "active", caretaker_uid: "caretaker-uid", email: "maria@farm.com" }] },
+    { rows: [] },
+    { rows: [{ ...NOTIFICATION_ROW, caretaker_id: "someone-elses-relationship" }] },
+  ]);
+  const res = makeRes();
+
+  await markMyNotificationRead({ params: { id: "n1" }, user: { uid: "caretaker-uid" }, userProfile: { email: "maria@farm.com" } }, res);
+
+  assert.equal(res.statusCode, 404);
+});
+
+test("markMyNotificationRead — 200 marks the caller's own notification read", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", status: "active", caretaker_uid: "caretaker-uid", email: "maria@farm.com" }] },
+    { rows: [] },
+    { rows: [{ ...NOTIFICATION_ROW, caretaker_id: "c1", owner_id: null }] },
+    { rows: [{ ...NOTIFICATION_ROW, caretaker_id: "c1", owner_id: null, read: true }] },
+  ]);
+  const res = makeRes();
+
+  await markMyNotificationRead({ params: { id: "n1" }, user: { uid: "caretaker-uid" }, userProfile: { email: "maria@farm.com" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.notification.read, true);
+  assert.equal(calls.length, 4);
+});
+
+test("markAllMyNotificationsRead — 404 when the caller has no caretaker relationship", async () => {
+  queuePool([{ rows: [] }, { rows: [] }]);
+  const res = makeRes();
+
+  await markAllMyNotificationsRead({ user: { uid: "caretaker-uid" }, userProfile: {} }, res);
+
+  assert.equal(res.statusCode, 404);
+});
+
+test("markAllMyNotificationsRead — one atomic UPDATE scoped to the caller's relationship ids", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", status: "active", caretaker_uid: "caretaker-uid", email: "maria@farm.com" }] },
+    { rows: [] },
+    { rowCount: 2 },
+  ]);
+  const res = makeRes();
+
+  await markAllMyNotificationsRead({ user: { uid: "caretaker-uid" }, userProfile: { email: "maria@farm.com" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.updated, 2);
+  assert.match(calls[2].sql, /caretaker_id = ANY\(\$1::text\[\]\) AND read = false/);
 });

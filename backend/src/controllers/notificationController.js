@@ -1,25 +1,16 @@
-const { logFirestoreError } = require("../utils/logFirestoreError");
+const { pool } = require("../config/postgres");
+// Deliberate, narrow exception to this file otherwise being pure PostgreSQL:
+// reading a user's own notificationSettings preference. userController.js is
+// not migrated yet and remains the live source for profile/preference data
+// (PostgreSQL's users.notification_settings is a frozen snapshot from the
+// original bulk migration and goes stale the moment a user edits their
+// notification settings). See the two call sites below (listNotifications /
+// getMyNotifications) and this migration's report.
 const { db } = require("../config/firebase");
 
-const NOTIFICATIONS = "notifications";
-
-const notificationsCollection = () => db.collection(NOTIFICATIONS);
-const breedingsCollection = () => db.collection("breedings");
-const tasksCollection = () => db.collection("tasks");
-const healthAssessmentsCollection = () => db.collection("healthAssessments");
-const usersCollection = () => db.collection("users");
-const caretakersCollection = () => db.collection("caretakers");
-const sowsCollection = () => db.collection("sows");
-
-// Phase 4 — In-app Notifications (lazy/on-demand generation, no background
-// scheduler — see the Phase 4 checkpoint report). `GET /api/notifications`
-// both generates any missing notifications for the caller's own farm AND
-// returns the list, in one request. Nothing runs while the app is closed.
-//
 // Mirrors userController.js's DEFAULT_NOTIFICATION_SETTINGS exactly, kept as
 // a local copy (not imported) so this file never needs to modify
-// userController.js's exports — its preference read/write contract is
-// intentionally left untouched by Phase 4.
+// userController.js's exports.
 const DEFAULT_NOTIFICATION_SETTINGS = {
   farrowingReminders: true,
   taskReminders: true,
@@ -30,25 +21,18 @@ const DEFAULT_NOTIFICATION_SETTINGS = {
   taskReminderMinutes: 15,
 };
 
-// Requirement 20 — see userController.js's identical helper: "1 day before"
-// (1440) is no longer a valid option, so any account with that value already
-// stored reads back as the new default (15) instead, with no data migration.
-const normalizeTaskReminderMinutes = (minutes) =>
-  (minutes === 1440 ? 15 : minutes);
+// "1 day before" (1440) is no longer a valid option, so any account with
+// that value already stored reads back as the new default (15) instead, with
+// no data migration.
+const normalizeTaskReminderMinutes = (minutes) => (minutes === 1440 ? 15 : minutes);
 
-// A document belongs to the request's active farm — the same ownership check
-// used by every other farm-scoped controller (taskController.js,
-// breedingController.js, healthAssessmentController.js).
-const inFarm = (data, req) =>
-  data && data.farmId === req.farmId && data.ownerId === req.user.uid;
+// A row belongs to the request's active farm.
+const inFarm = (row, req) =>
+  row && row.farm_id === req.farmId && row.owner_id === req.user.uid;
 
-const toISO = (value) =>
-  value && typeof value.toDate === "function"
-    ? value.toDate().toISOString()
-    : value ?? null;
+const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
 
-// Philippine-time (UTC+8) calendar day — mirrors
-// healthAssessmentController.js's manilaToday().
+// Philippine-time (UTC+8) calendar day.
 const manilaTodayString = () => {
   const shifted = new Date(Date.now() + 8 * 3_600_000);
   const y = shifted.getUTCFullYear();
@@ -67,27 +51,21 @@ const daysBetween = (fromDateStr, toDateStr) => {
 };
 
 // The exact instant `offsetMinutes` before a task's own scheduled dueDate +
-// dueTime, anchored to Philippine time (+08:00) — the same convention
-// `dueDate`/`dueTime` are entered/stored in (taskController.js). Unlike
-// `daysBetween`, this resolves to a real UTC instant, comparable directly
-// against `Date.now()`/a scheduler tick with no separate "today" shifting
-// needed. Returns null for an unparseable date/time.
+// dueTime, anchored to Philippine time (+08:00). Returns null for an
+// unparseable date/time.
 const reminderTriggerInstant = (dueDate, dueTime, offsetMinutes) => {
   const taskInstant = Date.parse(`${dueDate}T${dueTime}:00+08:00`);
   if (Number.isNaN(taskInstant)) return null;
   return taskInstant - offsetMinutes * 60_000;
 };
 
-// ── Pure decision logic (exported for unit testing without Firestore) ──────
-//
-// Each `evaluate*` function takes the already-fetched source document data
-// plus the caller's notification settings and today's date, and returns
-// either `null` (nothing to notify) or `{ eventKey, notification }` — the
-// deterministic idempotency key and the payload to store. No Firestore
-// access happens in these functions, which is what makes them unit-testable.
+// ── Pure decision logic (exported for unit testing, unchanged from the
+// Firestore version — these operate on plain camelCase objects the callers
+// below construct from PostgreSQL rows, not on raw rows directly, so no
+// storage-shape change was needed here). ──────────────────────────────────
 
 /** Farrowing Reminders — one per active, confirmed breeding cycle, once its
- *  expected farrowing date is within the configured `farrowingPrepDays`. */
+ *  expected farrowing date is within the configured farrowingPrepDays. */
 const evaluateFarrowingReminder = (breeding, breedingId, settings, today) => {
   if (!settings.farrowingReminders) return null;
   if (breeding.completed) return null;
@@ -111,16 +89,7 @@ const evaluateFarrowingReminder = (breeding, breedingId, settings, today) => {
   };
 };
 
-/** Task Reminders / Task Overdue — one per active task: an "upcoming"
- *  reminder once `now` reaches `taskReminderMinutes` before the task's exact
- *  dueDate+dueTime (Phase 4G — replaces the old whole-day `taskReminderDays`
- *  window), or an "overdue" one once its calendar due date has passed — both
- *  gated by the single `taskReminders` toggle (Phase 2 has no separate
- *  overdue-only preference). The overdue check is untouched (still whole-day,
- *  via `daysBetween`) and always takes priority: a task the overdue branch
- *  already claims never also produces a reminder, exactly as before —
- *  `taskReminderDays` itself is no longer read here (frozen, Phase 2 legacy;
- *  see userController.js's DEFAULT_NOTIFICATION_SETTINGS comment). */
+/** Task Reminders / Task Overdue. */
 const evaluateTaskNotification = (task, taskId, settings, today, now = Date.now()) => {
   if (!settings.taskReminders) return null;
   if (task.completed) return null;
@@ -165,11 +134,7 @@ const evaluateTaskNotification = (task, taskId, settings, today, now = Date.now(
 };
 
 /** Sow Attention Alerts — one per health assessment flagged "high" or
- *  "medium" risk (Phase 11 — extended from high-only so a Caretaker's
- *  medium-risk assessment also reaches the Owner, matching the Figma spec;
- *  this applies identically to Owner-created assessments too, since the rule
- *  was never caretaker-specific). `data.riskLevel` lets the client render
- *  distinct high/medium copy. */
+ *  "medium" risk. */
 const evaluateSowAttention = (assessment, assessmentId, settings) => {
   if (!settings.sowAttentionAlerts) return null;
   if (assessment.riskLevel !== "high" && assessment.riskLevel !== "medium") return null;
@@ -187,146 +152,111 @@ const evaluateSowAttention = (assessment, assessmentId, settings) => {
   };
 };
 
-// ── Firestore orchestration ─────────────────────────────────────────────────
+// ── PostgreSQL storage ───────────────────────────────────────────────────
 
-const serializeNotification = (doc) => {
-  const data = doc.data();
-  return {
-    id: doc.id,
-    type: data.type,
-    sowId: data.sowId ?? null,
-    breedingId: data.breedingId ?? null,
-    taskId: data.taskId ?? null,
-    healthAssessmentId: data.healthAssessmentId ?? null,
-    // Phase 12 — the specific caretakers/{id} relationship/invitation this
-    // notification refers to, when it has one (currently only farmInvitation
-    // sets it). Lets the client resolve the exact invitation a notification
-    // is about, rather than assuming it's whichever one GET /me's own
-    // "pick one" logic would return.
-    caretakerId: data.caretakerId ?? null,
-    data: data.data || {},
-    read: Boolean(data.read),
-    readAt: toISO(data.readAt),
-    createdAt: toISO(data.createdAt),
-  };
-};
+const serializeNotification = (row) => ({
+  id: row.id,
+  type: row.type,
+  sowId: row.sow_id ?? null,
+  breedingId: row.breeding_id ?? null,
+  taskId: row.task_id ?? null,
+  healthAssessmentId: row.health_assessment_id ?? null,
+  caretakerId: row.caretaker_id ?? null,
+  data: row.data || {},
+  read: Boolean(row.read),
+  readAt: toISO(row.read_at),
+  createdAt: toISO(row.created_at),
+});
 
-// In-memory, per-process cache of eventKeys already confirmed to exist in
-// Firestore. eventKeys are deterministic (built from stable ids, plus the
-// current day where relevant — see evaluate*'s callers) and, once a
-// notification doc is created, it is NEVER deleted (only marked read/unread —
-// see upsertNotification's own comment below), so once we've confirmed an
-// eventKey exists it will exist for the rest of this process's lifetime.
-//
-// This is the fix for the root cause of excessive Firestore reads: without
-// it, upsertNotification/upsertMyNotification re-run a live `.get()`
-// existence check for EVERY still-eligible event EVERY time generation runs —
-// and generation runs both from the proactive scheduler (every 60s, see
-// jobs/notificationScheduler.js) and from every on-demand GET
-// /api/notifications{,/mine} call. An event that stays eligible for a while
-// (e.g. an overdue task, or a farrowing due within the prep window) was being
-// re-read on every single tick/request until it resolved, at 1,440 ticks/day,
-// across every farm/caretaker — the actual source of the RESOURCE_EXHAUSTED
-// quota errors, not the generation queries themselves (each of those already
-// runs at most once per farm per tick). With this cache, each eventKey is
-// read from Firestore at most once per process lifetime; every later
-// generation pass for that same event is a synchronous no-op. Idempotency
-// behavior is unchanged — this only skips a read/write that would have been a
-// no-op anyway.
-const knownEventKeys = new Set();
-
-// Idempotent create: a notification document's id IS its deterministic event
-// key, so re-running generation for the same event/day never creates a
-// duplicate and — because this only ever writes when the doc does not yet
-// exist — never resets an already-read notification back to unread.
+// Idempotent create for an Owner's own notification. Previously, Firestore's
+// per-document-read billing made a read-before-write existence check (plus
+// an in-memory knownEventKeys cache to avoid repeating it) necessary to keep
+// generation cheap — that was the actual root cause of the earlier
+// RESOURCE_EXHAUSTED quota incidents, not the generation queries themselves.
+// PostgreSQL's UNIQUE constraint on notifications.event_key makes that whole
+// workaround unnecessary: a single INSERT ... ON CONFLICT (event_key) DO
+// NOTHING is already atomic and idempotent, with no read step and no cache to
+// maintain, and it works correctly across multiple server processes/restarts
+// (the in-memory cache did not). A one-shot notification with no event_key
+// (e.g. taskAssigned, farrowingRecorded — written by other controllers) is
+// simply never idempotency-checked, exactly as before.
 const upsertNotification = async (req, eventKey, notification) => {
-  if (knownEventKeys.has(eventKey)) return;
-  const ref = notificationsCollection().doc(eventKey);
-  const existing = await ref.get();
-  if (existing.exists) {
-    knownEventKeys.add(eventKey);
-    return;
-  }
-  await ref.set({
-    eventKey,
-    ownerId: req.user.uid,
-    farmId: req.farmId,
-    ...notification,
-    read: false,
-    readAt: null,
-    createdAt: new Date(),
-  });
-  knownEventKeys.add(eventKey);
+  await pool.query(
+    `INSERT INTO notifications (
+       event_key, type, farm_id, owner_id, sow_id, breeding_id, task_id, health_assessment_id, data
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     ON CONFLICT (event_key) DO NOTHING`,
+    [
+      eventKey,
+      notification.type,
+      req.farmId,
+      req.user.uid,
+      notification.sowId ?? null,
+      notification.breedingId ?? null,
+      notification.taskId ?? null,
+      notification.healthAssessmentId ?? null,
+      JSON.stringify(notification.data ?? {}),
+    ]
+  );
 };
 
-// `.where("completed", "==", false)` is a pure read-volume optimization, not
-// a behavior change: evaluateFarrowingReminder's very first check is
-// `if (breeding.completed) return null`, so a completed breeding could never
-// have produced a reminder anyway — this just stops fetching documents that
-// were always going to be discarded, every tick, forever (completed/task
-// records never become un-completed). Every breeding write path sets
-// `completed: false` explicitly (never left undefined), so this equality
-// filter can't silently miss a legacy document.
+// Pure read-volume optimizations, not behavior changes: evaluateFarrowingReminder's
+// first real checks are completed/pregnancyStatus, so a completed or
+// non-confirmed breeding could never have produced a reminder anyway — these
+// WHERE clauses just stop fetching rows that were always going to be
+// discarded. Every breeding/task write path sets completed explicitly
+// (schema default false), so this can't silently miss a row.
 const generateFarrowingReminders = async (req, settings, today) => {
-  const snap = await breedingsCollection()
-    .where("farmId", "==", req.farmId)
-    .where("completed", "==", false)
-    .get();
-  for (const doc of snap.docs) {
-    const data = doc.data();
-    if (!inFarm(data, req)) continue;
-    const result = evaluateFarrowingReminder(data, doc.id, settings, today);
+  const { rows } = await pool.query(
+    `SELECT id, sow_id, sow_number, expected_farrowing_date::text AS expected_farrowing_date
+     FROM breedings WHERE farm_id = $1 AND owner_id = $2 AND NOT completed AND pregnancy_status = 'confirmed'`,
+    [req.farmId, req.user.uid]
+  );
+  for (const row of rows) {
+    const breeding = {
+      sowId: row.sow_id,
+      sowNumber: row.sow_number,
+      expectedFarrowingDate: row.expected_farrowing_date,
+      completed: false,
+      pregnancyStatus: "confirmed",
+    };
+    const result = evaluateFarrowingReminder(breeding, row.id, settings, today);
     if (result) await upsertNotification(req, result.eventKey, result.notification);
   }
 };
 
-// Same optimization as generateFarrowingReminders above — evaluateTaskNotification
-// also bails immediately on `task.completed`, and every task write path sets
-// `completed: false` explicitly.
 const generateTaskNotifications = async (req, settings, today, now = Date.now()) => {
-  const snap = await tasksCollection()
-    .where("farmId", "==", req.farmId)
-    .where("completed", "==", false)
-    .get();
-  for (const doc of snap.docs) {
-    const data = doc.data();
-    if (!inFarm(data, req)) continue;
-    const result = evaluateTaskNotification(data, doc.id, settings, today, now);
+  const { rows } = await pool.query(
+    `SELECT id, sow_id, title, due_date::text AS due_date, due_time
+     FROM tasks WHERE farm_id = $1 AND owner_id = $2 AND NOT completed`,
+    [req.farmId, req.user.uid]
+  );
+  for (const row of rows) {
+    const task = { sowId: row.sow_id, title: row.title, dueDate: row.due_date, dueTime: row.due_time, completed: false };
+    const result = evaluateTaskNotification(task, row.id, settings, today, now);
     if (result) await upsertNotification(req, result.eventKey, result.notification);
   }
 };
 
-// `.where("riskLevel", "in", [...])` — same reasoning as the completed-flag
-// filters above: evaluateSowAttention only ever returns non-null for
-// "high"/"medium" (calculateAssessmentRisk in utils/assessment.js always sets
-// exactly one of "low"/"medium"/"high", never undefined), so a "low" record
-// could never have produced an alert. This just stops re-fetching every past
-// low-risk assessment on every tick, forever.
 const generateSowAttentionAlerts = async (req, settings) => {
-  const snap = await healthAssessmentsCollection()
-    .where("farmId", "==", req.farmId)
-    .where("riskLevel", "in", ["high", "medium"])
-    .get();
-  for (const doc of snap.docs) {
-    const data = doc.data();
-    if (!inFarm(data, req)) continue;
-    const result = evaluateSowAttention(data, doc.id, settings);
+  const { rows } = await pool.query(
+    `SELECT id, sow_id, breeding_id, sow_number, risk_level
+     FROM health_assessments WHERE farm_id = $1 AND owner_id = $2 AND risk_level IN ('high', 'medium')`,
+    [req.farmId, req.user.uid]
+  );
+  for (const row of rows) {
+    const assessment = { sowId: row.sow_id, breedingId: row.breeding_id, sowNumber: row.sow_number, riskLevel: row.risk_level };
+    const result = evaluateSowAttention(assessment, row.id, settings);
     if (result) await upsertNotification(req, result.eventKey, result.notification);
   }
 };
 
 // GET /api/notifications — generates any notifications now due for the
-// caller's own farm (lazy/on-demand — no scheduler runs this on its own),
-// then returns every notification for that farm/owner, newest first.
-//
-// Caretaker Activity is intentionally NOT generated here: the Caretaker
-// feature itself does not exist yet anywhere in this backend (every
-// farm-scoped route is Owner-only — see the Phase 4 checkpoint report), so
-// there is no real caretaker activity to report. The preference is read and
-// left untouched; it is simply a no-op in Phase 4.
+// caller's own farm (lazy/on-demand), then returns every notification for
+// that farm/owner, newest first.
 const listNotifications = async (req, res) => {
   try {
-    const userSnap = await usersCollection().doc(req.user.uid).get();
+    const userSnap = await db.collection("users").doc(req.user.uid).get(); // see top-of-file comment
     const storedSettings = (userSnap.exists && userSnap.data().notificationSettings) || {};
     const settings = {
       ...DEFAULT_NOTIFICATION_SETTINGS,
@@ -341,114 +271,87 @@ const listNotifications = async (req, res) => {
     await generateTaskNotifications(req, settings, today);
     await generateSowAttentionAlerts(req, settings);
 
-    const snap = await notificationsCollection().where("farmId", "==", req.farmId).get();
-    const notifications = snap.docs
-      .filter((doc) => inFarm(doc.data(), req))
-      .map(serializeNotification)
-      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-
+    const { rows } = await pool.query(
+      `SELECT * FROM notifications WHERE farm_id = $1 AND owner_id = $2 ORDER BY created_at DESC`,
+      [req.farmId, req.user.uid]
+    );
+    const notifications = rows.map(serializeNotification);
     const unreadCount = notifications.filter((n) => !n.read).length;
 
     res.json({ success: true, notifications, unreadCount });
   } catch (error) {
-    logFirestoreError(error);
+    console.error(error);
     res.status(500).json({ success: false, message: "Failed to load notifications." });
   }
 };
 
-// POST /api/notifications/:id/read — farm-scoped, matches
-// taskController.js's updateTask ownership check.
+// POST /api/notifications/:id/read — farm-scoped.
 const markNotificationRead = async (req, res) => {
   try {
-    const ref = notificationsCollection().doc(req.params.id);
-    const snap = await ref.get();
-    if (!snap.exists || !inFarm(snap.data(), req)) {
+    const { rows } = await pool.query(`SELECT * FROM notifications WHERE id = $1`, [req.params.id]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
       return res.status(404).json({ success: false, message: "Notification not found." });
     }
 
-    if (!snap.data().read) {
-      await ref.update({ read: true, readAt: new Date() });
+    let saved = current;
+    if (!current.read) {
+      const { rows: updatedRows } = await pool.query(
+        `UPDATE notifications SET read = true, read_at = now() WHERE id = $1 RETURNING *`,
+        [req.params.id]
+      );
+      saved = updatedRows[0];
     }
 
-    const saved = await ref.get();
     res.json({ success: true, notification: serializeNotification(saved) });
   } catch (error) {
-    logFirestoreError(error);
+    console.error(error);
     res.status(500).json({ success: false, message: "Failed to update notification." });
   }
 };
 
 // POST /api/notifications/read-all — marks every unread notification in the
-// caller's active farm as read. Batched the same way
-// backend/src/utils/farmContext.js's backfillOwnerRecords batches writes.
+// caller's active farm as read. One atomic UPDATE — PostgreSQL has no
+// per-write batching limit the way Firestore's 500-write batches did.
 const markAllNotificationsRead = async (req, res) => {
   try {
-    const snap = await notificationsCollection().where("farmId", "==", req.farmId).get();
-    const unread = snap.docs.filter((doc) => inFarm(doc.data(), req) && !doc.data().read);
-
-    const now = new Date();
-    let batch = db.batch();
-    let pending = 0;
-    for (const doc of unread) {
-      batch.update(doc.ref, { read: true, readAt: now });
-      pending += 1;
-      if (pending >= 400) {
-        await batch.commit();
-        batch = db.batch();
-        pending = 0;
-      }
-    }
-    if (pending > 0) await batch.commit();
-
-    res.json({ success: true, updated: unread.length });
+    const result = await pool.query(
+      `UPDATE notifications SET read = true, read_at = now() WHERE farm_id = $1 AND owner_id = $2 AND read = false`,
+      [req.farmId, req.user.uid]
+    );
+    res.json({ success: true, updated: result.rowCount });
   } catch (error) {
-    logFirestoreError(error);
+    console.error(error);
     res.status(500).json({ success: false, message: "Failed to mark notifications as read." });
   }
 };
 
-// ── Phase 10 — Caretaker notifications ──────────────────────────────────────
-//
-// Independent, parallel path alongside the Owner functions above — nothing
-// above this line is modified. Same lazy/on-demand generation pattern
-// (GET /api/notifications/mine both generates and returns), but scoped to the
-// caller's own assigned sows / Phase 5 task visibility rule instead of an
-// entire farm, and stored as separate documents (a distinct `my*` eventKey
-// namespace, keyed by `caretakerId` instead of `ownerId`) so a Caretaker and
+// ── Caretaker notifications ──────────────────────────────────────────────
+// Independent, parallel path alongside the Owner functions above. Scoped to
+// the caller's own assigned sows / task visibility rule instead of an entire
+// farm, and stored with caretaker_id instead of owner_id so a Caretaker and
 // their Owner each have independent read state for the same underlying
 // event. Identity is always resolved from the caller's verified Firebase
 // uid — never a client-supplied caretakerId/farmId/ownerId.
 
-// Resolves the CALLER's own active caretaker relationship — never from a
-// client-supplied id, and never via `resolveFarm` (Owner-only, doesn't run
-// before the `/mine` routes). Duplicated per the existing per-controller
-// convention (see taskController.js/sowController.js/
-// healthAssessmentController.js/caretakerController.js's identical helper).
-const findMyActiveCaretaker = async (req) => {
-  const snap = await caretakersCollection()
-    .where("caretakerUid", "==", req.user.uid)
-    .get();
-  if (snap.empty) return null;
-  const doc = snap.docs[0];
-  return doc.data().status === "active" ? doc : null;
+// Resolves the CALLER's own active caretaker relationship. Reads
+// PostgreSQL's caretakers table (caretakerController.js), same as every
+// other already-migrated controller's identical helper.
+const findMyActiveCaretaker = async (uid) => {
+  const { rows } = await pool.query(`SELECT id, farm_id, status FROM caretakers WHERE caretaker_uid = $1`, [
+    uid,
+  ]);
+  const row = rows[0];
+  return row && row.status === "active" ? row : null;
 };
-
-// ── Phase 12 — pending-invitation notification access ──────────────────────
-// Independent of findMyActiveCaretaker above (which stays untouched and
-// keeps driving the reminder-generation pipeline below): a pending Caretaker
-// has no active relationship, so findMyActiveCaretaker alone cannot be used
-// to decide whether they may read their own farmInvitation notification(s).
 
 const normalizeEmail = (email) => (typeof email === "string" ? email.trim().toLowerCase() : "");
 
-// Pure: given every caretaker doc that could plausibly belong to the caller
+// Pure: given every caretaker row that could plausibly belong to the caller
 // (plain {id, status, caretakerUid, email} objects — the union of a
-// caretakerUid match and an email match, as findMyCaretakerDocs below
-// fetches), returns the ids of every relationship that grants the caller
-// notification access. A declined relationship never grants access; a doc
-// already linked to a DIFFERENT uid never does either, even if its email
-// happens to match (defence in depth against a stale/reassigned email).
-// Exported for unit tests.
+// caretaker_uid match and an email match), returns the ids of every
+// relationship that grants the caller notification access. Storage-agnostic,
+// unchanged from the Firestore version. Exported for unit tests.
 const myCaretakerIds = (candidates, uid, email) => {
   const ids = new Set();
   for (const c of candidates) {
@@ -463,46 +366,32 @@ const myCaretakerIds = (candidates, uid, email) => {
 };
 
 // Every caretaker relationship id that "belongs" to the caller: directly
-// linked (caretakerUid == uid), plus any not-yet-linked doc matching the
-// caller's own profile email — so a pending invitation's notification is
-// readable even before GET /api/caretakers/me (or the id-scoped GET /me/:id)
-// has performed its own linking. Never used by the reminder-generation
-// pipeline above, only by the read/mark-read endpoints below.
+// linked (caretaker_uid == uid), plus any not-yet-linked row matching the
+// caller's own profile email.
 const findMyCaretakerDocs = async (req) => {
   const uid = req.user.uid;
   const email = normalizeEmail(req.userProfile?.email);
-  const [linkedSnap, byEmailSnap] = await Promise.all([
-    caretakersCollection().where("caretakerUid", "==", uid).get(),
-    email ? caretakersCollection().where("email", "==", email).get() : Promise.resolve({ docs: [] }),
+  const [linkedResult, byEmailResult] = await Promise.all([
+    pool.query(`SELECT id, status, caretaker_uid, email FROM caretakers WHERE caretaker_uid = $1`, [uid]),
+    email
+      ? pool.query(`SELECT id, status, caretaker_uid, email FROM caretakers WHERE email = $1`, [email])
+      : Promise.resolve({ rows: [] }),
   ]);
-  const toCandidate = (doc) => ({
-    id: doc.id,
-    status: doc.data().status,
-    caretakerUid: doc.data().caretakerUid,
-    email: doc.data().email,
-  });
-  const candidates = [...linkedSnap.docs.map(toCandidate), ...byEmailSnap.docs.map(toCandidate)];
+  const toCandidate = (r) => ({ id: r.id, status: r.status, caretakerUid: r.caretaker_uid, email: r.email });
+  const candidates = [...linkedResult.rows.map(toCandidate), ...byEmailResult.rows.map(toCandidate)];
   return myCaretakerIds(candidates, uid, email);
 };
 
 // The exact same visibility rule as taskController.js's
 // isTaskVisibleToCaretaker, duplicated per this project's per-controller
-// convention rather than imported across controllers.
+// convention.
 const isTaskVisibleToCaretaker = (taskData, caretakerId, sowIsMine) =>
   Boolean(taskData) &&
   (taskData.assignedTo === caretakerId || (Boolean(taskData.sowId) && sowIsMine));
 
 /** Farrowing Reminder — same rule as evaluateFarrowingReminder, plus: the
- *  breeding's sow must be assigned to this caretaker. Exported for unit
- *  testing without a Firestore connection. */
-const evaluateMyFarrowingReminder = (
-  breeding,
-  breedingId,
-  settings,
-  today,
-  caretakerId,
-  sowIsMine
-) => {
+ *  breeding's sow must be assigned to this caretaker. */
+const evaluateMyFarrowingReminder = (breeding, breedingId, settings, today, caretakerId, sowIsMine) => {
   if (!sowIsMine) return null;
   if (!settings.farrowingReminders) return null;
   if (breeding.completed) return null;
@@ -526,14 +415,8 @@ const evaluateMyFarrowingReminder = (
   };
 };
 
-/** Task Reminder — same rule as evaluateTaskNotification's reminder branch
- *  (Phase 4G: `taskReminderMinutes`-based exact-time trigger, not the old
- *  `taskReminderDays` window), plus: the task must be visible to this
- *  caretaker (Phase 5 rule). A separate function from Task Overdue per the
- *  approved plan (Owner combines both in one function; the Caretaker path
- *  keeps them distinct) — `daysUntil < 0` still excludes an already-overdue
- *  task exactly as before, so Task Overdue (evaluateMyTaskOverdue) remains
- *  solely responsible for that case. */
+/** Task Reminder — same rule as evaluateTaskNotification's reminder branch,
+ *  plus: the task must be visible to this caretaker. */
 const evaluateMyTaskReminder = (task, taskId, settings, today, caretakerId, visible, now = Date.now()) => {
   if (!visible) return null;
   if (!settings.taskReminders) return null;
@@ -565,7 +448,7 @@ const evaluateMyTaskReminder = (task, taskId, settings, today, caretakerId, visi
 };
 
 /** Task Overdue — same rule as evaluateTaskNotification's overdue branch,
- *  plus: the task must be visible to this caretaker (Phase 5 rule). */
+ *  plus: the task must be visible to this caretaker. */
 const evaluateMyTaskOverdue = (task, taskId, settings, today, caretakerId, visible) => {
   if (!visible) return null;
   if (!settings.taskReminders) return null;
@@ -589,9 +472,7 @@ const evaluateMyTaskOverdue = (task, taskId, settings, today, caretakerId, visib
 };
 
 /** Sow Attention — same rule as evaluateSowAttention, plus: the assessed sow
- *  must be assigned to this caretaker. Reuses the risk level already stored
- *  on the assessment (computed once, by calculateAssessmentRisk, at
- *  create/update time) — no risk logic is duplicated here. */
+ *  must be assigned to this caretaker. */
 const evaluateMySowAttention = (assessment, assessmentId, settings, caretakerId, sowIsMine) => {
   if (!sowIsMine) return null;
   if (!settings.sowAttentionAlerts) return null;
@@ -610,130 +491,115 @@ const evaluateMySowAttention = (assessment, assessmentId, settings, caretakerId,
   };
 };
 
-// Idempotent create for a Caretaker's own notification — same eventKey-as-
-// doc-id idempotency as upsertNotification above (including the same
-// `knownEventKeys` cache, since the two namespaces' eventKeys never collide —
-// see the comment on their respective callers), but keyed by `caretakerId`
-// instead of `ownerId` so it can never collide with (or be matched by a
-// query for) an Owner's own notification for the same underlying event.
+// Idempotent create for a Caretaker's own notification. Same ON CONFLICT
+// race-free idempotency as upsertNotification above, keyed by caretaker_id
+// instead of owner_id.
 const upsertMyNotification = async (caretakerId, farmId, eventKey, notification) => {
-  if (knownEventKeys.has(eventKey)) return;
-  const ref = notificationsCollection().doc(eventKey);
-  const existing = await ref.get();
-  if (existing.exists) {
-    knownEventKeys.add(eventKey);
-    return;
-  }
-  await ref.set({
-    eventKey,
-    caretakerId,
-    farmId,
-    ...notification,
-    read: false,
-    readAt: null,
-    createdAt: new Date(),
-  });
-  knownEventKeys.add(eventKey);
+  await pool.query(
+    `INSERT INTO notifications (
+       event_key, type, farm_id, caretaker_id, sow_id, breeding_id, task_id, health_assessment_id, data
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     ON CONFLICT (event_key) DO NOTHING`,
+    [
+      eventKey,
+      notification.type,
+      farmId,
+      caretakerId,
+      notification.sowId ?? null,
+      notification.breedingId ?? null,
+      notification.taskId ?? null,
+      notification.healthAssessmentId ?? null,
+      JSON.stringify(notification.data ?? {}),
+    ]
+  );
 };
 
-// `breedingDocs` (a `snap.docs` array) is optional — when the caller has
-// already fetched this farm's breedings (the scheduler, once per farm per
-// tick — see notificationScheduler.js), pass it in to avoid re-querying the
-// same farm once per caretaker. Omitted (undefined), this queries Firestore
-// itself exactly as before — the on-demand GET /api/notifications/mine path
-// is unaffected either way.
-const generateMyFarrowingReminders = async (caretaker, settings, today, assignedSowIds, breedingDocs) => {
-  const docs =
-    breedingDocs ??
+// `breedingRows` is optional — when the caller (the scheduler, once per farm
+// per tick) has already fetched this farm's breedings, pass them in to avoid
+// re-querying the same farm once per caretaker. Omitted, this queries
+// PostgreSQL itself exactly as before.
+const generateMyFarrowingReminders = async (caretaker, settings, today, assignedSowIds, breedingRows) => {
+  const rows =
+    breedingRows ??
     (
-      await breedingsCollection()
-        .where("farmId", "==", caretaker.farmId)
-        .where("completed", "==", false)
-        .get()
-    ).docs;
-  for (const doc of docs) {
-    const data = doc.data();
-    const sowIsMine = Boolean(data.sowId) && assignedSowIds.has(data.sowId);
-    const result = evaluateMyFarrowingReminder(
-      data,
-      doc.id,
-      settings,
-      today,
-      caretaker.id,
-      sowIsMine
-    );
+      await pool.query(
+        `SELECT id, sow_id, sow_number, expected_farrowing_date::text AS expected_farrowing_date
+         FROM breedings WHERE farm_id = $1 AND NOT completed AND pregnancy_status = 'confirmed'`,
+        [caretaker.farmId]
+      )
+    ).rows;
+  for (const row of rows) {
+    const breeding = {
+      sowId: row.sow_id,
+      sowNumber: row.sow_number,
+      expectedFarrowingDate: row.expected_farrowing_date,
+      completed: false,
+      pregnancyStatus: "confirmed",
+    };
+    const sowIsMine = Boolean(breeding.sowId) && assignedSowIds.has(breeding.sowId);
+    const result = evaluateMyFarrowingReminder(breeding, row.id, settings, today, caretaker.id, sowIsMine);
     if (result) {
       await upsertMyNotification(caretaker.id, caretaker.farmId, result.eventKey, result.notification);
     }
   }
 };
 
-// `taskDocs` is optional — same pre-fetched-snapshot pattern as
-// generateMyFarrowingReminders above (see its comment).
-const generateMyTaskNotifications = async (
-  caretaker,
-  settings,
-  today,
-  assignedSowIds,
-  now = Date.now(),
-  taskDocs
-) => {
-  const docs =
-    taskDocs ??
+// `taskRows` is optional — same pre-fetched pattern as
+// generateMyFarrowingReminders above.
+const generateMyTaskNotifications = async (caretaker, settings, today, assignedSowIds, now = Date.now(), taskRows) => {
+  const rows =
+    taskRows ??
     (
-      await tasksCollection()
-        .where("farmId", "==", caretaker.farmId)
-        .where("completed", "==", false)
-        .get()
-    ).docs;
-  for (const doc of docs) {
-    const data = doc.data();
-    const visible = isTaskVisibleToCaretaker(
-      data,
-      caretaker.id,
-      Boolean(data.sowId) && assignedSowIds.has(data.sowId)
-    );
-    const reminder = evaluateMyTaskReminder(data, doc.id, settings, today, caretaker.id, visible, now);
+      await pool.query(
+        `SELECT id, sow_id, assigned_to, title, due_date::text AS due_date, due_time
+         FROM tasks WHERE farm_id = $1 AND NOT completed`,
+        [caretaker.farmId]
+      )
+    ).rows;
+  for (const row of rows) {
+    const task = {
+      sowId: row.sow_id,
+      assignedTo: row.assigned_to,
+      title: row.title,
+      dueDate: row.due_date,
+      dueTime: row.due_time,
+      completed: false,
+    };
+    const visible = isTaskVisibleToCaretaker(task, caretaker.id, Boolean(task.sowId) && assignedSowIds.has(task.sowId));
+    const reminder = evaluateMyTaskReminder(task, row.id, settings, today, caretaker.id, visible, now);
     if (reminder) {
       await upsertMyNotification(caretaker.id, caretaker.farmId, reminder.eventKey, reminder.notification);
     }
-    const overdue = evaluateMyTaskOverdue(data, doc.id, settings, today, caretaker.id, visible);
+    const overdue = evaluateMyTaskOverdue(task, row.id, settings, today, caretaker.id, visible);
     if (overdue) {
       await upsertMyNotification(caretaker.id, caretaker.farmId, overdue.eventKey, overdue.notification);
     }
   }
 };
 
-// `healthAssessmentDocs` is optional — same pre-fetched-snapshot pattern as
-// generateMyFarrowingReminders above (see its comment).
-const generateMySowAttentionAlerts = async (caretaker, settings, assignedSowIds, healthAssessmentDocs) => {
-  const docs =
-    healthAssessmentDocs ??
+// `assessmentRows` is optional — same pre-fetched pattern as
+// generateMyFarrowingReminders above.
+const generateMySowAttentionAlerts = async (caretaker, settings, assignedSowIds, assessmentRows) => {
+  const rows =
+    assessmentRows ??
     (
-      await healthAssessmentsCollection()
-        .where("farmId", "==", caretaker.farmId)
-        .where("riskLevel", "in", ["high", "medium"])
-        .get()
-    ).docs;
-  for (const doc of docs) {
-    const data = doc.data();
-    const sowIsMine = Boolean(data.sowId) && assignedSowIds.has(data.sowId);
-    const result = evaluateMySowAttention(data, doc.id, settings, caretaker.id, sowIsMine);
+      await pool.query(
+        `SELECT id, sow_id, breeding_id, sow_number, risk_level
+         FROM health_assessments WHERE farm_id = $1 AND risk_level IN ('high', 'medium')`,
+        [caretaker.farmId]
+      )
+    ).rows;
+  for (const row of rows) {
+    const assessment = { sowId: row.sow_id, breedingId: row.breeding_id, sowNumber: row.sow_number, riskLevel: row.risk_level };
+    const sowIsMine = Boolean(assessment.sowId) && assignedSowIds.has(assessment.sowId);
+    const result = evaluateMySowAttention(assessment, row.id, settings, caretaker.id, sowIsMine);
     if (result) {
       await upsertMyNotification(caretaker.id, caretaker.farmId, result.eventKey, result.notification);
     }
   }
 };
 
-// GET /api/notifications/mine — Caretaker-only self-service. Generates any
-// notifications now due for the caller's own assigned sows / visible tasks
-// (same lazy/on-demand pattern as GET /api/notifications) when the caller has
-// a genuinely active relationship, then returns EVERY notification belonging
-// to any of the caller's own caretaker relationships (active or pending —
-// Phase 12), newest first. A pending-only Caretaker (no active relationship
-// anywhere) still gets a 200 here with just their own farmInvitation
-// notification(s) — reminder/task/sowAttention generation simply does not
-// run for them, since there is no active farm to generate against.
+// GET /api/notifications/mine — Caretaker-only self-service.
 const getMyNotifications = async (req, res) => {
   try {
     const myIds = await findMyCaretakerDocs(req);
@@ -744,14 +610,12 @@ const getMyNotifications = async (req, res) => {
       });
     }
 
-    // Reminder-style generation is unchanged: only a genuinely active
-    // relationship (if any) ever produces farrowing/task/sowAttention
-    // notifications — a pending invitation never does.
-    const caretakerDoc = await findMyActiveCaretaker(req);
-    if (caretakerDoc) {
-      const caretaker = { id: caretakerDoc.id, farmId: caretakerDoc.data().farmId };
+    // Reminder-style generation only runs for a genuinely active relationship.
+    const caretakerRow = await findMyActiveCaretaker(req.user.uid);
+    if (caretakerRow) {
+      const caretaker = { id: caretakerRow.id, farmId: caretakerRow.farm_id };
 
-      const userSnap = await usersCollection().doc(req.user.uid).get();
+      const userSnap = await db.collection("users").doc(req.user.uid).get(); // see top-of-file comment
       const storedSettings = (userSnap.exists && userSnap.data().notificationSettings) || {};
       const settings = {
         ...DEFAULT_NOTIFICATION_SETTINGS,
@@ -761,12 +625,11 @@ const getMyNotifications = async (req, res) => {
         ),
       };
 
-      const sowsSnap = await sowsCollection().where("farmId", "==", caretaker.farmId).get();
-      const assignedSowIds = new Set(
-        sowsSnap.docs
-          .filter((d) => d.data().assignedTo === caretaker.id)
-          .map((d) => d.id)
+      const { rows: sowRows } = await pool.query(
+        `SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2`,
+        [caretaker.farmId, caretaker.id]
       );
+      const assignedSowIds = new Set(sowRows.map((r) => r.id));
 
       const today = manilaTodayString();
       await generateMyFarrowingReminders(caretaker, settings, today, assignedSowIds);
@@ -774,28 +637,23 @@ const getMyNotifications = async (req, res) => {
       await generateMySowAttentionAlerts(caretaker, settings, assignedSowIds);
     }
 
-    // Firestore's "in" operator caps at 30 values — comfortably above any
-    // real caretaker's relationship count.
-    const snap = await notificationsCollection()
-      .where("caretakerId", "in", myIds.slice(0, 30))
-      .get();
-    const notifications = snap.docs
-      .map(serializeNotification)
-      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-
+    // No 30-value cap here the way Firestore's "in" operator had — PostgreSQL's
+    // ANY($1::text[]) has no such practical limit.
+    const { rows } = await pool.query(
+      `SELECT * FROM notifications WHERE caretaker_id = ANY($1::text[]) ORDER BY created_at DESC`,
+      [myIds]
+    );
+    const notifications = rows.map(serializeNotification);
     const unreadCount = notifications.filter((n) => !n.read).length;
 
     res.json({ success: true, notifications, unreadCount });
   } catch (error) {
-    logFirestoreError(error);
+    console.error(error);
     res.status(500).json({ success: false, message: "Failed to load notifications." });
   }
 };
 
-// POST /api/notifications/mine/:id/read — Caretaker-only self-service. Scoped
-// to any of the caller's own relationships (Phase 12), not just an active
-// one, so a pending Caretaker can mark their own farmInvitation notification
-// read.
+// POST /api/notifications/mine/:id/read — Caretaker-only self-service.
 const markMyNotificationRead = async (req, res) => {
   try {
     const myIds = await findMyCaretakerDocs(req);
@@ -806,26 +664,29 @@ const markMyNotificationRead = async (req, res) => {
       });
     }
 
-    const ref = notificationsCollection().doc(req.params.id);
-    const snap = await ref.get();
-    if (!snap.exists || !myIds.includes(snap.data().caretakerId)) {
+    const { rows } = await pool.query(`SELECT * FROM notifications WHERE id = $1`, [req.params.id]);
+    const current = rows[0];
+    if (!current || !myIds.includes(current.caretaker_id)) {
       return res.status(404).json({ success: false, message: "Notification not found." });
     }
 
-    if (!snap.data().read) {
-      await ref.update({ read: true, readAt: new Date() });
+    let saved = current;
+    if (!current.read) {
+      const { rows: updatedRows } = await pool.query(
+        `UPDATE notifications SET read = true, read_at = now() WHERE id = $1 RETURNING *`,
+        [req.params.id]
+      );
+      saved = updatedRows[0];
     }
 
-    const saved = await ref.get();
     res.json({ success: true, notification: serializeNotification(saved) });
   } catch (error) {
-    logFirestoreError(error);
+    console.error(error);
     res.status(500).json({ success: false, message: "Failed to update notification." });
   }
 };
 
-// POST /api/notifications/mine/read-all — Caretaker-only self-service. Scoped
-// to any of the caller's own relationships (Phase 12), same as above.
+// POST /api/notifications/mine/read-all — Caretaker-only self-service.
 const markAllMyNotificationsRead = async (req, res) => {
   try {
     const myIds = await findMyCaretakerDocs(req);
@@ -836,28 +697,14 @@ const markAllMyNotificationsRead = async (req, res) => {
       });
     }
 
-    const snap = await notificationsCollection()
-      .where("caretakerId", "in", myIds.slice(0, 30))
-      .get();
-    const unread = snap.docs.filter((doc) => !doc.data().read);
+    const result = await pool.query(
+      `UPDATE notifications SET read = true, read_at = now() WHERE caretaker_id = ANY($1::text[]) AND read = false`,
+      [myIds]
+    );
 
-    const now = new Date();
-    let batch = db.batch();
-    let pending = 0;
-    for (const doc of unread) {
-      batch.update(doc.ref, { read: true, readAt: now });
-      pending += 1;
-      if (pending >= 400) {
-        await batch.commit();
-        batch = db.batch();
-        pending = 0;
-      }
-    }
-    if (pending > 0) await batch.commit();
-
-    res.json({ success: true, updated: unread.length });
+    res.json({ success: true, updated: result.rowCount });
   } catch (error) {
-    logFirestoreError(error);
+    console.error(error);
     res.status(500).json({ success: false, message: "Failed to mark notifications as read." });
   }
 };
@@ -889,7 +736,7 @@ module.exports = {
   // notificationScheduler.js) — the SAME generation path GET /api/notifications
   // and GET /api/notifications/mine use, so a scheduler tick and an on-demand
   // poll can never create duplicates (both go through the same idempotent
-  // upsertNotification/upsertMyNotification, keyed by eventKey).
+  // upsertNotification/upsertMyNotification, keyed by event_key).
   generateFarrowingReminders,
   generateTaskNotifications,
   generateSowAttentionAlerts,

@@ -34,11 +34,14 @@ const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
 
 function queuePool(responses) {
   let i = 0;
-  pool.query = async () => {
+  const calls = [];
+  pool.query = async (sql, params) => {
+    calls.push({ sql, params });
     const next = responses[i++];
     if (next instanceof Error) throw next;
     return next;
   };
+  return calls;
 }
 
 function queueTransaction(clientResponses) {
@@ -634,10 +637,11 @@ test("farrowMyBreeding — 404 when the sow isn't assigned to the caller", async
 });
 
 test("farrowMyBreeding — 200 and notifies the Owner", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [BREEDING_ROW] },
     { rows: [{ assigned_to: "c1" }] },
+    {}, // notifyOwner's INSERT INTO notifications
   ]);
   queueTransaction([
     {},
@@ -649,8 +653,6 @@ test("farrowMyBreeding — 200 and notifies the Owner", async () => {
     {},
     {},
   ]);
-  let notified = null;
-  mockFirestore({ onAdd: (name, doc) => (notified = { name, doc }) });
   const res = makeRes();
 
   await farrowMyBreeding(
@@ -664,7 +666,8 @@ test("farrowMyBreeding — 200 and notifies the Owner", async () => {
   );
 
   assert.equal(res.statusCode, 200);
-  assert.equal(notified.name, "notifications");
-  assert.equal(notified.doc.type, "farrowingRecorded");
-  assert.equal(notified.doc.ownerId, "owner-1");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "farrowingRecorded"); // type
+  assert.equal(notifyCall.params[2], "owner-1"); // owner_id
 });

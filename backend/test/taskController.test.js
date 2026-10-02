@@ -1,14 +1,13 @@
 // taskController (PostgreSQL) behavior tests. Same stubbing approach as
 // breedingController.test.js/caretakerController.test.js: pool.query is a
-// response queue consumed in call order. db.collection(...) is stubbed for
-// the one remaining Firestore touch point (notification writes). No real
-// database connection is made to either store.
+// response queue consumed in call order. No real database connection is
+// made — this controller no longer touches Firestore at all (notifyOwner/
+// notifyCaretaker now write to PostgreSQL too — see this migration's report).
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { pool } = require("../src/config/postgres");
-const { db } = require("../src/config/firebase");
 const {
   listTasks,
   listCaretakerManagementTasks,
@@ -39,20 +38,14 @@ const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
 
 function queuePool(responses) {
   let i = 0;
-  pool.query = async () => {
+  const calls = [];
+  pool.query = async (sql, params) => {
+    calls.push({ sql, params });
     const next = responses[i++];
     if (next instanceof Error) throw next;
     return next;
   };
-}
-
-function mockFirestore({ onNotify } = {}) {
-  db.collection = () => ({
-    add: async (doc) => {
-      if (onNotify) onNotify(doc);
-      return { id: "notif-1" };
-    },
-  });
+  return calls;
 }
 
 function makeRes() {
@@ -255,20 +248,21 @@ test("createTask — 400 when assignedTo is not an active caretaker on this farm
 });
 
 test("createTask — 201, defaults category/dueTime, and notifies the assigned Caretaker", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
     { rows: [{ ...TASK_ROW, assigned_to: "c1" }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
   ]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
   const res = makeRes();
 
   await createTask({ ...REQ, body: { title: "Feed sows", dueDate: "2026-03-01", assignedTo: "c1" } }, res);
 
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.task.category, "feeding"); // from TASK_ROW fixture, confirms RETURNING round-trip
-  assert.equal(notified.type, "taskAssigned");
-  assert.equal(notified.caretakerId, "c1");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "taskAssigned"); // type
+  assert.equal(notifyCall.params[2], "c1"); // caretaker_id
 });
 
 // ── updateTask ───────────────────────────────────────────────────────────
@@ -288,45 +282,48 @@ test("updateTask — 400 on an invalid category", async () => {
 });
 
 test("updateTask — reassignment notifies the newly assigned Caretaker (taskAssigned)", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [TASK_ROW] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
     { rows: [{ ...TASK_ROW, assigned_to: "c2" }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
   ]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
   const res = makeRes();
 
   await updateTask({ params: { id: "t1" }, ...REQ, body: { assignedTo: "c2" } }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(notified.type, "taskAssigned");
-  assert.equal(notified.caretakerId, "c2");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "taskAssigned"); // type
+  assert.equal(notifyCall.params[2], "c2"); // caretaker_id
 });
 
 test("updateTask — editing an already-assigned task notifies taskEditedByOwner, not taskAssigned", async () => {
-  queuePool([{ rows: [{ ...TASK_ROW, assigned_to: "c1" }] }, { rows: [{ ...TASK_ROW, assigned_to: "c1", title: "Updated" }] }]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
+  const calls = queuePool([
+    { rows: [{ ...TASK_ROW, assigned_to: "c1" }] },
+    { rows: [{ ...TASK_ROW, assigned_to: "c1", title: "Updated" }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
   const res = makeRes();
 
   await updateTask({ params: { id: "t1" }, ...REQ, body: { title: "Updated" } }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(notified.type, "taskEditedByOwner");
-  assert.equal(notified.caretakerId, "c1");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "taskEditedByOwner"); // type
+  assert.equal(notifyCall.params[2], "c1"); // caretaker_id
 });
 
 test("updateTask — unassigning (null) sends no notification", async () => {
-  queuePool([{ rows: [{ ...TASK_ROW, assigned_to: "c1" }] }, { rows: [{ ...TASK_ROW, assigned_to: null }] }]);
-  let notified = false;
-  mockFirestore({ onNotify: () => (notified = true) });
+  const calls = queuePool([{ rows: [{ ...TASK_ROW, assigned_to: "c1" }] }, { rows: [{ ...TASK_ROW, assigned_to: null }] }]);
   const res = makeRes();
 
   await updateTask({ params: { id: "t1" }, ...REQ, body: { assignedTo: null } }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(notified, false);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 // ── completeTask / reopenTask ────────────────────────────────────────────
@@ -339,35 +336,34 @@ test("completeTask — 404 when not found", async () => {
 });
 
 test("completeTask — 200, leaves completed_by null, notifies the assignee", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ ...TASK_ROW, assigned_to: "c1" }] },
     { rows: [{ ...TASK_ROW, assigned_to: "c1", completed: true }] },
+    {}, // notifyCaretaker's INSERT INTO notifications (fires BEFORE the response is serialized)
     { rows: [{ display_name: "Kurt", email: "kurt@farm.com" }] }, // serializeTask -> resolveUserName
   ]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
   const res = makeRes();
 
   await completeTask({ params: { id: "t1" }, ...REQ }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(notified.type, "taskCompletedByOwner");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "taskCompletedByOwner"); // type
 });
 
 test("completeTask — no notification for an unassigned task", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [TASK_ROW] },
     { rows: [{ ...TASK_ROW, completed: true }] },
     { rows: [{ display_name: "Kurt", email: "kurt@farm.com" }] }, // serializeTask -> resolveUserName
   ]);
-  let notified = false;
-  mockFirestore({ onNotify: () => (notified = true) });
   const res = makeRes();
 
   await completeTask({ params: { id: "t1" }, ...REQ }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(notified, false);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 test("reopenTask — 403 when the caller is not the actual completer", async () => {
@@ -400,16 +396,16 @@ test("deleteTask — 404 when not found / wrong farm", async () => {
 });
 
 test("deleteTask — 200, notifies the assignee using data captured before delete", async () => {
-  queuePool([{ rows: [{ ...TASK_ROW, assigned_to: "c1" }] }, {}]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
+  const calls = queuePool([{ rows: [{ ...TASK_ROW, assigned_to: "c1" }] }, {}, {}]);
   const res = makeRes();
 
   await deleteTask({ params: { id: "t1" }, ...REQ }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(notified.type, "taskDeletedByOwner");
-  assert.equal(notified.taskId, null); // deliberately omitted per buildCaretakerNotification
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "taskDeletedByOwner"); // type
+  assert.equal(notifyCall.params[5], null); // task_id deliberately omitted per buildCaretakerNotification
 });
 
 // ── getMyTasks (Caretaker) ───────────────────────────────────────────────
@@ -447,14 +443,13 @@ test("completeMyTask — 404 when the task isn't visible to the caller", async (
 });
 
 test("completeMyTask — 200 sets completedBy to the caller and notifies the Owner", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
     { rows: [{ ...TASK_ROW, assigned_to: "c1" }] },
     { rows: [{ ...TASK_ROW, assigned_to: "c1", completed: true, completed_by: "caretaker-uid" }] },
+    {}, // notifyOwner's INSERT INTO notifications (fires BEFORE the response is serialized)
     { rows: [{ display_name: "Ana", email: "ana@farm.com" }] }, // serializeTask -> resolveUserName
   ]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
   const res = makeRes();
 
   await completeMyTask(
@@ -464,8 +459,10 @@ test("completeMyTask — 200 sets completedBy to the caller and notifies the Own
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.task.completedBy, "caretaker-uid");
-  assert.equal(notified.type, "taskCompleted");
-  assert.equal(notified.ownerId, "owner-1");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "taskCompleted"); // type
+  assert.equal(notifyCall.params[2], "owner-1"); // owner_id
 });
 
 test("reopenMyTask — 403 when the Owner (not this caretaker) completed it", async () => {
@@ -494,12 +491,11 @@ test("createMyTask — 400 when the sow isn't assigned to the caller", async () 
 });
 
 test("createMyTask — 201 self-assigns and notifies the Owner", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
     { rows: [{ ...TASK_ROW, assigned_to: "c1", created_by: "caretaker-uid" }] },
+    {}, // notifyOwner's INSERT INTO notifications
   ]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
   const res = makeRes();
 
   await createMyTask(
@@ -509,7 +505,9 @@ test("createMyTask — 201 self-assigns and notifies the Owner", async () => {
 
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.task.assignedTo, "c1");
-  assert.equal(notified.type, "taskCreated");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "taskCreated"); // type
 });
 
 test("updateMyTask — 404 when the task wasn't created by the caller", async () => {
@@ -523,13 +521,12 @@ test("updateMyTask — 404 when the task wasn't created by the caller", async ()
 });
 
 test("updateMyTask — 200 on a valid edit and notifies the Owner", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
     { rows: [{ ...TASK_ROW, created_by: "caretaker-uid", assigned_to: "c1" }] },
     { rows: [{ ...TASK_ROW, created_by: "caretaker-uid", assigned_to: "c1", title: "Updated" }] },
+    {}, // notifyOwner's INSERT INTO notifications
   ]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
   const res = makeRes();
 
   await updateMyTask(
@@ -538,7 +535,9 @@ test("updateMyTask — 200 on a valid edit and notifies the Owner", async () => 
   );
 
   assert.equal(res.statusCode, 200);
-  assert.equal(notified.type, "taskEdited");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "taskEdited"); // type
 });
 
 test("deleteMyTask — 404 when the task wasn't created by the caller", async () => {
@@ -552,19 +551,20 @@ test("deleteMyTask — 404 when the task wasn't created by the caller", async ()
 });
 
 test("deleteMyTask — 200 and notifies the Owner", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
     { rows: [{ ...TASK_ROW, created_by: "caretaker-uid" }] },
-    {},
+    {}, // DELETE FROM tasks
+    {}, // notifyOwner's INSERT INTO notifications
   ]);
-  let notified = null;
-  mockFirestore({ onNotify: (doc) => (notified = doc) });
   const res = makeRes();
 
   await deleteMyTask({ params: { id: "t1" }, user: { uid: "caretaker-uid" }, userProfile: { displayName: "Ana" } }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(notified.type, "taskDeleted");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "taskDeleted"); // type
 });
 
 // ── error handling ───────────────────────────────────────────────────────

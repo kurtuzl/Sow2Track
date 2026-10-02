@@ -1,15 +1,14 @@
 // sowController (PostgreSQL) behavior tests. Same stubbing approach as
 // boarController.test.js/farmController.test.js: the shared pool's .query()
-// is reassigned to a response queue consumed in call order. deleteSow and the
-// assignment-notification path also touch Firestore (see the comments in
-// sowController.js), so db.collection(...) is stubbed too. No real database
-// connection is made to either store.
+// is reassigned to a response queue consumed in call order. No real database
+// connection is made — this controller no longer touches Firestore at all
+// (the assignment notification writes to PostgreSQL, and deleteSow's old
+// Firestore fallback has been removed — see this migration's report).
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { pool } = require("../src/config/postgres");
-const { db } = require("../src/config/firebase");
 const {
   getSows,
   getSowById,
@@ -26,27 +25,14 @@ const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
 
 function queueResponses(responses) {
   let i = 0;
-  pool.query = async () => {
+  const calls = [];
+  pool.query = async (sql, params) => {
+    calls.push({ sql, params });
     const next = responses[i++];
     if (next instanceof Error) throw next;
     return next;
   };
-}
-
-// db.collection(name).where(...).limit(1).get() -> { empty }, and
-// db.collection(name).add(doc) -> records the doc for assertions.
-function mockFirestore({ emptyFor = {}, onAdd } = {}) {
-  db.collection = (name) => ({
-    where: () => ({
-      limit: () => ({
-        get: async () => ({ empty: emptyFor[name] !== false }),
-      }),
-    }),
-    add: async (doc) => {
-      if (onAdd) onAdd(name, doc);
-      return { id: "notif-1" };
-    },
-  });
+  return calls;
 }
 
 function makeRes() {
@@ -362,37 +348,35 @@ test("updateSow — 400 when the caretaker is not found or not active", async ()
 });
 
 test("updateSow — 200 on a valid assignment and sends a caretaker notification", async () => {
-  queueResponses([
+  const calls = queueResponses([
     { rows: [SAMPLE_ROW] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
     { rows: [{ ...SAMPLE_ROW, assigned_to: "c1" }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
   ]);
-  let notified = null;
-  mockFirestore({ onAdd: (name, doc) => (notified = { name, doc }) });
   const res = makeRes();
 
   await updateSow({ params: { id: "s1" }, ...REQ, body: { assignedTo: "c1" } }, res);
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.sow.assignedTo, "c1");
-  assert.equal(notified.name, "notifications");
-  assert.equal(notified.doc.caretakerId, "c1");
-  assert.equal(notified.doc.type, "sowAssigned");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "sowAssigned"); // type
+  assert.equal(notifyCall.params[2], "c1"); // caretaker_id
 });
 
 test("updateSow — unassigning (null) does not notify anyone", async () => {
-  queueResponses([
+  const calls = queueResponses([
     { rows: [{ ...SAMPLE_ROW, assigned_to: "c1" }] },
     { rows: [{ ...SAMPLE_ROW, assigned_to: null }] },
   ]);
-  let notified = false;
-  mockFirestore({ onAdd: () => (notified = true) });
   const res = makeRes();
 
   await updateSow({ params: { id: "s1" }, ...REQ, body: { assignedTo: null } }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(notified, false);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 // ── deleteSow ────────────────────────────────────────────────────────────
@@ -412,7 +396,6 @@ test("deleteSow — 409 when PostgreSQL breedings still reference the sow", asyn
     { rows: [{ "?column?": 1 }] }, // breedings check
     { rows: [] }, // health_assessments check
   ]);
-  mockFirestore({});
   const res = makeRes();
 
   await deleteSow({ params: { id: "s1" }, ...REQ }, res);
@@ -427,21 +410,6 @@ test("deleteSow — 409 when PostgreSQL health_assessments still reference the s
     { rows: [] },
     { rows: [{ "?column?": 1 }] },
   ]);
-  mockFirestore({});
-  const res = makeRes();
-
-  await deleteSow({ params: { id: "s1" }, ...REQ }, res);
-
-  assert.equal(res.statusCode, 409);
-});
-
-test("deleteSow — 409 when a still-Firestore breeding references the sow (PostgreSQL snapshot is stale)", async () => {
-  queueResponses([
-    { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
-    { rows: [] },
-    { rows: [] },
-  ]);
-  mockFirestore({ emptyFor: { breedings: false } });
   const res = makeRes();
 
   await deleteSow({ params: { id: "s1" }, ...REQ }, res);
@@ -456,7 +424,6 @@ test("deleteSow — 200 when no history exists anywhere", async () => {
     { rows: [] },
     {}, // DELETE FROM sows
   ]);
-  mockFirestore({});
   const res = makeRes();
 
   await deleteSow({ params: { id: "s1" }, ...REQ }, res);
@@ -472,7 +439,6 @@ test("deleteSow — 409 if the DELETE itself hits a foreign-key violation (race 
     { rows: [] },
     foreignKeyViolation(),
   ]);
-  mockFirestore({});
   const res = makeRes();
 
   await deleteSow({ params: { id: "s1" }, ...REQ }, res);

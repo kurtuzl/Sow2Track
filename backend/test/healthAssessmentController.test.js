@@ -1,14 +1,13 @@
 // healthAssessmentController (PostgreSQL) behavior tests. Same stubbing
 // approach as breedingController.test.js: pool.query is a response queue
-// consumed in call order. db.collection(...) is stubbed for the one
-// remaining Firestore touch point (the owner-notify write). No real database
-// connection is made to either store.
+// consumed in call order. No real database connection is made — this
+// controller no longer touches Firestore at all (notifyOwner now writes to
+// PostgreSQL too — see this migration's report).
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { pool } = require("../src/config/postgres");
-const { db } = require("../src/config/firebase");
 const {
   listAssessments,
   getMyHealthAssessments,
@@ -26,20 +25,14 @@ const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
 
 function queuePool(responses) {
   let i = 0;
-  pool.query = async () => {
+  const calls = [];
+  pool.query = async (sql, params) => {
+    calls.push({ sql, params });
     const next = responses[i++];
     if (next instanceof Error) throw next;
     return next;
   };
-}
-
-function mockFirestore({ onAdd } = {}) {
-  db.collection = () => ({
-    add: async (doc) => {
-      if (onAdd) onAdd(doc);
-      return { id: "notif-1" };
-    },
-  });
+  return calls;
 }
 
 function makeRes() {
@@ -310,14 +303,13 @@ test("createMyAssessment — 404 when the sow isn't assigned to the caller", asy
 });
 
 test("createMyAssessment — 201 inherits ownerId/farmId from the breeding and notifies the Owner", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [BREEDING_ROW] },
     { rows: [{ assigned_to: "c1" }] },
     { rows: [ASSESSMENT_ROW] },
+    {}, // notifyOwner's INSERT INTO notifications
   ]);
-  let notified = null;
-  mockFirestore({ onAdd: (doc) => (notified = doc) });
   const res = makeRes();
 
   await createMyAssessment(
@@ -330,9 +322,11 @@ test("createMyAssessment — 201 inherits ownerId/farmId from the breeding and n
   );
 
   assert.equal(res.statusCode, 201);
-  assert.equal(notified.type, "healthAssessmentCreated");
-  assert.equal(notified.ownerId, "owner-1");
-  assert.equal(notified.farmId, "farm-1");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "healthAssessmentCreated"); // type
+  assert.equal(notifyCall.params[1], "farm-1"); // farm_id
+  assert.equal(notifyCall.params[2], "owner-1"); // owner_id
 });
 
 // ── updateAssessment (Owner) ─────────────────────────────────────────────

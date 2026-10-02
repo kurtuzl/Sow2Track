@@ -1,8 +1,4 @@
 const { pool } = require("../config/postgres");
-// Deliberate, narrow exception to this file otherwise being pure PostgreSQL:
-// every notification write. notificationController.js/notificationScheduler.js
-// are not migrated yet. See notifyOwner/notifyCaretaker below.
-const { db } = require("../config/firebase");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -219,8 +215,8 @@ const listCaretakerManagementTasks = async (req, res) => {
 };
 
 // ── Owner-notify-on-Caretaker-action ─────────────────────────────────────
-// One-shot action-event notifications for the Owner. Still written directly
-// to Firestore: notificationController.js is not migrated yet.
+// One-shot action-event notifications for the Owner, written to the same
+// PostgreSQL notifications table notificationController.js reads.
 
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
  *  data} notification payload for a Caretaker-initiated task event. Exported
@@ -248,14 +244,20 @@ const buildOwnerNotification = (type, fields) => {
 const notifyOwner = async (ownerId, farmId, type, fields) => {
   const notification = buildOwnerNotification(type, fields);
   if (!notification) return;
-  await db.collection("notifications").add({
-    ownerId,
-    farmId,
-    ...notification,
-    read: false,
-    readAt: null,
-    createdAt: new Date(),
-  });
+  await pool.query(
+    `INSERT INTO notifications (type, farm_id, owner_id, sow_id, breeding_id, task_id, health_assessment_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      notification.type,
+      farmId,
+      ownerId,
+      notification.sowId ?? null,
+      notification.breedingId ?? null,
+      notification.taskId ?? null,
+      notification.healthAssessmentId ?? null,
+      JSON.stringify(notification.data ?? {}),
+    ]
+  );
 };
 
 const actingCaretakerName = (req) =>
@@ -263,7 +265,8 @@ const actingCaretakerName = (req) =>
 
 // ── Owner-assigns-task-to-Caretaker notification ─────────────────────────
 // One-shot, per-assignment-event notification for the assigned Caretaker.
-// Still written directly to Firestore — see notifyOwner's comment above.
+// Written to the same PostgreSQL notifications table — see notifyOwner's
+// comment above.
 
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
  *  data} notification payload for a Caretaker-facing task event. Exported
@@ -290,14 +293,20 @@ const buildCaretakerNotification = (type, fields) => {
 const notifyCaretaker = async (caretakerId, farmId, type, fields) => {
   const notification = buildCaretakerNotification(type, fields);
   if (!notification) return;
-  await db.collection("notifications").add({
-    caretakerId,
-    farmId,
-    ...notification,
-    read: false,
-    readAt: null,
-    createdAt: new Date(),
-  });
+  await pool.query(
+    `INSERT INTO notifications (type, farm_id, caretaker_id, sow_id, breeding_id, task_id, health_assessment_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      notification.type,
+      farmId,
+      caretakerId,
+      notification.sowId ?? null,
+      notification.breedingId ?? null,
+      notification.taskId ?? null,
+      notification.healthAssessmentId ?? null,
+      JSON.stringify(notification.data ?? {}),
+    ]
+  );
 };
 
 // Pure: an assignment notification fires only when `assignedTo` is part of

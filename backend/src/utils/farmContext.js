@@ -1,15 +1,4 @@
 const { pool } = require("../config/postgres");
-// Kept ONLY for backfillOwnerRecords, which stamps a missing farmId onto
-// farm-owned documents in collections that have not been migrated yet
-// (sows, breedings, tasks, healthAssessments). That is a distinct concern
-// from farm/user *context resolution* (now entirely PostgreSQL, below) and
-// is explicitly out of scope for this migration step.
-const { db } = require("../config/firebase");
-
-// Collections whose documents are farm-owned, still live in Firestore, and
-// must carry a farmId. "boars" is deliberately absent: it now lives in
-// PostgreSQL, where farm_id is NOT NULL, so no row there can ever lack one.
-const FARM_SCOPED_COLLECTIONS = ["sows", "breedings", "tasks", "healthAssessments"];
 
 const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
 
@@ -46,52 +35,19 @@ const resolveInitialFarmName = (pendingFarmName) => {
   return trimmed || "Main Farm";
 };
 
-// ── Idempotent migration (unchanged in substance — still Firestore) ────────
-// Stamp every farm-owned record belonging to `uid`, in a collection that has
-// not been migrated to PostgreSQL yet, that has no farmId, with `farmId`.
-// Only touches documents where farmId is missing/empty — never overwrites an
-// existing value, never creates or deletes documents. Safe to run repeatedly.
-const backfillOwnerRecords = async (uid, farmId) => {
-  const counts = {};
-  for (const name of FARM_SCOPED_COLLECTIONS) {
-    const snap = await db.collection(name).where("ownerId", "==", uid).get();
-    let stamped = 0;
-    let batch = db.batch();
-    let pending = 0;
-    for (const doc of snap.docs) {
-      const current = doc.data().farmId;
-      if (current) continue; // already assigned — leave it
-      batch.update(doc.ref, { farmId, updatedAt: new Date() });
-      stamped += 1;
-      pending += 1;
-      if (pending >= 400) {
-        await batch.commit();
-        batch = db.batch();
-        pending = 0;
-      }
-    }
-    if (pending > 0) await batch.commit();
-    counts[name] = stamped;
-  }
-  return counts;
-};
-
 const byOldest = (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
 const byNewest = (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
 
 // ── Owner farm bootstrap (PostgreSQL) ───────────────────────────────────────
 // Guarantees the owner has at least one active farm and that
-// users.farm_id points at a valid active farm. Runs the one-time Firestore
-// backfill only when it actually creates the owner's first farm, or when a
-// prior run never finished it — same timing as the Firestore version this
-// replaces.
+// users.farm_id points at a valid active farm.
 //
-// Race safety: the Firestore version used a transaction (optimistic,
-// re-run-on-conflict) so two concurrent first requests for the same owner
-// could never both create a "default farm". PostgreSQL's SELECT ... FOR
-// UPDATE can't reproduce this on its own here, because the race is over ZERO
-// existing rows — there is nothing yet to lock. Instead this takes a
-// transaction-scoped advisory lock keyed by a hash of the owner's uid
+// Race safety: two concurrent first requests for the same owner could
+// otherwise both decide "zero active farms" and insert a second default
+// farm. PostgreSQL's SELECT ... FOR UPDATE can't reproduce the old Firestore
+// transaction's guarantee here, because the race is over ZERO existing
+// rows — there is nothing yet to lock. Instead this takes a transaction-
+// scoped advisory lock keyed by a hash of the owner's uid
 // (pg_advisory_xact_lock), which blocks a second concurrent call for the
 // *same* owner until the first commits — at which point it re-reads and
 // correctly finds the farm the first call just created. Different owners
@@ -101,8 +57,8 @@ const ensureOwnerFarm = async (uid) => {
   const client = await pool.connect();
   let farmRowsSnapshot;
   let currentFarmId;
-  let needsBackfillMarker = false;
-  let backfillTargetFarmId = null;
+  let needsMigratedFarmIdMarker = false;
+  let migratedFarmIdTarget = null;
 
   try {
     await client.query("BEGIN");
@@ -134,8 +90,8 @@ const ensureOwnerFarm = async (uid) => {
 
       farmRowsSnapshot = [...farmRows, created];
       currentFarmId = created.id;
-      needsBackfillMarker = true;
-      backfillTargetFarmId = created.id;
+      needsMigratedFarmIdMarker = true;
+      migratedFarmIdTarget = created.id;
     } else {
       // Owner already has active farm(s). Make sure users.farm_id is valid.
       const activeIds = new Set(activeRows.map((r) => r.id));
@@ -152,8 +108,8 @@ const ensureOwnerFarm = async (uid) => {
       }
 
       if (!userRows[0]?.migrated_farm_id) {
-        needsBackfillMarker = true;
-        backfillTargetFarmId = [...activeRows].sort(byOldest)[0].id;
+        needsMigratedFarmIdMarker = true;
+        migratedFarmIdTarget = [...activeRows].sort(byOldest)[0].id;
       }
 
       await client.query("COMMIT");
@@ -166,16 +122,17 @@ const ensureOwnerFarm = async (uid) => {
     client.release();
   }
 
-  // Deliberately outside the PostgreSQL transaction/connection above — this
-  // touches a different database (Firestore) and must not hold a Postgres
-  // connection or the advisory lock while it runs. Mirrors the Firestore
-  // version's exact ordering: stamp first, mark done second, via a plain
-  // (non-transactional) pool.query — so a crash between the two just retries
-  // the idempotent stamp on the next call, exactly as before.
-  if (needsBackfillMarker) {
-    await backfillOwnerRecords(uid, backfillTargetFarmId);
+  // migrated_farm_id is a one-time marker left over from the original
+  // Firestore -> PostgreSQL migration (it recorded which farm a legacy
+  // owner's pre-existing records were backfilled against). The backfill
+  // itself has been removed as obsolete: every farm-scoped table now has
+  // farm_id NOT NULL in PostgreSQL, so a record missing one can no longer
+  // exist. The column and this marking write are preserved as-is (no schema
+  // change) — harmless bookkeeping an existing account may still be "waiting
+  // on", now resolved with nothing left to actually do.
+  if (needsMigratedFarmIdMarker) {
     await pool.query(`UPDATE users SET migrated_farm_id = $1 WHERE uid = $2`, [
-      backfillTargetFarmId,
+      migratedFarmIdTarget,
       uid,
     ]);
   }
@@ -184,10 +141,8 @@ const ensureOwnerFarm = async (uid) => {
 };
 
 module.exports = {
-  FARM_SCOPED_COLLECTIONS,
   serializeFarm,
   getFarmById,
-  backfillOwnerRecords,
   ensureOwnerFarm,
   resolveInitialFarmName,
 };

@@ -1,7 +1,4 @@
 const { pool } = require("../config/postgres");
-// Deliberate, narrow exception to this file otherwise being pure PostgreSQL:
-// the owner-notify-on-Caretaker-submission write. See notifyOwner below.
-const { db } = require("../config/firebase");
 const {
   ASSESSMENT_FIELDS,
   calculateAssessmentRisk,
@@ -128,9 +125,9 @@ const getOwned = async (id, req) => {
 };
 
 // ── Owner-notify-on-Caretaker-action ─────────────────────────────────────
-// One-shot action-event notification for the Owner. Still written directly
-// to Firestore: notificationController.js/notificationScheduler.js are not
-// migrated yet, and this is a notification side-effect, not assessment data.
+// One-shot action-event notification for the Owner. notificationController.js
+// is now PostgreSQL-only for notification storage, so this writes to the
+// same notifications table it reads. No event_key: a one-shot action-event.
 
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
  *  data} notification payload for a submitted health assessment. Exported
@@ -154,14 +151,20 @@ const buildOwnerNotification = (type, fields) => {
 const notifyOwner = async (ownerId, farmId, type, fields) => {
   const notification = buildOwnerNotification(type, fields);
   if (!notification) return;
-  await db.collection("notifications").add({
-    ownerId,
-    farmId,
-    ...notification,
-    read: false,
-    readAt: null,
-    createdAt: new Date(),
-  });
+  await pool.query(
+    `INSERT INTO notifications (type, farm_id, owner_id, sow_id, breeding_id, task_id, health_assessment_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      notification.type,
+      farmId,
+      ownerId,
+      notification.sowId ?? null,
+      notification.breedingId ?? null,
+      notification.taskId ?? null,
+      notification.healthAssessmentId ?? null,
+      JSON.stringify(notification.data ?? {}),
+    ]
+  );
 };
 
 const actionByLabel = (req) => {
@@ -433,7 +436,7 @@ const createMyAssessment = async (req, res) => {
     }
 
     // Notify the Owner. Never blocks the caretaker's own submit response if
-    // it fails. Still written directly to Firestore — see this migration's
+    // it fails.
     // report.
     try {
       await notifyOwner(breeding.owner_id, breeding.farm_id, "healthAssessmentCreated", {

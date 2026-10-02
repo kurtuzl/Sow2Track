@@ -9,6 +9,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
+const { pool } = require("../src/config/postgres");
+const { db } = require("../src/config/firebase");
 const {
   normalizeEmail,
   isValidEmail,
@@ -19,9 +21,100 @@ const {
   isActiveOnAnotherFarm,
   buildOwnerNotification,
   buildCaretakerInvitationNotification,
+  listCaretakers,
+  inviteCaretaker,
+  resendInvitation,
+  removeCaretaker,
+  declineLeaveRequest,
+  getMyCaretakerRecord,
+  acceptInvitation,
+  declineInvitation,
+  acceptInvitationById,
+  requestLeaveFarm,
+  cancelLeaveRequest,
 } = require("../src/controllers/caretakerController");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
+
+function queuePool(responses) {
+  let i = 0;
+  pool.query = async () => {
+    const next = responses[i++];
+    if (next instanceof Error) throw next;
+    return next;
+  };
+}
+
+function queueTransaction(clientResponses) {
+  let i = 0;
+  const calls = [];
+  const client = {
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      const next = clientResponses[i++];
+      if (next instanceof Error) throw next;
+      return next ?? {};
+    },
+    release: () => {},
+  };
+  pool.connect = async () => client;
+  return calls;
+}
+
+// db.collection("users").doc(id).get() -> { exists, data() }, and
+// db.collection("notifications").add(doc) -> records the doc for assertions.
+function mockFirestore({ users = {}, onNotify } = {}) {
+  db.collection = (name) => {
+    if (name === "users") {
+      return {
+        doc: (id) => ({
+          get: async () => ({
+            exists: Boolean(users[id]),
+            data: () => users[id] || {},
+          }),
+        }),
+      };
+    }
+    if (name === "farms") {
+      return { doc: () => ({ get: async () => ({ exists: false, data: () => ({}) }) }) };
+    }
+    return {
+      add: async (doc) => {
+        if (onNotify) onNotify(doc);
+        return { id: "notif-1" };
+      },
+    };
+  };
+}
+
+function makeRes() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    },
+  };
+}
+
+const CARETAKER_ROW = {
+  id: "c1",
+  farm_id: "farm-1",
+  owner_id: "owner-1",
+  email: "maria@farm.com",
+  status: "pending",
+  caretaker_uid: null,
+  leave_request_status: null,
+  leave_request_at: null,
+  invited_at: new Date("2026-01-01T00:00:00.000Z"),
+  joined_at: null,
+  created_at: new Date("2026-01-01T00:00:00.000Z"),
+};
 
 test("normalizeEmail — trims and lowercases", () => {
   assert.equal(normalizeEmail("  Maria@Farm.COM  "), "maria@farm.com");
@@ -46,10 +139,10 @@ test("isValidEmail — rejects malformed input", () => {
   assert.equal(isValidEmail("has spaces@farm.com"), false);
 });
 
-test("inFarm — matches only when both farmId and ownerId match the request", () => {
-  assert.equal(inFarm({ farmId: "farm-1", ownerId: "owner-1" }, REQ), true);
-  assert.equal(inFarm({ farmId: "farm-2", ownerId: "owner-1" }, REQ), false);
-  assert.equal(inFarm({ farmId: "farm-1", ownerId: "owner-2" }, REQ), false);
+test("inFarm — matches only when both farm_id and owner_id match the request", () => {
+  assert.equal(inFarm({ farm_id: "farm-1", owner_id: "owner-1" }, REQ), true);
+  assert.equal(inFarm({ farm_id: "farm-2", owner_id: "owner-1" }, REQ), false);
+  assert.equal(inFarm({ farm_id: "farm-1", owner_id: "owner-2" }, REQ), false);
 });
 
 test("inFarm — falsy for a missing document", () => {
@@ -207,4 +300,271 @@ test("buildCaretakerInvitationNotification — shape carries farmName/ownerName,
 test("buildCaretakerInvitationNotification — missing farmName/ownerName fall back to empty strings, never throws", () => {
   const result = buildCaretakerInvitationNotification(null, undefined);
   assert.deepEqual(result.data, { farmName: "", ownerName: "" });
+});
+
+// ── Handler-level (PostgreSQL) behavior ──────────────────────────────────
+
+test("inviteCaretaker — 400 on an invalid email", async () => {
+  const res = makeRes();
+  await inviteCaretaker({ ...REQ, body: { email: "not-an-email" } }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("inviteCaretaker — 409 when the person is already active on another farm", async () => {
+  queuePool([{ rows: [{ status: "active", farm_id: "farm-2" }] }]);
+  const res = makeRes();
+  await inviteCaretaker({ ...REQ, body: { email: "maria@farm.com" } }, res);
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.reason, "active-elsewhere");
+});
+
+test("inviteCaretaker — 409 duplicate invitation already exists on this farm", async () => {
+  queuePool([{ rows: [] }, { rows: [{ ...CARETAKER_ROW, status: "pending" }] }]);
+  const res = makeRes();
+  await inviteCaretaker({ ...REQ, body: { email: "maria@farm.com" } }, res);
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.message, /already exists/);
+});
+
+test("inviteCaretaker — 201 creates a new pending invitation and notifies the Caretaker", async () => {
+  queuePool([
+    { rows: [] },
+    { rows: [] },
+    { rows: [CARETAKER_ROW] },
+    { rows: [{ farm_name: "Green Valley" }] },
+  ]);
+  let notified = null;
+  mockFirestore({ onNotify: (doc) => (notified = doc) });
+  const res = makeRes();
+
+  await inviteCaretaker({ ...REQ, body: { email: "maria@farm.com" }, userProfile: { displayName: "Kurt" } }, res);
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.caretaker.email, "maria@farm.com");
+  assert.equal(notified.type, "farmInvitation");
+  assert.equal(notified.data.farmName, "Green Valley");
+});
+
+test("inviteCaretaker — resets a previously-declined invitation in place (Issue 8)", async () => {
+  queuePool([
+    { rows: [] },
+    { rows: [{ ...CARETAKER_ROW, status: "declined" }] },
+    { rows: [{ ...CARETAKER_ROW, status: "pending" }] },
+    { rows: [{ farm_name: "Green Valley" }] },
+  ]);
+  mockFirestore({});
+  const res = makeRes();
+
+  await inviteCaretaker({ ...REQ, body: { email: "maria@farm.com" } }, res);
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.caretaker.status, "pending");
+});
+
+test("resendInvitation — 404 when not found / wrong farm", async () => {
+  queuePool([{ rows: [{ ...CARETAKER_ROW, farm_id: "farm-2" }] }]);
+  const res = makeRes();
+  await resendInvitation({ params: { id: "c1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("resendInvitation — 409 when the invitation is no longer pending", async () => {
+  queuePool([{ rows: [{ ...CARETAKER_ROW, status: "active" }] }]);
+  const res = makeRes();
+  await resendInvitation({ params: { id: "c1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("resendInvitation — 200 bumps invitedAt", async () => {
+  queuePool([{ rows: [CARETAKER_ROW] }, { rows: [{ ...CARETAKER_ROW, invited_at: new Date("2026-02-01T00:00:00.000Z") }] }]);
+  const res = makeRes();
+  await resendInvitation({ params: { id: "c1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.caretaker.invitedAt, "2026-02-01T00:00:00.000Z");
+});
+
+test("removeCaretaker — 404 when not found / wrong farm", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await removeCaretaker({ params: { id: "c1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("removeCaretaker — unassigns sows and tasks, then deletes, all in one transaction", async () => {
+  queuePool([{ rows: [CARETAKER_ROW] }]);
+  const calls = queueTransaction([{}, {}, {}, {}, {}]);
+  const res = makeRes();
+
+  await removeCaretaker({ params: { id: "c1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls[0].sql, "BEGIN");
+  assert.ok(calls.some((c) => /UPDATE sows SET assigned_to = NULL/.test(c.sql)));
+  assert.ok(calls.some((c) => /UPDATE tasks SET assigned_to = NULL/.test(c.sql)));
+  assert.ok(calls.some((c) => /DELETE FROM caretakers/.test(c.sql)));
+  assert.equal(calls[calls.length - 1].sql, "COMMIT");
+});
+
+test("removeCaretaker — rolls back and returns 500 if the transaction fails", async () => {
+  queuePool([{ rows: [CARETAKER_ROW] }]);
+  const calls = queueTransaction([{}, {}, new Error("db error")]);
+  const res = makeRes();
+
+  await removeCaretaker({ params: { id: "c1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(calls[calls.length - 1].sql, "ROLLBACK");
+});
+
+test("declineLeaveRequest — 409 when there is no pending leave request", async () => {
+  queuePool([{ rows: [CARETAKER_ROW] }]);
+  const res = makeRes();
+  await declineLeaveRequest({ params: { id: "c1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("declineLeaveRequest — 200 clears the pending request", async () => {
+  queuePool([
+    { rows: [{ ...CARETAKER_ROW, leave_request_status: "pending", leave_request_at: new Date() }] },
+    { rows: [{ ...CARETAKER_ROW, leave_request_status: null }] },
+  ]);
+  const res = makeRes();
+  await declineLeaveRequest({ params: { id: "c1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.caretaker.leaveRequest, null);
+});
+
+test("getMyCaretakerRecord — 404 when nothing is linked and no email to match", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await getMyCaretakerRecord({ user: { uid: "caretaker-uid" }, userProfile: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("getMyCaretakerRecord — links an unlinked invitation found by the caller's email", async () => {
+  queuePool([
+    { rows: [] },
+    { rows: [CARETAKER_ROW] },
+    { rows: [{ ...CARETAKER_ROW, caretaker_uid: "caretaker-uid" }] },
+    { rows: [] },
+  ]);
+  mockFirestore({});
+  const res = makeRes();
+
+  await getMyCaretakerRecord(
+    { user: { uid: "caretaker-uid" }, userProfile: { email: "maria@farm.com" } },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.caretaker.id, "c1");
+});
+
+test("acceptInvitation — 409 when already active on another farm (Issue 9)", async () => {
+  queuePool([{ rows: [{ ...CARETAKER_ROW, status: "pending" }] }, { rows: [{ status: "active" }] }]);
+  const res = makeRes();
+  await acceptInvitation({ user: { uid: "caretaker-uid" } }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("acceptInvitation — 200 activates and notifies the Owner", async () => {
+  queuePool([
+    { rows: [{ ...CARETAKER_ROW, status: "pending" }] },
+    { rows: [] },
+    { rows: [{ ...CARETAKER_ROW, status: "active" }] },
+    { rows: [] },
+  ]);
+  let notified = null;
+  mockFirestore({ onNotify: (doc) => (notified = doc) });
+  const res = makeRes();
+
+  await acceptInvitation({ user: { uid: "caretaker-uid" }, userProfile: { displayName: "Maria" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.caretaker.status, "active");
+  assert.equal(notified.type, "caretakerJoined");
+});
+
+test("acceptInvitationById — 409 when the invitation is no longer pending", async () => {
+  queuePool([
+    { rows: [{ ...CARETAKER_ROW, status: "declined", caretaker_uid: "caretaker-uid" }] },
+  ]);
+  const res = makeRes();
+  await acceptInvitationById({ params: { id: "c1" }, user: { uid: "caretaker-uid" }, userProfile: {} }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("declineInvitation — 200 declines and notifies the Owner", async () => {
+  queuePool([
+    { rows: [{ ...CARETAKER_ROW, status: "pending" }] },
+    { rows: [{ ...CARETAKER_ROW, status: "declined" }] },
+    { rows: [] },
+  ]);
+  let notified = null;
+  mockFirestore({ onNotify: (doc) => (notified = doc) });
+  const res = makeRes();
+
+  await declineInvitation({ user: { uid: "caretaker-uid" }, userProfile: { displayName: "Maria" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.caretaker.status, "declined");
+  assert.equal(notified.type, "invitationDeclined");
+});
+
+test("requestLeaveFarm — 404 when no relationship exists", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await requestLeaveFarm({ user: { uid: "caretaker-uid" } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("requestLeaveFarm — 409 when not currently active", async () => {
+  queuePool([{ rows: [{ ...CARETAKER_ROW, status: "pending" }] }]);
+  const res = makeRes();
+  await requestLeaveFarm({ user: { uid: "caretaker-uid" } }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("requestLeaveFarm — 200 sets the pending request and notifies the Owner with sow/task counts", async () => {
+  queuePool([
+    { rows: [{ ...CARETAKER_ROW, status: "active" }] },
+    { rows: [{ ...CARETAKER_ROW, status: "active", leave_request_status: "pending", leave_request_at: new Date() }] },
+    { rows: [{ count: 3 }] },
+    { rows: [{ count: 2 }] },
+    { rows: [] },
+  ]);
+  let notified = null;
+  mockFirestore({ onNotify: (doc) => (notified = doc) });
+  const res = makeRes();
+
+  await requestLeaveFarm({ user: { uid: "caretaker-uid" }, userProfile: { displayName: "Maria" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(notified.data, { caretakerName: "Maria", assignedSowCount: 3, activeTaskCount: 2 });
+});
+
+test("cancelLeaveRequest — 409 when there is no pending request", async () => {
+  queuePool([{ rows: [CARETAKER_ROW] }]);
+  const res = makeRes();
+  await cancelLeaveRequest({ user: { uid: "caretaker-uid" } }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("cancelLeaveRequest — 200 clears the request", async () => {
+  queuePool([
+    { rows: [{ ...CARETAKER_ROW, leave_request_status: "pending" }] },
+    { rows: [{ ...CARETAKER_ROW, leave_request_status: null }] },
+    { rows: [] },
+  ]);
+  const res = makeRes();
+  await cancelLeaveRequest({ user: { uid: "caretaker-uid" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.caretaker.leaveRequest, null);
+});
+
+test("listCaretakers — 500 on a PostgreSQL error", async () => {
+  queuePool([new Error("connection lost")]);
+  const res = makeRes();
+  await listCaretakers({ farmId: "farm-1" }, res);
+  assert.equal(res.statusCode, 500);
 });

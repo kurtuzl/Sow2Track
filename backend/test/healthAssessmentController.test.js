@@ -1,112 +1,440 @@
-// Caretaker Sow Condition (Phase 8) unit tests. Follows the same approach as
-// breedingController.test.js: only the pure functions exported by
-// healthAssessmentController.js are exercised directly (no Firestore
-// connection), since this backend has no test-double for firebase-admin.
-// Same-farm scoping and rejecting a pending/declined/inactive caretaker are
-// Firestore-orchestrating (`findMyActiveCaretaker`'s query + status check,
-// identical in shape to the already-covered pattern in breedingController.js/
-// sowController.js/taskController.js) and are covered by the manual
-// verification checklist instead.
+// healthAssessmentController (PostgreSQL) behavior tests. Same stubbing
+// approach as breedingController.test.js: pool.query is a response queue
+// consumed in call order. db.collection(...) is stubbed for the one
+// remaining Firestore touch point (the owner-notify write). No real database
+// connection is made to either store.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
+const { pool } = require("../src/config/postgres");
+const { db } = require("../src/config/firebase");
 const {
+  listAssessments,
+  getMyHealthAssessments,
+  createAssessment,
+  createMyAssessment,
+  updateAssessment,
+  updateMyAssessment,
+  deleteAssessment,
   filterMyAssessments,
   isAssessableByCaretaker,
+  buildOwnerNotification,
 } = require("../src/controllers/healthAssessmentController");
 
-test("filterMyAssessments — keeps an assessment whose sowId is in mySowIds", () => {
-  const result = filterMyAssessments(
-    [{ id: "a-1", sowId: "sow-1" }],
-    new Set(["sow-1"]),
+const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
+
+function queuePool(responses) {
+  let i = 0;
+  pool.query = async () => {
+    const next = responses[i++];
+    if (next instanceof Error) throw next;
+    return next;
+  };
+}
+
+function mockFirestore({ onAdd } = {}) {
+  db.collection = () => ({
+    add: async (doc) => {
+      if (onAdd) onAdd(doc);
+      return { id: "notif-1" };
+    },
+  });
+}
+
+function makeRes() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    },
+  };
+}
+
+const BREEDING_ROW = {
+  id: "b1",
+  sow_id: "s1",
+  sow_number: "SOW-01",
+  breeding_date: "2026-01-01",
+  completed: false,
+  pregnancy_status: "confirmed",
+  farm_id: "farm-1",
+  owner_id: "owner-1",
+};
+
+const VALID_FORM = {
+  appetite: "normal",
+  activityLevel: "normal",
+  movement: "normal",
+  physicalCondition: "no-concern",
+  behavior: "normal",
+  otherSigns: "none",
+};
+
+const ASSESSMENT_ROW = {
+  id: "a1",
+  farm_id: "farm-1",
+  owner_id: "owner-1",
+  breeding_id: "b1",
+  sow_id: "s1",
+  submitted_by: "owner-1",
+  sow_number: "SOW-01",
+  submitted_by_name: "Kurt",
+  assessment_date: "2026-03-01",
+  gestation_day: 59,
+  appetite: "normal",
+  activity_level: "normal",
+  movement: "normal",
+  physical_condition: "no-concern",
+  behavior: "normal",
+  other_signs: "none",
+  notes: "",
+  action_taken: "",
+  action_taken_by: "",
+  photos: [],
+  risk_level: "low",
+  risk_indicators: [],
+  recommendation: "Sow appears to be in good condition. Continue regular care and ensure clean water is always available.",
+  created_at: new Date("2026-03-01T00:00:00.000Z"),
+};
+
+// ── Pure helpers ─────────────────────────────────────────────────────────
+
+test("filterMyAssessments — keeps only assessments whose sowId is in mySowIds", () => {
+  assert.deepEqual(
+    filterMyAssessments([{ id: "a1", sowId: "s1" }, { id: "a2", sowId: "s2" }], new Set(["s1"])),
+    [{ id: "a1", sowId: "s1" }]
   );
-  assert.deepEqual(result, [{ id: "a-1", sowId: "sow-1" }]);
 });
 
-test("filterMyAssessments — excludes an assessment for a sow not in mySowIds (another caretaker's sow, or unassigned)", () => {
-  const result = filterMyAssessments(
-    [{ id: "a-1", sowId: "sow-2" }],
-    new Set(["sow-1"]),
-  );
-  assert.deepEqual(result, []);
-});
-
-test("filterMyAssessments — empty mySowIds excludes everything", () => {
-  const result = filterMyAssessments(
-    [{ id: "a-1", sowId: "sow-1" }],
-    new Set(),
-  );
-  assert.deepEqual(result, []);
-});
-
-const CARETAKER = { id: "caretaker-1", farmId: "farm-1" };
-
-test("isAssessableByCaretaker — true for correct farm + assigned sow", () => {
+test("isAssessableByCaretaker — true only for same farm + assigned sow", () => {
+  const caretaker = { id: "c1", farm_id: "farm-1" };
   assert.equal(
-    isAssessableByCaretaker(
-      { farmId: "farm-1" },
-      { assignedTo: "caretaker-1" },
-      CARETAKER,
-    ),
-    true,
+    isAssessableByCaretaker({ farm_id: "farm-1" }, { assigned_to: "c1" }, caretaker),
+    true
   );
+  assert.equal(
+    isAssessableByCaretaker({ farm_id: "farm-2" }, { assigned_to: "c1" }, caretaker),
+    false
+  );
+  assert.equal(
+    isAssessableByCaretaker({ farm_id: "farm-1" }, { assigned_to: "someone-else" }, caretaker),
+    false
+  );
+  assert.equal(isAssessableByCaretaker(null, { assigned_to: "c1" }, caretaker), false);
+  assert.equal(isAssessableByCaretaker({ farm_id: "farm-1" }, null, caretaker), false);
+  assert.equal(isAssessableByCaretaker({ farm_id: "farm-1" }, { assigned_to: "c1" }, null), false);
 });
 
-test("isAssessableByCaretaker — false for a different farm's breeding", () => {
-  assert.equal(
-    isAssessableByCaretaker(
-      { farmId: "farm-2" },
-      { assignedTo: "caretaker-1" },
-      CARETAKER,
-    ),
-    false,
+test("buildOwnerNotification — healthAssessmentCreated payload shape; null for other types", () => {
+  assert.deepEqual(
+    buildOwnerNotification("healthAssessmentCreated", {
+      sowId: "s1",
+      breedingId: "b1",
+      healthAssessmentId: "a1",
+      caretakerName: "Ana",
+      sowNumber: "SOW-01",
+      riskLevel: "medium",
+    }),
+    {
+      type: "healthAssessmentCreated",
+      sowId: "s1",
+      breedingId: "b1",
+      taskId: null,
+      healthAssessmentId: "a1",
+      data: { caretakerName: "Ana", sowNumber: "SOW-01", riskLevel: "medium" },
+    }
   );
+  assert.equal(buildOwnerNotification("taskAssigned", {}), null);
 });
 
-test("isAssessableByCaretaker — false when the sow is not assigned to this caretaker", () => {
-  assert.equal(
-    isAssessableByCaretaker(
-      { farmId: "farm-1" },
-      { assignedTo: "caretaker-2" },
-      CARETAKER,
-    ),
-    false,
-  );
+// ── listAssessments / getMyHealthAssessments ────────────────────────────
+
+test("listAssessments — scoped to farmId, serialized to the API shape", async () => {
+  queuePool([{ rows: [ASSESSMENT_ROW] }]);
+  const res = makeRes();
+
+  await listAssessments({ farmId: "farm-1" }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.assessments[0].sowId, "s1");
+  assert.equal(res.body.assessments[0].assessmentDate, "2026-03-01");
+  assert.deepEqual(res.body.assessments[0].photos, []);
 });
 
-test("isAssessableByCaretaker — false when the sow is unassigned", () => {
-  assert.equal(
-    isAssessableByCaretaker(
-      { farmId: "farm-1" },
-      { assignedTo: null },
-      CARETAKER,
-    ),
-    false,
-  );
+test("listAssessments — 500 on database failure", async () => {
+  queuePool([new Error("connection lost")]);
+  const res = makeRes();
+  await listAssessments({ farmId: "farm-1" }, res);
+  assert.equal(res.statusCode, 500);
 });
 
-test("isAssessableByCaretaker — false for a missing breeding", () => {
-  assert.equal(
-    isAssessableByCaretaker(null, { assignedTo: "caretaker-1" }, CARETAKER),
-    false,
-  );
+test("getMyHealthAssessments — 404 when no active caretaker relationship", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await getMyHealthAssessments({ user: { uid: "caretaker-uid" } }, res);
+  assert.equal(res.statusCode, 404);
 });
 
-test("isAssessableByCaretaker — false for a missing sow", () => {
-  assert.equal(
-    isAssessableByCaretaker({ farmId: "farm-1" }, null, CARETAKER),
-    false,
-  );
+test("getMyHealthAssessments — 200 with assessments for the caller's assigned sows", async () => {
+  queuePool([{ rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] }, { rows: [ASSESSMENT_ROW] }]);
+  const res = makeRes();
+  await getMyHealthAssessments({ user: { uid: "caretaker-uid" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.assessments.length, 1);
 });
 
-test("isAssessableByCaretaker — false for a missing/null caretaker (no active relationship)", () => {
-  assert.equal(
-    isAssessableByCaretaker(
-      { farmId: "farm-1" },
-      { assignedTo: "caretaker-1" },
-      null,
-    ),
-    false,
+// ── createAssessment (Owner) ─────────────────────────────────────────────
+
+test("createAssessment — 400 when breedingId is missing", async () => {
+  const res = makeRes();
+  await createAssessment({ ...REQ, body: {} }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("createAssessment — 404 when the breeding is not found / wrong farm", async () => {
+  queuePool([{ rows: [{ ...BREEDING_ROW, farm_id: "farm-2" }] }]);
+  const res = makeRes();
+  await createAssessment({ ...REQ, body: { breedingId: "b1", ...VALID_FORM } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("createAssessment — 409 when the gestation is already completed", async () => {
+  queuePool([{ rows: [{ ...BREEDING_ROW, completed: true }] }]);
+  const res = makeRes();
+  await createAssessment({ ...REQ, body: { breedingId: "b1", ...VALID_FORM } }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("createAssessment — 409 when pregnancy is not confirmed", async () => {
+  queuePool([{ rows: [{ ...BREEDING_ROW, pregnancy_status: "pending" }] }]);
+  const res = makeRes();
+  await createAssessment({ ...REQ, body: { breedingId: "b1", ...VALID_FORM } }, res);
+  assert.equal(res.statusCode, 409);
+});
+
+test("createAssessment — 400 on an invalid checklist answer", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const res = makeRes();
+  await createAssessment(
+    { ...REQ, body: { breedingId: "b1", ...VALID_FORM, appetite: "not-a-real-value" } },
+    res
   );
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.message, /appetite/);
+});
+
+test("createAssessment — 400 when photos is not an array of data URLs", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const res = makeRes();
+  await createAssessment(
+    { ...REQ, body: { breedingId: "b1", ...VALID_FORM, photos: ["not-a-data-url"] } },
+    res
+  );
+  assert.equal(res.statusCode, 400);
+});
+
+test("createAssessment — 400 when more than 5 photos are supplied", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const res = makeRes();
+  const photos = Array(6).fill("data:image/png;base64,aaa");
+  await createAssessment({ ...REQ, body: { breedingId: "b1", ...VALID_FORM, photos } }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("createAssessment — 201 computes risk/recommendation and derives gestationDay from the breeding", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }, { rows: [ASSESSMENT_ROW] }]);
+  const res = makeRes();
+
+  await createAssessment(
+    {
+      ...REQ,
+      body: { breedingId: "b1", ...VALID_FORM, photos: ["data:image/png;base64,aaa"] },
+      userProfile: { displayName: "Kurt" },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.assessment.riskLevel, "low");
+  assert.equal(res.body.assessment.breedingId, "b1");
+});
+
+test("createAssessment — a high-risk form produces riskLevel high with indicators", async () => {
+  queuePool([
+    { rows: [BREEDING_ROW] },
+    {
+      rows: [
+        {
+          ...ASSESSMENT_ROW,
+          appetite: "no-appetite",
+          movement: "difficulty-walking",
+          risk_level: "high",
+          risk_indicators: ["No appetite", "Difficulty walking"],
+        },
+      ],
+    },
+  ]);
+  const res = makeRes();
+
+  await createAssessment(
+    {
+      ...REQ,
+      body: { breedingId: "b1", ...VALID_FORM, appetite: "no-appetite", movement: "difficulty-walking" },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.assessment.riskLevel, "high");
+  assert.deepEqual(res.body.assessment.riskIndicators, ["No appetite", "Difficulty walking"]);
+});
+
+// ── createMyAssessment (Caretaker) ───────────────────────────────────────
+
+test("createMyAssessment — 404 when the sow isn't assigned to the caller", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: "someone-else" }] },
+  ]);
+  const res = makeRes();
+  await createMyAssessment({ user: { uid: "caretaker-uid" }, body: { breedingId: "b1", ...VALID_FORM } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("createMyAssessment — 201 inherits ownerId/farmId from the breeding and notifies the Owner", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: "c1" }] },
+    { rows: [ASSESSMENT_ROW] },
+  ]);
+  let notified = null;
+  mockFirestore({ onAdd: (doc) => (notified = doc) });
+  const res = makeRes();
+
+  await createMyAssessment(
+    {
+      user: { uid: "caretaker-uid" },
+      userProfile: { displayName: "Ana" },
+      body: { breedingId: "b1", ...VALID_FORM },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(notified.type, "healthAssessmentCreated");
+  assert.equal(notified.ownerId, "owner-1");
+  assert.equal(notified.farmId, "farm-1");
+});
+
+// ── updateAssessment (Owner) ─────────────────────────────────────────────
+
+test("updateAssessment — 404 when not found / wrong farm", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await updateAssessment({ params: { id: "a1" }, ...REQ, body: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("updateAssessment — 400 on an invalid checklist answer", async () => {
+  queuePool([{ rows: [ASSESSMENT_ROW] }]);
+  const res = makeRes();
+  await updateAssessment({ params: { id: "a1" }, ...REQ, body: { movement: "bogus" } }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("updateAssessment — recomputes risk from the merged form when only one field changes", async () => {
+  queuePool([
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [{ ...ASSESSMENT_ROW, appetite: "no-appetite", risk_level: "medium", risk_indicators: ["No appetite"] }] },
+  ]);
+  const res = makeRes();
+
+  await updateAssessment({ params: { id: "a1" }, ...REQ, body: { appetite: "no-appetite" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.assessment.riskLevel, "medium");
+});
+
+test("updateAssessment — sets actionTaken and re-stamps actionTakenBy", async () => {
+  queuePool([
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [{ ...ASSESSMENT_ROW, action_taken: "Gave electrolytes", action_taken_by: "Kurt • Owner" }] },
+  ]);
+  const res = makeRes();
+
+  await updateAssessment(
+    {
+      params: { id: "a1" },
+      ...REQ,
+      body: { actionTaken: "Gave electrolytes" },
+      userProfile: { displayName: "Kurt", role: "Owner" },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.assessment.actionTaken, "Gave electrolytes");
+  assert.equal(res.body.assessment.actionTakenBy, "Kurt • Owner");
+});
+
+test("updateAssessment — 400 when photos exceeds the limit on edit", async () => {
+  queuePool([{ rows: [ASSESSMENT_ROW] }]);
+  const res = makeRes();
+  const photos = Array(6).fill("data:image/png;base64,aaa");
+  await updateAssessment({ params: { id: "a1" }, ...REQ, body: { photos } }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+// ── updateMyAssessment (Caretaker) ───────────────────────────────────────
+
+test("updateMyAssessment — 404 when the sow is no longer assigned to the caller", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [{ assigned_to: "someone-else" }] },
+  ]);
+  const res = makeRes();
+  await updateMyAssessment({ params: { id: "a1" }, user: { uid: "caretaker-uid" }, body: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("updateMyAssessment — 200 on a valid edit", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [{ assigned_to: "c1" }] },
+    { rows: [{ ...ASSESSMENT_ROW, notes: "looking better" }] },
+  ]);
+  const res = makeRes();
+  await updateMyAssessment(
+    { params: { id: "a1" }, user: { uid: "caretaker-uid" }, body: { notes: "looking better" } },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.assessment.notes, "looking better");
+});
+
+// ── deleteAssessment ─────────────────────────────────────────────────────
+
+test("deleteAssessment — 404 when nothing matched", async () => {
+  queuePool([{ rowCount: 0 }]);
+  const res = makeRes();
+  await deleteAssessment({ params: { id: "a1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("deleteAssessment — 200 on successful delete", async () => {
+  queuePool([{ rowCount: 1 }]);
+  const res = makeRes();
+  await deleteAssessment({ params: { id: "a1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 200);
 });

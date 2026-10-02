@@ -66,6 +66,12 @@ const OPTIONS: {
 // toggles and their exact labels/descriptions are unchanged from the
 // prototype; neither this modal nor Notification Timing triggers any actual
 // notification delivery yet.
+//
+// This modal owns the single `settings` draft for the whole notification
+// settings form, including the fields NotificationTimingModal edits
+// (farrowingPrepDays/taskReminderMinutes) — passed down as props, never
+// fetched or saved independently by that modal. See NotificationTimingModal's
+// own top-of-file comment for why (a prior lost-update bug).
 export function NotificationSettingsModal({ onClose }: NotificationSettingsModalProps) {
   const { t } = useLanguage()
   const [settings, setSettings] = useState<NotificationSettings>(DEFAULT_SETTINGS)
@@ -162,7 +168,13 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
         </button>
       </div>
 
-      {showTiming && <NotificationTimingModal onClose={() => setShowTiming(false)} />}
+      {showTiming && (
+        <NotificationTimingModal
+          settings={settings}
+          onChange={setSettings}
+          onClose={() => setShowTiming(false)}
+        />
+      )}
     </Modal>
   )
 }

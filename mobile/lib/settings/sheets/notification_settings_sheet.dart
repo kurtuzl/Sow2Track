@@ -15,6 +15,13 @@ import 'notification_timing_sheet.dart';
 /// toggles and their exact labels/descriptions are unchanged from the
 /// prototype; neither this sheet nor Notification Timing triggers any
 /// actual notification delivery yet.
+///
+/// This sheet owns the single `_settings` draft for the whole notification
+/// settings form, including the fields the Timing sheet edits
+/// (farrowingPrepDays/taskReminderMinutes) — passed down to it, never
+/// fetched or saved independently by that sheet. See
+/// notification_timing_sheet.dart's own top-of-file comment for why (a prior
+/// lost-update bug).
 Future<void> openNotificationSettingsSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
@@ -180,7 +187,11 @@ class _NotificationSettingsFormState extends State<_NotificationSettingsForm> {
         const SizedBox(height: 12),
         InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () => openNotificationTimingSheet(context),
+          onTap: () => openNotificationTimingSheet(
+            context,
+            settings: _settings,
+            onChanged: (next) => setState(() => _settings = next),
+          ),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: BoxDecoration(

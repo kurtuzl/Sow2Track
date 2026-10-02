@@ -1,69 +1,59 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/primary_button.dart';
-import '../../shared/widgets/snack.dart';
 import '../../services/user_api.dart';
 
-/// Figma Make `NotificationTimingModal` — Phase 2: persists via
-/// `UserApi.updateMe` instead of the prototype's localStorage. Fetches its
-/// own copy of the saved settings on open (not the parent sheet's
-/// in-progress toggle draft), exactly like the prototype — each sheet
-/// reads/saves independently. Task Overdue / Sow Attention stay fixed
+/// Figma Make `NotificationTimingModal` — Phase 2.
+///
+/// A controlled sub-form of the parent `_NotificationSettingsForm` (see
+/// notification_settings_sheet.dart): [settings] is the parent's own
+/// in-progress draft, and every change here is applied immediately to that
+/// same draft via [onChanged] — this sheet never fetches or saves its own
+/// independent copy. It previously did both independently of the parent
+/// sheet, which raced with the parent's own save: whichever sheet saved last
+/// silently clobbered the other's change (farrowingPrepDays/
+/// taskReminderMinutes lost to a stale outer save, or an outer toggle lost to
+/// a stale timing save). This sheet's own "Save Settings" button therefore
+/// only closes it — the change it made is already live in the shared draft,
+/// and the actual `UserApi.updateMe` PATCH happens once, from the parent's
+/// own Save Settings button. Task Overdue / Sow Attention stay fixed
 /// "Immediately", matching the prototype (no control exists there to change
 /// them).
-Future<void> openNotificationTimingSheet(BuildContext context) {
+Future<void> openNotificationTimingSheet(
+  BuildContext context, {
+  required NotificationPreferences settings,
+  required ValueChanged<NotificationPreferences> onChanged,
+}) {
   return showAppBottomSheet<void>(
     context,
     title: context.tRead('notificationTimingLabel'),
-    child: const _NotificationTimingForm(),
+    child: _NotificationTimingForm(settings: settings, onChanged: onChanged),
   );
 }
 
 class _NotificationTimingForm extends StatefulWidget {
-  const _NotificationTimingForm();
+  const _NotificationTimingForm({required this.settings, required this.onChanged});
+
+  final NotificationPreferences settings;
+  final ValueChanged<NotificationPreferences> onChanged;
 
   @override
   State<_NotificationTimingForm> createState() => _NotificationTimingFormState();
 }
 
 class _NotificationTimingFormState extends State<_NotificationTimingForm> {
-  NotificationPreferences _settings = NotificationPreferences.defaults;
-  bool _loading = true;
-  bool _saving = false;
+  // Mirrors widget.settings locally so the dropdowns re-render immediately
+  // within this sheet's own route; every change is also pushed straight into
+  // the parent's draft via widget.onChanged in the same handler, so the two
+  // copies never diverge or get saved independently of one another.
+  late NotificationPreferences _settings = widget.settings;
 
-  @override
-  void initState() {
-    super.initState();
-    context.read<UserApi>().fetchPreferences().then((prefs) {
-      if (!mounted) return;
-      setState(() {
-        _settings = prefs.notificationSettings;
-        _loading = false;
-      });
-    }).catchError((_) {
-      if (!mounted) return;
-      setState(() => _loading = false);
-    });
-  }
-
-  Future<void> _save() async {
-    setState(() => _saving = true);
-    try {
-      await context.read<UserApi>().updateMe(notificationSettings: _settings);
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      showSnack(context, context.tRead('notificationTimingSaved'));
-    } catch (error) {
-      if (!mounted) return;
-      showSnack(context, context.tRead('couldNotSaveNotificationTiming'),
-          isError: true);
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+  void _update(NotificationPreferences next) {
+    setState(() => _settings = next);
+    widget.onChanged(next);
   }
 
   @override
@@ -83,11 +73,7 @@ class _NotificationTimingFormState extends State<_NotificationTimingForm> {
                       child: Text(context.t('daysBeforeOption', {'n': n})),
                     ))
                 .toList(),
-            onChanged: _loading
-                ? null
-                : (v) => setState(
-                      () => _settings = _settings.copyWith(farrowingPrepDays: v),
-                    ),
+            onChanged: (v) => _update(_settings.copyWith(farrowingPrepDays: v)),
           ),
         ),
         const SizedBox(height: 20),
@@ -104,11 +90,7 @@ class _NotificationTimingFormState extends State<_NotificationTimingForm> {
               DropdownMenuItem(value: 60, child: Text(context.t('oneHourBeforeOption'))),
               DropdownMenuItem(value: 120, child: Text(context.t('hoursBeforeOption', {'n': 2}))),
             ],
-            onChanged: _loading
-                ? null
-                : (v) => setState(
-                      () => _settings = _settings.copyWith(taskReminderMinutes: v),
-                    ),
+            onChanged: (v) => _update(_settings.copyWith(taskReminderMinutes: v)),
           ),
         ),
         const SizedBox(height: 20),
@@ -126,8 +108,7 @@ class _NotificationTimingFormState extends State<_NotificationTimingForm> {
         const SizedBox(height: 24),
         PrimaryButton(
           label: context.t('saveSettingsButton'),
-          loading: _saving,
-          onPressed: _save,
+          onPressed: () => Navigator.of(context).pop(),
         ),
       ],
     );

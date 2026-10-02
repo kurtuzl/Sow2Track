@@ -1,74 +1,40 @@
-import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import {
-  getMyProfile,
-  updateMyProfile,
-  type NotificationSettings,
-} from '../../lib/api/users'
+import type { NotificationSettings } from '../../lib/api/users'
 import { useLanguage } from '../../hooks/useLanguage'
 
 interface NotificationTimingModalProps {
+  /** The parent `NotificationSettingsModal`'s own in-progress draft — the
+   *  single source of truth for the whole notification-settings form. This
+   *  modal never fetches or holds its own copy. */
+  settings: NotificationSettings
+  /** Applies a timing change directly to the parent's draft. */
+  onChange: (settings: NotificationSettings) => void
   onClose: () => void
-}
-
-const DEFAULT_SETTINGS: NotificationSettings = {
-  farrowingReminders: true,
-  taskReminders: true,
-  sowAttentionAlerts: true,
-  caretakerActivity: true,
-  farrowingPrepDays: 7,
-  taskReminderDays: 1,
-  taskReminderMinutes: 15,
 }
 
 const SELECT_CLASS =
   'rounded-lg border-0 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500'
 
 // Figma Make `NotificationTimingModal` — Phase 2: persists via
-// PATCH /api/users/me instead of the prototype's localStorage. Fetches its
-// own copy of the saved settings on open (not the parent modal's in-progress
-// toggle draft), exactly like the prototype — each modal reads/saves
-// independently. Task Overdue / Sow Attention stay fixed "Immediately",
-// matching the prototype (no control exists there to change them).
-export function NotificationTimingModal({ onClose }: NotificationTimingModalProps) {
+// PATCH /api/users/me, via the parent `NotificationSettingsModal`'s single
+// save action — not previously, this modal fetched and PATCHed its own
+// independent copy of `notificationSettings`, which raced with the parent's
+// own copy (whichever modal saved last silently clobbered the other's
+// change). It is now a controlled sub-form: `settings` is the parent's own
+// draft, and every edit here is applied immediately to that same draft via
+// `onChange`, so there is exactly one notificationSettings value in memory
+// and exactly one PATCH (the parent's "Save Settings" button). This modal's
+// own "Save Settings" button therefore only closes it — the change it made
+// is already live in the shared draft. Task Overdue / Sow Attention stay
+// fixed "Immediately", matching the prototype (no control exists there to
+// change them).
+export function NotificationTimingModal({
+  settings,
+  onChange,
+  onClose,
+}: NotificationTimingModalProps) {
   const { t } = useLanguage()
-  const [settings, setSettings] = useState<NotificationSettings>(DEFAULT_SETTINGS)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    getMyProfile()
-      .then((res) => {
-        if (!cancelled) setSettings(res.user.notificationSettings)
-      })
-      .catch(() => {
-        // Best-effort — fall back to the defaults already in state.
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  async function handleSave() {
-    setSaving(true)
-    try {
-      await updateMyProfile({ notificationSettings: settings })
-      toast.success(t('notificationTimingSaved'))
-      onClose()
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t('couldNotSaveNotificationTiming'),
-      )
-    } finally {
-      setSaving(false)
-    }
-  }
 
   return (
     <Modal open onClose={onClose} title={t('notificationTimingLabel')}>
@@ -77,10 +43,9 @@ export function NotificationTimingModal({ onClose }: NotificationTimingModalProp
           <div className="mb-1 flex items-center justify-between">
             <div className="font-medium text-neutral-900">{t('farrowingReminderLabel')}</div>
             <select
-              disabled={loading}
               value={settings.farrowingPrepDays}
               onChange={(e) =>
-                setSettings({ ...settings, farrowingPrepDays: parseInt(e.target.value, 10) })
+                onChange({ ...settings, farrowingPrepDays: parseInt(e.target.value, 10) })
               }
               className={SELECT_CLASS}
             >
@@ -98,10 +63,9 @@ export function NotificationTimingModal({ onClose }: NotificationTimingModalProp
           <div className="mb-1 flex items-center justify-between">
             <div className="font-medium text-neutral-900">{t('taskReminderLabel')}</div>
             <select
-              disabled={loading}
               value={settings.taskReminderMinutes}
               onChange={(e) =>
-                setSettings({ ...settings, taskReminderMinutes: parseInt(e.target.value, 10) })
+                onChange({ ...settings, taskReminderMinutes: parseInt(e.target.value, 10) })
               }
               className={SELECT_CLASS}
             >
@@ -135,7 +99,7 @@ export function NotificationTimingModal({ onClose }: NotificationTimingModalProp
           <p className="text-sm text-neutral-500">{t('notifyWhenSowNeedsAttention')}</p>
         </div>
 
-        <Button type="button" fullWidth size="lg" loading={saving} onClick={handleSave}>
+        <Button type="button" fullWidth size="lg" onClick={onClose}>
           {t('saveSettingsButton')}
         </Button>
       </div>

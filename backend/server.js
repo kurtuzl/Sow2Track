@@ -1,3 +1,14 @@
+// Loads backend/.env into process.env for local development, resolved by
+// __dirname (not process.cwd()) so it works the same whether this is
+// launched via `cd backend && npm run dev`, `node server.js` from the repo
+// root, or anything else. Only loads when the file exists — production has
+// no .env (it's gitignored and never deployed) and gets DATABASE_URL etc.
+// injected directly by its hosting platform, so this is a no-op there.
+const fs = require("node:fs");
+const path = require("node:path");
+const envPath = path.join(__dirname, ".env");
+if (fs.existsSync(envPath)) process.loadEnvFile(envPath);
+
 const express = require("express");
 const cors = require("cors");
 // Side-effect-only: initializes the Firebase Admin default app (the one

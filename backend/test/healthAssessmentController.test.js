@@ -20,6 +20,7 @@ const {
   isAssessableByCaretaker,
   buildOwnerNotification,
   buildCaretakerNotification,
+  isMeaningfulAssessmentChange,
 } = require("../src/controllers/healthAssessmentController");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
@@ -148,6 +149,27 @@ test("buildOwnerNotification — healthAssessmentCreated payload shape; null for
   assert.equal(buildOwnerNotification("taskAssigned", {}), null);
 });
 
+test("buildOwnerNotification — healthAssessmentUpdated shares healthAssessmentCreated's payload shape", () => {
+  assert.deepEqual(
+    buildOwnerNotification("healthAssessmentUpdated", {
+      sowId: "s1",
+      breedingId: "b1",
+      healthAssessmentId: "a1",
+      caretakerName: "Ana",
+      sowNumber: "SOW-01",
+      riskLevel: "high",
+    }),
+    {
+      type: "healthAssessmentUpdated",
+      sowId: "s1",
+      breedingId: "b1",
+      taskId: null,
+      healthAssessmentId: "a1",
+      data: { caretakerName: "Ana", sowNumber: "SOW-01", riskLevel: "high" },
+    }
+  );
+});
+
 test("buildCaretakerNotification — healthAssessmentCreatedByOwner payload shape; null for other types", () => {
   assert.deepEqual(
     buildCaretakerNotification("healthAssessmentCreatedByOwner", {
@@ -167,6 +189,73 @@ test("buildCaretakerNotification — healthAssessmentCreatedByOwner payload shap
     }
   );
   assert.equal(buildCaretakerNotification("healthAssessmentCreated", {}), null);
+});
+
+test("buildCaretakerNotification — healthAssessmentUpdatedByOwner shares the created payload shape", () => {
+  assert.deepEqual(
+    buildCaretakerNotification("healthAssessmentUpdatedByOwner", {
+      sowId: "s1",
+      breedingId: "b1",
+      healthAssessmentId: "a1",
+      sowNumber: "SOW-01",
+      riskLevel: "high",
+    }),
+    {
+      type: "healthAssessmentUpdatedByOwner",
+      sowId: "s1",
+      breedingId: "b1",
+      taskId: null,
+      healthAssessmentId: "a1",
+      data: { sowNumber: "SOW-01", riskLevel: "high" },
+    }
+  );
+});
+
+test("buildCaretakerNotification — healthAssessmentDeletedByOwner always omits healthAssessmentId (row already deleted)", () => {
+  assert.deepEqual(
+    buildCaretakerNotification("healthAssessmentDeletedByOwner", {
+      sowId: "s1",
+      breedingId: "b1",
+      healthAssessmentId: "a1",
+      sowNumber: "SOW-01",
+    }),
+    {
+      type: "healthAssessmentDeletedByOwner",
+      sowId: "s1",
+      breedingId: "b1",
+      taskId: null,
+      healthAssessmentId: null,
+      data: { sowNumber: "SOW-01" },
+    }
+  );
+});
+
+test("isMeaningfulAssessmentChange — a changed checklist field is meaningful", () => {
+  assert.equal(isMeaningfulAssessmentChange({ appetite: "no-appetite" }, ASSESSMENT_ROW), true);
+});
+
+test("isMeaningfulAssessmentChange — the same value re-sent is not meaningful", () => {
+  assert.equal(isMeaningfulAssessmentChange({ appetite: "normal" }, ASSESSMENT_ROW), false);
+});
+
+test("isMeaningfulAssessmentChange — a changed actionTaken is meaningful", () => {
+  assert.equal(isMeaningfulAssessmentChange({ actionTaken: "Gave electrolytes" }, ASSESSMENT_ROW), true);
+});
+
+test("isMeaningfulAssessmentChange — the same actionTaken re-sent is not meaningful", () => {
+  assert.equal(isMeaningfulAssessmentChange({ actionTaken: "" }, ASSESSMENT_ROW), false);
+});
+
+test("isMeaningfulAssessmentChange — notes/photos-only changes are not meaningful", () => {
+  assert.equal(isMeaningfulAssessmentChange({ notes: "watching closely" }, ASSESSMENT_ROW), false);
+  assert.equal(
+    isMeaningfulAssessmentChange({ photos: ["data:image/png;base64,aaa"] }, ASSESSMENT_ROW),
+    false
+  );
+});
+
+test("isMeaningfulAssessmentChange — an empty body is not meaningful", () => {
+  assert.equal(isMeaningfulAssessmentChange({}, ASSESSMENT_ROW), false);
 });
 
 // ── listAssessments / getMyHealthAssessments ────────────────────────────
@@ -404,6 +493,7 @@ test("updateAssessment — recomputes risk from the merged form when only one fi
   queuePool([
     { rows: [ASSESSMENT_ROW] },
     { rows: [{ ...ASSESSMENT_ROW, appetite: "no-appetite", risk_level: "medium", risk_indicators: ["No appetite"] }] },
+    { rows: [{ assigned_to: null }] }, // meaningful change — sow lookup, no caretaker assigned
   ]);
   const res = makeRes();
 
@@ -417,6 +507,7 @@ test("updateAssessment — sets actionTaken and re-stamps actionTakenBy", async 
   queuePool([
     { rows: [ASSESSMENT_ROW] },
     { rows: [{ ...ASSESSMENT_ROW, action_taken: "Gave electrolytes", action_taken_by: "Kurt • Owner" }] },
+    { rows: [{ assigned_to: null }] }, // meaningful change — sow lookup, no caretaker assigned
   ]);
   const res = makeRes();
 
@@ -433,6 +524,50 @@ test("updateAssessment — sets actionTaken and re-stamps actionTakenBy", async 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.assessment.actionTaken, "Gave electrolytes");
   assert.equal(res.body.assessment.actionTakenBy, "Kurt • Owner");
+});
+
+test("updateAssessment — meaningful change (checklist field) notifies the assigned Caretaker", async () => {
+  const calls = queuePool([
+    { rows: [ASSESSMENT_ROW] }, // getOwned
+    { rows: [{ ...ASSESSMENT_ROW, appetite: "no-appetite", risk_level: "medium" }] }, // UPDATE
+    { rows: [{ assigned_to: "c1" }] }, // sow lookup
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  const res = makeRes();
+
+  await updateAssessment({ params: { id: "a1" }, ...REQ, body: { appetite: "no-appetite" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "healthAssessmentUpdatedByOwner");
+  assert.equal(notifyCall.params[2], "c1");
+});
+
+test("updateAssessment — a no-op update (same value re-sent) sends no notification", async () => {
+  const calls = queuePool([
+    { rows: [ASSESSMENT_ROW] }, // getOwned — appetite is already "normal"
+    { rows: [ASSESSMENT_ROW] }, // UPDATE (no real change)
+  ]);
+  const res = makeRes();
+
+  await updateAssessment({ params: { id: "a1" }, ...REQ, body: { appetite: "normal" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("updateAssessment — a notes/photos-only edit is not meaningful, sends no notification", async () => {
+  const calls = queuePool([
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [{ ...ASSESSMENT_ROW, notes: "keeping an eye on her" }] },
+  ]);
+  const res = makeRes();
+
+  await updateAssessment({ params: { id: "a1" }, ...REQ, body: { notes: "keeping an eye on her" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 test("updateAssessment — 400 when photos exceeds the limit on edit", async () => {
@@ -472,18 +607,124 @@ test("updateMyAssessment — 200 on a valid edit", async () => {
   assert.equal(res.body.assessment.notes, "looking better");
 });
 
+test("updateMyAssessment — a notes-only edit is not meaningful, sends no notification to the Owner", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [{ assigned_to: "c1" }] },
+    { rows: [{ ...ASSESSMENT_ROW, notes: "looking better" }] },
+  ]);
+  const res = makeRes();
+  await updateMyAssessment(
+    { params: { id: "a1" }, user: { uid: "caretaker-uid" }, body: { notes: "looking better" } },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("updateMyAssessment — a meaningful change (checklist field) notifies the Owner, not the Caretaker themselves", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [{ assigned_to: "c1" }] },
+    { rows: [{ ...ASSESSMENT_ROW, movement: "difficulty-walking", risk_level: "medium" }] }, // UPDATE
+    {}, // notifyOwner's INSERT INTO notifications
+  ]);
+  const res = makeRes();
+  await updateMyAssessment(
+    {
+      params: { id: "a1" },
+      user: { uid: "caretaker-uid" },
+      body: { movement: "difficulty-walking" },
+      userProfile: { displayName: "Maria", email: "maria@example.com" },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "healthAssessmentUpdated");
+  // notifyOwner's own INSERT targets owner_id, not caretaker_id — confirms
+  // the Caretaker who made the edit is never the recipient of their own change.
+  assert.equal(notifyCall.params[2], ASSESSMENT_ROW.owner_id);
+});
+
+test("updateMyAssessment — a no-op update (same value re-sent) sends no notification", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [ASSESSMENT_ROW] }, // movement is already "normal"
+    { rows: [{ assigned_to: "c1" }] },
+    { rows: [ASSESSMENT_ROW] }, // UPDATE (no real change)
+  ]);
+  const res = makeRes();
+  await updateMyAssessment(
+    { params: { id: "a1" }, user: { uid: "caretaker-uid" }, body: { movement: "normal" } },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
 // ── deleteAssessment ─────────────────────────────────────────────────────
 
-test("deleteAssessment — 404 when nothing matched", async () => {
-  queuePool([{ rowCount: 0 }]);
+test("deleteAssessment — 404 when the assessment doesn't exist in this farm", async () => {
+  queuePool([{ rows: [] }]);
   const res = makeRes();
   await deleteAssessment({ params: { id: "a1" }, ...REQ }, res);
   assert.equal(res.statusCode, 404);
 });
 
-test("deleteAssessment — 200 on successful delete", async () => {
-  queuePool([{ rowCount: 1 }]);
+test("deleteAssessment — 200 deleting an assessment that is NOT the latest for its breeding sends no notification", async () => {
+  const calls = queuePool([
+    { rows: [ASSESSMENT_ROW] }, // getOwned
+    { rows: [{ x: 1 }] }, // a newer assessment exists for this breeding — NOT latest
+    { rowCount: 1 }, // DELETE
+  ]);
   const res = makeRes();
   await deleteAssessment({ params: { id: "a1" }, ...REQ }, res);
   assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("deleteAssessment — deleting the LATEST assessment for its breeding notifies the assigned Caretaker", async () => {
+  const calls = queuePool([
+    { rows: [ASSESSMENT_ROW] }, // getOwned
+    { rows: [] }, // no newer assessment — this WAS the latest
+    { rowCount: 1 }, // DELETE
+    { rows: [{ assigned_to: "c1" }] }, // sow lookup
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  const res = makeRes();
+  await deleteAssessment({ params: { id: "a1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 200);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "healthAssessmentDeletedByOwner");
+  assert.equal(notifyCall.params[2], "c1");
+  assert.equal(notifyCall.params[6], null); // health_assessment_id — the row is already deleted
+});
+
+test("deleteAssessment — deleting the latest assessment with no assigned Caretaker sends no notification", async () => {
+  const calls = queuePool([
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [] },
+    { rowCount: 1 },
+    { rows: [{ assigned_to: null }] },
+  ]);
+  const res = makeRes();
+  await deleteAssessment({ params: { id: "a1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("deleteAssessment — an assessment with no breeding_id is treated as not materially latest (no notification)", async () => {
+  const calls = queuePool([
+    { rows: [{ ...ASSESSMENT_ROW, breeding_id: null }] }, // getOwned
+    { rowCount: 1 }, // DELETE — no "newer rows" query since breeding_id is null
+  ]);
+  const res = makeRes();
+  await deleteAssessment({ params: { id: "a1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });

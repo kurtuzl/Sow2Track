@@ -133,7 +133,7 @@ const getOwned = async (id, req) => {
  *  data} notification payload for a submitted health assessment. Exported
  *  for tests. */
 const buildOwnerNotification = (type, fields) => {
-  if (type !== "healthAssessmentCreated") return null;
+  if (type !== "healthAssessmentCreated" && type !== "healthAssessmentUpdated") return null;
   return {
     type,
     sowId: fields.sowId ?? null,
@@ -179,7 +179,30 @@ const notifyOwner = async (ownerId, farmId, type, fields) => {
  *  data} notification payload for an assessment the Owner submitted.
  *  Exported for tests. */
 const buildCaretakerNotification = (type, fields) => {
-  if (type !== "healthAssessmentCreatedByOwner") return null;
+  if (
+    type !== "healthAssessmentCreatedByOwner" &&
+    type !== "healthAssessmentUpdatedByOwner" &&
+    type !== "healthAssessmentDeletedByOwner"
+  ) {
+    return null;
+  }
+  if (type === "healthAssessmentDeletedByOwner") {
+    // The assessment row is already DELETEd by the time this notification is
+    // created — healthAssessmentId's FK requires the referenced row to exist
+    // AT INSERT TIME regardless of its ON DELETE SET NULL behavior (that
+    // clause only governs existing references once a row is later deleted,
+    // not a fresh insert pointing at an already-gone id) — same reasoning as
+    // breedingController.js's breedingRemovedByOwner.
+    return {
+      type,
+      sowId: fields.sowId ?? null,
+      breedingId: fields.breedingId ?? null,
+      taskId: null,
+      healthAssessmentId: null,
+      data: { sowNumber: fields.sowNumber || "" },
+    };
+  }
+  // healthAssessmentCreatedByOwner / healthAssessmentUpdatedByOwner — same shape.
   return {
     type,
     sowId: fields.sowId ?? null,
@@ -524,6 +547,29 @@ const createMyAssessment = async (req, res) => {
   }
 };
 
+// Pure: true when `body`'s changes to an existing assessment (`current`, a
+// PostgreSQL row) would materially affect what the OTHER party sees — any of
+// the six checklist fields (appetite/activityLevel/movement/
+// physicalCondition/behavior/otherSigns — the only inputs calculateAssessmentRisk
+// reads, so this also covers every riskLevel/recommendation change) or
+// actionTaken actually changing value. notes/photos are deliberately
+// excluded — administrative/freeform annotations, not a health finding.
+// Exported for tests.
+const isMeaningfulAssessmentChange = (body, current) => {
+  const fieldChanged = FIELD_KEYS.some((key) => {
+    if (body[key] === undefined) return false;
+    return body[key] !== current[FIELD_COLUMNS[key]];
+  });
+  if (fieldChanged) return true;
+
+  if (body.actionTaken !== undefined) {
+    const trimmed = typeof body.actionTaken === "string" ? body.actionTaken.trim() : "";
+    if (trimmed !== (current.action_taken || "")) return true;
+  }
+
+  return false;
+};
+
 // Shared dynamic-update builder for updateAssessment/updateMyAssessment —
 // `current` is the existing PostgreSQL row. Every SET column name comes
 // from a fixed whitelist (FIELD_COLUMNS plus the few literal names below),
@@ -596,9 +642,35 @@ const updateAssessment = async (req, res) => {
       return res.status(404).json({ success: false, message: "Health assessment not found." });
     }
 
-    const { error, row } = await applyAssessmentUpdate(req, req.body || {}, current);
+    const body = req.body || {};
+    const meaningfulChange = isMeaningfulAssessmentChange(body, current);
+
+    const { error, row } = await applyAssessmentUpdate(req, body, current);
     if (error) {
       return res.status(error.status).json({ success: false, message: error.message });
+    }
+
+    // Notify the sow's assigned Caretaker, but only on a genuine, meaningful
+    // change — never for a no-op update (unchanged checklist/actionTaken) or
+    // a purely administrative notes/photos edit.
+    if (meaningfulChange) {
+      try {
+        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+          current.sow_id,
+        ]);
+        const assignedTo = sowRows[0]?.assigned_to ?? null;
+        if (assignedTo) {
+          await notifyCaretaker(assignedTo, current.farm_id, "healthAssessmentUpdatedByOwner", {
+            sowId: current.sow_id,
+            breedingId: current.breeding_id,
+            healthAssessmentId: current.id,
+            sowNumber: current.sow_number,
+            riskLevel: row.risk_level,
+          });
+        }
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
     }
 
     res.json({ success: true, assessment: serializeAssessment(row) });
@@ -615,10 +687,33 @@ const updateMyAssessment = async (req, res) => {
     if (!resolved) {
       return res.status(404).json({ success: false, message: "Health assessment not found." });
     }
+    const { current } = resolved;
 
-    const { error, row } = await applyAssessmentUpdate(req, req.body || {}, resolved.current);
+    const body = req.body || {};
+    const meaningfulChange = isMeaningfulAssessmentChange(body, current);
+
+    const { error, row } = await applyAssessmentUpdate(req, body, current);
     if (error) {
       return res.status(error.status).json({ success: false, message: error.message });
+    }
+
+    // Notify the Owner, but only on a genuine, meaningful change — mirrors
+    // updateAssessment's own gate above. Never notifies the Caretaker
+    // themselves (there is no such path here).
+    if (meaningfulChange) {
+      try {
+        const caretakerName = req.userProfile?.displayName || req.userProfile?.email || "Caretaker";
+        await notifyOwner(current.owner_id, current.farm_id, "healthAssessmentUpdated", {
+          caretakerName,
+          sowId: current.sow_id,
+          breedingId: current.breeding_id,
+          healthAssessmentId: current.id,
+          sowNumber: current.sow_number,
+          riskLevel: row.risk_level,
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
     }
 
     res.json({ success: true, assessment: serializeAssessment(row) });
@@ -634,6 +729,30 @@ const updateMyAssessment = async (req, res) => {
 // is needed here, unlike deleteSow/deleteBreeding.
 const deleteAssessment = async (req, res) => {
   try {
+    const current = await getOwned(req.params.id, req);
+    if (!current) {
+      return res.status(404).json({ success: false, message: "Health assessment not found." });
+    }
+
+    // Deleting a health assessment only materially changes what the sow's
+    // assigned Caretaker currently sees (web's SowConditionPage picks the
+    // most recent assessment per breeding, same ORDER BY as SELECT_COLUMNS'
+    // own "assessment_date DESC, created_at DESC") when the deleted row WAS
+    // that latest one. Deleting an older, already-superseded assessment
+    // changes nothing anyone currently sees — pure historical cleanup, no
+    // notification (see final report's classification).
+    let wasLatestForBreeding = false;
+    if (current.breeding_id) {
+      const { rows: newerRows } = await pool.query(
+        `SELECT 1 FROM health_assessments
+         WHERE breeding_id = $1 AND id != $2
+           AND (assessment_date, created_at) > ($3::date, $4::timestamptz)
+         LIMIT 1`,
+        [current.breeding_id, current.id, current.assessment_date, current.created_at]
+      );
+      wasLatestForBreeding = newerRows.length === 0;
+    }
+
     const result = await pool.query(
       `DELETE FROM health_assessments WHERE id = $1 AND farm_id = $2 AND owner_id = $3`,
       [req.params.id, req.farmId, req.user.uid]
@@ -641,6 +760,24 @@ const deleteAssessment = async (req, res) => {
 
     if (result.rowCount === 0) {
       return res.status(404).json({ success: false, message: "Health assessment not found." });
+    }
+
+    if (wasLatestForBreeding) {
+      try {
+        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+          current.sow_id,
+        ]);
+        const assignedTo = sowRows[0]?.assigned_to ?? null;
+        if (assignedTo) {
+          await notifyCaretaker(assignedTo, current.farm_id, "healthAssessmentDeletedByOwner", {
+            sowId: current.sow_id,
+            breedingId: current.breeding_id,
+            sowNumber: current.sow_number,
+          });
+        }
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
     }
 
     res.json({ success: true, message: "Health assessment deleted." });
@@ -663,4 +800,5 @@ module.exports = {
   isAssessableByCaretaker,
   buildOwnerNotification,
   buildCaretakerNotification,
+  isMeaningfulAssessmentChange,
 };

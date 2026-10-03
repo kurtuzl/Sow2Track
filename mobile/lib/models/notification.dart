@@ -105,7 +105,49 @@ enum AppNotificationType {
   // action, not something the Caretaker was actively expecting to act on).
   // Carries no breedingId (see AppNotification.breedingId) — the row no
   // longer exists by the time this notification is created.
-  breedingRemovedByOwner('breedingRemovedByOwner');
+  breedingRemovedByOwner('breedingRemovedByOwner'),
+  // Batch 3 — health-assessment edit/delete events and the remaining
+  // breeding/farrowing correction events.
+  //
+  // The Caretaker (not the Owner) made a meaningful edit to a health
+  // assessment for a sow assigned to them (healthAssessmentController.js's
+  // updateMyAssessment, via notifyOwner) — the mirror of
+  // [healthAssessmentCreated]. Only fires on a genuinely meaningful change
+  // (a checklist field or Action Taken actually changed value), never a
+  // no-op or a notes/photos-only edit.
+  healthAssessmentUpdated('healthAssessmentUpdated'),
+  // The Owner (not the Caretaker) made a meaningful edit to a health
+  // assessment for a sow assigned to this Caretaker
+  // (healthAssessmentController.js's updateAssessment, via notifyCaretaker)
+  // — the mirror of [healthAssessmentCreatedByOwner]. Same meaningful-change
+  // gate as healthAssessmentUpdated above.
+  healthAssessmentUpdatedByOwner('healthAssessmentUpdatedByOwner'),
+  // The Owner deleted a health assessment that was the LATEST one for its
+  // breeding (healthAssessmentController.js's deleteAssessment, via
+  // notifyCaretaker) — only fires when the deletion actually changes what
+  // this Caretaker currently sees as the sow's most recent assessment;
+  // deleting an older, already-superseded assessment is silent cleanup.
+  // Carries no healthAssessmentId (see AppNotification.healthAssessmentId)
+  // — the row no longer exists by the time this notification is created.
+  healthAssessmentDeletedByOwner('healthAssessmentDeletedByOwner'),
+  // The Owner made a meaningful edit to a breeding's basic info (date/boar/
+  // gestation) or to an existing farrowing record, for a sow assigned to
+  // this Caretaker (breedingController.js's updateBreeding, via
+  // notifyCaretaker) — only fires when an operationally relevant value
+  // actually changed, never a no-op or a notes-only edit. Both kinds of
+  // edit share this one type rather than two near-identical ones.
+  breedingUpdatedByOwner('breedingUpdatedByOwner'),
+  // The Owner marked a breeding unsuccessful for a sow assigned to this
+  // Caretaker (breedingController.js's markUnsuccessful, via
+  // notifyCaretaker) — only fires on the actual transition into
+  // "unsuccessful", never a redundant repeated call.
+  breedingUnsuccessfulByOwner('breedingUnsuccessfulByOwner'),
+  // The Owner recorded a new breeding attempt (rebreed) on an existing,
+  // previously-unsuccessful breeding for a sow assigned to this Caretaker
+  // (breedingController.js's rebreed, via notifyCaretaker). Always fires on
+  // a successful call — a rebreed always appends a new breeding attempt, so
+  // there is no no-op case here.
+  rebreedingRecordedByOwner('rebreedingRecordedByOwner');
 
   const AppNotificationType(this.wire);
 

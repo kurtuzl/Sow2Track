@@ -314,7 +314,9 @@ CREATE TABLE notifications (
                            'taskReopenedByOwner', 'taskUnassigned', 'sowUnassigned', 'farrowingRecordedByOwner',
                            'healthAssessmentCreatedByOwner', 'leaveRequestDeclined', 'removedFromFarm',
                            'breedingRecordedByOwner', 'pregnancyConfirmedByOwner', 'gestationReopenedByOwner',
-                           'breedingRemovedByOwner'
+                           'breedingRemovedByOwner', 'healthAssessmentUpdatedByOwner', 'healthAssessmentUpdated',
+                           'healthAssessmentDeletedByOwner', 'breedingUpdatedByOwner',
+                           'breedingUnsuccessfulByOwner', 'rebreedingRecordedByOwner'
                          )),
   farm_id               TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   -- owner_id / caretaker_id: deliberately nullable, no CHECK requiring one of

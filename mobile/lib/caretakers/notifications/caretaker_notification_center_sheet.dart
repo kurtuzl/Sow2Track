@@ -110,6 +110,13 @@ class _CaretakerNotificationCenterSheetState
       case AppNotificationType.pregnancyConfirmedByOwner:
       case AppNotificationType.gestationReopenedByOwner:
       case AppNotificationType.breedingRemovedByOwner:
+      // Batch 3 — health-assessment edit/delete and the remaining breeding/
+      // farrowing correction events. Same destination/limitation as above.
+      case AppNotificationType.healthAssessmentUpdatedByOwner:
+      case AppNotificationType.healthAssessmentDeletedByOwner:
+      case AppNotificationType.breedingUpdatedByOwner:
+      case AppNotificationType.breedingUnsuccessfulByOwner:
+      case AppNotificationType.rebreedingRecordedByOwner:
         return const CaretakerSowConditionScreen();
       // The Owner declined this Caretaker's pending request to leave the
       // farm — Settings is where the leave-request action/status lives.
@@ -143,6 +150,7 @@ class _CaretakerNotificationCenterSheetState
       case AppNotificationType.taskEdited:
       case AppNotificationType.taskDeleted:
       case AppNotificationType.healthAssessmentCreated:
+      case AppNotificationType.healthAssessmentUpdated:
       case null:
         return null;
     }
@@ -406,6 +414,42 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.red50,
           foreground: AppColors.red600,
         );
+      // Batch 3 — health-assessment edit/delete and the remaining breeding/
+      // farrowing correction events.
+      // Same emerald family as healthAssessmentCreatedByOwner — same topic,
+      // distinguished by icon shape ("edited" vs "new").
+      case AppNotificationType.healthAssessmentUpdatedByOwner:
+        return (
+          icon: Icons.edit_note_rounded,
+          background: AppColors.emerald50,
+          foreground: AppColors.emerald600,
+        );
+      case AppNotificationType.healthAssessmentDeletedByOwner:
+        return (
+          icon: Icons.delete_rounded,
+          background: AppColors.red50,
+          foreground: AppColors.red600,
+        );
+      // Same blue family as breedingRecordedByOwner/rebreedingRecordedByOwner
+      // — all breeding-attempt-related — distinguished by icon shape.
+      case AppNotificationType.breedingUpdatedByOwner:
+        return (
+          icon: Icons.edit_rounded,
+          background: AppColors.blue50,
+          foreground: AppColors.blue600,
+        );
+      case AppNotificationType.breedingUnsuccessfulByOwner:
+        return (
+          icon: Icons.cancel_rounded,
+          background: AppColors.orange50,
+          foreground: AppColors.orange600,
+        );
+      case AppNotificationType.rebreedingRecordedByOwner:
+        return (
+          icon: Icons.restart_alt_rounded,
+          background: AppColors.blue50,
+          foreground: AppColors.blue600,
+        );
       // Purple, matching the other caretaker/farm-relationship events
       // (caretakerJoined/invitationDeclined/caretakerLeaveRequested) on the
       // Owner side.
@@ -437,6 +481,7 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.taskEdited:
       case AppNotificationType.taskDeleted:
       case AppNotificationType.healthAssessmentCreated:
+      case AppNotificationType.healthAssessmentUpdated:
       case null:
         return (
           icon: Icons.notifications_rounded,
@@ -484,6 +529,16 @@ class _NotificationRow extends StatelessWidget {
         return context.t('gestationReopenedByOwnerLabel');
       case AppNotificationType.breedingRemovedByOwner:
         return context.t('breedingRemovedByOwnerLabel');
+      case AppNotificationType.healthAssessmentUpdatedByOwner:
+        return context.t('healthAssessmentUpdatedByOwnerLabel');
+      case AppNotificationType.healthAssessmentDeletedByOwner:
+        return context.t('healthAssessmentDeletedByOwnerLabel');
+      case AppNotificationType.breedingUpdatedByOwner:
+        return context.t('breedingUpdatedByOwnerLabel');
+      case AppNotificationType.breedingUnsuccessfulByOwner:
+        return context.t('breedingUnsuccessfulByOwnerLabel');
+      case AppNotificationType.rebreedingRecordedByOwner:
+        return context.t('rebreedingRecordedByOwnerLabel');
       case AppNotificationType.leaveRequestDeclined:
         return context.t('leaveRequestDeclinedLabel');
       case AppNotificationType.removedFromFarm:
@@ -501,6 +556,7 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.taskEdited:
       case AppNotificationType.taskDeleted:
       case AppNotificationType.healthAssessmentCreated:
+      case AppNotificationType.healthAssessmentUpdated:
       case null:
         return context.t('sowAttentionLabel');
     }
@@ -565,6 +621,16 @@ class _NotificationRow extends StatelessWidget {
         return context.t('notifGestationReopenedByOwnerBody', {'sow': notification.sowNumber ?? ''});
       case AppNotificationType.breedingRemovedByOwner:
         return context.t('notifBreedingRemovedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+      case AppNotificationType.healthAssessmentUpdatedByOwner:
+        return context.t('notifHealthAssessmentUpdatedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+      case AppNotificationType.healthAssessmentDeletedByOwner:
+        return context.t('notifHealthAssessmentDeletedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+      case AppNotificationType.breedingUpdatedByOwner:
+        return context.t('notifBreedingUpdatedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+      case AppNotificationType.breedingUnsuccessfulByOwner:
+        return context.t('notifBreedingUnsuccessfulByOwnerBody', {'sow': notification.sowNumber ?? ''});
+      case AppNotificationType.rebreedingRecordedByOwner:
+        return context.t('notifRebreedingRecordedByOwnerBody', {'sow': notification.sowNumber ?? ''});
       case AppNotificationType.leaveRequestDeclined:
         return context.t('notifLeaveRequestDeclinedBody');
       case AppNotificationType.removedFromFarm:
@@ -583,6 +649,7 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.taskEdited:
       case AppNotificationType.taskDeleted:
       case AppNotificationType.healthAssessmentCreated:
+      case AppNotificationType.healthAssessmentUpdated:
       case null:
         return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
     }

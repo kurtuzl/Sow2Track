@@ -321,7 +321,10 @@ const buildCaretakerNotification = (type, fields) => {
     type !== "breedingRecordedByOwner" &&
     type !== "pregnancyConfirmedByOwner" &&
     type !== "gestationReopenedByOwner" &&
-    type !== "breedingRemovedByOwner"
+    type !== "breedingRemovedByOwner" &&
+    type !== "breedingUpdatedByOwner" &&
+    type !== "breedingUnsuccessfulByOwner" &&
+    type !== "rebreedingRecordedByOwner"
   ) {
     return null;
   }
@@ -362,7 +365,20 @@ const buildCaretakerNotification = (type, fields) => {
       data: { sowNumber: fields.sowNumber || "" },
     };
   }
-  // pregnancyConfirmedByOwner / gestationReopenedByOwner — same minimal shape.
+  if (type === "breedingUpdatedByOwner" || type === "rebreedingRecordedByOwner") {
+    return {
+      type,
+      sowId: fields.sowId ?? null,
+      breedingId: fields.breedingId ?? null,
+      taskId: null,
+      healthAssessmentId: null,
+      data: {
+        sowNumber: fields.sowNumber || "",
+        expectedFarrowingDate: fields.expectedFarrowingDate || "",
+      },
+    };
+  }
+  // pregnancyConfirmedByOwner / gestationReopenedByOwner / breedingUnsuccessfulByOwner — same minimal shape.
   return {
     type,
     sowId: fields.sowId ?? null,
@@ -661,6 +677,25 @@ const updateBreeding = async (req, res) => {
 
     values.push(req.params.id);
 
+    // Computed BEFORE the UPDATE, from `current` vs the validated `body` —
+    // the only fields that change something the Caretaker operationally
+    // relies on. `notes`/`farrowingNotes`-only edits are deliberately
+    // excluded (administrative annotations, not an operational fact), same
+    // convention as healthAssessmentController.js's isMeaningfulAssessmentChange.
+    const meaningfulBreedingEdit =
+      !isFarrowingEdit &&
+      ((body.breedingDate !== undefined && body.breedingDate !== current.breeding_date) ||
+        (days !== undefined && days !== current.gestation_days) ||
+        (body.boarId !== undefined && String(body.boarId).trim() !== current.boar_id));
+    const meaningfulFarrowingEdit =
+      isFarrowingEdit &&
+      (farrowingValue.farrowingDate !== current.farrowing_date ||
+        farrowingValue.totalBorn !== current.total_born ||
+        farrowingValue.bornAlive !== current.born_alive ||
+        farrowingValue.stillborn !== current.stillborn ||
+        farrowingValue.mummified !== current.mummified);
+    const meaningfulChange = meaningfulBreedingEdit || meaningfulFarrowingEdit;
+
     const saved = await withTransaction(async (client) => {
       const { rows: updatedRows } = await client.query(
         `UPDATE breedings SET ${setClauses.join(", ")} WHERE id = $${values.length} RETURNING ${SELECT_COLUMNS}`,
@@ -672,6 +707,31 @@ const updateBreeding = async (req, res) => {
       }
       return updatedRows[0];
     });
+
+    // Notify the sow's assigned Caretaker on a genuinely meaningful edit —
+    // covers both a basic breeding-info edit (2A) and a farrowing-record edit
+    // (2D), reusing the SAME type: both are "the breeding record changed",
+    // and inventing a second type for essentially the same event would just
+    // be noise. Never fires for a no-op (identical value re-sent) or a
+    // notes/farrowingNotes-only edit.
+    if (meaningfulChange) {
+      try {
+        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+          current.sow_id,
+        ]);
+        const assignedTo = sowRows[0]?.assigned_to ?? null;
+        if (assignedTo) {
+          await notifyCaretaker(assignedTo, req.farmId, "breedingUpdatedByOwner", {
+            sowId: current.sow_id,
+            breedingId: req.params.id,
+            sowNumber: current.sow_number,
+            expectedFarrowingDate: saved.expected_farrowing_date,
+          });
+        }
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
 
     res.json({ success: true, breeding: serializeBreeding(saved) });
   } catch (error) {
@@ -745,6 +805,11 @@ const markUnsuccessful = async (req, res) => {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
 
+    // Captured BEFORE the update — same "was this a real transition" gate as
+    // confirmPregnancy's own wasAlreadyConfirmed above. A repeated call on an
+    // already-unsuccessful breeding must not re-notify.
+    const wasAlreadyUnsuccessful = current.pregnancy_status === "unsuccessful";
+
     const saved = await withTransaction(async (client) => {
       const nextAttempts = withLastAttempt(current.breeding_attempts, "unsuccessful");
       const { rows: updatedRows } = await client.query(
@@ -755,6 +820,24 @@ const markUnsuccessful = async (req, res) => {
       await setSowStatus(client, current.sow_id, req.farmId, "Open");
       return updatedRows[0];
     });
+
+    if (!wasAlreadyUnsuccessful) {
+      try {
+        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+          current.sow_id,
+        ]);
+        const assignedTo = sowRows[0]?.assigned_to ?? null;
+        if (assignedTo) {
+          await notifyCaretaker(assignedTo, req.farmId, "breedingUnsuccessfulByOwner", {
+            sowId: current.sow_id,
+            breedingId: req.params.id,
+            sowNumber: current.sow_number,
+          });
+        }
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
 
     res.json({ success: true, breeding: serializeBreeding(saved) });
   } catch (error) {
@@ -810,7 +893,30 @@ const rebreed = async (req, res) => {
       ]
     );
 
-    res.json({ success: true, breeding: serializeBreeding(updatedRows[0]) });
+    const saved = updatedRows[0];
+
+    // Always a genuine new breeding attempt on this SAME breeding row — the
+    // app never creates a second breeding row for a rebreed (confirmed by
+    // the UPDATE above, not an INSERT), so there is no "no-op rebreed" case
+    // to guard against: a new breeding_attempts entry is appended every time.
+    try {
+      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+        current.sow_id,
+      ]);
+      const assignedTo = sowRows[0]?.assigned_to ?? null;
+      if (assignedTo) {
+        await notifyCaretaker(assignedTo, req.farmId, "rebreedingRecordedByOwner", {
+          sowId: current.sow_id,
+          breedingId: req.params.id,
+          sowNumber: current.sow_number,
+          expectedFarrowingDate: saved.expected_farrowing_date,
+        });
+      }
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+
+    res.json({ success: true, breeding: serializeBreeding(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to rebreed sow." });

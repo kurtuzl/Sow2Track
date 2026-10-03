@@ -240,6 +240,48 @@ test("buildCaretakerNotification — breedingRemovedByOwner always omits breedin
   );
 });
 
+test("buildCaretakerNotification — breedingUpdatedByOwner / rebreedingRecordedByOwner carry expectedFarrowingDate", () => {
+  assert.deepEqual(
+    buildCaretakerNotification("breedingUpdatedByOwner", {
+      sowId: "s1",
+      breedingId: "b1",
+      sowNumber: "SOW-01",
+      expectedFarrowingDate: "2026-04-25",
+    }),
+    {
+      type: "breedingUpdatedByOwner",
+      sowId: "s1",
+      breedingId: "b1",
+      taskId: null,
+      healthAssessmentId: null,
+      data: { sowNumber: "SOW-01", expectedFarrowingDate: "2026-04-25" },
+    }
+  );
+  assert.equal(
+    buildCaretakerNotification("rebreedingRecordedByOwner", {
+      sowId: "s1",
+      breedingId: "b1",
+      sowNumber: "SOW-01",
+      expectedFarrowingDate: "2026-06-01",
+    }).type,
+    "rebreedingRecordedByOwner"
+  );
+});
+
+test("buildCaretakerNotification — breedingUnsuccessfulByOwner shares the minimal shape", () => {
+  assert.deepEqual(
+    buildCaretakerNotification("breedingUnsuccessfulByOwner", { sowId: "s1", breedingId: "b1", sowNumber: "SOW-01" }),
+    {
+      type: "breedingUnsuccessfulByOwner",
+      sowId: "s1",
+      breedingId: "b1",
+      taskId: null,
+      healthAssessmentId: null,
+      data: { sowNumber: "SOW-01" },
+    }
+  );
+});
+
 // ── listBreedings / getMyBreedings ──────────────────────────────────────
 
 test("listBreedings — scoped to farmId, serialized including actualGestationDays", async () => {
@@ -448,7 +490,10 @@ test("updateBreeding — plain field edit (no farrowingDate) runs a single-query
 });
 
 test("updateBreeding — a farrowing-record edit also resyncs previousGestationDays", async () => {
-  queuePool([{ rows: [{ ...BREEDING_ROW, completed: true }] }]);
+  const poolCalls = queuePool([
+    { rows: [{ ...BREEDING_ROW, completed: true }] },
+    { rows: [{ assigned_to: null }] }, // meaningful farrowing-record edit — sow lookup, no caretaker
+  ]);
   queueTransaction([
     {}, // BEGIN
     { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-20", total_born: 10, born_alive: 10, stillborn: 0, mummified: 0 }] }, // UPDATE breedings
@@ -470,6 +515,106 @@ test("updateBreeding — a farrowing-record edit also resyncs previousGestationD
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.breeding.farrowingDate, "2026-04-20");
+  assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("updateBreeding — a meaningful farrowing-record edit (litter numbers changed) notifies the assigned Caretaker", async () => {
+  const poolCalls = queuePool([
+    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-20", total_born: 9, born_alive: 8, stillborn: 1, mummified: 0 }] },
+    { rows: [{ assigned_to: "c1" }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  queueTransaction([
+    {},
+    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-20", total_born: 10, born_alive: 9, stillborn: 1, mummified: 0 }] },
+    { rows: [{ manual_previous_gestation_days: 114 }] },
+    { rows: [] },
+    {},
+    {},
+  ]);
+  const res = makeRes();
+
+  await updateBreeding(
+    {
+      params: { id: "b1" },
+      ...REQ,
+      body: { farrowingDate: "2026-04-20", totalBorn: 10, bornAlive: 9, stillborn: 1, mummified: 0 },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = poolCalls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "breedingUpdatedByOwner");
+  assert.equal(notifyCall.params[2], "c1");
+});
+
+test("updateBreeding — re-sending the identical farrowing numbers is a no-op, sends no notification", async () => {
+  const poolCalls = queuePool([
+    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-20", total_born: 10, born_alive: 10, stillborn: 0, mummified: 0 }] },
+  ]);
+  queueTransaction([
+    {},
+    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-20", total_born: 10, born_alive: 10, stillborn: 0, mummified: 0 }] },
+    { rows: [{ manual_previous_gestation_days: 114 }] },
+    { rows: [] },
+    {},
+    {},
+  ]);
+  const res = makeRes();
+
+  await updateBreeding(
+    {
+      params: { id: "b1" },
+      ...REQ,
+      body: { farrowingDate: "2026-04-20", totalBorn: 10, bornAlive: 10, stillborn: 0, mummified: 0 },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("updateBreeding — meaningful basic-info edit (breedingDate changed) notifies the assigned Caretaker", async () => {
+  const poolCalls = queuePool([
+    { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: "c1" }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  queueTransaction([{}, { rows: [{ ...BREEDING_ROW, breeding_date: "2026-02-01" }] }, {}]);
+  const res = makeRes();
+
+  await updateBreeding({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-02-01" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = poolCalls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "breedingUpdatedByOwner");
+  assert.equal(notifyCall.params[2], "c1");
+});
+
+test("updateBreeding — re-sending the identical breedingDate is a no-op, sends no notification", async () => {
+  const poolCalls = queuePool([{ rows: [BREEDING_ROW] }]);
+  queueTransaction([{}, { rows: [BREEDING_ROW] }, {}]);
+  const res = makeRes();
+
+  await updateBreeding({ params: { id: "b1" }, ...REQ, body: { breedingDate: BREEDING_ROW.breeding_date } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("updateBreeding — a notes-only edit is not meaningful, sends no notification", async () => {
+  const poolCalls = queuePool([{ rows: [BREEDING_ROW] }]);
+  queueTransaction([{}, { rows: [{ ...BREEDING_ROW, notes: "checked twice" }] }, {}]);
+  const res = makeRes();
+
+  await updateBreeding({ params: { id: "b1" }, ...REQ, body: { notes: "checked twice" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 test("updateBreeding — 404 when the new boarId doesn't resolve", async () => {
@@ -542,7 +687,10 @@ test("confirmPregnancy — already confirmed sends NO duplicate notification", a
 });
 
 test("markUnsuccessful — sets pregnancyStatus unsuccessful and sow back to Open", async () => {
-  queuePool([{ rows: [BREEDING_ROW] }]);
+  const poolCalls = queuePool([
+    { rows: [BREEDING_ROW] }, // pregnancy_status: "pending"
+    { rows: [{ assigned_to: null }] }, // sow lookup — no caretaker, no notify
+  ]);
   const calls = queueTransaction([
     {},
     { rows: [{ ...BREEDING_ROW, pregnancy_status: "unsuccessful" }] },
@@ -556,6 +704,54 @@ test("markUnsuccessful — sets pregnancyStatus unsuccessful and sow back to Ope
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.breeding.pregnancyStatus, "unsuccessful");
   assert.deepEqual(calls[2].params, ["Open", "s1", "farm-1"]);
+  assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("markUnsuccessful — notifies the sow's assigned Caretaker on a REAL transition", async () => {
+  const poolCalls = queuePool([
+    { rows: [BREEDING_ROW] }, // pregnancy_status: "pending"
+    { rows: [{ assigned_to: "c1" }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  queueTransaction([{}, { rows: [{ ...BREEDING_ROW, pregnancy_status: "unsuccessful" }] }, {}, {}]);
+  const res = makeRes();
+
+  await markUnsuccessful({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = poolCalls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "breedingUnsuccessfulByOwner");
+  assert.equal(notifyCall.params[2], "c1");
+});
+
+test("markUnsuccessful — a CONFIRMED breeding marked unsuccessful still notifies (removes an active gestation)", async () => {
+  const poolCalls = queuePool([
+    { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] },
+    { rows: [{ assigned_to: "c1" }] },
+    {},
+  ]);
+  queueTransaction([{}, { rows: [{ ...BREEDING_ROW, pregnancy_status: "unsuccessful" }] }, {}, {}]);
+  const res = makeRes();
+
+  await markUnsuccessful({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = poolCalls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "breedingUnsuccessfulByOwner");
+});
+
+test("markUnsuccessful — repeated calls on an already-unsuccessful breeding send NO duplicate", async () => {
+  const poolCalls = queuePool([{ rows: [{ ...BREEDING_ROW, pregnancy_status: "unsuccessful" }] }]);
+  queueTransaction([{}, { rows: [{ ...BREEDING_ROW, pregnancy_status: "unsuccessful" }] }, {}, {}]);
+  const res = makeRes();
+
+  await markUnsuccessful({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  // No sow-lookup query should even fire.
+  assert.equal(poolCalls.length, 1);
 });
 
 test("confirmPregnancy — rolls back and returns 500 when the sow update fails", async () => {
@@ -583,10 +779,15 @@ test("rebreed — 400 when breedingDate is missing", async () => {
 });
 
 test("rebreed — carries forward the previous boarId unvalidated when none is supplied", async () => {
-  queuePool([{ rows: [BREEDING_ROW] }, { rows: [{ ...BREEDING_ROW, breeding_date: "2026-02-01" }] }]);
+  const calls = queuePool([
+    { rows: [BREEDING_ROW] },
+    { rows: [{ ...BREEDING_ROW, breeding_date: "2026-02-01" }] },
+    { rows: [{ assigned_to: null }] }, // sow lookup — no caretaker, no notify
+  ]);
   const res = makeRes();
   await rebreed({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-02-01" } }, res);
   assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 test("rebreed — validates an explicitly-chosen new boar", async () => {
@@ -594,6 +795,34 @@ test("rebreed — validates an explicitly-chosen new boar", async () => {
   const res = makeRes();
   await rebreed({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-02-01", boarId: "ghost" } }, res);
   assert.equal(res.statusCode, 404);
+});
+
+test("rebreed — always notifies the sow's assigned Caretaker (a new attempt is always appended)", async () => {
+  const calls = queuePool([
+    { rows: [BREEDING_ROW] },
+    { rows: [{ ...BREEDING_ROW, breeding_date: "2026-02-01", pregnancy_status: "pending" }] },
+    { rows: [{ assigned_to: "c1" }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  const res = makeRes();
+  await rebreed({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-02-01" } }, res);
+  assert.equal(res.statusCode, 200);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "rebreedingRecordedByOwner");
+  assert.equal(notifyCall.params[2], "c1");
+});
+
+test("rebreed — no notification when the sow has no assigned Caretaker", async () => {
+  const calls = queuePool([
+    { rows: [BREEDING_ROW] },
+    { rows: [{ ...BREEDING_ROW, breeding_date: "2026-02-01" }] },
+    { rows: [{ assigned_to: null }] },
+  ]);
+  const res = makeRes();
+  await rebreed({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-02-01" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 // ── deleteBreeding ───────────────────────────────────────────────────────

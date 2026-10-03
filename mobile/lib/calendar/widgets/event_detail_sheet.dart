@@ -82,30 +82,24 @@ class _TaskDetail extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          task.title,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            height: 1.3,
-            color: AppColors.neutral900,
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cfg.background,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            task.title,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              height: 1.3,
+              color: AppColors.neutral900,
+            ),
           ),
         ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _CategoryChip(
-              label: context.t(cfg.labelKey),
-              background: cfg.background,
-              foreground: cfg.foreground,
-              border: cfg.border,
-            ),
-            if (relatedSow != null) _SowChip(label: relatedSow!.tagId),
-          ],
-        ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -140,6 +134,42 @@ class _TaskDetail extends StatelessWidget {
                 label: context.t('statusLabel'),
                 child: _StatusValue(status: status),
               ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _InfoBox(
+                label: context.t('categoryLabel'),
+                child: Text(
+                  context.t(cfg.labelKey),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: cfg.foreground,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: relatedSow != null
+                  ? _InfoBox(
+                      label: context.t('relatedSow'),
+                      child: Text(
+                        '${relatedSow!.tagId} · ${relatedSow!.breed}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.neutral900,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
             ),
           ],
         ),
@@ -310,65 +340,3 @@ class _InfoBox extends StatelessWidget {
   }
 }
 
-/// Task category chip — Figma `categoryUtils.ts` styling
-/// (`text-xs px-2.5 py-1 rounded-full border font-semibold`).
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({
-    required this.label,
-    required this.background,
-    required this.foreground,
-    required this.border,
-  });
-
-  final String label;
-  final Color background;
-  final Color foreground;
-  final Color border;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: border),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: foreground,
-        ),
-      ),
-    );
-  }
-}
-
-/// The pink "sow number" chip — Figma inline style `#fdf2f8 / #EC4899 / #f9a8d4`.
-class _SowChip extends StatelessWidget {
-  const _SowChip({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFDF2F8),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: const Color(0xFFF9A8D4)),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: Color(0xFFEC4899),
-        ),
-      ),
-    );
-  }
-}

@@ -272,7 +272,9 @@ class _NotificationRow extends StatelessWidget {
         );
       case AppNotificationType.invitationDeclined:
         return (
-          icon: Icons.mark_email_read_rounded,
+          // Matches Web's MailX (lucide-react) — a declined/rejected
+          // envelope, not a "marked as read" one.
+          icon: Icons.unsubscribe_rounded,
           background: AppColors.purple50,
           foreground: AppColors.purple600,
         );
@@ -284,8 +286,10 @@ class _NotificationRow extends StatelessWidget {
         );
       case AppNotificationType.taskCompleted:
         // Emerald (success/done), not blue — see Task Reminder above.
+        // Icon matches Web's CheckCircle2 (and this app's own
+        // recent_activity_card.dart for the same event).
         return (
-          icon: Icons.assignment_turned_in_rounded,
+          icon: Icons.check_circle_rounded,
           background: AppColors.emerald50,
           foreground: AppColors.emerald600,
         );
@@ -299,7 +303,7 @@ class _NotificationRow extends StatelessWidget {
       // Owner.
       case AppNotificationType.taskReopened:
         return (
-          icon: Icons.replay,
+          icon: Icons.replay_rounded,
           background: AppColors.amber50,
           foreground: AppColors.amber600,
         );

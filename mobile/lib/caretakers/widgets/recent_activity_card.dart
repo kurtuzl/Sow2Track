@@ -194,7 +194,7 @@ class RecentActivityCard extends StatelessWidget {
       case _ActivityType.taskCompleted:
         return (bg: AppColors.blue50, icon: Icons.check_circle_rounded, iconColor: AppColors.blue600);
       case _ActivityType.taskReopened:
-        return (bg: AppColors.amber50, icon: Icons.replay, iconColor: AppColors.amber600);
+        return (bg: AppColors.amber50, icon: Icons.replay_rounded, iconColor: AppColors.amber600);
       case _ActivityType.taskCreated:
         return (bg: AppColors.purple50, icon: Icons.assignment_rounded, iconColor: AppColors.purple600);
       case _ActivityType.taskEdited:
@@ -262,7 +262,9 @@ class RecentActivityCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const Icon(Icons.bolt_rounded, size: 20, color: AppColors.emerald600),
+                // Matches Web's Activity (lucide-react, an EKG/pulse line) —
+                // a feed/timeline concept, not a lightning bolt.
+                const Icon(Icons.timeline_rounded, size: 20, color: AppColors.emerald600),
                 const SizedBox(width: 8),
                 Text(
                   context.t('recentActivityTitle'),
@@ -280,7 +282,7 @@ class RecentActivityCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
               child: Column(
                 children: [
-                  const Icon(Icons.bolt_rounded, size: 36, color: AppColors.neutral200),
+                  const Icon(Icons.timeline_rounded, size: 36, color: AppColors.neutral200),
                   const SizedBox(height: 8),
                   Text(
                     context.t('noRecentActivityTitle'),

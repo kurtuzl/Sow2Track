@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
+import '../core/date_utils.dart';
 import '../models/breeding.dart';
 import '../models/sow.dart';
 import '../models/task.dart';
@@ -54,7 +55,8 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   ),
   CalCategory.feeding: CalCategoryConfig(
     labelKey: 'categoryFeeding',
-    icon: Icons.grass,
+    // Matches Web's Wheat (lucide-react) — a grain icon, not lawn grass.
+    icon: Icons.grain_rounded,
     pillBackground: AppColors.blue50,
     pillForeground: AppColors.blue700,
     dot: AppColors.blue500,
@@ -75,14 +77,16 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   ),
   CalCategory.assistedFarrowing: CalCategoryConfig(
     labelKey: 'categoryAssistedFarrowing',
-    icon: Icons.medical_services_rounded,
+    // Matches Web's UserCheck (lucide-react) — a person-verified icon, not
+    // a generic medical-services bag.
+    icon: Icons.how_to_reg_rounded,
     pillBackground: AppColors.teal50,
     pillForeground: AppColors.teal700,
     dot: AppColors.teal500,
   ),
   CalCategory.general: CalCategoryConfig(
     labelKey: 'categoryGeneral',
-    icon: Icons.checklist,
+    icon: Icons.checklist_rounded,
     pillBackground: AppColors.neutral100,
     pillForeground: AppColors.neutral600,
     dot: AppColors.neutral400,
@@ -223,3 +227,37 @@ List<CalEvent> buildCalendarEvents({
 /// Whether [event] passes the active category filter (`null` = "All Events").
 bool eventMatchesFilter(CalEvent event, CalCategory? filter) =>
     filter == null || event.category == filter;
+
+/// Display priority for the Calendar's event list — lower sorts first:
+/// overdue tasks, then upcoming tasks, then farrowing/other active events,
+/// with completed tasks sinking to their own group at the bottom regardless
+/// of type. Delegates to the shared [taskStatus] (core/date_utils.dart) —
+/// the same "overdue" definition TaskController/MyTaskController/TasksPage
+/// already use — rather than a separate Calendar-only calculation. Shared by
+/// both calendar_screen.dart (Owner) and caretaker_calendar_screen.dart.
+int calendarEventTier(CalEvent event) {
+  if (event.type == CalEventType.task) {
+    switch (taskStatus(completed: event.completed, dueDate: event.date)) {
+      case TaskStatus.overdue:
+        return 0;
+      case TaskStatus.upcoming:
+        return 1;
+      case TaskStatus.completed:
+        return 3;
+    }
+  }
+  return 2;
+}
+
+/// Sorts [events] for display: by [calendarEventTier] first, then by date
+/// within each tier. A stable sort, so same-tier/same-date events keep their
+/// original relative order.
+List<CalEvent> sortCalendarEventsForDisplay(List<CalEvent> events) {
+  final sorted = [...events];
+  sorted.sort((a, b) {
+    final tierCompare = calendarEventTier(a).compareTo(calendarEventTier(b));
+    if (tierCompare != 0) return tierCompare;
+    return a.date.compareTo(b.date);
+  });
+  return sorted;
+}

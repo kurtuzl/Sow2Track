@@ -49,7 +49,8 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.feeding: CategoryConfig(
     labelKey: 'categoryFeeding',
-    icon: Icons.grass,
+    // Matches Web's Wheat (lucide-react) — a grain icon, not lawn grass.
+    icon: Icons.grain_rounded,
     foreground: AppColors.blue700,
     background: AppColors.blue50,
     border: AppColors.blue200,
@@ -76,7 +77,9 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.assistedFarrowing: CategoryConfig(
     labelKey: 'categoryAssistedFarrowing',
-    icon: Icons.medical_services_rounded,
+    // Matches Web's UserCheck (lucide-react) — a person-verified icon, not
+    // a generic medical-services bag.
+    icon: Icons.how_to_reg_rounded,
     foreground: AppColors.teal700,
     background: AppColors.teal50,
     border: AppColors.teal200,
@@ -85,7 +88,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.general: CategoryConfig(
     labelKey: 'categoryGeneral',
-    icon: Icons.checklist,
+    icon: Icons.checklist_rounded,
     foreground: AppColors.neutral600,
     background: AppColors.neutral100,
     border: AppColors.neutral200,

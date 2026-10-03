@@ -140,10 +140,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
       sows: taskC.sows,
       includeCompletedTasks: true,
     );
-    final categoryFiltered = [
+    // Overdue, then upcoming, then farrowing/other active events, with
+    // completed tasks sinking to their own group at the bottom — see
+    // calendarEventTier (calendar_event.dart), shared with the Caretaker
+    // calendar screen so both follow the identical ordering.
+    final categoryFiltered = sortCalendarEventsForDisplay([
       for (final e in allEvents)
         if (eventMatchesFilter(e, _filter)) e,
-    ]..sort((a, b) => a.date.compareTo(b.date));
+    ]);
 
     final selectedDate = _selectedDay != null
         ? DateTime(_current.year, _current.month, _selectedDay!)

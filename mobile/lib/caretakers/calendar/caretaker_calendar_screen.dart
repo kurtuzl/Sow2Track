@@ -149,10 +149,14 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       sows: homeC.sows,
       includeCompletedTasks: true,
     );
-    final categoryFiltered = [
+    // Overdue, then upcoming, then farrowing/other active events, with
+    // completed tasks sinking to their own group at the bottom — see
+    // calendarEventTier (calendar_event.dart), shared with the Owner
+    // calendar screen so both follow the identical ordering.
+    final categoryFiltered = sortCalendarEventsForDisplay([
       for (final e in allEvents)
         if (eventMatchesFilter(e, _filter)) e,
-    ]..sort((a, b) => a.date.compareTo(b.date));
+    ]);
 
     final selectedDate = _selectedDay != null
         ? DateTime(_current.year, _current.month, _selectedDay!)
@@ -276,6 +280,13 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       task: t,
       relatedSow: taskC.sowById(t.sowId),
       onMarkDone: () => _markTaskDone(taskC, t),
+      // Only the actual completer may reopen a completed task — if the Owner
+      // completed this one, this Caretaker cannot undo it here (backend-
+      // enforced; this is UI parity with that rule). Mirrors the exact same
+      // gate already used by caretaker_tasks_screen.dart's own `onToggle`.
+      onUndo: t.completed && t.completedByRole == 'caretaker'
+          ? () => _undoTaskCompletion(taskC, t)
+          : null,
     );
   }
 
@@ -286,6 +297,16 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     try {
       await taskC.complete(task.id, completionNotes: notes.isEmpty ? null : notes);
       if (mounted) showSnack(context, context.tRead('taskCompletedMessage'));
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  Future<void> _undoTaskCompletion(MyTaskController taskC, Task task) async {
+    Navigator.of(context).pop(); // close the task-detail sheet first
+    try {
+      await taskC.reopen(task.id);
+      if (mounted) showSnack(context, context.tRead('taskMarkedIncomplete'));
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     }

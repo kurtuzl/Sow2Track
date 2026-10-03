@@ -74,95 +74,98 @@ class CaretakerDrawer extends StatelessWidget {
       backgroundColor: AppColors.white,
       child: Column(
         children: [
+          // Profile — kept at the top (unlike Web, where it anchors the
+          // bottom) but deliberately short: a single row, white background,
+          // no logo — matching Web Sidebar.tsx's own user-info row style.
           Container(
             width: double.infinity,
             decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [AppColors.emerald600, AppColors.emerald700],
-              ),
+              border: Border(bottom: BorderSide(color: AppColors.neutral100)),
             ),
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Stack(
+                padding: const EdgeInsets.fromLTRB(16, 18, 14, 18),
+                child: Row(
                   children: [
-                    Align(
-                      alignment: Alignment.topRight,
-                      child: GestureDetector(
-                        onTap: () => Navigator.of(context).pop(),
-                        child: const Icon(Icons.close, size: 20, color: AppColors.white),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 24),
+                    _CaretakerDrawerAvatar(name: name),
+                    const SizedBox(width: 14),
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            context.t('welcomeBack'),
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: AppColors.white.withValues(alpha: 0.9),
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
                             name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 20,
+                              fontSize: 16,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.white,
+                              color: AppColors.neutral900,
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            roleLabel,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.white.withValues(alpha: 0.75),
-                            ),
-                          ),
-                          if (farmName != null && farmName.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                              decoration: BoxDecoration(
-                                color: AppColors.white.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.savings_rounded, size: 16, color: AppColors.white),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      farmName,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.white,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                          if (roleLabel.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              roleLabel,
+                              style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
                             ),
                           ],
                         ],
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: () => Navigator.of(context).pop(),
+                      child: const Icon(Icons.close, size: 20, color: AppColors.neutral400),
                     ),
                   ],
                 ),
               ),
             ),
           ),
+          // Static farm badge — its own tinted band (distinct from both the
+          // profile above and the nav list below), per the requested visual
+          // hierarchy: Profile -> Farm Selector -> Navigation -> Logout. Not
+          // switchable here: a Caretaker belongs to exactly one farm.
+          if (farmName != null && farmName.isNotEmpty)
+            Container(
+              width: double.infinity,
+              decoration: const BoxDecoration(
+                color: AppColors.neutral50,
+                border: Border(bottom: BorderSide(color: AppColors.neutral100)),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.neutral200),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.location_on_rounded, size: 16, color: AppColors.emerald600),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        farmName,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.neutral700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
               children: [
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
@@ -223,7 +226,7 @@ class CaretakerDrawer extends StatelessWidget {
               decoration: const BoxDecoration(
                 border: Border(top: BorderSide(color: AppColors.neutral200)),
               ),
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: () {
@@ -231,14 +234,15 @@ class CaretakerDrawer extends StatelessWidget {
                   context.read<AuthController>().signOut();
                 },
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   child: Row(
                     children: [
-                      const Icon(Icons.logout, size: 20, color: AppColors.red600),
-                      const SizedBox(width: 16),
+                      const Icon(Icons.logout, size: 22, color: AppColors.red600),
+                      const SizedBox(width: 14),
                       Text(
                         context.t('logoutLabel'),
                         style: const TextStyle(
+                          fontSize: 14,
                           fontWeight: FontWeight.w500,
                           color: AppColors.red600,
                         ),
@@ -250,6 +254,35 @@ class CaretakerDrawer extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The signed-in Caretaker's initial in a solid emerald circle — mirrors Web
+/// Sidebar.tsx's own user-avatar (`size-8 bg-emerald-600 text-white`), not
+/// the app logo. Mirrors Owner's `_DrawerAvatar` in
+/// `shared/widgets/app_scaffold.dart`.
+class _CaretakerDrawerAvatar extends StatelessWidget {
+  const _CaretakerDrawerAvatar({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : '?';
+    return Container(
+      width: 44,
+      height: 44,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(color: AppColors.emerald600, shape: BoxShape.circle),
+      child: Text(
+        initial,
+        style: const TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+          color: AppColors.white,
+        ),
       ),
     );
   }
@@ -282,35 +315,46 @@ class _CaretakerDrawerRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = active ? AppColors.emerald700 : AppColors.neutral700;
+    // Mirrors Web Sidebar.tsx's NavLink exactly: emerald50/emerald600/700
+    // when active, neutral400/600 otherwise, plus the small trailing dot.
+    final iconColor = active ? AppColors.emerald600 : AppColors.neutral400;
+    final textColor = active ? AppColors.emerald700 : AppColors.neutral600;
 
     final content = Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
         color: active ? AppColors.emerald50 : null,
       ),
       child: Row(
         children: [
-          Icon(item.icon, size: 20, color: fg),
-          const SizedBox(width: 16),
+          Icon(item.icon, size: 22, color: iconColor),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   context.t(item.labelKey),
-                  style: TextStyle(fontWeight: FontWeight.w500, color: fg),
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: textColor),
                 ),
-                if (item.subtitleKey != null)
+                if (item.subtitleKey != null) ...[
+                  const SizedBox(height: 2),
                   Text(
                     context.t(item.subtitleKey!),
-                    style: TextStyle(fontSize: 12, color: fg.withValues(alpha: 0.7)),
+                    style: TextStyle(fontSize: 11, color: textColor.withValues(alpha: 0.75)),
                   ),
+                ],
               ],
             ),
           ),
+          if (active)
+            Container(
+              width: 6,
+              height: 6,
+              decoration: const BoxDecoration(color: AppColors.emerald500, shape: BoxShape.circle),
+            ),
         ],
       ),
     );

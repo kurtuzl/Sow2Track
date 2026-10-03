@@ -8,10 +8,10 @@ interface AboutModalProps {
 }
 
 // Figma Make `About` panel, scoped to Phase 1: uses the existing `BrandMark`
-// in place of the Figma prototype's unavailable raw logo asset, a fixed
-// "1.0.0" version matching the mobile app's real `pubspec.yaml` version — no
-// new dependency added just to read a version number — and the Figma's
-// "Contact Support" section without inventing its placeholder email/phone.
+// (the official Logo.png asset), a fixed "1.0.0" version matching the
+// mobile app's real `pubspec.yaml` version — no new dependency added just to
+// read a version number — and the Figma's "Contact Support" section without
+// inventing its placeholder email/phone.
 export function AboutModal({ onClose }: AboutModalProps) {
   const { t } = useLanguage()
   return (

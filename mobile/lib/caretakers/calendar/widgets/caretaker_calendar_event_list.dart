@@ -31,6 +31,12 @@ class CaretakerCalendarEventList extends StatelessWidget {
   /// Non-null (and rendered as a "Clear" link) only when a day is selected.
   final VoidCallback? onClear;
 
+  List<CalEvent> get _activeEvents =>
+      events.where((e) => !(e.type == CalEventType.task && e.completed)).toList();
+
+  List<CalEvent> get _completedEvents =>
+      events.where((e) => e.type == CalEventType.task && e.completed).toList();
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -83,12 +89,51 @@ class CaretakerCalendarEventList extends StatelessWidget {
               ),
             ),
           )
-        else
-          for (var i = 0; i < events.length; i++) ...[
-            if (i > 0) const SizedBox(height: 12),
-            _EventCard(event: events[i], onTap: () => onTap(events[i])),
+        else ...[
+          // Events are already ordered overdue -> upcoming -> farrowing/other
+          // -> completed (sortCalendarEventsForDisplay, calendar_event.dart);
+          // this just groups the already-sorted list under two headings
+          // instead of changing the order itself.
+          if (_activeEvents.isNotEmpty && _completedEvents.isNotEmpty)
+            _SectionLabel(context.t('activeEventsHeading')),
+          for (var i = 0; i < _activeEvents.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _EventCard(event: _activeEvents[i], onTap: () => onTap(_activeEvents[i])),
           ],
+          if (_completedEvents.isNotEmpty) ...[
+            SizedBox(height: _activeEvents.isNotEmpty ? 20 : 0),
+            _SectionLabel(context.t('filterCompleted')),
+            for (var i = 0; i < _completedEvents.length; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              _EventCard(event: _completedEvents[i], onTap: () => onTap(_completedEvents[i])),
+            ],
+          ],
+        ],
       ],
+    );
+  }
+}
+
+/// Small uppercase sub-heading ("Active Events" / "Completed") separating the
+/// two event groups — mirrors Owner's `upcoming_events.dart`.
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        label.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: AppColors.neutral400,
+          letterSpacing: 0.6,
+        ),
+      ),
     );
   }
 }

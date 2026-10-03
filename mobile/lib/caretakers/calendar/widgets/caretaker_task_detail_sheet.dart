@@ -12,12 +12,19 @@ import '../../../shared/widgets/app_bottom_sheet.dart';
 /// `calendar/widgets/event_detail_sheet.dart` exactly, minus the Edit button
 /// (Owner-only). "Mark as Done" is wired by the caller to the Phase 5
 /// completion flow (the completion-notes sheet), never a second, notes-less
-/// completion path.
+/// completion path. [onMarkDone] is only ever shown for a not-yet-completed
+/// task; [onUndo] replaces it once completed, and only when the caller
+/// passes one — the caller (caretaker_calendar_screen.dart) only does so
+/// when `task.completedByRole == 'caretaker'`, mirroring the backend's
+/// canReopenTask (only the person who completed a task may reopen it) and
+/// the exact same gate already used by caretaker_tasks_screen.dart's own
+/// `onToggle`.
 Future<void> openCaretakerTaskDetailSheet(
   BuildContext context, {
   required Task task,
   Sow? relatedSow,
   required VoidCallback onMarkDone,
+  VoidCallback? onUndo,
 }) {
   return showAppBottomSheet<void>(
     context,
@@ -26,6 +33,7 @@ Future<void> openCaretakerTaskDetailSheet(
       task: task,
       relatedSow: relatedSow,
       onMarkDone: onMarkDone,
+      onUndo: onUndo,
     ),
   );
 }
@@ -35,16 +43,20 @@ class _CaretakerTaskDetail extends StatelessWidget {
     required this.task,
     required this.relatedSow,
     required this.onMarkDone,
+    this.onUndo,
   });
 
   final Task task;
   final Sow? relatedSow;
   final VoidCallback onMarkDone;
+  final VoidCallback? onUndo;
 
   @override
   Widget build(BuildContext context) {
     final cfg = categoryConfig(task.category);
+    final completionNotes = (task.completionNotes ?? '').trim();
     final description = task.description.trim();
+    final notes = completionNotes.isNotEmpty ? completionNotes : description;
     final dueTime = task.dueTime.trim();
     // Shared with TaskController/MyTaskController's own isOverdue() (see
     // core/date_utils.dart) — not a separate calculation.
@@ -53,30 +65,24 @@ class _CaretakerTaskDetail extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          task.title,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            height: 1.3,
-            color: AppColors.neutral900,
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cfg.background,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            task.title,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              height: 1.3,
+              color: AppColors.neutral900,
+            ),
           ),
         ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _CategoryChip(
-              label: context.t(cfg.labelKey),
-              background: cfg.background,
-              foreground: cfg.foreground,
-              border: cfg.border,
-            ),
-            if (relatedSow != null) _SowChip(label: relatedSow!.tagId),
-          ],
-        ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -115,6 +121,42 @@ class _CaretakerTaskDetail extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _InfoBox(
+                label: context.t('categoryLabel'),
+                child: Text(
+                  context.t(cfg.labelKey),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: cfg.foreground,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: relatedSow != null
+                  ? _InfoBox(
+                      label: context.t('relatedSow'),
+                      child: Text(
+                        '${relatedSow!.tagId} · ${relatedSow!.breed}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.neutral900,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         _InfoBox(
           label: context.t('assignedToHeading'),
           child: Text(
@@ -126,32 +168,51 @@ class _CaretakerTaskDetail extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 12),
-        _InfoBox(
-          label: context.t('taskNotesLabel'),
-          child: Text(
-            description.isNotEmpty ? description : context.t('noNotesAdded'),
-            style: TextStyle(
-              fontSize: 14,
-              height: 1.4,
-              color: description.isNotEmpty ? AppColors.neutral700 : AppColors.neutral400,
-              fontStyle: description.isNotEmpty ? FontStyle.normal : FontStyle.italic,
+        // Only shown once completed — a not-yet-done task has nothing to
+        // report here, so there's no "No notes added" placeholder to show.
+        if (task.completed && notes.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _InfoBox(
+            label: context.t(
+              completionNotes.isNotEmpty ? 'completionNotesLabel' : 'taskNotesLabel',
+            ),
+            child: Text(
+              notes,
+              style: const TextStyle(
+                fontSize: 14,
+                height: 1.4,
+                color: AppColors.neutral700,
+              ),
             ),
           ),
-        ),
+        ],
         const SizedBox(height: 16),
-        ElevatedButton.icon(
-          onPressed: onMarkDone,
-          icon: const Icon(Icons.check_circle_rounded, size: 16),
-          label: Text(context.t('markDone')),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.emerald600,
-            foregroundColor: AppColors.white,
-            elevation: 0,
-            minimumSize: const Size.fromHeight(48),
-            textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        if (!task.completed)
+          ElevatedButton.icon(
+            onPressed: onMarkDone,
+            icon: const Icon(Icons.check_circle_rounded, size: 16),
+            label: Text(context.t('markDone')),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.emerald600,
+              foregroundColor: AppColors.white,
+              elevation: 0,
+              minimumSize: const Size.fromHeight(48),
+              textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+          )
+        else if (onUndo != null)
+          ElevatedButton.icon(
+            onPressed: onUndo,
+            icon: const Icon(Icons.replay_rounded, size: 16),
+            label: Text(context.t('reopenTaskButton')),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.amber50,
+              foregroundColor: AppColors.amber700,
+              elevation: 0,
+              minimumSize: const Size.fromHeight(48),
+              textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
           ),
-        ),
       ],
     );
   }
@@ -221,54 +282,3 @@ class _InfoBox extends StatelessWidget {
   }
 }
 
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({
-    required this.label,
-    required this.background,
-    required this.foreground,
-    required this.border,
-  });
-
-  final String label;
-  final Color background;
-  final Color foreground;
-  final Color border;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: border),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: foreground),
-      ),
-    );
-  }
-}
-
-class _SowChip extends StatelessWidget {
-  const _SowChip({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFDF2F8),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: const Color(0xFFF9A8D4)),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFEC4899)),
-      ),
-    );
-  }
-}

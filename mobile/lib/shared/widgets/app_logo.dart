@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../core/app_colors.dart';
-
-/// Placeholder brand mark — an emerald rounded square with a piggy-bank glyph.
-/// Replace with the real `Sow2Track_(1)-1.png` once it is added to `assets/`
-/// (the Figma Make file blocks asset export, so it is not in the repo yet).
+/// The official Sow2Track brand mark — `assets/Logo.png` (declared in
+/// pubspec.yaml), clipped to the requested corner radius. Used everywhere
+/// the app shows its logo (app bars, drawers, auth screens, About/Settings).
 class AppLogo extends StatelessWidget {
   const AppLogo({super.key, this.size = 96, this.borderRadius});
 
@@ -13,18 +11,13 @@ class AppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: AppColors.emerald600,
-        borderRadius: BorderRadius.circular(borderRadius ?? size * 0.22),
-      ),
-      alignment: Alignment.center,
-      child: Icon(
-        Icons.savings_rounded,
-        color: AppColors.white,
-        size: size * 0.55,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius ?? size * 0.22),
+      child: Image.asset(
+        'assets/Logo.png',
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
       ),
     );
   }

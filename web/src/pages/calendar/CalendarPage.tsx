@@ -267,7 +267,11 @@ export function CalendarPage() {
       tasks.forEach((t) => {
         if (t.dueDate === dateStr) events.push(taskToEvent(t))
       })
-      return events.filter(matchesFilter)
+      // Completed tasks sink to the bottom, below anything still open —
+      // a stable sort, so same-status events keep their original order.
+      return events
+        .filter(matchesFilter)
+        .sort((a, b) => Number(a.completed ?? false) - Number(b.completed ?? false))
     },
     [breedings, tasks, breedingToEvent, taskToEvent, matchesFilter],
   )

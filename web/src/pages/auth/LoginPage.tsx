@@ -40,18 +40,18 @@ export function LoginPage() {
 
   return (
     <AuthShell>
-      <div className="mb-8 text-center">
+      <div className="mb-4 text-center">
         <BrandMark
-          size={64}
+          size={56}
           rounded="2xl"
           withWordmark={false}
-          className="mx-auto mb-4"
+          className="mx-auto mb-2"
         />
-        <h1 className="text-2xl font-bold text-neutral-900">{t('authWelcomeBack')}</h1>
-        <p className="mt-1 text-sm text-neutral-500">{t('authSignInSubtitle')}</p>
+        <h1 className="text-2xl font-bold tracking-tight text-neutral-900">{t('authWelcomeBack')}</h1>
+        <p className="mt-0.5 text-sm text-neutral-500">{t('authSignInSubtitle')}</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+      <form onSubmit={handleSubmit} className="space-y-3" noValidate>
         <TextField
           label={t('authEmailOrUsername')}
           type="text"
@@ -80,12 +80,12 @@ export function LoginPage() {
             </Link>
           }
         />
-        <Button type="submit" loading={submitting} fullWidth className="mt-2">
+        <Button type="submit" loading={submitting} fullWidth className="mt-1">
           {t('authSignIn')}
         </Button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-neutral-500">
+      <p className="mt-4 text-center text-sm text-neutral-500">
         {t('authNoAccount')}
         <Link
           to="/signup"

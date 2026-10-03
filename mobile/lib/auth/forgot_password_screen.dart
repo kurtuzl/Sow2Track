@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +14,11 @@ import '../shared/widgets/auth_error_banner.dart';
 import '../shared/widgets/auth_scaffold.dart';
 import '../shared/widgets/app_text_field.dart';
 import '../shared/widgets/primary_button.dart';
+import '../shared/widgets/snack.dart';
+
+// Short cooldown after a (re)send so the resend action can't be spammed —
+// same concept and duration as Web's ForgotPasswordPage.tsx.
+const _resendCooldownSeconds = 30;
 
 /// Reset-password flow — Figma `auth/Login.tsx` (`screen === "forgot"` then
 /// `"sent"`). Uses `FirebaseAuth.sendPasswordResetEmail`.
@@ -30,13 +37,35 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   bool _sent = false;
   String? _error;
 
+  bool _resending = false;
+  int _cooldown = 0;
+  Timer? _cooldownTimer;
+
   @override
   void dispose() {
     _email.dispose();
+    _cooldownTimer?.cancel();
     super.dispose();
   }
 
   void _backToSignIn() => context.go('/login');
+
+  void _startCooldown() {
+    _cooldownTimer?.cancel();
+    setState(() => _cooldown = _resendCooldownSeconds);
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_cooldown <= 1) {
+        timer.cancel();
+        setState(() => _cooldown = 0);
+      } else {
+        setState(() => _cooldown--);
+      }
+    });
+  }
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
@@ -53,11 +82,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           .sendPasswordResetEmail(_email.text.trim());
       if (!mounted) return;
       setState(() => _sent = true);
+      _startCooldown();
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
       // Enumeration-safe: don't reveal whether the address has an account.
       if (error.code == 'user-not-found') {
         setState(() => _sent = true);
+        _startCooldown();
       } else {
         setState(() => _error = resetPasswordErrorMessage(error));
       }
@@ -66,6 +97,35 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       setState(() => _error = resetPasswordErrorMessage(error));
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  // Reuses the exact same Firebase password-reset call as the initial send
+  // (AuthController.sendPasswordResetEmail) — no new auth mechanism, just
+  // calling it again for the same address.
+  Future<void> _resend() async {
+    if (_cooldown > 0 || _resending) return;
+    setState(() => _resending = true);
+    try {
+      await context
+          .read<AuthController>()
+          .sendPasswordResetEmail(_email.text.trim());
+      if (!mounted) return;
+      showSnack(context, context.tRead('resetLinkResentMessage'));
+      _startCooldown();
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      if (error.code != 'user-not-found') {
+        showSnack(context, resetPasswordErrorMessage(error), isError: true);
+      } else {
+        showSnack(context, context.tRead('resetLinkResentMessage'));
+        _startCooldown();
+      }
+    } catch (error) {
+      if (!mounted) return;
+      showSnack(context, resetPasswordErrorMessage(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _resending = false);
     }
   }
 
@@ -80,7 +140,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_sent) return _SentView(onBack: _backToSignIn);
+    if (_sent) {
+      return _SentView(
+        onBack: _backToSignIn,
+        onResend: _resend,
+        resending: _resending,
+        cooldown: _cooldown,
+      );
+    }
 
     return AuthScaffold(
       child: Form(
@@ -146,12 +213,29 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
 /// The "sent" confirmation sub-screen.
 class _SentView extends StatelessWidget {
-  const _SentView({required this.onBack});
+  const _SentView({
+    required this.onBack,
+    required this.onResend,
+    required this.resending,
+    required this.cooldown,
+  });
 
   final VoidCallback onBack;
+  final VoidCallback onResend;
+  final bool resending;
+
+  /// Seconds remaining before Resend is available again; 0 means ready.
+  final int cooldown;
 
   @override
   Widget build(BuildContext context) {
+    final resendEnabled = !resending && cooldown == 0;
+    final resendLabel = resending
+        ? context.t('sendingEllipsis')
+        : cooldown > 0
+            ? context.t('resendAvailableIn', {'seconds': '$cooldown'})
+            : context.t('resendResetLinkButton');
+
     return AuthScaffold(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -177,7 +261,27 @@ class _SentView extends StatelessWidget {
               color: AppColors.neutral600,
             ),
           ),
-          const SizedBox(height: 32),
+          const SizedBox(height: 24),
+          OutlinedButton.icon(
+            onPressed: resendEnabled ? onResend : null,
+            icon: resending
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.replay_rounded, size: 18),
+            label: Text(resendLabel),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.neutral700,
+              disabledForegroundColor: AppColors.neutral400,
+              side: BorderSide(
+                color: resendEnabled ? AppColors.neutral300 : AppColors.neutral200,
+              ),
+              minimumSize: const Size.fromHeight(48),
+            ),
+          ),
+          const SizedBox(height: 16),
           PrimaryButton(label: context.t('backToSignIn'), onPressed: onBack),
         ],
       ),

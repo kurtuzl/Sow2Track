@@ -7,21 +7,34 @@ interface AuthShellProps {
   cardClassName?: string
 }
 
-// Matches the Figma Make auth card (`src/app/components/auth/Login.tsx`):
-// diagonal emerald gradient background, centred `max-w-md` white card with
-// `rounded-2xl shadow-xl border p-8`. Screen-specific header + footer content is
-// supplied by each page as children.
+// Shared shell for every auth screen (Login, Sign Up, Forgot/Reset Password,
+// Check Your Email): the pig-farm photo (`docs/pigBG.jpg`, served from
+// `/pigBG.jpg`) as a fixed full-viewport background with a soft Sow2Track
+// green tint, and a compact centred white card on top. The background is
+// `fixed` (not part of the scrolling content) so a taller card — e.g. Sign
+// Up — scrolls naturally without dragging or clipping the photo.
 export function AuthShell({ children, cardClassName = '' }: AuthShellProps) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-emerald-50 via-white to-emerald-50 px-4">
-      <div className="w-full max-w-md">
-        <div className="mb-4 flex justify-center">
-          <LanguageToggle />
-        </div>
-        <div
-          className={`rounded-2xl border border-neutral-200 bg-white p-8 shadow-xl ${cardClassName}`}
-        >
-          {children}
+    <div className="relative min-h-screen">
+      <div
+        className="fixed inset-0 -z-10 bg-cover bg-center"
+        style={{ backgroundImage: "url('/pigBG.jpg')", backgroundPosition: 'center 65%' }}
+      />
+      {/* A single pale-green wash, low opacity — just enough to carry the
+          brand color without fogging the photo out like the previous
+          multi-stop white gradient did. */}
+      <div className="fixed inset-0 -z-10 bg-emerald-50/20" />
+
+      <div className="flex min-h-screen items-center justify-center overflow-y-auto px-4 py-8">
+        <div className="w-full max-w-[420px] -translate-y-7 py-2">
+          <div className="mb-2.5 flex justify-center">
+            <LanguageToggle />
+          </div>
+          <div
+            className={`rounded-3xl border border-neutral-200/70 bg-white p-6 shadow-xl shadow-emerald-950/10 ${cardClassName}`}
+          >
+            {children}
+          </div>
         </div>
       </div>
     </div>

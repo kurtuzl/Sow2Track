@@ -21,6 +21,7 @@ const {
   buildOwnerNotification,
   buildCaretakerInvitationNotification,
   buildCaretakerNotification,
+  buildRemovedFromFarmNotification,
   listCaretakers,
   inviteCaretaker,
   resendInvitation,
@@ -291,6 +292,21 @@ test("buildCaretakerNotification — leaveRequestDeclined payload shape; null fo
   assert.equal(buildCaretakerNotification("farmInvitation"), null);
 });
 
+test("buildRemovedFromFarmNotification — shape carries farmName/reason, defaults reason to removedByOwner", () => {
+  assert.deepEqual(buildRemovedFromFarmNotification("Green Valley Farm", "leaveApproved"), {
+    type: "removedFromFarm",
+    sowId: null,
+    breedingId: null,
+    taskId: null,
+    healthAssessmentId: null,
+    data: { farmName: "Green Valley Farm", reason: "leaveApproved" },
+  });
+  assert.deepEqual(buildRemovedFromFarmNotification(null, undefined).data, {
+    farmName: "",
+    reason: "removedByOwner",
+  });
+});
+
 // ── Handler-level (PostgreSQL) behavior ──────────────────────────────────
 
 test("inviteCaretaker — 400 on an invalid email", async () => {
@@ -401,6 +417,59 @@ test("removeCaretaker — unassigns sows and tasks, then deletes, all in one tra
   assert.ok(calls.some((c) => /UPDATE tasks SET assigned_to = NULL/.test(c.sql)));
   assert.ok(calls.some((c) => /DELETE FROM caretakers/.test(c.sql)));
   assert.equal(calls[calls.length - 1].sql, "COMMIT");
+});
+
+test("removeCaretaker — no notification when the caretaker never linked an account (caretaker_uid null)", async () => {
+  const calls = queuePool([{ rows: [CARETAKER_ROW] }]);
+  queueTransaction([{}, {}, {}, {}, {}]);
+  const res = makeRes();
+
+  await removeCaretaker({ params: { id: "c1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("removeCaretaker — direct removal notifies the linked Caretaker with reason removedByOwner", async () => {
+  const linked = { ...CARETAKER_ROW, caretaker_uid: "caretaker-uid-1", leave_request_status: null };
+  const calls = queuePool([
+    { rows: [linked] },
+    { rows: [{ farm_name: "Green Valley Farm" }] }, // farm name lookup, AFTER the transaction
+    {}, // notifyRemovedCaretaker's INSERT INTO notifications
+  ]);
+  queueTransaction([{}, {}, {}, {}, {}]);
+  const res = makeRes();
+
+  await removeCaretaker({ params: { id: "c1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  // caretaker_id is a literal NULL in the SQL text (not a $-parameter), since
+  // the row no longer exists by the time this fires — so it never occupies a
+  // params slot at all.
+  assert.match(notifyCall.sql, /caretaker_id, recipient_uid[\s\S]*VALUES\s*\(\$1, \$2, NULL, \$3/);
+  assert.equal(notifyCall.params[0], "removedFromFarm"); // type
+  assert.equal(notifyCall.params[2], "caretaker-uid-1"); // recipient_uid
+  assert.deepEqual(JSON.parse(notifyCall.params[7]), { farmName: "Green Valley Farm", reason: "removedByOwner" });
+});
+
+test("removeCaretaker — approving a pending leave request notifies with reason leaveApproved", async () => {
+  const linked = { ...CARETAKER_ROW, caretaker_uid: "caretaker-uid-1", leave_request_status: "pending" };
+  const calls = queuePool([
+    { rows: [linked] },
+    { rows: [{ farm_name: "Green Valley Farm" }] },
+    {},
+  ]);
+  queueTransaction([{}, {}, {}, {}, {}]);
+  const res = makeRes();
+
+  await removeCaretaker({ params: { id: "c1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall);
+  assert.deepEqual(JSON.parse(notifyCall.params[7]), { farmName: "Green Valley Farm", reason: "leaveApproved" });
 });
 
 test("removeCaretaker — rolls back and returns 500 if the transaction fails", async () => {

@@ -948,7 +948,10 @@ const Map<String, Map<String, String>> kTranslations = {
     "healthAssessmentCreatedByOwnerLabel": "Health Assessment Submitted",
     "notifHealthAssessmentCreatedByOwnerBody": "The Owner submitted a health assessment for sow {sow}.",
     "leaveRequestDeclinedLabel": "Leave Request Declined",
-    "notifLeaveRequestDeclinedBody": "Your request to leave the farm was declined."
+    "notifLeaveRequestDeclinedBody": "Your request to leave the farm was declined.",
+    "removedFromFarmLabel": "Farm Access Removed",
+    "notifRemovedFromFarmBodyRemoved": "Your access to {farmName} has been removed.",
+    "notifRemovedFromFarmBodyLeaveApproved": "Your request to leave {farmName} was approved."
   },
   "tl": {
     "sow": "Inahin",
@@ -1894,7 +1897,10 @@ const Map<String, Map<String, String>> kTranslations = {
     "healthAssessmentCreatedByOwnerLabel": "Isinumite ang Pagsusuri sa Kalusugan",
     "notifHealthAssessmentCreatedByOwnerBody": "Nagsumite ang May-ari ng pagsusuri sa kalusugan para sa inahing {sow}.",
     "leaveRequestDeclinedLabel": "Tinanggihan ang Kahilingang Umalis",
-    "notifLeaveRequestDeclinedBody": "Tinanggihan ang iyong kahilingan na umalis sa sakahan."
+    "notifLeaveRequestDeclinedBody": "Tinanggihan ang iyong kahilingan na umalis sa sakahan.",
+    "removedFromFarmLabel": "Tinanggal ang Access sa Sakahan",
+    "notifRemovedFromFarmBodyRemoved": "Tinanggal na ang iyong access sa {farmName}.",
+    "notifRemovedFromFarmBodyLeaveApproved": "Inaprubahan ang iyong kahilingan na umalis sa {farmName}."
   }
 };
 

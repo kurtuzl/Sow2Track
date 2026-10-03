@@ -471,12 +471,17 @@ const evaluateMyTaskOverdue = (task, taskId, settings, today, caretakerId, visib
   };
 };
 
-/** Sow Attention — same rule as evaluateSowAttention, plus: the assessed sow
- *  must be assigned to this caretaker. */
+/** Sow Attention — same rule as evaluateSowAttention (high OR medium risk),
+ *  plus: the assessed sow must be assigned to this caretaker. Previously
+ *  only fired on "high", silently never alerting the Caretaker actually
+ *  watching the sow about a medium-risk result the Owner was already seeing
+ *  — fixed to match evaluateSowAttention's own gating exactly, including
+ *  carrying riskLevel in the payload so the client can render the correct
+ *  Medium/High body text instead of defaulting to one of them. */
 const evaluateMySowAttention = (assessment, assessmentId, settings, caretakerId, sowIsMine) => {
   if (!sowIsMine) return null;
   if (!settings.sowAttentionAlerts) return null;
-  if (assessment.riskLevel !== "high") return null;
+  if (assessment.riskLevel !== "high" && assessment.riskLevel !== "medium") return null;
 
   return {
     eventKey: `mySowAttention_${caretakerId}_${assessmentId}`,
@@ -486,7 +491,7 @@ const evaluateMySowAttention = (assessment, assessmentId, settings, caretakerId,
       breedingId: assessment.breedingId ?? null,
       taskId: null,
       healthAssessmentId: assessmentId,
-      data: { sowNumber: assessment.sowNumber || "" },
+      data: { sowNumber: assessment.sowNumber || "", riskLevel: assessment.riskLevel },
     },
   };
 };
@@ -599,16 +604,17 @@ const generateMySowAttentionAlerts = async (caretaker, settings, assignedSowIds,
   }
 };
 
-// GET /api/notifications/mine — Caretaker-only self-service.
+// GET /api/notifications/mine — Caretaker-only self-service. Also reachable
+// by an account with ZERO current caretaker relationships (myIds empty) as
+// long as it has at least one direct-uid notification (currently only
+// removedFromFarm, see caretakerController.js's removeCaretaker) — a removed
+// Caretaker's caretakers row is gone by design, so the usual
+// caretaker_id-based lookup alone could never find their farewell
+// notification. The 404 below only fires when NEITHER path finds anything,
+// preserving the existing "never been a caretaker at all" response exactly.
 const getMyNotifications = async (req, res) => {
   try {
     const myIds = await findMyCaretakerDocs(req);
-    if (myIds.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "No caretaker relationship found for this account.",
-      });
-    }
 
     // Reminder-style generation only runs for a genuinely active relationship.
     const caretakerRow = await findMyActiveCaretaker(req.user.uid);
@@ -630,11 +636,21 @@ const getMyNotifications = async (req, res) => {
     }
 
     // No 30-value cap here the way Firestore's "in" operator had — PostgreSQL's
-    // ANY($1::text[]) has no such practical limit.
+    // ANY($1::text[]) has no such practical limit. recipient_uid is always
+    // the SERVER's own resolved req.user.uid — never client-supplied — so
+    // this can only ever match the caller's own direct-uid notifications.
     const { rows } = await pool.query(
-      `SELECT * FROM notifications WHERE caretaker_id = ANY($1::text[]) ORDER BY created_at DESC`,
-      [myIds]
+      `SELECT * FROM notifications WHERE caretaker_id = ANY($1::text[]) OR recipient_uid = $2 ORDER BY created_at DESC`,
+      [myIds, req.user.uid]
     );
+
+    if (myIds.length === 0 && rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "No caretaker relationship found for this account.",
+      });
+    }
+
     const notifications = rows.map(serializeNotification);
     const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -645,20 +661,18 @@ const getMyNotifications = async (req, res) => {
   }
 };
 
-// POST /api/notifications/mine/:id/read — Caretaker-only self-service.
+// POST /api/notifications/mine/:id/read — Caretaker-only self-service. No
+// early myIds-empty 404 here (unlike before) — a removed Caretaker with zero
+// current caretaker relationships can still own a direct-uid notification
+// (recipient_uid), checked below alongside the usual caretaker_id match.
 const markMyNotificationRead = async (req, res) => {
   try {
     const myIds = await findMyCaretakerDocs(req);
-    if (myIds.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "No caretaker relationship found for this account.",
-      });
-    }
 
     const { rows } = await pool.query(`SELECT * FROM notifications WHERE id = $1`, [req.params.id]);
     const current = rows[0];
-    if (!current || !myIds.includes(current.caretaker_id)) {
+    const owned = current && (myIds.includes(current.caretaker_id) || current.recipient_uid === req.user.uid);
+    if (!owned) {
       return res.status(404).json({ success: false, message: "Notification not found." });
     }
 
@@ -678,20 +692,18 @@ const markMyNotificationRead = async (req, res) => {
   }
 };
 
-// POST /api/notifications/mine/read-all — Caretaker-only self-service.
+// POST /api/notifications/mine/read-all — Caretaker-only self-service. No
+// early myIds-empty 404 here (unlike before) — a removed Caretaker with zero
+// current caretaker relationships can still own a direct-uid notification
+// (recipient_uid), which this now also matches.
 const markAllMyNotificationsRead = async (req, res) => {
   try {
     const myIds = await findMyCaretakerDocs(req);
-    if (myIds.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "No caretaker relationship found for this account.",
-      });
-    }
 
     const result = await pool.query(
-      `UPDATE notifications SET read = true, read_at = now() WHERE caretaker_id = ANY($1::text[]) AND read = false`,
-      [myIds]
+      `UPDATE notifications SET read = true, read_at = now()
+       WHERE (caretaker_id = ANY($1::text[]) OR recipient_uid = $2) AND read = false`,
+      [myIds, req.user.uid]
     );
 
     res.json({ success: true, updated: result.rowCount });

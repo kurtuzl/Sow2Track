@@ -71,7 +71,14 @@ enum AppNotificationType {
   // The Owner declined this Caretaker's pending request to leave the farm
   // (caretakerController.js's declineLeaveRequest, via notifyCaretaker). No
   // sowId/taskId — this is about the caretaker/farm relationship itself.
-  leaveRequestDeclined('leaveRequestDeclined');
+  leaveRequestDeclined('leaveRequestDeclined'),
+  // This Caretaker's farm access was removed — either the Owner approved
+  // their own pending leave request, or the Owner removed them outright
+  // (caretakerController.js's removeCaretaker, via notifyRemovedCaretaker).
+  // Unlike every other Caretaker-facing type, this one is NOT addressed by
+  // caretaker_id (that row no longer exists by the time it's created) — see
+  // notifications.recipient_uid's own schema comment.
+  removedFromFarm('removedFromFarm');
 
   const AppNotificationType(this.wire);
 
@@ -155,6 +162,10 @@ class AppNotification {
 
   /// Requirement 17 — set on `sowAssigned` notifications.
   String? get tagId => data['tagId'] as String?;
+
+  /// Set on `removedFromFarm` — "leaveApproved" | "removedByOwner". (Reuses
+  /// the existing `farmName` getter above, shared with `farmInvitation`.)
+  String? get removalReason => data['reason'] as String?;
 
   factory AppNotification.fromJson(Map<String, dynamic> json) => AppNotification(
         id: json['id'] as String? ?? '',

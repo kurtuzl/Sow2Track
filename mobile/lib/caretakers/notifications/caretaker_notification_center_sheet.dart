@@ -106,6 +106,15 @@ class _CaretakerNotificationCenterSheetState
       // farm — Settings is where the leave-request action/status lives.
       case AppNotificationType.leaveRequestDeclined:
         return const CaretakerSettingsScreen();
+      // Farm access removed — the SAME reused destination as sowAssigned/
+      // sowUnassigned above. Not a bespoke "you were removed" screen: Home's
+      // own MyHomeController already surfaces its existing "no active
+      // caretaker relationship" error/empty state once the farm is gone (the
+      // exact mechanism CaretakerRootScreen itself relies on for this same
+      // case — see its own comment), so pushing it here is reusing existing,
+      // already-correct behavior, not inventing a new screen.
+      case AppNotificationType.removedFromFarm:
+        return const CaretakerHomeScreen();
       // Issue 10 — farmInvitation opens as a modal bottom sheet
       // (showFarmInvitationSheet), never a pushed page, so it is handled
       // directly in _onSelect below rather than through this "which screen
@@ -370,6 +379,14 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.purple50,
           foreground: AppColors.purple600,
         );
+      // Red — the most severe of the caretaker/farm-relationship events
+      // (access is actually gone, not just a declined request).
+      case AppNotificationType.removedFromFarm:
+        return (
+          icon: Icons.logout_rounded,
+          background: AppColors.red50,
+          foreground: AppColors.red600,
+        );
       case AppNotificationType.sowAttention:
       // Requirement 17 — the Owner-facing types are unreachable in a
       // Caretaker's own list (see _screenFor's comment); fall back to the
@@ -425,6 +442,8 @@ class _NotificationRow extends StatelessWidget {
         return context.t('healthAssessmentCreatedByOwnerLabel');
       case AppNotificationType.leaveRequestDeclined:
         return context.t('leaveRequestDeclinedLabel');
+      case AppNotificationType.removedFromFarm:
+        return context.t('removedFromFarmLabel');
       case AppNotificationType.sowAttention:
       // Requirement 17 — the Owner-facing types are unreachable here; see
       // above.
@@ -496,6 +515,10 @@ class _NotificationRow extends StatelessWidget {
         return context.t('notifHealthAssessmentCreatedByOwnerBody', {'sow': notification.sowNumber ?? ''});
       case AppNotificationType.leaveRequestDeclined:
         return context.t('notifLeaveRequestDeclinedBody');
+      case AppNotificationType.removedFromFarm:
+        return notification.removalReason == 'leaveApproved'
+            ? context.t('notifRemovedFromFarmBodyLeaveApproved', {'farmName': notification.farmName ?? ''})
+            : context.t('notifRemovedFromFarmBodyRemoved', {'farmName': notification.farmName ?? ''});
       // Requirement 17 — the Owner-facing types are unreachable here; see
       // above.
       case AppNotificationType.caretakerJoined:

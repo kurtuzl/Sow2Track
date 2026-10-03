@@ -357,6 +357,105 @@ test("updateTask — reassigning to a different caretaker notifies BOTH the new 
   assert.equal(notifyCalls[1].params[2], "c1");
 });
 
+// ── updateTask: sowId-only visibility change (no assignedTo touched) ─────
+
+test("updateTask — sow A to sow B with DIFFERENT caretakers notifies both (lost + gained visibility)", async () => {
+  const calls = queuePool([
+    { rows: [{ ...TASK_ROW, sow_id: "sowA", assigned_to: null }] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, // assertSowInFarm("sowB")
+    { rows: [{ ...TASK_ROW, sow_id: "sowB", assigned_to: null }] }, // UPDATE
+    { rows: [{ assigned_to: "c1" }] }, // resolveSowCaretaker(sowA)
+    { rows: [{ assigned_to: "c2" }] }, // resolveSowCaretaker(sowB)
+    {}, // notifyCaretaker(c1, taskUnassigned)
+    {}, // notifyCaretaker(c2, taskAssigned)
+  ]);
+  const res = makeRes();
+
+  await updateTask({ params: { id: "t1" }, ...REQ, body: { sowId: "sowB" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCalls = calls.filter((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.equal(notifyCalls.length, 2);
+  assert.equal(notifyCalls[0].params[0], "taskUnassigned");
+  assert.equal(notifyCalls[0].params[2], "c1");
+  assert.equal(notifyCalls[1].params[0], "taskAssigned");
+  assert.equal(notifyCalls[1].params[2], "c2");
+});
+
+test("updateTask — sow A to sow B owned by the SAME caretaker sends no visibility-change notification", async () => {
+  const calls = queuePool([
+    { rows: [{ ...TASK_ROW, sow_id: "sowA", assigned_to: null }] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ ...TASK_ROW, sow_id: "sowB", assigned_to: null }] },
+    { rows: [{ assigned_to: "c1" }] }, // sowA -> c1
+    { rows: [{ assigned_to: "c1" }] }, // sowB -> c1 too
+  ]);
+  const res = makeRes();
+
+  await updateTask({ params: { id: "t1" }, ...REQ, body: { sowId: "sowB" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("updateTask — sow change where neither sow has an assigned caretaker notifies nobody", async () => {
+  const calls = queuePool([
+    { rows: [{ ...TASK_ROW, sow_id: "sowA", assigned_to: null }] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ ...TASK_ROW, sow_id: "sowB", assigned_to: null }] },
+    { rows: [{ assigned_to: null }] }, // sowA unassigned
+    { rows: [{ assigned_to: null }] }, // sowB unassigned
+  ]);
+  const res = makeRes();
+
+  await updateTask({ params: { id: "t1" }, ...REQ, body: { sowId: "sowB" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("updateTask — re-saving the SAME sowId sends no visibility-change notification (no-op)", async () => {
+  const calls = queuePool([
+    { rows: [{ ...TASK_ROW, sow_id: "sowA", assigned_to: null }] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ ...TASK_ROW, sow_id: "sowA", assigned_to: null }] },
+  ]);
+  const res = makeRes();
+
+  await updateTask({ params: { id: "t1" }, ...REQ, body: { sowId: "sowA" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("updateTask — sow change doesn't duplicate-notify a Caretaker who is ALSO the task's direct assignee", async () => {
+  // Task is directly assigned to c1; its sow also happens to be assigned to
+  // c1. Moving it to a sow assigned to c2 must notify c2 (gained visibility)
+  // but must NOT re-notify c1 — they still see the task via assignedTo,
+  // which this request never touched, and taskEditedByOwner already covers
+  // them for this edit via the pre-existing branch above.
+  const calls = queuePool([
+    { rows: [{ ...TASK_ROW, sow_id: "sowA", assigned_to: "c1" }] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, // assertSowInFarm("sowB")
+    { rows: [{ ...TASK_ROW, sow_id: "sowB", assigned_to: "c1" }] }, // UPDATE
+    {}, // notifyCaretaker(c1, taskEditedByOwner) — existing branch, assignedTo untouched but sowId changed
+    { rows: [{ assigned_to: "c1" }] }, // resolveSowCaretaker(sowA) — same c1
+    { rows: [{ assigned_to: "c2" }] }, // resolveSowCaretaker(sowB)
+    {}, // notifyCaretaker(c2, taskAssigned) — c1 excluded via alreadyHandled
+  ]);
+  const res = makeRes();
+
+  await updateTask({ params: { id: "t1" }, ...REQ, body: { sowId: "sowB" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCalls = calls.filter((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.equal(notifyCalls.length, 2);
+  assert.equal(notifyCalls[0].params[0], "taskEditedByOwner");
+  assert.equal(notifyCalls[0].params[2], "c1");
+  assert.equal(notifyCalls[1].params[0], "taskAssigned");
+  assert.equal(notifyCalls[1].params[2], "c2");
+});
+
 // ── completeTask / reopenTask ────────────────────────────────────────────
 
 test("completeTask — 404 when not found", async () => {

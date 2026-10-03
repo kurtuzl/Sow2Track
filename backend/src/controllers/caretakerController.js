@@ -261,6 +261,47 @@ const resendInvitation = async (req, res) => {
   }
 };
 
+// ── Owner-removes-caretaker-notifies-caretaker ───────────────────────────
+// One-shot notification for the Caretaker whose farm access was just
+// removed — fires for BOTH ways this endpoint is reached: the Owner
+// approving a pending leave request, or the Owner removing them outright.
+// Addressed by recipient_uid, never caretaker_id: by the time this fires,
+// the caretakers row it's about has already been deleted (see
+// removeCaretaker below), so there is no live caretaker_id to attach it to —
+// recipient_uid (the removed Caretaker's own verified Firebase uid, read
+// from the row BEFORE it was deleted) is what lets
+// GET /api/notifications/mine still find it afterward. See
+// notifications.recipient_uid's own schema comment.
+
+/** Pure: builds the {type, data} payload for a farm-access-removed event.
+ *  Exported for tests. */
+const buildRemovedFromFarmNotification = (farmName, reason) => ({
+  type: "removedFromFarm",
+  sowId: null,
+  breedingId: null,
+  taskId: null,
+  healthAssessmentId: null,
+  data: { farmName: farmName || "", reason: reason || "removedByOwner" },
+});
+
+const notifyRemovedCaretaker = async (caretakerUid, farmId, farmName, reason) => {
+  const notification = buildRemovedFromFarmNotification(farmName, reason);
+  await pool.query(
+    `INSERT INTO notifications (type, farm_id, caretaker_id, recipient_uid, sow_id, breeding_id, task_id, health_assessment_id, data)
+     VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8)`,
+    [
+      notification.type,
+      farmId,
+      caretakerUid,
+      notification.sowId,
+      notification.breedingId,
+      notification.taskId,
+      notification.healthAssessmentId,
+      JSON.stringify(notification.data),
+    ]
+  );
+};
+
 // DELETE /api/caretakers/:id — cancel a pending invitation, or remove an
 // active caretaker. Any task or sow assigned to this relationship is
 // unassigned (never deleted), then the relationship record itself is
@@ -269,7 +310,12 @@ const resendInvitation = async (req, res) => {
 // same unassignment automatically once the DELETE runs; done explicitly here
 // instead, in the same transaction, so it's visible in this code rather than
 // depending on a reader already knowing the schema's cascade behavior.)
-// Farm-scoped. No notification is sent here in the original either.
+// Farm-scoped. This endpoint is reached both for a leave-request approval
+// (current.leave_request_status === "pending") and a direct removal — either
+// way, the Caretaker is notified once the removal commits (see
+// notifyRemovedCaretaker above). Never fires for a merely-cancelled pending
+// INVITATION (caretaker_uid is still null then — no linked account exists to
+// notify).
 const removeCaretaker = async (req, res) => {
   try {
     const { rows } = await pool.query(`SELECT * FROM caretakers WHERE id = $1`, [req.params.id]);
@@ -277,6 +323,10 @@ const removeCaretaker = async (req, res) => {
     if (!current || !inFarm(current, req)) {
       return res.status(404).json({ success: false, message: "Caretaker not found." });
     }
+
+    const wasLeaveApproval = current.leave_request_status === "pending";
+    const caretakerUid = current.caretaker_uid;
+    const farmId = current.farm_id;
 
     await withTransaction(async (client) => {
       await client.query(
@@ -289,6 +339,21 @@ const removeCaretaker = async (req, res) => {
       );
       await client.query(`DELETE FROM caretakers WHERE id = $1`, [req.params.id]);
     });
+
+    if (caretakerUid) {
+      try {
+        const { rows: farmRows } = await pool.query(`SELECT farm_name FROM farms WHERE id = $1`, [farmId]);
+        const farmName = farmRows[0]?.farm_name ?? null;
+        await notifyRemovedCaretaker(
+          caretakerUid,
+          farmId,
+          farmName,
+          wasLeaveApproval ? "leaveApproved" : "removedByOwner"
+        );
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
 
     res.json({ success: true, message: "Caretaker removed." });
   } catch (error) {
@@ -792,4 +857,5 @@ module.exports = {
   buildOwnerNotification,
   buildCaretakerInvitationNotification,
   buildCaretakerNotification,
+  buildRemovedFromFarmNotification,
 };

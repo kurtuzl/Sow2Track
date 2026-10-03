@@ -563,20 +563,31 @@ test("evaluateMyTaskReminder/evaluateMyTaskOverdue — disabled preference silen
   );
 });
 
-test("evaluateMySowAttention — fires only for high risk on a sow assigned to this caretaker", () => {
-  const data = { riskLevel: "high", sowId: "sow-1", sowNumber: "SW-001" };
-  const mine = evaluateMySowAttention(data, "assessment-1", SETTINGS, "caretaker-1", true);
-  assert.ok(mine);
-  assert.equal(mine.eventKey, "mySowAttention_caretaker-1_assessment-1");
-  assert.equal(mine.notification.type, "sowAttention");
+test("evaluateMySowAttention — fires for high OR medium risk on a sow assigned to this caretaker, carrying riskLevel", () => {
+  const high = { riskLevel: "high", sowId: "sow-1", sowNumber: "SW-001" };
+  const mineHigh = evaluateMySowAttention(high, "assessment-1", SETTINGS, "caretaker-1", true);
+  assert.ok(mineHigh);
+  assert.equal(mineHigh.eventKey, "mySowAttention_caretaker-1_assessment-1");
+  assert.equal(mineHigh.notification.type, "sowAttention");
+  assert.equal(mineHigh.notification.data.riskLevel, "high");
 
-  const notMine = evaluateMySowAttention(data, "assessment-1", SETTINGS, "caretaker-1", false);
+  const medium = { riskLevel: "medium", sowId: "sow-1", sowNumber: "SW-001" };
+  const mineMedium = evaluateMySowAttention(medium, "assessment-1", SETTINGS, "caretaker-1", true);
+  assert.ok(mineMedium, "medium risk must notify the assigned caretaker, same as the Owner");
+  assert.equal(mineMedium.notification.data.riskLevel, "medium");
+
+  const notMine = evaluateMySowAttention(high, "assessment-1", SETTINGS, "caretaker-1", false);
   assert.equal(notMine, null);
 
-  const notHighRisk = evaluateMySowAttention(
-    { riskLevel: "medium", sowId: "sow-1" }, "assessment-1", SETTINGS, "caretaker-1", true,
+  const lowRisk = evaluateMySowAttention(
+    { riskLevel: "low", sowId: "sow-1" }, "assessment-1", SETTINGS, "caretaker-1", true,
   );
-  assert.equal(notHighRisk, null);
+  assert.equal(lowRisk, null);
+
+  const normalRisk = evaluateMySowAttention(
+    { riskLevel: "normal", sowId: "sow-1" }, "assessment-1", SETTINGS, "caretaker-1", true,
+  );
+  assert.equal(normalRisk, null);
 });
 
 test("evaluateMySowAttention — event key differs from the Owner's own eventKey for the same assessment", () => {
@@ -768,13 +779,41 @@ test("markAllNotificationsRead — 500 on a PostgreSQL error", async () => {
 
 // ── getMyNotifications / markMyNotificationRead / markAllMyNotificationsRead (Caretaker) ──
 
-test("getMyNotifications — 404 when the caller has no caretaker relationship at all", async () => {
-  queuePool([{ rows: [] }, { rows: [] }]); // findMyCaretakerDocs: linked + by-email, both empty
+test("getMyNotifications — 404 when the caller has no caretaker relationship at all AND no direct-uid notification", async () => {
+  queuePool([
+    // findMyCaretakerDocs: linked only — no email on this profile, so its
+    // own by-email query short-circuits without touching the pool at all.
+    { rows: [] },
+    { rows: [] }, // findMyActiveCaretaker — not active, no generation runs
+    { rows: [] }, // final notifications SELECT (caretaker_id OR recipient_uid) — nothing matches either
+  ]);
   const res = makeRes();
 
   await getMyNotifications({ user: { uid: "caretaker-uid" }, userProfile: {} }, res);
 
   assert.equal(res.statusCode, 404);
+});
+
+test("getMyNotifications — 200 for a REMOVED caretaker with zero relationships, via their direct-uid removedFromFarm notification", async () => {
+  const calls = queuePool([
+    // findMyCaretakerDocs: linked only — no email on this profile.
+    { rows: [] },
+    { rows: [] }, // findMyActiveCaretaker — gone, no generation runs
+    {
+      rows: [
+        { ...NOTIFICATION_ROW, id: "n9", type: "removedFromFarm", owner_id: null, caretaker_id: null, recipient_uid: "caretaker-uid" },
+      ],
+    },
+  ]);
+  const res = makeRes();
+
+  await getMyNotifications({ user: { uid: "caretaker-uid" }, userProfile: {} }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.notifications[0].type, "removedFromFarm");
+  const listCall = calls[calls.length - 1];
+  assert.match(listCall.sql, /caretaker_id = ANY\(\$1::text\[\]\) OR recipient_uid = \$2/);
+  assert.deepEqual(listCall.params, [[], "caretaker-uid"]);
 });
 
 test("getMyNotifications — a pending-only Caretaker still gets 200 with just their invitation notification(s)", async () => {
@@ -791,8 +830,8 @@ test("getMyNotifications — a pending-only Caretaker still gets 200 with just t
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.notifications[0].type, "farmInvitation");
   const listCall = calls[calls.length - 1];
-  assert.match(listCall.sql, /caretaker_id = ANY\(\$1::text\[\]\)/);
-  assert.deepEqual(listCall.params, [["c1"]]);
+  assert.match(listCall.sql, /caretaker_id = ANY\(\$1::text\[\]\) OR recipient_uid = \$2/);
+  assert.deepEqual(listCall.params, [["c1"], "caretaker-uid"]);
 });
 
 test("getMyNotifications — an active Caretaker triggers generation before returning the list", async () => {
@@ -828,6 +867,33 @@ test("markMyNotificationRead — 404 when the notification doesn't belong to any
   assert.equal(res.statusCode, 404);
 });
 
+test("markMyNotificationRead — 404 when the notification's recipient_uid belongs to a DIFFERENT account", async () => {
+  queuePool([
+    { rows: [] }, // findMyCaretakerDocs: linked — none (no email on this profile either)
+    { rows: [{ ...NOTIFICATION_ROW, caretaker_id: null, recipient_uid: "someone-elses-uid" }] },
+  ]);
+  const res = makeRes();
+
+  await markMyNotificationRead({ params: { id: "n1" }, user: { uid: "caretaker-uid" }, userProfile: {} }, res);
+
+  assert.equal(res.statusCode, 404);
+});
+
+test("markMyNotificationRead — 200 for a REMOVED caretaker marking their own direct-uid removedFromFarm notification read", async () => {
+  const calls = queuePool([
+    { rows: [] }, // findMyCaretakerDocs: linked — the caretakers row is gone (no email on this profile either)
+    { rows: [{ ...NOTIFICATION_ROW, type: "removedFromFarm", caretaker_id: null, recipient_uid: "caretaker-uid" }] },
+    { rows: [{ ...NOTIFICATION_ROW, type: "removedFromFarm", caretaker_id: null, recipient_uid: "caretaker-uid", read: true }] },
+  ]);
+  const res = makeRes();
+
+  await markMyNotificationRead({ params: { id: "n1" }, user: { uid: "caretaker-uid" }, userProfile: {} }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.notification.read, true);
+  assert.equal(calls.length, 3);
+});
+
 test("markMyNotificationRead — 200 marks the caller's own notification read", async () => {
   const calls = queuePool([
     { rows: [{ id: "c1", status: "active", caretaker_uid: "caretaker-uid", email: "maria@farm.com" }] },
@@ -844,16 +910,20 @@ test("markMyNotificationRead — 200 marks the caller's own notification read", 
   assert.equal(calls.length, 4);
 });
 
-test("markAllMyNotificationsRead — 404 when the caller has no caretaker relationship", async () => {
-  queuePool([{ rows: [] }, { rows: [] }]);
+test("markAllMyNotificationsRead — 200 with updated: 0 when the caller has no relationship and no direct-uid notifications", async () => {
+  // No email on this profile, so findMyCaretakerDocs's by-email query never
+  // touches the pool — only its "linked" query, then the UPDATE.
+  const calls = queuePool([{ rows: [] }, { rowCount: 0 }]);
   const res = makeRes();
 
   await markAllMyNotificationsRead({ user: { uid: "caretaker-uid" }, userProfile: {} }, res);
 
-  assert.equal(res.statusCode, 404);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.updated, 0);
+  assert.deepEqual(calls[1].params, [[], "caretaker-uid"]);
 });
 
-test("markAllMyNotificationsRead — one atomic UPDATE scoped to the caller's relationship ids", async () => {
+test("markAllMyNotificationsRead — one atomic UPDATE scoped to the caller's relationship ids OR their own uid", async () => {
   const calls = queuePool([
     { rows: [{ id: "c1", status: "active", caretaker_uid: "caretaker-uid", email: "maria@farm.com" }] },
     { rows: [] },
@@ -865,5 +935,6 @@ test("markAllMyNotificationsRead — one atomic UPDATE scoped to the caller's re
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.updated, 2);
-  assert.match(calls[2].sql, /caretaker_id = ANY\(\$1::text\[\]\) AND read = false/);
+  assert.match(calls[2].sql, /caretaker_id = ANY\(\$1::text\[\]\) OR recipient_uid = \$2/);
+  assert.deepEqual(calls[2].params, [["c1"], "caretaker-uid"]);
 });

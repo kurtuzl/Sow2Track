@@ -87,6 +87,7 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.farrowingRecordedByOwner:
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
+      case AppNotificationType.removedFromFarm:
       case null:
         return null;
     }
@@ -360,6 +361,7 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.farrowingRecordedByOwner:
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
+      case AppNotificationType.removedFromFarm:
       case null:
         return (
           icon: Icons.notifications_rounded,
@@ -417,6 +419,7 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.farrowingRecordedByOwner:
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
+      case AppNotificationType.removedFromFarm:
       case null:
         return context.t('sowAttentionLabel');
     }
@@ -516,6 +519,7 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.farrowingRecordedByOwner:
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
+      case AppNotificationType.removedFromFarm:
       case null:
         return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
     }

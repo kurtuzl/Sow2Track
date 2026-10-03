@@ -302,12 +302,17 @@ CREATE TABLE notifications (
   -- Firestore idempotent-create pattern (doc-id-as-eventKey for recurring
   -- notification types; no eventKey at all for one-shot types).
   event_key             TEXT UNIQUE,
+  -- Kept in sync with the live ALTER TABLE ... ADD CONSTRAINT applied when
+  -- each new type shipped — update this list in the same change that adds a
+  -- new notification type anywhere in the app, not after the fact.
   type                  TEXT NOT NULL CHECK (type IN (
                            'farmInvitation', 'sowAssigned', 'taskAssigned', 'taskCompleted',
                            'taskCompletedByOwner', 'taskCreated', 'taskDeleted', 'taskDeletedByOwner',
                            'taskEdited', 'taskEditedByOwner', 'taskOverdue', 'taskReminder', 'taskReopened',
                            'farrowingRecorded', 'farrowingReminder', 'healthAssessmentCreated',
-                           'sowAttention', 'caretakerJoined', 'invitationDeclined', 'caretakerLeaveRequested'
+                           'sowAttention', 'caretakerJoined', 'invitationDeclined', 'caretakerLeaveRequested',
+                           'taskReopenedByOwner', 'taskUnassigned', 'sowUnassigned', 'farrowingRecordedByOwner',
+                           'healthAssessmentCreatedByOwner', 'leaveRequestDeclined', 'removedFromFarm'
                          )),
   farm_id               TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   -- owner_id / caretaker_id: deliberately nullable, no CHECK requiring one of
@@ -315,7 +320,19 @@ CREATE TABLE notifications (
   -- the schema review is intentionally OMITTED per decision #4 — not
   -- required to preserve current 1:1 behavior).
   owner_id              TEXT REFERENCES users(uid) ON DELETE CASCADE,
-  caretaker_id          TEXT REFERENCES caretakers(id) ON DELETE CASCADE,
+  -- ON DELETE SET NULL (not CASCADE): removing a caretaker relationship must
+  -- not destroy that Caretaker's own notification history, including the
+  -- removedFromFarm notification it's about to send them (see
+  -- caretakerController.js's removeCaretaker) — that notification is created
+  -- with caretaker_id NULL to begin with (the row is already gone by the
+  -- time it's inserted) and is instead addressed via recipient_uid below.
+  caretaker_id          TEXT REFERENCES caretakers(id) ON DELETE SET NULL,
+  -- Server-set only (never client input), populated ONLY on removedFromFarm:
+  -- the removed Caretaker's own verified Firebase uid, so GET
+  -- /api/notifications/mine can still find it after their caretakers row no
+  -- longer exists for the usual caretaker_id-based lookup. NULL for every
+  -- other notification type/row.
+  recipient_uid         TEXT,
   sow_id                TEXT REFERENCES sows(id) ON DELETE SET NULL,
   breeding_id           TEXT REFERENCES breedings(id) ON DELETE SET NULL,
   task_id               TEXT REFERENCES tasks(id) ON DELETE SET NULL,
@@ -329,3 +346,4 @@ CREATE TABLE notifications (
 CREATE INDEX idx_notifications_owner ON notifications(owner_id);
 CREATE INDEX idx_notifications_caretaker ON notifications(caretaker_id);
 CREATE INDEX idx_notifications_farm ON notifications(farm_id);
+CREATE INDEX idx_notifications_recipient_uid ON notifications(recipient_uid);

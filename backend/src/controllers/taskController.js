@@ -547,6 +547,60 @@ const updateTask = async (req, res) => {
       }
     }
 
+    // A task is visible to a Caretaker via EITHER a direct assignedTo match
+    // OR being tied to one of their own assigned sows (isTaskVisibleToCaretaker
+    // above) — so changing sowId alone can silently add/remove a DIFFERENT
+    // Caretaker's visibility into this task, independent of assignedTo. Only
+    // runs when sowId was actually part of this request AND its value really
+    // changed (a no-op re-save of the same sowId must not notify anyone).
+    // `alreadyHandled` excludes whoever the two assignedTo-based branches
+    // above already notified (or who already holds the assignment and so
+    // already always sees this task) — a Caretaker who is both the task's
+    // direct assignee AND the old/new sow's caretaker must not get a second,
+    // redundant notification for the same event.
+    if (nextSowId !== undefined) {
+      const oldSowId = current.sow_id ?? null;
+      const newSowId = nextSowId;
+      if (oldSowId !== newSowId) {
+        const resolveSowCaretaker = async (sowId) => {
+          if (!sowId) return null;
+          const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [sowId]);
+          return sowRows[0]?.assigned_to ?? null;
+        };
+        const [oldSowCaretaker, newSowCaretaker] = await Promise.all([
+          resolveSowCaretaker(oldSowId),
+          resolveSowCaretaker(newSowId),
+        ]);
+
+        if (oldSowCaretaker !== newSowCaretaker) {
+          const alreadyHandled = new Set([previousAssignedTo, finalAssignedTo].filter(Boolean));
+
+          if (oldSowCaretaker && !alreadyHandled.has(oldSowCaretaker)) {
+            try {
+              await notifyCaretaker(oldSowCaretaker, req.farmId, "taskUnassigned", {
+                taskTitle: titleForNotify,
+                sowId: oldSowId,
+              });
+            } catch (notifyError) {
+              console.error(notifyError);
+            }
+          }
+
+          if (newSowCaretaker && !alreadyHandled.has(newSowCaretaker)) {
+            try {
+              await notifyCaretaker(newSowCaretaker, req.farmId, "taskAssigned", {
+                taskId: req.params.id,
+                taskTitle: titleForNotify,
+                sowId: newSowId,
+              });
+            } catch (notifyError) {
+              console.error(notifyError);
+            }
+          }
+        }
+      }
+    }
+
     res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
     console.error(error);

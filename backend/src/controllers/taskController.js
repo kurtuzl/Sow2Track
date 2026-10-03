@@ -1,4 +1,8 @@
 const { pool } = require("../config/postgres");
+const {
+  findMyActiveCaretaker,
+  isTaskVisibleToCaretaker: sharedIsTaskVisibleToCaretaker,
+} = require("../utils/caretakerAccess");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -116,24 +120,18 @@ const assertCaretakerInFarm = async (caretakerId, req) => {
   return isCaretakerAssignable(rows[0], req);
 };
 
-// Resolves the CALLER's own caretaker relationship from their verified
-// Firebase uid — never from a client-supplied id. Reads PostgreSQL's
-// caretakers table, same as every other already-migrated controller's
-// identical helper.
-const findMyActiveCaretaker = async (uid) => {
-  const { rows } = await pool.query(
-    `SELECT id, farm_id, owner_id, status FROM caretakers WHERE caretaker_uid = $1`,
-    [uid]
-  );
-  const row = rows[0];
-  return row && row.status === "active" ? row : null;
-};
-
 // Pure: true when a task is visible to `caretakerId` — directly assigned to
-// them, or tied to a sow of theirs (`sowIsMine`, resolved by the caller).
-// Matches the Figma Tasks.tsx filter exactly. Exported for unit tests.
+// them, OR (only when NOT explicitly assigned to anyone) tied to a sow of
+// theirs (`sowIsMine`, resolved by the caller). Delegates to the shared,
+// centralized rule in utils/caretakerAccess.js — Phase 1 of the Caretaker
+// Access redesign fixed this to no longer leak visibility of a task
+// explicitly assigned to a DIFFERENT caretaker just because its sow belongs
+// to the caller (see that module's own doc comment). Kept at this
+// (task, caretakerId, sowIsMine) signature — a bare caretaker id, not an
+// object — for backward compatibility with this file's existing call sites
+// and tests. Exported for unit tests.
 const isTaskVisibleToCaretaker = (row, caretakerId, sowIsMine) =>
-  Boolean(row) && (row.assigned_to === caretakerId || (Boolean(row.sow_id) && sowIsMine));
+  sharedIsTaskVisibleToCaretaker(row, { id: caretakerId }, sowIsMine);
 
 // Resolves the caller's active caretaker relationship and verifies a single
 // task both belongs to their farm and is visible to them under the same rule
@@ -741,10 +739,18 @@ const getMyTasks = async (req, res) => {
       });
     }
 
+    // Phase 1 Caretaker Access fix: the second branch only applies to a task
+    // with NO explicit assignee (`assigned_to IS NULL`) — mirrors
+    // utils/caretakerAccess.js's isTaskVisibleToCaretaker exactly. A task the
+    // Owner explicitly assigned to a DIFFERENT caretaker must never become
+    // visible here just because its sow happens to be assigned to the caller.
     const { rows } = await pool.query(
       `SELECT ${SELECT_COLUMNS} FROM tasks
        WHERE farm_id = $1
-         AND (assigned_to = $2 OR sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2))`,
+         AND (
+           assigned_to = $2
+           OR (assigned_to IS NULL AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2))
+         )`,
       [caretaker.farm_id, caretaker.id]
     );
 

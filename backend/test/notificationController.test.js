@@ -426,6 +426,23 @@ test("isTaskVisibleToCaretaker — not visible for another caretaker's unrelated
   );
 });
 
+test("isTaskVisibleToCaretaker — Phase 1 fix: a task explicitly assigned to ANOTHER caretaker never leaks via sow linkage, so generateMyTaskNotifications can never notify the wrong caretaker about it", () => {
+  // Task T-001 is explicitly assigned to Caretaker B, and linked to a sow
+  // that happens to be assigned to Caretaker A (sowIsMine=true for A). Under
+  // the pre-Phase-1 OR rule this incorrectly evaluated to visible=true for A,
+  // which generateMyTaskNotifications would then have used to generate a
+  // reminder/overdue notification for A about B's task.
+  assert.equal(
+    isTaskVisibleToCaretaker({ assignedTo: "caretaker-B", sowId: "sow-5" }, "caretaker-A", true),
+    false,
+  );
+  // B themselves must still see/be notified about it.
+  assert.equal(
+    isTaskVisibleToCaretaker({ assignedTo: "caretaker-B", sowId: "sow-5" }, "caretaker-B", true),
+    true,
+  );
+});
+
 test("evaluateMyFarrowingReminder — fires only when the sow is assigned to this caretaker", () => {
   const breeding = {
     completed: false,

@@ -139,6 +139,15 @@ test("isTaskVisibleToCaretaker — directly assigned, or tied to their own sow",
   assert.equal(isTaskVisibleToCaretaker({ assigned_to: "other", sow_id: null }, "c1", false), false);
 });
 
+test("isTaskVisibleToCaretaker — Phase 1 fix: a task explicitly assigned to ANOTHER caretaker never leaks via sow linkage", () => {
+  // Task is explicitly assigned to "other", AND its sow happens to be
+  // assigned to "c1" (sowIsMine = true for c1) — must still be invisible to
+  // c1. This is the exact scenario the pre-Phase-1 OR bug got wrong.
+  assert.equal(isTaskVisibleToCaretaker({ assigned_to: "other", sow_id: "s1" }, "c1", true), false);
+  // The explicit assignee themselves must still see it.
+  assert.equal(isTaskVisibleToCaretaker({ assigned_to: "other", sow_id: "s1" }, "other", true), true);
+});
+
 test("isTaskOwnedByCreator — true only when created_by matches the caller", () => {
   assert.equal(isTaskOwnedByCreator({ created_by: "c1" }, "c1"), true);
   assert.equal(isTaskOwnedByCreator({ created_by: "c1" }, "c2"), false);
@@ -588,6 +597,21 @@ test("getMyTasks — 200 with tasks visible to the caller's caretaker relationsh
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.tasks[0].assignedTo, "c1");
+});
+
+test("getMyTasks — Phase 1 fix: the sow-linkage branch is narrowed to unassigned tasks only", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
+    { rows: [] },
+  ]);
+  const res = makeRes();
+
+  await getMyTasks({ user: { uid: "caretaker-uid" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  const taskQuery = calls.find((c) => /FROM tasks/.test(c.sql));
+  assert.ok(taskQuery, "expected a tasks query");
+  assert.match(taskQuery.sql, /assigned_to IS NULL AND sow_id IN/);
 });
 
 // ── completeMyTask / reopenMyTask ────────────────────────────────────────

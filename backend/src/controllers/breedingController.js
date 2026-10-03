@@ -6,6 +6,7 @@ const {
   computeEFD,
   withLastAttempt,
 } = require("../utils/gestation");
+const { findMyActiveCaretaker, isAssignedSow, canRecordFarrowing } = require("../utils/caretakerAccess");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -144,19 +145,6 @@ const syncPreviousGestationDays = async (exec, sowId, farmId) => {
   ]);
 };
 
-// Resolves the CALLER's own caretaker relationship from their verified
-// Firebase uid — never from a client-supplied id. Reads PostgreSQL's
-// caretakers table (same table sows.assigned_to's foreign key targets —
-// see sowController.js's identical function and this migration's report for
-// why this, not Firestore, is what must be queried here).
-const findMyActiveCaretaker = async (uid) => {
-  const { rows } = await pool.query(`SELECT id, farm_id, status FROM caretakers WHERE caretaker_uid = $1`, [
-    uid,
-  ]);
-  const row = rows[0];
-  return row && row.status === "active" ? row : null;
-};
-
 // Pure: breedings already scoped to one farm, filtered to only those for a
 // sow in `mySowIds`. No longer used internally by getMyBreedings (the SQL
 // query below filters directly), but kept exported — myHomeEndpoints.test.js
@@ -164,38 +152,48 @@ const findMyActiveCaretaker = async (uid) => {
 const filterMyBreedings = (breedings, mySowIds) =>
   breedings.filter((b) => mySowIds.has(b.sowId));
 
-// Pure: true when `caretaker` (their own already-resolved {id, farm_id}) may
-// record a farrowing for `breedingRow` whose sow is `sowRow` — active
-// caretaker (guaranteed by the caller having resolved via
-// findMyActiveCaretaker), same farm, and the sow assigned to them. Exported
-// for unit tests.
+// Pure: true when `caretaker` may record a farrowing for `breedingRow` whose
+// sow is `sowRow` — same farm as the breeding, AND the shared
+// caretakerAccess.canRecordFarrowing rule (currently assigned to this sow
+// AND caretaker.can_record_farrowing === true — Phase 1 of the Caretaker
+// Access redesign: farrowing is no longer gated by assignment alone).
+// Exported for unit tests.
 const isFarrowableByCaretaker = (breedingRow, sowRow, caretaker) =>
   Boolean(breedingRow) &&
-  Boolean(sowRow) &&
   Boolean(caretaker) &&
   breedingRow.farm_id === caretaker.farm_id &&
-  sowRow.assigned_to === caretaker.id;
+  canRecordFarrowing(sowRow, caretaker);
 
 // Resolves the caller's active caretaker relationship and verifies a single
 // breeding both belongs to their farm and is one they're allowed to farrow.
-// Returns { caretaker, breedingRow } on success or null (caller responds 404).
+// Returns one of:
+//   { status: "not_found" } — no active caretaker, wrong farm, breeding
+//     doesn't exist, or the sow isn't currently assigned to this caretaker.
+//     Deliberately the SAME response for all of these — never reveals
+//     whether a breeding/sow exists outside the caller's own access.
+//   { status: "forbidden" } — the sow IS assigned to this caretaker, but
+//     caretaker.can_record_farrowing is false. A real, actionable 403 rather
+//     than looking like a visibility problem.
+//   { status: "ok", caretaker, breedingRow } — allowed.
 const resolveMyFarrowableBreeding = async (req, breedingId) => {
   const caretaker = await findMyActiveCaretaker(req.user.uid);
-  if (!caretaker) return null;
+  if (!caretaker) return { status: "not_found" };
 
   const { rows: breedingRows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [
     breedingId,
   ]);
   const breedingRow = breedingRows[0];
-  if (!breedingRow) return null;
+  if (!breedingRow || breedingRow.farm_id !== caretaker.farm_id) return { status: "not_found" };
 
   const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
     breedingRow.sow_id,
   ]);
   const sowRow = sowRows[0] || null;
 
-  if (!isFarrowableByCaretaker(breedingRow, sowRow, caretaker)) return null;
-  return { caretaker, breedingRow };
+  if (!isAssignedSow(sowRow, caretaker)) return { status: "not_found" };
+  if (!canRecordFarrowing(sowRow, caretaker)) return { status: "forbidden" };
+
+  return { status: "ok", caretaker, breedingRow };
 };
 
 // Shape returned to clients — matches the Breeding type used by the
@@ -1177,8 +1175,14 @@ const deleteFarrowingRecord = async (req, res) => {
 const farrowMyBreeding = async (req, res) => {
   try {
     const resolved = await resolveMyFarrowableBreeding(req, req.params.id);
-    if (!resolved) {
+    if (resolved.status === "not_found") {
       return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    if (resolved.status === "forbidden") {
+      return res.status(403).json({
+        success: false,
+        message: "You don't have permission to record farrowing for this sow. Ask the Owner to grant it.",
+      });
     }
     const { caretaker, breedingRow } = resolved;
     if (breedingRow.completed) {

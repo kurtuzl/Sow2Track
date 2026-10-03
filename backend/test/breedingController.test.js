@@ -115,14 +115,19 @@ const BREEDING_ROW = {
 
 // ── Pure helpers ─────────────────────────────────────────────────────────
 
-test("isFarrowableByCaretaker — true only when same farm and sow assigned to the caretaker", () => {
+test("isFarrowableByCaretaker — true only when same farm, sow assigned to the caretaker, AND can_record_farrowing is true", () => {
   const breeding = { farm_id: "farm-1" };
   const sow = { assigned_to: "c1" };
-  const caretaker = { id: "c1", farm_id: "farm-1" };
+  const caretaker = { id: "c1", farm_id: "farm-1", can_record_farrowing: true };
   assert.equal(isFarrowableByCaretaker(breeding, sow, caretaker), true);
   assert.equal(isFarrowableByCaretaker({ farm_id: "farm-2" }, sow, caretaker), false);
   assert.equal(isFarrowableByCaretaker(breeding, { assigned_to: "someone-else" }, caretaker), false);
   assert.equal(isFarrowableByCaretaker(null, sow, caretaker), false);
+  // Phase 1 — assigned but NOT granted the Farrowing permission.
+  assert.equal(
+    isFarrowableByCaretaker(breeding, sow, { id: "c1", farm_id: "farm-1", can_record_farrowing: false }),
+    false
+  );
 });
 
 test("filterMyBreedings — only breedings for a sow in mySowIds", () => {
@@ -1121,9 +1126,41 @@ test("farrowMyBreeding — 404 when the sow isn't assigned to the caller", async
   assert.equal(res.statusCode, 404);
 });
 
+test("farrowMyBreeding — 404 when unassigned, even with can_record_farrowing true (permission never substitutes for assignment)", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: true }] },
+    { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: "someone-else" }] },
+  ]);
+  const res = makeRes();
+  await farrowMyBreeding({ params: { id: "b1" }, user: { uid: "caretaker-uid" }, body: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("farrowMyBreeding — 404 for a breeding in a different farm (no information leak)", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: true }] },
+    { rows: [{ ...BREEDING_ROW, farm_id: "farm-2" }] },
+  ]);
+  const res = makeRes();
+  await farrowMyBreeding({ params: { id: "b1" }, user: { uid: "caretaker-uid" }, body: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("farrowMyBreeding — 403 when assigned but can_record_farrowing is false", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: "c1" }] },
+  ]);
+  const res = makeRes();
+  await farrowMyBreeding({ params: { id: "b1" }, user: { uid: "caretaker-uid" }, body: {} }, res);
+  assert.equal(res.statusCode, 403);
+});
+
 test("farrowMyBreeding — 200 and notifies the Owner", async () => {
   const calls = queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: true }] },
     { rows: [BREEDING_ROW] },
     { rows: [{ assigned_to: "c1" }] },
     {}, // notifyOwner's INSERT INTO notifications

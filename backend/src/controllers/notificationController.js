@@ -1,4 +1,8 @@
 const { pool } = require("../config/postgres");
+const {
+  findMyActiveCaretaker,
+  isTaskVisibleToCaretaker: sharedIsTaskVisibleToCaretaker,
+} = require("../utils/caretakerAccess");
 
 // Mirrors userController.js's DEFAULT_NOTIFICATION_SETTINGS exactly, kept as
 // a local copy (not imported) so this file never needs to modify
@@ -334,17 +338,6 @@ const markAllNotificationsRead = async (req, res) => {
 // event. Identity is always resolved from the caller's verified Firebase
 // uid — never a client-supplied caretakerId/farmId/ownerId.
 
-// Resolves the CALLER's own active caretaker relationship. Reads
-// PostgreSQL's caretakers table (caretakerController.js), same as every
-// other already-migrated controller's identical helper.
-const findMyActiveCaretaker = async (uid) => {
-  const { rows } = await pool.query(`SELECT id, farm_id, status FROM caretakers WHERE caretaker_uid = $1`, [
-    uid,
-  ]);
-  const row = rows[0];
-  return row && row.status === "active" ? row : null;
-};
-
 const normalizeEmail = (email) => (typeof email === "string" ? email.trim().toLowerCase() : "");
 
 // Pure: given every caretaker row that could plausibly belong to the caller
@@ -382,12 +375,16 @@ const findMyCaretakerDocs = async (req) => {
   return myCaretakerIds(candidates, uid, email);
 };
 
-// The exact same visibility rule as taskController.js's
-// isTaskVisibleToCaretaker, duplicated per this project's per-controller
-// convention.
+// Delegates to the shared, centralized rule in utils/caretakerAccess.js —
+// see its own doc comment for the Phase 1 OR-bug fix this enforces (a task
+// explicitly assigned to a DIFFERENT caretaker must never leak visibility —
+// and therefore never leak a reminder/overdue notification either — via its
+// sow's assignment). Kept at this (taskData, caretakerId, sowIsMine)
+// signature — a bare caretaker id, not an object — for backward
+// compatibility with this file's existing call sites and tests. Exported for
+// unit tests.
 const isTaskVisibleToCaretaker = (taskData, caretakerId, sowIsMine) =>
-  Boolean(taskData) &&
-  (taskData.assignedTo === caretakerId || (Boolean(taskData.sowId) && sowIsMine));
+  sharedIsTaskVisibleToCaretaker(taskData, { id: caretakerId }, sowIsMine);
 
 /** Farrowing Reminder — same rule as evaluateFarrowingReminder, plus: the
  *  breeding's sow must be assigned to this caretaker. */

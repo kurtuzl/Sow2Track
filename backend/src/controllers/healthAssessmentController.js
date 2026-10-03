@@ -3,6 +3,7 @@ const {
   ASSESSMENT_FIELDS,
   calculateAssessmentRisk,
 } = require("../utils/assessment");
+const { findMyActiveCaretaker, canSubmitHealthAssessment } = require("../utils/caretakerAccess");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FIELD_KEYS = Object.keys(ASSESSMENT_FIELDS);
@@ -36,19 +37,6 @@ const SELECT_COLUMNS = `id, farm_id, owner_id, breeding_id, sow_id, submitted_by
 const inFarm = (row, req) =>
   row && row.farm_id === req.farmId && row.owner_id === req.user.uid;
 
-// Resolves the CALLER's own caretaker relationship from their verified
-// Firebase uid — never from a client-supplied id. Reads PostgreSQL's
-// caretakers table (same table sows.assigned_to's foreign key targets — see
-// sowController.js/breedingController.js's identical functions and this
-// migration's report for why this, not Firestore, is what must be queried).
-const findMyActiveCaretaker = async (uid) => {
-  const { rows } = await pool.query(`SELECT id, farm_id, status FROM caretakers WHERE caretaker_uid = $1`, [
-    uid,
-  ]);
-  const row = rows[0];
-  return row && row.status === "active" ? row : null;
-};
-
 // Pure: assessments already scoped to one farm, filtered to only those
 // belonging to a sow in `mySowIds`. No longer used internally by
 // getMyHealthAssessments (the SQL query below filters directly), but kept
@@ -58,14 +46,16 @@ const filterMyAssessments = (assessments, mySowIds) =>
   assessments.filter((a) => mySowIds.has(a.sowId));
 
 // Pure: true when `caretaker` may create/update a health assessment for the
-// sow behind `breedingRow`/`sowRow` — same farm, sow assigned to them.
-// Exported for unit tests.
+// sow behind `breedingRow`/`sowRow` — same farm, AND the shared
+// caretakerAccess.canSubmitHealthAssessment rule (sow assignment alone — this
+// authorization is UNCHANGED by the Phase 1 Caretaker Access redesign; only
+// Farrowing gained a separate permission, Health Assessment deliberately did
+// not). Exported for unit tests.
 const isAssessableByCaretaker = (breedingRow, sowRow, caretaker) =>
   Boolean(breedingRow) &&
-  Boolean(sowRow) &&
   Boolean(caretaker) &&
   breedingRow.farm_id === caretaker.farm_id &&
-  sowRow.assigned_to === caretaker.id;
+  canSubmitHealthAssessment(sowRow, caretaker);
 
 // Resolves the caller's active caretaker relationship and verifies a single
 // breeding both belongs to their farm and is for a sow assigned to them.
@@ -109,7 +99,7 @@ const resolveMyOwnedAssessment = async (req, assessmentId) => {
     current.sow_id,
   ]);
   const sowRow = sowRows[0] || null;
-  if (!sowRow || sowRow.assigned_to !== caretaker.id) return null;
+  if (!canSubmitHealthAssessment(sowRow, caretaker)) return null;
 
   return { caretaker, current };
 };

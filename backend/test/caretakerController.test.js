@@ -33,6 +33,7 @@ const {
   acceptInvitationById,
   requestLeaveFarm,
   cancelLeaveRequest,
+  setFarrowingPermission,
 } = require("../src/controllers/caretakerController");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
@@ -651,4 +652,87 @@ test("listCaretakers — 500 on a PostgreSQL error", async () => {
   const res = makeRes();
   await listCaretakers({ farmId: "farm-1" }, res);
   assert.equal(res.statusCode, 500);
+});
+
+test("listCaretakers — 200 includes canRecordFarrowing and assignedSows per caretaker", async () => {
+  queuePool([
+    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: true }] },
+    { rows: [{ id: "s1", tag_id: "S-001", assigned_to: "c1" }] },
+  ]);
+  const res = makeRes();
+
+  await listCaretakers(REQ, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.caretakers[0].canRecordFarrowing, true);
+  assert.deepEqual(res.body.caretakers[0].assignedSows, [{ id: "s1", tagId: "S-001" }]);
+});
+
+test("listCaretakers — a caretaker with no assigned sows gets an empty assignedSows array and canRecordFarrowing: false by default", async () => {
+  queuePool([
+    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: false }] },
+    { rows: [] },
+  ]);
+  const res = makeRes();
+
+  await listCaretakers(REQ, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.caretakers[0].canRecordFarrowing, false);
+  assert.deepEqual(res.body.caretakers[0].assignedSows, []);
+});
+
+// ── setFarrowingPermission ───────────────────────────────────────────────
+// Caretaker-role access to this Owner-only route is already blocked by this
+// router's own requireRole(["Owner"]) gate (caretakerRoutes.js) — a Caretaker
+// account can never reach this controller function at all, so there is no
+// "Caretaker grants their own permission" code path to unit-test here; that
+// guarantee is the same role-middleware mechanism every other Owner-only
+// route in this app already relies on.
+
+test("setFarrowingPermission — 400 when canRecordFarrowing is not a boolean", async () => {
+  const res = makeRes();
+  await setFarrowingPermission({ ...REQ, params: { id: "c1" }, body: {} }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("setFarrowingPermission — 404 when the caretaker doesn't belong to this farm", async () => {
+  queuePool([{ rows: [{ ...CARETAKER_ROW, farm_id: "farm-2" }] }]);
+  const res = makeRes();
+  await setFarrowingPermission({ ...REQ, params: { id: "c1" }, body: { canRecordFarrowing: true } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("setFarrowingPermission — 200 grants the permission", async () => {
+  queuePool([
+    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: false }] },
+    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: true }] },
+  ]);
+  const res = makeRes();
+  await setFarrowingPermission({ ...REQ, params: { id: "c1" }, body: { canRecordFarrowing: true } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.caretaker.canRecordFarrowing, true);
+});
+
+test("setFarrowingPermission — 200 revokes the permission", async () => {
+  queuePool([
+    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: true }] },
+    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: false }] },
+  ]);
+  const res = makeRes();
+  await setFarrowingPermission({ ...REQ, params: { id: "c1" }, body: { canRecordFarrowing: false } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.caretaker.canRecordFarrowing, false);
+});
+
+test("setFarrowingPermission — the permission is read fresh from the UPDATE's own RETURNING row, not an input echo", async () => {
+  const calls = queuePool([
+    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: false }] },
+    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: true }] },
+  ]);
+  const res = makeRes();
+  await setFarrowingPermission({ ...REQ, params: { id: "c1" }, body: { canRecordFarrowing: true } }, res);
+  const updateCall = calls.find((c) => /UPDATE caretakers SET can_record_farrowing/.test(c.sql));
+  assert.ok(updateCall, "expected an UPDATE caretakers SET can_record_farrowing query");
+  assert.deepEqual(updateCall.params, [true, "c1"]);
 });

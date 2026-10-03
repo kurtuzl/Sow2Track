@@ -3,6 +3,7 @@ const {
   MIN_GESTATION_DAYS,
   MAX_GESTATION_DAYS
 } = require("../utils/gestation");
+const { findMyActiveCaretaker, canViewSow } = require("../utils/caretakerAccess");
 
 const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
 
@@ -35,19 +36,6 @@ const assertAssignableCaretaker = async (caretakerId, req) => {
     [caretakerId]
   );
   return isAssignableCaretaker(rows[0], req);
-};
-
-// Resolves the CALLER's own caretaker relationship from their verified
-// Firebase uid — never from a client-supplied id. Returns the PostgreSQL
-// caretakers row only if it is currently "active"; null otherwise (no
-// relationship at all, or still pending/declined).
-const findMyActiveCaretaker = async (uid) => {
-  const { rows } = await pool.query(
-    `SELECT id, farm_id, status FROM caretakers WHERE caretaker_uid = $1`,
-    [uid]
-  );
-  const row = rows[0];
-  return row && row.status === "active" ? row : null;
 };
 
 // Pure: sows already scoped to one farm, filtered to only those assigned to
@@ -179,6 +167,120 @@ const getMySows = async (req, res) => {
       success: false,
       message: "Failed to load your assigned sows."
     });
+  }
+};
+
+// Shape returned by the farm-wide Caretaker visibility endpoints below —
+// serializeSow's shape plus a backend-derived assignmentStatus/assignedToName
+// so the client never has to infer assignment from a raw assignedTo id.
+const serializeFarmVisibleSow = (row) => ({
+  ...serializeSow(row),
+  assignmentStatus: row.assignment_status,
+  assignedToName: row.assigned_to_name ?? null,
+});
+
+// Shared by getFarmVisibleSows/getFarmVisibleSowById — annotates every row
+// with assignment_status ("mine" | "other" | "unassigned") and, only when
+// assigned to someone else, that caretaker's display name (falling back to
+// the local part of their email when no display name is set yet). Never
+// exposes the other caretaker's email or any other identity detail.
+const FARM_VISIBLE_SOW_COLUMNS = `s.*,
+  CASE
+    WHEN s.assigned_to = $2 THEN 'mine'
+    WHEN s.assigned_to IS NULL THEN 'unassigned'
+    ELSE 'other'
+  END AS assignment_status,
+  CASE
+    WHEN s.assigned_to IS NOT NULL AND s.assigned_to != $2
+    THEN COALESCE(u.display_name, split_part(c.email, '@', 1))
+    ELSE NULL
+  END AS assigned_to_name`;
+const FARM_VISIBLE_SOW_JOIN = `FROM sows s
+  LEFT JOIN caretakers c ON c.id = s.assigned_to
+  LEFT JOIN users u ON u.uid = c.caretaker_uid`;
+
+// GET /api/sows/farm-visible — Caretaker-only. Every non-archived sow in the
+// CALLER's own farm. VIEW is granted by farm membership alone (canViewSow) —
+// never by sow assignment, which is the whole point of this endpoint: it
+// exists alongside (not instead of) /sows/mine, which keeps its existing
+// "my assigned sows only" meaning unchanged. The caretaker's farm is always
+// resolved server-side from their verified uid, never from a client-supplied
+// farm id.
+const getFarmVisibleSows = async (req, res) => {
+  try {
+    const caretaker = await findMyActiveCaretaker(req.user.uid);
+    if (!caretaker) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT ${FARM_VISIBLE_SOW_COLUMNS}
+       ${FARM_VISIBLE_SOW_JOIN}
+       WHERE s.farm_id = $1 AND NOT s.archived
+       ORDER BY s.created_at DESC`,
+      [caretaker.farm_id, caretaker.id]
+    );
+
+    res.json({ success: true, sows: rows.map(serializeFarmVisibleSow) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load sows." });
+  }
+};
+
+// GET /api/sows/farm-visible/:id — Caretaker-only. One sow, read-only, as
+// long as it belongs to the caller's own farm and is not archived —
+// assignment is NOT required to view it (same VIEW rule as above). Exposes
+// no mutation capability; this is a read path only. Queries by id across all
+// farms and then checks canViewSow on the result (rather than filtering by
+// farm_id in the WHERE clause) so a wrong-farm id and a nonexistent id both
+// produce the identical 404, never leaking whether the id exists elsewhere.
+const getFarmVisibleSowById = async (req, res) => {
+  try {
+    const caretaker = await findMyActiveCaretaker(req.user.uid);
+    if (!caretaker) {
+      return res.status(404).json({
+        success: false,
+        message: "No active caretaker relationship found for this account.",
+      });
+    }
+
+    // Not FARM_VISIBLE_SOW_COLUMNS: that constant hardcodes caretaker.id at
+    // $2 (matching getFarmVisibleSows' $1=farm_id, $2=caretaker.id order).
+    // This query has no farm_id parameter at all (farm membership is checked
+    // via canViewSow below, not the WHERE clause), so caretaker.id is $1
+    // here instead — reusing the shared constant as-is previously left $1
+    // bound to nothing in this query, which PostgreSQL rejects with
+    // "could not determine data type of parameter $1" on every call.
+    const { rows } = await pool.query(
+      `SELECT s.*,
+         CASE
+           WHEN s.assigned_to = $1 THEN 'mine'
+           WHEN s.assigned_to IS NULL THEN 'unassigned'
+           ELSE 'other'
+         END AS assignment_status,
+         CASE
+           WHEN s.assigned_to IS NOT NULL AND s.assigned_to != $1
+           THEN COALESCE(u.display_name, split_part(c.email, '@', 1))
+           ELSE NULL
+         END AS assigned_to_name
+       ${FARM_VISIBLE_SOW_JOIN}
+       WHERE s.id = $2`,
+      [caretaker.id, req.params.id]
+    );
+    const row = rows[0];
+
+    if (!row || !canViewSow(row, caretaker)) {
+      return res.status(404).json({ success: false, message: "Sow not found." });
+    }
+
+    res.json({ success: true, sow: serializeFarmVisibleSow(row) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load sow." });
   }
 };
 
@@ -463,9 +565,12 @@ module.exports = {
   updateSow,
   deleteSow,
   getMySows,
+  getFarmVisibleSows,
+  getFarmVisibleSowById,
   // exported for unit tests (pure functions — no database call)
   isAssignableCaretaker,
   filterMySows,
+  serializeFarmVisibleSow,
   buildCaretakerNotification,
   shouldNotifyAssignment
 };

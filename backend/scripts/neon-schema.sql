@@ -105,6 +105,17 @@ CREATE TABLE caretakers (
   caretaker_uid         TEXT REFERENCES users(uid) ON DELETE SET NULL,
   leave_request_status  TEXT CHECK (leave_request_status IN ('pending')),
   leave_request_at      TIMESTAMPTZ,
+  -- Phase 1 of the Caretaker Access redesign — Farrowing is a separate,
+  -- Owner-granted ACTION PERMISSION, independent of sow ASSIGNMENT
+  -- (sows.assigned_to) and independent of farm-membership VIEW access. A
+  -- Caretaker may only record a farrowing when BOTH the sow is currently
+  -- assigned to them AND this flag is true (see
+  -- backend/src/utils/caretakerAccess.js's canRecordFarrowing). Existing rows
+  -- were backfilled to true wherever the caretaker already had at least one
+  -- assigned sow at migration time, preserving the capability every such
+  -- caretaker already had under the old assignment-only rule — see this
+  -- migration's own report for the exact backfill statement.
+  can_record_farrowing  BOOLEAN NOT NULL DEFAULT false,
   invited_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
   joined_at             TIMESTAMPTZ,
   created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),

@@ -297,28 +297,79 @@ const buildOwnerNotification = (type, fields) => {
   };
 };
 
-// ── Owner-records-farrowing-notifies-Caretaker ───────────────────────────
-// One-shot action-event notification for the Caretaker assigned to the sow,
-// written at the moment the OWNER's own farrowing record commits — the
-// mirror of buildOwnerNotification above, which covers the opposite
-// direction (Caretaker records it, Owner is notified).
+// ── Owner-notify-on-breeding-lifecycle-event ─────────────────────────────
+// One-shot action-event notifications for the Caretaker assigned to the
+// sow, written at the moment the OWNER's own breeding-lifecycle action
+// commits — same convention as buildOwnerNotification above (opposite
+// direction: Caretaker acts, Owner is notified).
+//
+// breedingId is omitted (null) ONLY for breedingRemovedByOwner — by the time
+// that notification is created the breeding row has already been DELETEd,
+// and breeding_id's FK requires the referenced row to exist AT INSERT TIME
+// regardless of its ON DELETE SET NULL behavior (that clause only governs
+// EXISTING references once the row is later deleted, not a fresh insert
+// pointing at an already-gone id) — same reasoning as taskDeletedByOwner's
+// taskId in taskController.js. Every other type here keeps breedingId: the
+// breeding row still exists when they're created.
 
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
- *  data} notification payload for a farrowing the Owner recorded. Exported
- *  for tests. */
+ *  data} notification payload for a breeding-lifecycle event the Owner
+ *  triggered. Exported for tests. */
 const buildCaretakerNotification = (type, fields) => {
-  if (type !== "farrowingRecordedByOwner") return null;
+  if (
+    type !== "farrowingRecordedByOwner" &&
+    type !== "breedingRecordedByOwner" &&
+    type !== "pregnancyConfirmedByOwner" &&
+    type !== "gestationReopenedByOwner" &&
+    type !== "breedingRemovedByOwner"
+  ) {
+    return null;
+  }
+  if (type === "farrowingRecordedByOwner") {
+    return {
+      type,
+      sowId: fields.sowId ?? null,
+      breedingId: fields.breedingId ?? null,
+      taskId: null,
+      healthAssessmentId: null,
+      data: {
+        sowNumber: fields.sowNumber || "",
+        bornAlive: fields.bornAlive ?? 0,
+        totalBorn: fields.totalBorn ?? 0,
+      },
+    };
+  }
+  if (type === "breedingRecordedByOwner") {
+    return {
+      type,
+      sowId: fields.sowId ?? null,
+      breedingId: fields.breedingId ?? null,
+      taskId: null,
+      healthAssessmentId: null,
+      data: {
+        sowNumber: fields.sowNumber || "",
+        expectedFarrowingDate: fields.expectedFarrowingDate || "",
+      },
+    };
+  }
+  if (type === "breedingRemovedByOwner") {
+    return {
+      type,
+      sowId: fields.sowId ?? null,
+      breedingId: null,
+      taskId: null,
+      healthAssessmentId: null,
+      data: { sowNumber: fields.sowNumber || "" },
+    };
+  }
+  // pregnancyConfirmedByOwner / gestationReopenedByOwner — same minimal shape.
   return {
     type,
     sowId: fields.sowId ?? null,
     breedingId: fields.breedingId ?? null,
     taskId: null,
     healthAssessmentId: null,
-    data: {
-      sowNumber: fields.sowNumber || "",
-      bornAlive: fields.bornAlive ?? 0,
-      totalBorn: fields.totalBorn ?? 0,
-    },
+    data: { sowNumber: fields.sowNumber || "" },
   };
 };
 
@@ -494,7 +545,27 @@ const createBreeding = async (req, res) => {
       throw insertError;
     }
 
-    res.status(201).json({ success: true, breeding: serializeBreeding(result.rows[0]) });
+    const saved = result.rows[0];
+
+    // Notify the sow's assigned Caretaker, if any. Never blocks the Owner's
+    // own response if it fails, and never fires when there is no assigned
+    // Caretaker to notify.
+    try {
+      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [sowId]);
+      const assignedTo = sowRows[0]?.assigned_to ?? null;
+      if (assignedTo) {
+        await notifyCaretaker(assignedTo, req.farmId, "breedingRecordedByOwner", {
+          sowId,
+          breedingId: saved.id,
+          sowNumber,
+          expectedFarrowingDate: saved.expected_farrowing_date,
+        });
+      }
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+
+    res.status(201).json({ success: true, breeding: serializeBreeding(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to create breeding." });
@@ -620,6 +691,13 @@ const confirmPregnancy = async (req, res) => {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
 
+    // Captured BEFORE the update — this is the actual state transition check:
+    // a redundant re-confirm (already "confirmed") must not re-notify. The
+    // endpoint's own update behavior is unchanged either way (still applies
+    // the same UPDATE regardless), per the batch's "do not modify unrelated
+    // behavior" instruction — only the notification is gated on this.
+    const wasAlreadyConfirmed = current.pregnancy_status === "confirmed";
+
     const saved = await withTransaction(async (client) => {
       const nextAttempts = withLastAttempt(current.breeding_attempts, "confirmed");
       const { rows: updatedRows } = await client.query(
@@ -630,6 +708,24 @@ const confirmPregnancy = async (req, res) => {
       await setSowStatus(client, current.sow_id, req.farmId, "In Gestation");
       return updatedRows[0];
     });
+
+    if (!wasAlreadyConfirmed) {
+      try {
+        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+          current.sow_id,
+        ]);
+        const assignedTo = sowRows[0]?.assigned_to ?? null;
+        if (assignedTo) {
+          await notifyCaretaker(assignedTo, req.farmId, "pregnancyConfirmedByOwner", {
+            sowId: current.sow_id,
+            breedingId: req.params.id,
+            sowNumber: current.sow_number,
+          });
+        }
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
 
     res.json({ success: true, breeding: serializeBreeding(saved) });
   } catch (error) {
@@ -736,9 +832,10 @@ const rebreed = async (req, res) => {
 // breeding PostgreSQL correctly says has none.
 const deleteBreeding = async (req, res) => {
   try {
-    const { rows } = await pool.query(`SELECT farm_id, owner_id, sow_id FROM breedings WHERE id = $1`, [
-      req.params.id,
-    ]);
+    const { rows } = await pool.query(
+      `SELECT farm_id, owner_id, sow_id, sow_number, pregnancy_status FROM breedings WHERE id = $1`,
+      [req.params.id]
+    );
     const current = rows[0];
     if (!current || !inFarm(current, req)) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
@@ -777,6 +874,29 @@ const deleteBreeding = async (req, res) => {
         });
       }
       throw txError;
+    }
+
+    // Only a CONFIRMED pregnancy's removal materially affects the assigned
+    // Caretaker's expected workflow — a known, upcoming farrowing they were
+    // tracking has just been removed entirely. Deleting a merely "pending"
+    // (not yet confirmed) or "unsuccessful" (already a dead end) breeding is
+    // a correction/cleanup action, not something that changes what the
+    // Caretaker is expected to act on — no notification for those.
+    if (current.pregnancy_status === "confirmed") {
+      try {
+        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+          current.sow_id,
+        ]);
+        const assignedTo = sowRows[0]?.assigned_to ?? null;
+        if (assignedTo) {
+          await notifyCaretaker(assignedTo, req.farmId, "breedingRemovedByOwner", {
+            sowId: current.sow_id,
+            sowNumber: current.sow_number,
+          });
+        }
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
     }
 
     res.json({ success: true, message: "Breeding record deleted." });
@@ -892,6 +1012,12 @@ const deleteFarrowingRecord = async (req, res) => {
       });
     }
 
+    // The exact same condition the transaction below uses to decide whether
+    // to actually put the sow back "In Gestation" — reused here so the
+    // notification only fires when this deletion genuinely reopens the
+    // gestation, not merely because some farrowing record was removed.
+    const reopensGestation = current.pregnancy_status === "confirmed";
+
     const saved = await withTransaction(async (client) => {
       const { rows: updatedRows } = await client.query(
         `UPDATE breedings SET completed = false, farrowing_date = NULL, total_born = NULL,
@@ -907,12 +1033,30 @@ const deleteFarrowingRecord = async (req, res) => {
       await syncPreviousGestationDays(client, current.sow_id, req.farmId);
 
       // The pregnancy was previously confirmed — put the sow back in gestation.
-      if (current.pregnancy_status === "confirmed") {
+      if (reopensGestation) {
         await setSowStatus(client, current.sow_id, req.farmId, "In Gestation");
       }
 
       return updatedRows[0];
     });
+
+    if (reopensGestation) {
+      try {
+        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+          current.sow_id,
+        ]);
+        const assignedTo = sowRows[0]?.assigned_to ?? null;
+        if (assignedTo) {
+          await notifyCaretaker(assignedTo, req.farmId, "gestationReopenedByOwner", {
+            sowId: current.sow_id,
+            breedingId: req.params.id,
+            sowNumber: current.sow_number,
+          });
+        }
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
 
     res.json({ success: true, breeding: serializeBreeding(saved) });
   } catch (error) {

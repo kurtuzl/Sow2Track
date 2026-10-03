@@ -188,6 +188,58 @@ test("buildCaretakerNotification — farrowingRecordedByOwner payload shape; nul
   assert.equal(buildCaretakerNotification("farrowingRecorded", {}), null);
 });
 
+test("buildCaretakerNotification — breedingRecordedByOwner payload shape carries expectedFarrowingDate", () => {
+  assert.deepEqual(
+    buildCaretakerNotification("breedingRecordedByOwner", {
+      sowId: "s1",
+      breedingId: "b1",
+      sowNumber: "SOW-01",
+      expectedFarrowingDate: "2026-04-25",
+    }),
+    {
+      type: "breedingRecordedByOwner",
+      sowId: "s1",
+      breedingId: "b1",
+      taskId: null,
+      healthAssessmentId: null,
+      data: { sowNumber: "SOW-01", expectedFarrowingDate: "2026-04-25" },
+    }
+  );
+});
+
+test("buildCaretakerNotification — pregnancyConfirmedByOwner / gestationReopenedByOwner share the minimal shape", () => {
+  assert.deepEqual(
+    buildCaretakerNotification("pregnancyConfirmedByOwner", { sowId: "s1", breedingId: "b1", sowNumber: "SOW-01" }),
+    {
+      type: "pregnancyConfirmedByOwner",
+      sowId: "s1",
+      breedingId: "b1",
+      taskId: null,
+      healthAssessmentId: null,
+      data: { sowNumber: "SOW-01" },
+    }
+  );
+  assert.equal(
+    buildCaretakerNotification("gestationReopenedByOwner", { sowId: "s1", breedingId: "b1", sowNumber: "SOW-01" })
+      .type,
+    "gestationReopenedByOwner"
+  );
+});
+
+test("buildCaretakerNotification — breedingRemovedByOwner always omits breedingId (row already deleted)", () => {
+  assert.deepEqual(
+    buildCaretakerNotification("breedingRemovedByOwner", { sowId: "s1", breedingId: "b1", sowNumber: "SOW-01" }),
+    {
+      type: "breedingRemovedByOwner",
+      sowId: "s1",
+      breedingId: null,
+      taskId: null,
+      healthAssessmentId: null,
+      data: { sowNumber: "SOW-01" },
+    }
+  );
+});
+
 // ── listBreedings / getMyBreedings ──────────────────────────────────────
 
 test("listBreedings — scoped to farmId, serialized including actualGestationDays", async () => {
@@ -303,11 +355,12 @@ test("createBreeding — 409 when the boar is archived", async () => {
 });
 
 test("createBreeding — 201 on success", async () => {
-  queuePool([
+  const calls = queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
     { rows: [] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] },
     { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: null }] }, // sow lookup — no caretaker, no notify
   ]);
   const res = makeRes();
   await createBreeding(
@@ -316,6 +369,39 @@ test("createBreeding — 201 on success", async () => {
   );
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.breeding.sowId, "s1");
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("createBreeding — notifies the sow's assigned Caretaker", async () => {
+  const calls = queuePool([
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] },
+    { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: "c1" }] }, // sow lookup
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  const res = makeRes();
+  await createBreeding(
+    { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
+    res
+  );
+  assert.equal(res.statusCode, 201);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "breedingRecordedByOwner");
+  assert.equal(notifyCall.params[2], "c1");
+});
+
+test("createBreeding — for another farm's sow never reaches the notify step (checkSow 404s first)", async () => {
+  const calls = queuePool([{ rows: [{ farm_id: "farm-2", owner_id: "owner-2" }] }]);
+  const res = makeRes();
+  await createBreeding(
+    { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
+    res
+  );
+  assert.equal(res.statusCode, 404);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 test("createBreeding — 409 via the DB's unique constraint as a race-safety fallback", async () => {
@@ -403,7 +489,10 @@ test("confirmPregnancy — 404 when not found", async () => {
 });
 
 test("confirmPregnancy — confirms and sets sow status to In Gestation (transactional)", async () => {
-  queuePool([{ rows: [BREEDING_ROW] }]);
+  const poolCalls = queuePool([
+    { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: null }] }, // sow lookup — no caretaker, no notify
+  ]);
   const calls = queueTransaction([
     {},
     { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] },
@@ -418,6 +507,38 @@ test("confirmPregnancy — confirms and sets sow status to In Gestation (transac
   assert.equal(res.body.breeding.pregnancyStatus, "confirmed");
   assert.match(calls[2].sql, /UPDATE sows SET status/);
   assert.deepEqual(calls[2].params, ["In Gestation", "s1", "farm-1"]);
+  assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("confirmPregnancy — notifies the sow's assigned Caretaker on a REAL transition (pending -> confirmed)", async () => {
+  const poolCalls = queuePool([
+    { rows: [BREEDING_ROW] }, // pregnancy_status: "pending"
+    { rows: [{ assigned_to: "c1" }] }, // sow lookup
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  queueTransaction([{}, { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] }, {}, {}]);
+  const res = makeRes();
+
+  await confirmPregnancy({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = poolCalls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "pregnancyConfirmedByOwner");
+  assert.equal(notifyCall.params[2], "c1");
+});
+
+test("confirmPregnancy — already confirmed sends NO duplicate notification", async () => {
+  const poolCalls = queuePool([{ rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] }]);
+  queueTransaction([{}, { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] }, {}, {}]);
+  const res = makeRes();
+
+  await confirmPregnancy({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  // No sow-lookup query should even fire — the notify block is skipped
+  // entirely when the pregnancy was already confirmed before this call.
+  assert.equal(poolCalls.length, 1);
 });
 
 test("markUnsuccessful — sets pregnancyStatus unsuccessful and sow back to Open", async () => {
@@ -521,6 +642,54 @@ test("deleteBreeding — 409 if the DELETE itself hits a foreign-key violation (
   await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
 
   assert.equal(res.statusCode, 409);
+});
+
+test("deleteBreeding — a CONFIRMED pregnancy notifies the sow's assigned Caretaker", async () => {
+  const calls = queuePool([
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1", sow_number: "SOW-01", pregnancy_status: "confirmed" }] },
+    { rows: [] }, // no health_assessments referencing it
+    { rows: [{ assigned_to: "c1" }] }, // sow lookup, AFTER the transaction
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  queueTransaction([{}, { rows: [] }, {}, {}, {}]);
+  const res = makeRes();
+
+  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "breedingRemovedByOwner");
+  assert.equal(notifyCall.params[2], "c1");
+  assert.equal(notifyCall.params[4], null); // breeding_id — the row is already deleted
+});
+
+test("deleteBreeding — a PENDING (not yet confirmed) breeding sends no notification", async () => {
+  const calls = queuePool([
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1", sow_number: "SOW-01", pregnancy_status: "pending" }] },
+    { rows: [] },
+  ]);
+  queueTransaction([{}, { rows: [] }, {}, {}, {}]);
+  const res = makeRes();
+
+  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("deleteBreeding — an UNSUCCESSFUL breeding sends no notification", async () => {
+  const calls = queuePool([
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1", sow_number: "SOW-01", pregnancy_status: "unsuccessful" }] },
+    { rows: [] },
+  ]);
+  queueTransaction([{}, { rows: [] }, {}, {}, {}]);
+  const res = makeRes();
+
+  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 // ── farrowBreeding ───────────────────────────────────────────────────────
@@ -634,7 +803,10 @@ test("deleteFarrowingRecord — 409 when there is no farrowing record", async ()
 });
 
 test("deleteFarrowingRecord — clears the record, resyncs, and reopens gestation if previously confirmed", async () => {
-  queuePool([{ rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "confirmed" }] }]);
+  const poolCalls = queuePool([
+    { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "confirmed" }] },
+    { rows: [{ assigned_to: null }] }, // sow lookup, AFTER the transaction — no caretaker, no notify
+  ]);
   const calls = queueTransaction([
     {}, // BEGIN
     { rows: [{ ...BREEDING_ROW, completed: false }] }, // UPDATE breedings
@@ -650,6 +822,54 @@ test("deleteFarrowingRecord — clears the record, resyncs, and reopens gestatio
 
   assert.equal(res.statusCode, 200);
   assert.ok(calls.some((c) => c.params && c.params[0] === "In Gestation"));
+  assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("deleteFarrowingRecord — notifies the sow's assigned Caretaker when gestation actually reopens", async () => {
+  const poolCalls = queuePool([
+    { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "confirmed" }] },
+    { rows: [{ assigned_to: "c1" }] }, // sow lookup
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  queueTransaction([
+    {},
+    { rows: [{ ...BREEDING_ROW, completed: false }] },
+    { rows: [{ manual_previous_gestation_days: 114 }] },
+    { rows: [] },
+    {},
+    {},
+    {},
+  ]);
+  const res = makeRes();
+
+  await deleteFarrowingRecord({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = poolCalls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "gestationReopenedByOwner");
+  assert.equal(notifyCall.params[2], "c1");
+});
+
+test("deleteFarrowingRecord — pregnancy_status NOT confirmed means gestation does not reopen, so no notification", async () => {
+  const poolCalls = queuePool([
+    { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "pending" }] },
+  ]);
+  queueTransaction([
+    {},
+    { rows: [{ ...BREEDING_ROW, completed: false }] },
+    { rows: [{ manual_previous_gestation_days: 114 }] },
+    { rows: [] },
+    {},
+    {},
+  ]);
+  const res = makeRes();
+
+  await deleteFarrowingRecord({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  // No post-transaction sow lookup should even fire.
+  assert.equal(poolCalls.length, 1);
 });
 
 // ── farrowMyBreeding (Caretaker) ─────────────────────────────────────────

@@ -78,7 +78,34 @@ enum AppNotificationType {
   // Unlike every other Caretaker-facing type, this one is NOT addressed by
   // caretaker_id (that row no longer exists by the time it's created) — see
   // notifications.recipient_uid's own schema comment.
-  removedFromFarm('removedFromFarm');
+  removedFromFarm('removedFromFarm'),
+  // Batch 2 — breeding/gestation lifecycle events the Owner triggers that
+  // affect the sow's assigned Caretaker. All four mirror the breeding
+  // itself, not a two-way action (there is no Caretaker-initiated
+  // equivalent for any of these — createBreeding/confirmPregnancy/
+  // deleteFarrowingRecord/deleteBreeding are Owner-only endpoints), but kept
+  // "ByOwner"-suffixed for naming consistency with the rest of this batch.
+  //
+  // The Owner created a new breeding/gestation record for a sow assigned to
+  // this Caretaker (breedingController.js's createBreeding).
+  breedingRecordedByOwner('breedingRecordedByOwner'),
+  // The Owner confirmed the pregnancy for a sow assigned to this Caretaker
+  // (breedingController.js's confirmPregnancy) — only fires on the actual
+  // pending -> confirmed transition, never a redundant re-confirm.
+  pregnancyConfirmedByOwner('pregnancyConfirmedByOwner'),
+  // The Owner deleted a farrowing record and the gestation genuinely
+  // reopened as a result (breedingController.js's deleteFarrowingRecord) —
+  // only fires when the breeding's pregnancy_status was actually
+  // "confirmed" at deletion time, the same condition that puts the sow back
+  // "In Gestation".
+  gestationReopenedByOwner('gestationReopenedByOwner'),
+  // The Owner deleted a CONFIRMED breeding outright
+  // (breedingController.js's deleteBreeding) — never fires for a merely
+  // "pending" or "unsuccessful" breeding's deletion (a correction/cleanup
+  // action, not something the Caretaker was actively expecting to act on).
+  // Carries no breedingId (see AppNotification.breedingId) — the row no
+  // longer exists by the time this notification is created.
+  breedingRemovedByOwner('breedingRemovedByOwner');
 
   const AppNotificationType(this.wire);
 
@@ -166,6 +193,9 @@ class AppNotification {
   /// Set on `removedFromFarm` — "leaveApproved" | "removedByOwner". (Reuses
   /// the existing `farmName` getter above, shared with `farmInvitation`.)
   String? get removalReason => data['reason'] as String?;
+
+  /// Set on `breedingRecordedByOwner` — "YYYY-MM-DD", when known.
+  String? get expectedFarrowingDate => data['expectedFarrowingDate'] as String?;
 
   factory AppNotification.fromJson(Map<String, dynamic> json) => AppNotification(
         id: json['id'] as String? ?? '',

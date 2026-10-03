@@ -88,6 +88,10 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
       case AppNotificationType.removedFromFarm:
+      case AppNotificationType.breedingRecordedByOwner:
+      case AppNotificationType.pregnancyConfirmedByOwner:
+      case AppNotificationType.gestationReopenedByOwner:
+      case AppNotificationType.breedingRemovedByOwner:
       case null:
         return null;
     }
@@ -362,6 +366,10 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
       case AppNotificationType.removedFromFarm:
+      case AppNotificationType.breedingRecordedByOwner:
+      case AppNotificationType.pregnancyConfirmedByOwner:
+      case AppNotificationType.gestationReopenedByOwner:
+      case AppNotificationType.breedingRemovedByOwner:
       case null:
         return (
           icon: Icons.notifications_rounded,
@@ -420,6 +428,10 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
       case AppNotificationType.removedFromFarm:
+      case AppNotificationType.breedingRecordedByOwner:
+      case AppNotificationType.pregnancyConfirmedByOwner:
+      case AppNotificationType.gestationReopenedByOwner:
+      case AppNotificationType.breedingRemovedByOwner:
       case null:
         return context.t('sowAttentionLabel');
     }
@@ -520,6 +532,10 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
       case AppNotificationType.removedFromFarm:
+      case AppNotificationType.breedingRecordedByOwner:
+      case AppNotificationType.pregnancyConfirmedByOwner:
+      case AppNotificationType.gestationReopenedByOwner:
+      case AppNotificationType.breedingRemovedByOwner:
       case null:
         return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
     }

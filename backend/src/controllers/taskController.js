@@ -276,7 +276,19 @@ const buildCaretakerNotification = (type, fields) => {
     type !== "taskAssigned" &&
     type !== "taskCompletedByOwner" &&
     type !== "taskEditedByOwner" &&
-    type !== "taskDeletedByOwner"
+    type !== "taskDeletedByOwner" &&
+    // The Owner undid (reopened) a task this Caretaker completed — the
+    // user-facing wording is "Task Undone" (see translations), matching the
+    // Caretaker-initiated `taskReopened` notification's own wording, but kept
+    // as a distinct internal type so each side's copy/icon can differ and so
+    // the existing `taskReopened` (Caretaker -> Owner) type is never
+    // reused for the opposite direction.
+    type !== "taskReopenedByOwner" &&
+    // The task is no longer assigned to this Caretaker — either reassigned to
+    // someone else or unassigned outright. No taskId (see below): they can no
+    // longer see this task, so there is nothing to navigate to, same as
+    // taskDeletedByOwner.
+    type !== "taskUnassigned"
   ) {
     return null;
   }
@@ -284,7 +296,7 @@ const buildCaretakerNotification = (type, fields) => {
     type,
     sowId: fields.sowId ?? null,
     breedingId: null,
-    taskId: type === "taskDeletedByOwner" ? null : fields.taskId ?? null,
+    taskId: type === "taskDeletedByOwner" || type === "taskUnassigned" ? null : fields.taskId ?? null,
     healthAssessmentId: null,
     data: { taskTitle: fields.taskTitle || "" },
   };
@@ -518,6 +530,23 @@ const updateTask = async (req, res) => {
       }
     }
 
+    // Separately — and independently of the branch above — tell the PREVIOUS
+    // Caretaker when they lose the task: reassigned to someone else, or
+    // unassigned outright. Fires whenever `assignedTo` was actually part of
+    // this request AND really changed away from a real previous assignee;
+    // never on a no-op re-save of the same assignee, and never when
+    // `assignedTo` wasn't touched at all (`nextAssignedTo === undefined`).
+    if (nextAssignedTo !== undefined && previousAssignedTo && nextAssignedTo !== previousAssignedTo) {
+      try {
+        await notifyCaretaker(previousAssignedTo, req.farmId, "taskUnassigned", {
+          taskTitle: titleForNotify,
+          sowId: sowForNotify,
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+
     res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
     console.error(error);
@@ -589,7 +618,24 @@ const reopenTask = async (req, res) => {
          updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
       [req.params.id]
     );
-    res.json({ success: true, task: await serializeTask(updatedRows[0]) });
+    const saved = updatedRows[0];
+
+    // The inverse of completeMyTask's notifyOwner call — only fires when the
+    // Owner undoes a task actually assigned to a Caretaker. The Owner is the
+    // one acting here, so they are never notified of their own action.
+    if (current.assigned_to) {
+      try {
+        await notifyCaretaker(current.assigned_to, current.farm_id, "taskReopenedByOwner", {
+          taskTitle: current.title,
+          sowId: current.sow_id ?? null,
+          taskId: req.params.id,
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+
+    res.json({ success: true, task: await serializeTask(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to reopen task." });

@@ -8,6 +8,7 @@ import '../../models/notification.dart';
 import '../../state/my_notification_controller.dart';
 import '../farm_invitation_screen.dart';
 import '../home/caretaker_home_screen.dart';
+import '../settings/caretaker_settings_screen.dart';
 import '../sow_condition/caretaker_sow_condition_screen.dart';
 import '../tasks/caretaker_tasks_screen.dart';
 
@@ -66,15 +67,45 @@ class _CaretakerNotificationCenterSheetState
       case AppNotificationType.taskCompletedByOwner:
       case AppNotificationType.taskEditedByOwner:
       case AppNotificationType.taskDeletedByOwner:
-        // Carries only the taskId — CaretakerTasksScreen re-resolves the
-        // task's CURRENT completed/overdue state from its own already-loaded
-        // list and picks the matching filter tab itself, rather than
-        // trusting whatever status the notification implied when it was
-        // created. `taskDeletedByOwner` carries no taskId (the task no
-        // longer exists) — this just opens the plain Tasks list.
-        return CaretakerTasksScreen(initialOpenTaskId: notification.taskId);
+      // The Owner undid (reopened) a task assigned to this Caretaker — same
+      // destination/behavior as every other task notification above.
+      case AppNotificationType.taskReopenedByOwner:
+      // The task is no longer assigned to this Caretaker (reassigned away or
+      // unassigned) — carries no taskId, same as taskDeletedByOwner, so this
+      // resolves to the same "no longer available" message.
+      case AppNotificationType.taskUnassigned:
+        // Carries the taskId (null for `taskDeletedByOwner`/`taskUnassigned`,
+        // whose task is no longer visible to them) plus
+        // `openedFromNotification: true` so the screen can distinguish
+        // "arrived from a notification whose task is gone" from "opened
+        // normally" — CaretakerTasksScreen re-resolves the task's CURRENT
+        // completed/overdue state from its own already-loaded list and picks
+        // the matching filter tab itself, rather than trusting whatever
+        // status the notification implied when it was created, then scrolls
+        // to and briefly highlights it (or shows a "no longer available"
+        // message when it can't be found).
+        return CaretakerTasksScreen(
+          initialOpenTaskId: notification.taskId,
+          openedFromNotification: true,
+        );
       case AppNotificationType.sowAssigned:
+      // The sow is no longer assigned to this Caretaker — same destination
+      // as sowAssigned itself; there is no per-sow detail screen on the
+      // Caretaker side to distinguish which specific sow it was.
+      case AppNotificationType.sowUnassigned:
         return const CaretakerHomeScreen();
+      // The Owner recorded a farrowing / created a health assessment for a
+      // sow assigned to this Caretaker — same destination as
+      // farrowingReminder/sowAttention above: there is no per-sow detail
+      // screen on the Caretaker side, so this lands on the general Sow
+      // Condition screen rather than a specific sow.
+      case AppNotificationType.farrowingRecordedByOwner:
+      case AppNotificationType.healthAssessmentCreatedByOwner:
+        return const CaretakerSowConditionScreen();
+      // The Owner declined this Caretaker's pending request to leave the
+      // farm — Settings is where the leave-request action/status lives.
+      case AppNotificationType.leaveRequestDeclined:
+        return const CaretakerSettingsScreen();
       // Issue 10 — farmInvitation opens as a modal bottom sheet
       // (showFarmInvitationSheet), never a pushed page, so it is handled
       // directly in _onSelect below rather than through this "which screen
@@ -294,6 +325,51 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.pink50,
           foreground: AppColors.pink700,
         );
+      // The Owner undid (reopened) a task — matches Owner-side taskReopened's
+      // own icon/color exactly (see notification_center_sheet.dart).
+      case AppNotificationType.taskReopenedByOwner:
+        return (
+          icon: Icons.replay_rounded,
+          background: AppColors.amber50,
+          foreground: AppColors.amber600,
+        );
+      // The task/sow is no longer assigned to this Caretaker — same red
+      // family as taskDeletedByOwner above (something was taken away).
+      case AppNotificationType.taskUnassigned:
+        return (
+          icon: Icons.assignment_return_rounded,
+          background: AppColors.red50,
+          foreground: AppColors.red600,
+        );
+      case AppNotificationType.sowUnassigned:
+        return (
+          icon: Icons.remove_circle_rounded,
+          background: AppColors.red50,
+          foreground: AppColors.red600,
+        );
+      // Matches Owner-side farrowingRecorded's own icon/color.
+      case AppNotificationType.farrowingRecordedByOwner:
+        return (
+          icon: Icons.savings_rounded,
+          background: AppColors.pink50,
+          foreground: AppColors.pink700,
+        );
+      // Matches Owner-side healthAssessmentCreated's own icon/color.
+      case AppNotificationType.healthAssessmentCreatedByOwner:
+        return (
+          icon: Icons.health_and_safety_rounded,
+          background: AppColors.emerald50,
+          foreground: AppColors.emerald600,
+        );
+      // Purple, matching the other caretaker/farm-relationship events
+      // (caretakerJoined/invitationDeclined/caretakerLeaveRequested) on the
+      // Owner side.
+      case AppNotificationType.leaveRequestDeclined:
+        return (
+          icon: Icons.person_off_rounded,
+          background: AppColors.purple50,
+          foreground: AppColors.purple600,
+        );
       case AppNotificationType.sowAttention:
       // Requirement 17 — the Owner-facing types are unreachable in a
       // Caretaker's own list (see _screenFor's comment); fall back to the
@@ -337,6 +413,18 @@ class _NotificationRow extends StatelessWidget {
         return context.t('taskDeletedByOwnerLabel');
       case AppNotificationType.sowAssigned:
         return context.t('sowAssignedLabel');
+      case AppNotificationType.taskReopenedByOwner:
+        return context.t('taskReopenedByOwnerLabel');
+      case AppNotificationType.taskUnassigned:
+        return context.t('taskUnassignedLabel');
+      case AppNotificationType.sowUnassigned:
+        return context.t('sowUnassignedLabel');
+      case AppNotificationType.farrowingRecordedByOwner:
+        return context.t('farrowingRecordedByOwnerLabel');
+      case AppNotificationType.healthAssessmentCreatedByOwner:
+        return context.t('healthAssessmentCreatedByOwnerLabel');
+      case AppNotificationType.leaveRequestDeclined:
+        return context.t('leaveRequestDeclinedLabel');
       case AppNotificationType.sowAttention:
       // Requirement 17 — the Owner-facing types are unreachable here; see
       // above.
@@ -392,6 +480,22 @@ class _NotificationRow extends StatelessWidget {
         return context.t('notifTaskDeletedByOwnerBody', {'task': notification.taskTitle ?? ''});
       case AppNotificationType.sowAssigned:
         return context.t('notifSowAssignedBody', {'tagId': notification.tagId ?? ''});
+      case AppNotificationType.taskReopenedByOwner:
+        return context.t('notifTaskReopenedByOwnerBody', {'task': notification.taskTitle ?? ''});
+      case AppNotificationType.taskUnassigned:
+        return context.t('notifTaskUnassignedBody', {'task': notification.taskTitle ?? ''});
+      case AppNotificationType.sowUnassigned:
+        return context.t('notifSowUnassignedBody', {'tagId': notification.tagId ?? ''});
+      case AppNotificationType.farrowingRecordedByOwner:
+        return context.t('notifFarrowingRecordedByOwnerBody', {
+          'sow': notification.sowNumber ?? '',
+          'bornAlive': notification.bornAlive,
+          'totalBorn': notification.totalBorn,
+        });
+      case AppNotificationType.healthAssessmentCreatedByOwner:
+        return context.t('notifHealthAssessmentCreatedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+      case AppNotificationType.leaveRequestDeclined:
+        return context.t('notifLeaveRequestDeclinedBody');
       // Requirement 17 — the Owner-facing types are unreachable here; see
       // above.
       case AppNotificationType.caretakerJoined:

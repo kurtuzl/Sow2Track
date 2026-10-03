@@ -19,6 +19,7 @@ const {
   filterMyAssessments,
   isAssessableByCaretaker,
   buildOwnerNotification,
+  buildCaretakerNotification,
 } = require("../src/controllers/healthAssessmentController");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
@@ -147,6 +148,27 @@ test("buildOwnerNotification — healthAssessmentCreated payload shape; null for
   assert.equal(buildOwnerNotification("taskAssigned", {}), null);
 });
 
+test("buildCaretakerNotification — healthAssessmentCreatedByOwner payload shape; null for other types", () => {
+  assert.deepEqual(
+    buildCaretakerNotification("healthAssessmentCreatedByOwner", {
+      sowId: "s1",
+      breedingId: "b1",
+      healthAssessmentId: "a1",
+      sowNumber: "SOW-01",
+      riskLevel: "medium",
+    }),
+    {
+      type: "healthAssessmentCreatedByOwner",
+      sowId: "s1",
+      breedingId: "b1",
+      taskId: null,
+      healthAssessmentId: "a1",
+      data: { sowNumber: "SOW-01", riskLevel: "medium" },
+    }
+  );
+  assert.equal(buildCaretakerNotification("healthAssessmentCreated", {}), null);
+});
+
 // ── listAssessments / getMyHealthAssessments ────────────────────────────
 
 test("listAssessments — scoped to farmId, serialized to the API shape", async () => {
@@ -242,7 +264,13 @@ test("createAssessment — 400 when more than 5 photos are supplied", async () =
 });
 
 test("createAssessment — 201 computes risk/recommendation and derives gestationDay from the breeding", async () => {
-  queuePool([{ rows: [BREEDING_ROW] }, { rows: [ASSESSMENT_ROW] }]);
+  const calls = queuePool([
+    { rows: [BREEDING_ROW] },
+    { rows: [ASSESSMENT_ROW] },
+    // (createAssessment's own caretaker-notification lookup) — this sow has
+    // no assigned caretaker, so no notification should be sent.
+    { rows: [{ assigned_to: null }] },
+  ]);
   const res = makeRes();
 
   await createAssessment(
@@ -257,6 +285,32 @@ test("createAssessment — 201 computes risk/recommendation and derives gestatio
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.assessment.riskLevel, "low");
   assert.equal(res.body.assessment.breedingId, "b1");
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("createAssessment — notifies the sow's assigned Caretaker", async () => {
+  const calls = queuePool([
+    { rows: [BREEDING_ROW] },
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [{ assigned_to: "c1" }] }, // sow lookup
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  const res = makeRes();
+
+  await createAssessment(
+    {
+      ...REQ,
+      body: { breedingId: "b1", ...VALID_FORM },
+      userProfile: { displayName: "Kurt" },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 201);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "healthAssessmentCreatedByOwner"); // type
+  assert.equal(notifyCall.params[2], "c1"); // caretaker_id
 });
 
 test("createAssessment — a high-risk form produces riskLevel high with indicators", async () => {
@@ -273,6 +327,7 @@ test("createAssessment — a high-risk form produces riskLevel high with indicat
         },
       ],
     },
+    { rows: [{ assigned_to: null }] }, // sow lookup — no caretaker to notify
   ]);
   const res = makeRes();
 

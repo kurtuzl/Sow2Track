@@ -167,6 +167,51 @@ const notifyOwner = async (ownerId, farmId, type, fields) => {
   );
 };
 
+// ── Owner-creates-assessment-notifies-Caretaker ──────────────────────────
+// One-shot action-event notification for the Caretaker assigned to the sow,
+// written when the OWNER submits an assessment — the mirror of
+// buildOwnerNotification above (Caretaker submits, Owner is notified).
+// Deliberately separate from the existing sowAttention risk alert, which
+// stays driven entirely by notificationController.js's own scheduler/poll
+// re-evaluation, unchanged by this.
+
+/** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
+ *  data} notification payload for an assessment the Owner submitted.
+ *  Exported for tests. */
+const buildCaretakerNotification = (type, fields) => {
+  if (type !== "healthAssessmentCreatedByOwner") return null;
+  return {
+    type,
+    sowId: fields.sowId ?? null,
+    breedingId: fields.breedingId ?? null,
+    taskId: null,
+    healthAssessmentId: fields.healthAssessmentId ?? null,
+    data: {
+      sowNumber: fields.sowNumber || "",
+      riskLevel: fields.riskLevel || "",
+    },
+  };
+};
+
+const notifyCaretaker = async (caretakerId, farmId, type, fields) => {
+  const notification = buildCaretakerNotification(type, fields);
+  if (!notification) return;
+  await pool.query(
+    `INSERT INTO notifications (type, farm_id, caretaker_id, sow_id, breeding_id, task_id, health_assessment_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      notification.type,
+      farmId,
+      caretakerId,
+      notification.sowId ?? null,
+      notification.breedingId ?? null,
+      notification.taskId ?? null,
+      notification.healthAssessmentId ?? null,
+      JSON.stringify(notification.data ?? {}),
+    ]
+  );
+};
+
 const actionByLabel = (req) => {
   const name = req.userProfile?.displayName || req.userProfile?.email || "Owner";
   const role = req.userProfile?.role || "Owner";
@@ -381,13 +426,34 @@ const createAssessment = async (req, res) => {
       });
     }
 
-    const { error, row } = await insertAssessment(req, body, breeding, {
+    const { error, row, risk } = await insertAssessment(req, body, breeding, {
       ownerId: req.user.uid,
       farmId: breeding.farm_id ?? req.farmId,
       submittedByName: req.userProfile?.displayName || req.userProfile?.email || "Owner",
     });
     if (error) {
       return res.status(error.status).json({ success: false, message: error.message });
+    }
+
+    // Notify the sow's assigned Caretaker, if any. Never blocks the Owner's
+    // own response if it fails, and never fires when there is no assigned
+    // Caretaker to notify.
+    try {
+      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+        breeding.sow_id,
+      ]);
+      const assignedTo = sowRows[0]?.assigned_to ?? null;
+      if (assignedTo) {
+        await notifyCaretaker(assignedTo, breeding.farm_id ?? req.farmId, "healthAssessmentCreatedByOwner", {
+          sowId: breeding.sow_id,
+          breedingId: body.breedingId,
+          healthAssessmentId: row.id,
+          sowNumber: breeding.sow_number || "",
+          riskLevel: risk.riskLevel,
+        });
+      }
+    } catch (notifyError) {
+      console.error(notifyError);
     }
 
     res.status(201).json({ success: true, assessment: serializeAssessment(row) });
@@ -596,4 +662,5 @@ module.exports = {
   filterMyAssessments,
   isAssessableByCaretaker,
   buildOwnerNotification,
+  buildCaretakerNotification,
 };

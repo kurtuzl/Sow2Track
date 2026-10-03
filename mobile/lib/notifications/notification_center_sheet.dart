@@ -69,15 +69,24 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.caretakerLeaveRequested:
         return '/caretaker';
       // taskAssigned/farmInvitation/taskCompletedByOwner/taskEditedByOwner/
-      // taskDeletedByOwner/sowAssigned only ever appear in a Caretaker's own
-      // notification list (GET /api/notifications/mine), never an Owner's —
-      // unreachable here in practice, but the switch must stay exhaustive.
+      // taskDeletedByOwner/sowAssigned/taskReopenedByOwner/taskUnassigned/
+      // sowUnassigned/farrowingRecordedByOwner/
+      // healthAssessmentCreatedByOwner/leaveRequestDeclined only ever appear
+      // in a Caretaker's own notification list (GET /api/notifications/mine),
+      // never an Owner's — unreachable here in practice, but the switch must
+      // stay exhaustive.
       case AppNotificationType.taskAssigned:
       case AppNotificationType.taskCompletedByOwner:
       case AppNotificationType.taskEditedByOwner:
       case AppNotificationType.taskDeletedByOwner:
       case AppNotificationType.sowAssigned:
       case AppNotificationType.farmInvitation:
+      case AppNotificationType.taskReopenedByOwner:
+      case AppNotificationType.taskUnassigned:
+      case AppNotificationType.sowUnassigned:
+      case AppNotificationType.farrowingRecordedByOwner:
+      case AppNotificationType.healthAssessmentCreatedByOwner:
+      case AppNotificationType.leaveRequestDeclined:
       case null:
         return null;
     }
@@ -105,12 +114,14 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
     if (route == null) return;
     if (route.startsWith('/sow/')) {
       context.push(route);
-    } else if (route == '/tasks' && _isTaskNotification(notification) && notification.taskId != null) {
-      // Carries only the taskId — TasksScreen re-resolves the task's CURRENT
-      // completed/overdue state from its own already-loaded list and picks
-      // the matching filter tab itself, rather than trusting whatever status
-      // the notification implied when it was created.
-      context.go(route, extra: notification.taskId);
+    } else if (route == '/tasks' && _isTaskNotification(notification)) {
+      // Carries a TaskNotificationLaunch even when taskId is null (the two
+      // "deleted" types never have one) — TasksScreen re-resolves the task's
+      // CURRENT completed/overdue state from its own already-loaded list and
+      // picks the matching filter tab itself, rather than trusting whatever
+      // status the notification implied when it was created, and shows a
+      // clear message if the task can't be found at all.
+      context.go(route, extra: TaskNotificationLaunch(notification.taskId));
     } else {
       context.go(route);
     }
@@ -332,14 +343,23 @@ class _NotificationRow extends StatelessWidget {
           foreground: AppColors.emerald600,
         );
       // taskAssigned/farmInvitation/taskCompletedByOwner/taskEditedByOwner/
-      // taskDeletedByOwner/sowAssigned only ever appear in a Caretaker's own
-      // list; unreachable here, but the switch must stay exhaustive.
+      // taskDeletedByOwner/sowAssigned/taskReopenedByOwner/taskUnassigned/
+      // sowUnassigned/farrowingRecordedByOwner/
+      // healthAssessmentCreatedByOwner/leaveRequestDeclined only ever appear
+      // in a Caretaker's own list; unreachable here, but the switch must stay
+      // exhaustive.
       case AppNotificationType.taskAssigned:
       case AppNotificationType.taskCompletedByOwner:
       case AppNotificationType.taskEditedByOwner:
       case AppNotificationType.taskDeletedByOwner:
       case AppNotificationType.sowAssigned:
       case AppNotificationType.farmInvitation:
+      case AppNotificationType.taskReopenedByOwner:
+      case AppNotificationType.taskUnassigned:
+      case AppNotificationType.sowUnassigned:
+      case AppNotificationType.farrowingRecordedByOwner:
+      case AppNotificationType.healthAssessmentCreatedByOwner:
+      case AppNotificationType.leaveRequestDeclined:
       case null:
         return (
           icon: Icons.notifications_rounded,
@@ -380,14 +400,23 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.healthAssessmentCreated:
         return context.t('healthAssessmentCreatedLabel');
       // taskAssigned/farmInvitation/taskCompletedByOwner/taskEditedByOwner/
-      // taskDeletedByOwner/sowAssigned only ever appear in a Caretaker's own
-      // list; unreachable here, but the switch must stay exhaustive.
+      // taskDeletedByOwner/sowAssigned/taskReopenedByOwner/taskUnassigned/
+      // sowUnassigned/farrowingRecordedByOwner/
+      // healthAssessmentCreatedByOwner/leaveRequestDeclined only ever appear
+      // in a Caretaker's own list; unreachable here, but the switch must stay
+      // exhaustive.
       case AppNotificationType.taskAssigned:
       case AppNotificationType.taskCompletedByOwner:
       case AppNotificationType.taskEditedByOwner:
       case AppNotificationType.taskDeletedByOwner:
       case AppNotificationType.sowAssigned:
       case AppNotificationType.farmInvitation:
+      case AppNotificationType.taskReopenedByOwner:
+      case AppNotificationType.taskUnassigned:
+      case AppNotificationType.sowUnassigned:
+      case AppNotificationType.farrowingRecordedByOwner:
+      case AppNotificationType.healthAssessmentCreatedByOwner:
+      case AppNotificationType.leaveRequestDeclined:
       case null:
         return context.t('sowAttentionLabel');
     }
@@ -470,14 +499,23 @@ class _NotificationRow extends StatelessWidget {
           'sow': notification.sowNumber ?? '',
         });
       // taskAssigned/farmInvitation/taskCompletedByOwner/taskEditedByOwner/
-      // taskDeletedByOwner/sowAssigned only ever appear in a Caretaker's own
-      // list; unreachable here, but the switch must stay exhaustive.
+      // taskDeletedByOwner/sowAssigned/taskReopenedByOwner/taskUnassigned/
+      // sowUnassigned/farrowingRecordedByOwner/
+      // healthAssessmentCreatedByOwner/leaveRequestDeclined only ever appear
+      // in a Caretaker's own list; unreachable here, but the switch must stay
+      // exhaustive.
       case AppNotificationType.taskAssigned:
       case AppNotificationType.taskCompletedByOwner:
       case AppNotificationType.taskEditedByOwner:
       case AppNotificationType.taskDeletedByOwner:
       case AppNotificationType.sowAssigned:
       case AppNotificationType.farmInvitation:
+      case AppNotificationType.taskReopenedByOwner:
+      case AppNotificationType.taskUnassigned:
+      case AppNotificationType.sowUnassigned:
+      case AppNotificationType.farrowingRecordedByOwner:
+      case AppNotificationType.healthAssessmentCreatedByOwner:
+      case AppNotificationType.leaveRequestDeclined:
       case null:
         return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
     }

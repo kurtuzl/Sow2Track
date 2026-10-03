@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -39,13 +41,26 @@ List<({String labelKey, TaskCategory? value})> _categoryOptions() => [
 /// (`CaretakerAppBar` + `CaretakerDrawer`), not a standalone back-arrow
 /// screen.
 class CaretakerTasksScreen extends StatefulWidget {
-  const CaretakerTasksScreen({super.key, this.initialOpenTaskId});
+  const CaretakerTasksScreen({
+    super.key,
+    this.initialOpenTaskId,
+    this.openedFromNotification = false,
+  });
 
   /// Set when opened from a task notification (see
   /// `caretaker_notification_center_sheet.dart`). The task's CURRENT status
   /// is resolved from the already-loaded list once available — never trusts
-  /// whatever status the notification implied when it was created.
+  /// whatever status the notification implied when it was created. Null even
+  /// when [openedFromNotification] is true for `taskDeletedByOwner`, which
+  /// never carries a taskId.
   final String? initialOpenTaskId;
+
+  /// True whenever this screen was reached via ANY task notification tap —
+  /// including `taskDeletedByOwner`, where [initialOpenTaskId] is null.
+  /// Distinguishes "opened from a notification whose task is gone" (show a
+  /// message) from "opened normally" (say nothing), which a null
+  /// [initialOpenTaskId] alone can't tell apart.
+  final bool openedFromNotification;
 
   @override
   State<CaretakerTasksScreen> createState() => _CaretakerTasksScreenState();
@@ -58,6 +73,13 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
   TaskCategory? _categoryFilter;
   final Set<String> _busy = {};
   bool _consumedInitialOpenTaskId = false;
+
+  /// The task a notification tap is pointing at — briefly highlighted and
+  /// scrolled into view, then cleared automatically. Never persisted,
+  /// doesn't touch the task itself.
+  String? _highlightedTaskId;
+  final GlobalKey _highlightedTaskKey = GlobalKey();
+  Timer? _highlightTimer;
 
   @override
   void initState() {
@@ -73,24 +95,65 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
     });
   }
 
+  @override
+  void dispose() {
+    _highlightTimer?.cancel();
+    super.dispose();
+  }
+
   void _maybeApplyInitialOpenTaskId(MyTaskController c) {
-    if (_consumedInitialOpenTaskId || widget.initialOpenTaskId == null || !c.initialised) {
+    if (_consumedInitialOpenTaskId || !widget.openedFromNotification || !c.initialised) {
       return;
     }
     _consumedInitialOpenTaskId = true;
+
     Task? target;
-    for (final t in c.tasks) {
-      if (t.id == widget.initialOpenTaskId) {
-        target = t;
-        break;
+    final targetId = widget.initialOpenTaskId;
+    if (targetId != null) {
+      for (final t in c.tasks) {
+        if (t.id == targetId) {
+          target = t;
+          break;
+        }
       }
     }
-    if (target == null) return;
+
+    if (target == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          showSnack(context, context.tRead('taskNoLongerAvailable'), isError: true);
+        }
+      });
+      return;
+    }
+
+    final resolvedId = target.id;
     final next = target.completed
         ? _Filter.completed
         : (c.isOverdue(target) ? _Filter.missing : _Filter.all);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() => _filter = next);
+      if (!mounted) return;
+      setState(() {
+        _filter = next;
+        _categoryFilter = null; // never let an active category filter hide the target
+        _highlightedTaskId = resolvedId;
+      });
+      // A second frame callback — the GlobalKey only attaches to the target's
+      // card once the setState above has actually rebuilt the list.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final targetContext = _highlightedTaskKey.currentContext;
+        if (targetContext != null) {
+          Scrollable.ensureVisible(
+            targetContext,
+            duration: const Duration(milliseconds: 400),
+            alignment: 0.3,
+          );
+        }
+      });
+      _highlightTimer?.cancel();
+      _highlightTimer = Timer(const Duration(milliseconds: 2500), () {
+        if (mounted) setState(() => _highlightedTaskId = null);
+      });
     });
   }
 
@@ -241,30 +304,47 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final task in tasks) ...[
-            CaretakerTaskCard(
-              task: task,
-              sow: c.sowById(task.sowId),
-              currentUid: currentUid,
-              ownerName: ownerName,
-              overdue: c.isOverdue(task),
-              busy: _busy.contains(task.id),
-              // Only the actual completer may reopen a completed task — if
-              // the Owner completed this one, this Caretaker cannot undo it
-              // (backend-enforced; this is UI parity with that rule). A
-              // not-yet-completed task is always toggleable (completing it).
-              onToggle: !task.completed || task.completedByRole == 'caretaker'
-                  ? () => _toggle(c, task)
-                  : null,
-              // Edit/Delete are offered ONLY for a task this Caretaker
-              // created themselves — never one merely assigned to them by
-              // the Owner, matching the backend's own `isTaskOwnedByCreator`
-              // check on `PATCH/DELETE /api/tasks/mine/:id`.
-              onEdit: task.createdBy != null && task.createdBy == currentUid
-                  ? () => openEditMyTaskSheet(context, task)
-                  : null,
-              onDelete: task.createdBy != null && task.createdBy == currentUid
-                  ? () => _delete(c, task)
-                  : null,
+            KeyedSubtree(
+              key: task.id == _highlightedTaskId ? _highlightedTaskKey : null,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 700),
+                curve: Curves.easeOut,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: task.id == _highlightedTaskId
+                      ? Border.all(color: AppColors.emerald500, width: 2)
+                      : Border.all(color: Colors.transparent, width: 2),
+                  color: task.id == _highlightedTaskId
+                      ? AppColors.emerald50.withValues(alpha: 0.6)
+                      : Colors.transparent,
+                ),
+                padding: const EdgeInsets.all(2),
+                child: CaretakerTaskCard(
+                  task: task,
+                  sow: c.sowById(task.sowId),
+                  currentUid: currentUid,
+                  ownerName: ownerName,
+                  overdue: c.isOverdue(task),
+                  busy: _busy.contains(task.id),
+                  // Only the actual completer may reopen a completed task — if
+                  // the Owner completed this one, this Caretaker cannot undo it
+                  // (backend-enforced; this is UI parity with that rule). A
+                  // not-yet-completed task is always toggleable (completing it).
+                  onToggle: !task.completed || task.completedByRole == 'caretaker'
+                      ? () => _toggle(c, task)
+                      : null,
+                  // Edit/Delete are offered ONLY for a task this Caretaker
+                  // created themselves — never one merely assigned to them by
+                  // the Owner, matching the backend's own `isTaskOwnedByCreator`
+                  // check on `PATCH/DELETE /api/tasks/mine/:id`.
+                  onEdit: task.createdBy != null && task.createdBy == currentUid
+                      ? () => openEditMyTaskSheet(context, task)
+                      : null,
+                  onDelete: task.createdBy != null && task.createdBy == currentUid
+                      ? () => _delete(c, task)
+                      : null,
+                ),
+              ),
             ),
             const SizedBox(height: 12),
           ],

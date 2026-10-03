@@ -125,6 +125,17 @@ test("buildCaretakerNotification — builds the sowAssigned payload", () => {
   });
 });
 
+test("buildCaretakerNotification — builds the sowUnassigned payload", () => {
+  assert.deepEqual(buildCaretakerNotification("sowUnassigned", { sowId: "s1", tagId: "SOW-01" }), {
+    type: "sowUnassigned",
+    sowId: "s1",
+    breedingId: null,
+    taskId: null,
+    healthAssessmentId: null,
+    data: { tagId: "SOW-01" },
+  });
+});
+
 test("buildCaretakerNotification — null for any other type", () => {
   assert.equal(buildCaretakerNotification("taskAssigned", {}), null);
 });
@@ -366,14 +377,53 @@ test("updateSow — 200 on a valid assignment and sends a caretaker notification
   assert.equal(notifyCall.params[2], "c1"); // caretaker_id
 });
 
-test("updateSow — unassigning (null) does not notify anyone", async () => {
+test("updateSow — unassigning (null) notifies the PREVIOUS caretaker", async () => {
   const calls = queueResponses([
     { rows: [{ ...SAMPLE_ROW, assigned_to: "c1" }] },
     { rows: [{ ...SAMPLE_ROW, assigned_to: null }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
   ]);
   const res = makeRes();
 
   await updateSow({ params: { id: "s1" }, ...REQ, body: { assignedTo: null } }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT to the previous caretaker");
+  assert.equal(notifyCall.params[0], "sowUnassigned"); // type
+  assert.equal(notifyCall.params[2], "c1"); // caretaker_id (the PREVIOUS assignee)
+});
+
+test("updateSow — reassigning to a different caretaker notifies BOTH the new and previous caretaker", async () => {
+  const calls = queueResponses([
+    { rows: [{ ...SAMPLE_ROW, assigned_to: "c1" }] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
+    { rows: [{ ...SAMPLE_ROW, assigned_to: "c2" }] },
+    {}, // notifyCaretaker(c2, "sowAssigned")
+    {}, // notifyCaretaker(c1, "sowUnassigned")
+  ]);
+  const res = makeRes();
+
+  await updateSow({ params: { id: "s1" }, ...REQ, body: { assignedTo: "c2" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCalls = calls.filter((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.equal(notifyCalls.length, 2);
+  assert.equal(notifyCalls[0].params[0], "sowAssigned");
+  assert.equal(notifyCalls[0].params[2], "c2");
+  assert.equal(notifyCalls[1].params[0], "sowUnassigned");
+  assert.equal(notifyCalls[1].params[2], "c1");
+});
+
+test("updateSow — re-saving the SAME assignee sends no unassign/reassign notification", async () => {
+  const calls = queueResponses([
+    { rows: [{ ...SAMPLE_ROW, assigned_to: "c1" }] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
+    { rows: [{ ...SAMPLE_ROW, assigned_to: "c1" }] },
+  ]);
+  const res = makeRes();
+
+  await updateSow({ params: { id: "s1" }, ...REQ, body: { assignedTo: "c1" } }, res);
 
   assert.equal(res.statusCode, 200);
   assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);

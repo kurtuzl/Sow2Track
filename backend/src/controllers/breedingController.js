@@ -297,6 +297,50 @@ const buildOwnerNotification = (type, fields) => {
   };
 };
 
+// ── Owner-records-farrowing-notifies-Caretaker ───────────────────────────
+// One-shot action-event notification for the Caretaker assigned to the sow,
+// written at the moment the OWNER's own farrowing record commits — the
+// mirror of buildOwnerNotification above, which covers the opposite
+// direction (Caretaker records it, Owner is notified).
+
+/** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
+ *  data} notification payload for a farrowing the Owner recorded. Exported
+ *  for tests. */
+const buildCaretakerNotification = (type, fields) => {
+  if (type !== "farrowingRecordedByOwner") return null;
+  return {
+    type,
+    sowId: fields.sowId ?? null,
+    breedingId: fields.breedingId ?? null,
+    taskId: null,
+    healthAssessmentId: null,
+    data: {
+      sowNumber: fields.sowNumber || "",
+      bornAlive: fields.bornAlive ?? 0,
+      totalBorn: fields.totalBorn ?? 0,
+    },
+  };
+};
+
+const notifyCaretaker = async (caretakerId, farmId, type, fields) => {
+  const notification = buildCaretakerNotification(type, fields);
+  if (!notification) return;
+  await pool.query(
+    `INSERT INTO notifications (type, farm_id, caretaker_id, sow_id, breeding_id, task_id, health_assessment_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      notification.type,
+      farmId,
+      caretakerId,
+      notification.sowId ?? null,
+      notification.breedingId ?? null,
+      notification.taskId ?? null,
+      notification.healthAssessmentId ?? null,
+      JSON.stringify(notification.data ?? {}),
+    ]
+  );
+};
+
 const notifyOwner = async (ownerId, farmId, type, fields) => {
   const notification = buildOwnerNotification(type, fields);
   if (!notification) return;
@@ -802,6 +846,27 @@ const farrowBreeding = async (req, res) => {
       return updatedRows[0];
     });
 
+    // Notify the sow's assigned Caretaker, if any. Never blocks the Owner's
+    // own response if it fails, and never fires when the sow has no
+    // assigned Caretaker — nothing to notify.
+    try {
+      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+        current.sow_id,
+      ]);
+      const assignedTo = sowRows[0]?.assigned_to ?? null;
+      if (assignedTo) {
+        await notifyCaretaker(assignedTo, req.farmId, "farrowingRecordedByOwner", {
+          sowId: current.sow_id,
+          breedingId: req.params.id,
+          sowNumber: current.sow_number || "",
+          bornAlive: value.bornAlive,
+          totalBorn: value.totalBorn,
+        });
+      }
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+
     res.json({ success: true, breeding: serializeBreeding(saved) });
   } catch (error) {
     console.error(error);
@@ -954,4 +1019,5 @@ module.exports = {
   buildFarrowedBy,
   serializeBreeding,
   buildOwnerNotification,
+  buildCaretakerNotification,
 };

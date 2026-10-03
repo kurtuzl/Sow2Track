@@ -20,6 +20,7 @@ const {
   isActiveOnAnotherFarm,
   buildOwnerNotification,
   buildCaretakerInvitationNotification,
+  buildCaretakerNotification,
   listCaretakers,
   inviteCaretaker,
   resendInvitation,
@@ -278,6 +279,18 @@ test("buildCaretakerInvitationNotification — missing farmName/ownerName fall b
   assert.deepEqual(result.data, { farmName: "", ownerName: "" });
 });
 
+test("buildCaretakerNotification — leaveRequestDeclined payload shape; null for other types", () => {
+  assert.deepEqual(buildCaretakerNotification("leaveRequestDeclined"), {
+    type: "leaveRequestDeclined",
+    sowId: null,
+    breedingId: null,
+    taskId: null,
+    healthAssessmentId: null,
+    data: {},
+  });
+  assert.equal(buildCaretakerNotification("farmInvitation"), null);
+});
+
 // ── Handler-level (PostgreSQL) behavior ──────────────────────────────────
 
 test("inviteCaretaker — 400 on an invalid email", async () => {
@@ -351,12 +364,21 @@ test("resendInvitation — 409 when the invitation is no longer pending", async 
   assert.equal(res.statusCode, 409);
 });
 
-test("resendInvitation — 200 bumps invitedAt", async () => {
-  queuePool([{ rows: [CARETAKER_ROW] }, { rows: [{ ...CARETAKER_ROW, invited_at: new Date("2026-02-01T00:00:00.000Z") }] }]);
+test("resendInvitation — 200 bumps invitedAt and re-fires the farmInvitation notification", async () => {
+  const calls = queuePool([
+    { rows: [CARETAKER_ROW] },
+    { rows: [{ ...CARETAKER_ROW, invited_at: new Date("2026-02-01T00:00:00.000Z") }] },
+    { rows: [{ farm_name: "Sow2Track Farm" }] }, // farm name lookup
+    {}, // notifyCaretakerOfInvitation's INSERT INTO notifications
+  ]);
   const res = makeRes();
-  await resendInvitation({ params: { id: "c1" }, ...REQ }, res);
+  await resendInvitation({ params: { id: "c1" }, ...REQ, userProfile: { displayName: "Kurt" } }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.caretaker.invitedAt, "2026-02-01T00:00:00.000Z");
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a re-fired farmInvitation notification");
+  assert.equal(notifyCall.params[0], "farmInvitation"); // type
+  assert.equal(notifyCall.params[2], "c1"); // caretaker_id
 });
 
 test("removeCaretaker — 404 when not found / wrong farm", async () => {
@@ -399,15 +421,20 @@ test("declineLeaveRequest — 409 when there is no pending leave request", async
   assert.equal(res.statusCode, 409);
 });
 
-test("declineLeaveRequest — 200 clears the pending request", async () => {
-  queuePool([
+test("declineLeaveRequest — 200 clears the pending request and notifies the Caretaker", async () => {
+  const calls = queuePool([
     { rows: [{ ...CARETAKER_ROW, leave_request_status: "pending", leave_request_at: new Date() }] },
     { rows: [{ ...CARETAKER_ROW, leave_request_status: null }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
   ]);
   const res = makeRes();
   await declineLeaveRequest({ params: { id: "c1" }, ...REQ }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.caretaker.leaveRequest, null);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "leaveRequestDeclined"); // type
+  assert.equal(notifyCall.params[2], "c1"); // caretaker_id
 });
 
 test("getMyCaretakerRecord — 404 when nothing is linked and no email to match", async () => {

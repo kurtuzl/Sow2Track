@@ -224,7 +224,11 @@ const inviteCaretaker = async (req, res) => {
 };
 
 // POST /api/caretakers/:id/resend — bump invitedAt on a still-pending
-// invitation. Farm-scoped.
+// invitation. Farm-scoped. Also re-fires the SAME farmInvitation notification
+// inviteCaretaker sends on a fresh invite — a resend is a genuinely new
+// invitation event, not a duplicate (no event_key; see
+// notifyCaretakerOfInvitation's own comment). Does not create a new
+// notification type.
 const resendInvitation = async (req, res) => {
   try {
     const { rows } = await pool.query(`SELECT * FROM caretakers WHERE id = $1`, [req.params.id]);
@@ -240,7 +244,17 @@ const resendInvitation = async (req, res) => {
       `UPDATE caretakers SET invited_at = now(), updated_at = now() WHERE id = $1 RETURNING *`,
       [req.params.id]
     );
-    res.json({ success: true, caretaker: await serializeCaretaker(updatedRows[0]) });
+    const saved = updatedRows[0];
+
+    try {
+      const { rows: farmRows } = await pool.query(`SELECT farm_name FROM farms WHERE id = $1`, [req.farmId]);
+      const farmName = farmRows[0]?.farm_name ?? null;
+      await notifyCaretakerOfInvitation(saved.id, req.farmId, farmName, actingOwnerName(req));
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+
+    res.json({ success: true, caretaker: await serializeCaretaker(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to resend invitation." });
@@ -283,6 +297,40 @@ const removeCaretaker = async (req, res) => {
   }
 };
 
+// ── Owner-declines-leave-request-notifies-Caretaker ──────────────────────
+// One-shot action-event notification for the Caretaker whose leave request
+// was declined. No sowId/taskId/healthAssessmentId — this is about the
+// caretaker/farm relationship itself, not a specific record; farmId is
+// already carried by every notification row regardless (see notifyCaretaker
+// below), so nothing further is needed in `data`.
+
+/** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
+ *  data} notification payload for a declined leave request. Exported for
+ *  tests. */
+const buildCaretakerNotification = (type) => {
+  if (type !== "leaveRequestDeclined") return null;
+  return { type, sowId: null, breedingId: null, taskId: null, healthAssessmentId: null, data: {} };
+};
+
+const notifyCaretaker = async (caretakerId, farmId, type) => {
+  const notification = buildCaretakerNotification(type);
+  if (!notification) return;
+  await pool.query(
+    `INSERT INTO notifications (type, farm_id, caretaker_id, sow_id, breeding_id, task_id, health_assessment_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      notification.type,
+      farmId,
+      caretakerId,
+      notification.sowId,
+      notification.breedingId,
+      notification.taskId,
+      notification.healthAssessmentId,
+      JSON.stringify(notification.data),
+    ]
+  );
+};
+
 // POST /api/caretakers/:id/leave/decline — Owner declines a pending leave
 // request: the request is cleared and the caretaker remains active.
 // Farm-scoped. Approving a request is deliberately NOT a separate endpoint —
@@ -306,7 +354,15 @@ const declineLeaveRequest = async (req, res) => {
        WHERE id = $1 RETURNING *`,
       [req.params.id]
     );
-    res.json({ success: true, caretaker: await serializeCaretaker(updatedRows[0]) });
+    const saved = updatedRows[0];
+
+    try {
+      await notifyCaretaker(saved.id, saved.farm_id, "leaveRequestDeclined");
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+
+    res.json({ success: true, caretaker: await serializeCaretaker(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to decline the leave request." });
@@ -735,4 +791,5 @@ module.exports = {
   isActiveOnAnotherFarm,
   buildOwnerNotification,
   buildCaretakerInvitationNotification,
+  buildCaretakerNotification,
 };

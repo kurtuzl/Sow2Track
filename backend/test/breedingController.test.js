@@ -26,6 +26,7 @@ const {
   actualGestationDays,
   buildFarrowedBy,
   buildOwnerNotification,
+  buildCaretakerNotification,
 } = require("../src/controllers/breedingController");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
@@ -164,6 +165,27 @@ test("buildOwnerNotification — farrowingRecorded payload shape; null for other
     }
   );
   assert.equal(buildOwnerNotification("taskAssigned", {}), null);
+});
+
+test("buildCaretakerNotification — farrowingRecordedByOwner payload shape; null for other types", () => {
+  assert.deepEqual(
+    buildCaretakerNotification("farrowingRecordedByOwner", {
+      sowId: "s1",
+      breedingId: "b1",
+      sowNumber: "SOW-01",
+      bornAlive: 8,
+      totalBorn: 9,
+    }),
+    {
+      type: "farrowingRecordedByOwner",
+      sowId: "s1",
+      breedingId: "b1",
+      taskId: null,
+      healthAssessmentId: null,
+      data: { sowNumber: "SOW-01", bornAlive: 8, totalBorn: 9 },
+    }
+  );
+  assert.equal(buildCaretakerNotification("farrowingRecorded", {}), null);
 });
 
 // ── listBreedings / getMyBreedings ──────────────────────────────────────
@@ -532,7 +554,13 @@ test("farrowBreeding — 400 when litter totals don't add up", async () => {
 });
 
 test("farrowBreeding — 200, syncs previousGestationDays, and reopens the sow", async () => {
-  queuePool([{ rows: [BREEDING_ROW] }]);
+  const calls = queuePool([
+    { rows: [BREEDING_ROW] },
+    // (farrowBreeding's own caretaker-notification lookup, AFTER the
+    // transaction commits) — this sow has no assigned caretaker, so no
+    // notification should be sent.
+    { rows: [{ assigned_to: null }] },
+  ]);
   queueTransaction([
     {}, // BEGIN
     { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-25", total_born: 10, born_alive: 9, stillborn: 1, mummified: 0, farrowed_by_role: "Owner", farrowed_by_user_id: "owner-1", farrowed_by_name: "Kurt" }] }, // UPDATE breedings
@@ -558,6 +586,42 @@ test("farrowBreeding — 200, syncs previousGestationDays, and reopens the sow",
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.breeding.completed, true);
   assert.deepEqual(res.body.breeding.farrowedBy, { role: "Owner", userId: "owner-1", name: "Kurt" });
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("farrowBreeding — notifies the sow's assigned Caretaker", async () => {
+  const calls = queuePool([
+    { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: "c1" }] }, // sow lookup
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  queueTransaction([
+    {}, // BEGIN
+    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-25", total_born: 10, born_alive: 9, stillborn: 1, mummified: 0, farrowed_by_role: "Owner", farrowed_by_user_id: "owner-1", farrowed_by_name: "Kurt" }] }, // UPDATE breedings
+    { rows: [{ manual_previous_gestation_days: null }] }, // sync: SELECT sows
+    { rows: [] }, // sync: SELECT breedings
+    {}, // sync: UPDATE sows
+    { rows: [] }, // otherActive check
+    {}, // setSowStatus
+    {}, // COMMIT
+  ]);
+  const res = makeRes();
+
+  await farrowBreeding(
+    {
+      params: { id: "b1" },
+      ...REQ,
+      body: { farrowingDate: "2026-04-25", totalBorn: 10, bornAlive: 9, stillborn: 1, mummified: 0 },
+      userProfile: { displayName: "Kurt" },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "farrowingRecordedByOwner"); // type
+  assert.equal(notifyCall.params[2], "c1"); // caretaker_id
 });
 
 // ── deleteFarrowingRecord ────────────────────────────────────────────────

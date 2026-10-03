@@ -160,9 +160,11 @@ test("buildOwnerNotification — known types carry taskId/sowId/caretakerName/ta
   assert.equal(buildOwnerNotification("somethingElse", {}), null);
 });
 
-test("buildCaretakerNotification — taskDeletedByOwner omits taskId; others keep it", () => {
+test("buildCaretakerNotification — taskDeletedByOwner/taskUnassigned omit taskId; others keep it", () => {
   assert.equal(buildCaretakerNotification("taskDeletedByOwner", { taskId: "t1", taskTitle: "Feed" }).taskId, null);
+  assert.equal(buildCaretakerNotification("taskUnassigned", { taskId: "t1", taskTitle: "Feed" }).taskId, null);
   assert.equal(buildCaretakerNotification("taskAssigned", { taskId: "t1", taskTitle: "Feed" }).taskId, "t1");
+  assert.equal(buildCaretakerNotification("taskReopenedByOwner", { taskId: "t1", taskTitle: "Feed" }).taskId, "t1");
   assert.equal(buildCaretakerNotification("unknown", {}), null);
 });
 
@@ -316,14 +318,43 @@ test("updateTask — editing an already-assigned task notifies taskEditedByOwner
   assert.equal(notifyCall.params[2], "c1"); // caretaker_id
 });
 
-test("updateTask — unassigning (null) sends no notification", async () => {
-  const calls = queuePool([{ rows: [{ ...TASK_ROW, assigned_to: "c1" }] }, { rows: [{ ...TASK_ROW, assigned_to: null }] }]);
+test("updateTask — unassigning (null) notifies the PREVIOUS assignee", async () => {
+  const calls = queuePool([
+    { rows: [{ ...TASK_ROW, assigned_to: "c1" }] },
+    { rows: [{ ...TASK_ROW, assigned_to: null }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
   const res = makeRes();
 
   await updateTask({ params: { id: "t1" }, ...REQ, body: { assignedTo: null } }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT to the previous assignee");
+  assert.equal(notifyCall.params[0], "taskUnassigned"); // type
+  assert.equal(notifyCall.params[2], "c1"); // caretaker_id (the PREVIOUS assignee)
+  assert.equal(notifyCall.params[5], null); // task_id deliberately omitted — no longer visible to them
+});
+
+test("updateTask — reassigning to a different caretaker notifies BOTH the new and previous assignee", async () => {
+  const calls = queuePool([
+    { rows: [{ ...TASK_ROW, assigned_to: "c1" }] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] }, // assertCaretakerInFarm
+    { rows: [{ ...TASK_ROW, assigned_to: "c2" }] },
+    {}, // notifyCaretaker(c2, "taskAssigned")
+    {}, // notifyCaretaker(c1, "taskUnassigned")
+  ]);
+  const res = makeRes();
+
+  await updateTask({ params: { id: "t1" }, ...REQ, body: { assignedTo: "c2" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCalls = calls.filter((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.equal(notifyCalls.length, 2);
+  assert.equal(notifyCalls[0].params[0], "taskAssigned");
+  assert.equal(notifyCalls[0].params[2], "c2");
+  assert.equal(notifyCalls[1].params[0], "taskUnassigned");
+  assert.equal(notifyCalls[1].params[2], "c1");
 });
 
 // ── completeTask / reopenTask ────────────────────────────────────────────
@@ -384,6 +415,36 @@ test("reopenTask — 200 clears completion fields when the Owner is the complete
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.task.completed, false);
+});
+
+test("reopenTask — notifies the assignee (Task Undone) when the Owner undoes a Caretaker-assigned task", async () => {
+  const calls = queuePool([
+    { rows: [{ ...TASK_ROW, assigned_to: "c1", completed: true, completed_by: null }] },
+    { rows: [{ ...TASK_ROW, assigned_to: "c1", completed: false }] },
+    {}, // notifyCaretaker's INSERT INTO notifications
+  ]);
+  const res = makeRes();
+
+  await reopenTask({ params: { id: "t1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.ok(notifyCall, "expected a notification INSERT");
+  assert.equal(notifyCall.params[0], "taskReopenedByOwner"); // type
+  assert.equal(notifyCall.params[2], "c1"); // caretaker_id
+});
+
+test("reopenTask — no notification for an unassigned task", async () => {
+  const calls = queuePool([
+    { rows: [{ ...TASK_ROW, completed: true, completed_by: null }] },
+    { rows: [{ ...TASK_ROW, completed: false }] },
+  ]);
+  const res = makeRes();
+
+  await reopenTask({ params: { id: "t1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 // ── deleteTask ───────────────────────────────────────────────────────────

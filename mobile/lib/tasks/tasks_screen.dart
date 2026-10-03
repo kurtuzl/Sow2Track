@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -30,14 +32,26 @@ List<({String labelKey, TaskCategory? value})> _categoryOptions() => [
 /// Tasks — Figma Make `pages/Tasks.tsx`. Real data via `GET /api/tasks` and the
 /// `/:id/{complete,reopen}` + `PATCH` + `DELETE` actions (Owner-only backend).
 class TasksScreen extends StatefulWidget {
-  const TasksScreen({super.key, this.initialOpenTaskId});
+  const TasksScreen({
+    super.key,
+    this.initialOpenTaskId,
+    this.openedFromNotification = false,
+  });
 
   /// Set when opened from a task notification (see `core/router.dart`'s
   /// `/tasks` route, fed by `notification_center_sheet.dart`'s `extra`). The
   /// task's CURRENT status is resolved from the already-loaded list once
   /// available — never trusts whatever status the notification implied when
-  /// it was created.
+  /// it was created. Null even when [openedFromNotification] is true for the
+  /// two "deleted" notification types, which never carry a taskId.
   final String? initialOpenTaskId;
+
+  /// True whenever this screen was reached via ANY task notification tap —
+  /// including the two "deleted" types, where [initialOpenTaskId] is null.
+  /// Distinguishes "opened from a notification whose task is gone" (show a
+  /// message) from "opened normally" (say nothing), which a null
+  /// [initialOpenTaskId] alone can't tell apart.
+  final bool openedFromNotification;
 
   @override
   State<TasksScreen> createState() => _TasksScreenState();
@@ -51,6 +65,13 @@ class _TasksScreenState extends State<TasksScreen> {
   final Set<String> _busy = {};
   bool _consumedInitialOpenTaskId = false;
 
+  /// The task a notification tap is pointing at — briefly highlighted and
+  /// scrolled into view, then cleared automatically. Never persisted,
+  /// doesn't touch the task itself.
+  String? _highlightedTaskId;
+  final GlobalKey _highlightedTaskKey = GlobalKey();
+  Timer? _highlightTimer;
+
   @override
   void initState() {
     super.initState();
@@ -60,6 +81,12 @@ class _TasksScreenState extends State<TasksScreen> {
       final caretakers = context.read<CaretakerController>();
       if (!caretakers.initialised) caretakers.load();
     });
+  }
+
+  @override
+  void dispose() {
+    _highlightTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _toggle(TaskController c, Task task) async {
@@ -105,23 +132,61 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   void _maybeApplyInitialOpenTaskId(TaskController c) {
-    if (_consumedInitialOpenTaskId || widget.initialOpenTaskId == null || !c.initialised) {
+    if (_consumedInitialOpenTaskId || !widget.openedFromNotification || !c.initialised) {
       return;
     }
     _consumedInitialOpenTaskId = true;
+
     Task? target;
-    for (final t in c.tasks) {
-      if (t.id == widget.initialOpenTaskId) {
-        target = t;
-        break;
+    final targetId = widget.initialOpenTaskId;
+    if (targetId != null) {
+      for (final t in c.tasks) {
+        if (t.id == targetId) {
+          target = t;
+          break;
+        }
       }
     }
-    if (target == null) return;
+
+    if (target == null) {
+      // Either the notification never had a taskId (the two "deleted" types)
+      // or the task is gone/inaccessible for some other reason — same
+      // message either way, shown once the sheet/snackbar surface is ready.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          showSnack(context, context.tRead('taskNoLongerAvailable'), isError: true);
+        }
+      });
+      return;
+    }
+
+    final resolvedId = target.id;
     final next = target.completed
         ? _Filter.completed
         : (c.isOverdue(target) ? _Filter.missing : _Filter.all);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() => _filter = next);
+      if (!mounted) return;
+      setState(() {
+        _filter = next;
+        _categoryFilter = null; // never let an active category filter hide the target
+        _highlightedTaskId = resolvedId;
+      });
+      // A second frame callback — the GlobalKey only attaches to the target's
+      // card once the setState above has actually rebuilt the list.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final targetContext = _highlightedTaskKey.currentContext;
+        if (targetContext != null) {
+          Scrollable.ensureVisible(
+            targetContext,
+            duration: const Duration(milliseconds: 400),
+            alignment: 0.3,
+          );
+        }
+      });
+      _highlightTimer?.cancel();
+      _highlightTimer = Timer(const Duration(milliseconds: 2500), () {
+        if (mounted) setState(() => _highlightedTaskId = null);
+      });
     });
   }
 
@@ -235,16 +300,33 @@ class _TasksScreenState extends State<TasksScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final task in tasks) ...[
-            TaskCard(
-              task: task,
-              sow: c.sowById(task.sowId),
-              assignmentSummary: assignmentLine(task),
-              completionSummary: task.completed ? completionLine(task) : '',
-              overdue: c.isOverdue(task),
-              busy: _busy.contains(task.id),
-              onToggle: () => _toggle(c, task),
-              onEdit: () => openEditTaskSheet(context, task),
-              onDelete: () => _delete(c, task),
+            KeyedSubtree(
+              key: task.id == _highlightedTaskId ? _highlightedTaskKey : null,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 700),
+                curve: Curves.easeOut,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: task.id == _highlightedTaskId
+                      ? Border.all(color: AppColors.emerald500, width: 2)
+                      : Border.all(color: Colors.transparent, width: 2),
+                  color: task.id == _highlightedTaskId
+                      ? AppColors.emerald50.withValues(alpha: 0.6)
+                      : Colors.transparent,
+                ),
+                padding: const EdgeInsets.all(2),
+                child: TaskCard(
+                  task: task,
+                  sow: c.sowById(task.sowId),
+                  assignmentSummary: assignmentLine(task),
+                  completionSummary: task.completed ? completionLine(task) : '',
+                  overdue: c.isOverdue(task),
+                  busy: _busy.contains(task.id),
+                  onToggle: () => _toggle(c, task),
+                  onEdit: () => openEditTaskSheet(context, task),
+                  onDelete: () => _delete(c, task),
+                ),
+              ),
             ),
             const SizedBox(height: 12),
           ],

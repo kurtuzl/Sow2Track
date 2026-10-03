@@ -6,6 +6,7 @@ import '../auth/signup_screen.dart';
 import '../calendar/calendar_screen.dart';
 import '../caretakers/caretakers_screen.dart';
 import '../home/home_screen.dart';
+import '../models/notification.dart';
 import '../models/sow.dart';
 import '../sow/sow_details_screen.dart';
 import '../sow/sow_management_screen.dart';
@@ -64,9 +65,13 @@ GoRouter createRouter(AuthController auth) {
       GoRoute(path: '/calendar', builder: (_, _) => const CalendarScreen()),
       GoRoute(
         path: '/tasks',
-        builder: (context, state) => TasksScreen(
-          initialOpenTaskId: state.extra is String ? state.extra as String : null,
-        ),
+        builder: (context, state) {
+          final extra = state.extra;
+          return TasksScreen(
+            initialOpenTaskId: extra is TaskNotificationLaunch ? extra.taskId : null,
+            openedFromNotification: extra is TaskNotificationLaunch,
+          );
+        },
       ),
       GoRoute(
         path: '/sow-condition',

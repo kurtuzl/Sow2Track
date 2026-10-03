@@ -76,7 +76,13 @@ export function NotificationBell() {
       notification.type === 'taskCreated' ||
       notification.type === 'taskEdited' ||
       notification.type === 'taskDeleted'
-    if (isTaskNotification && notification.taskId) {
+    // Always pass `openTaskId` for task notifications, even when it's `null`
+    // (the two "deleted" types never have one) — TasksPage distinguishes
+    // "arrived from a task notification but the task is gone" from "arrived
+    // some other way" by the presence of this key in nav state, not just its
+    // value, so it can show a clear message instead of silently landing on
+    // the generic page.
+    if (isTaskNotification) {
       navigate(route, { state: { openTaskId: notification.taskId } })
     } else {
       navigate(route)

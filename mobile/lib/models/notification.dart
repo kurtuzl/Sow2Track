@@ -43,7 +43,35 @@ enum AppNotificationType {
   // Caretaker-facing (Owner action affects the Caretaker):
   taskEditedByOwner('taskEditedByOwner'),
   taskDeletedByOwner('taskDeletedByOwner'),
-  sowAssigned('sowAssigned');
+  sowAssigned('sowAssigned'),
+  // The Owner undid (reopened) a task assigned to this Caretaker
+  // (taskController.js's reopenTask, via notifyCaretaker) — the mirror of
+  // [taskCompletedByOwner] above. User-facing wording says "Task Undone",
+  // matching the Caretaker-initiated [taskReopened]'s own wording, but kept
+  // as its own type so the two directions' copy/icon can differ.
+  taskReopenedByOwner('taskReopenedByOwner'),
+  // The task is no longer assigned to this Caretaker — reassigned to someone
+  // else, or unassigned outright (taskController.js's updateTask). Carries no
+  // taskId (see AppNotification.taskId) — they can no longer see this task.
+  taskUnassigned('taskUnassigned'),
+  // The sow is no longer assigned to this Caretaker — reassigned to someone
+  // else, or unassigned outright (sowController.js's updateSow). The mirror
+  // of [sowAssigned] above.
+  sowUnassigned('sowUnassigned'),
+  // The Owner (not the Caretaker) recorded a farrowing for a sow assigned to
+  // this Caretaker (breedingController.js's farrowBreeding, via
+  // notifyCaretaker) — the mirror of [farrowingRecorded] above.
+  farrowingRecordedByOwner('farrowingRecordedByOwner'),
+  // The Owner (not the Caretaker) created a health assessment for a sow
+  // assigned to this Caretaker (healthAssessmentController.js's
+  // createAssessment, via notifyCaretaker) — the mirror of
+  // [healthAssessmentCreated] above. Separate from [sowAttention], which
+  // stays driven entirely by the scheduler/poll's own risk re-evaluation.
+  healthAssessmentCreatedByOwner('healthAssessmentCreatedByOwner'),
+  // The Owner declined this Caretaker's pending request to leave the farm
+  // (caretakerController.js's declineLeaveRequest, via notifyCaretaker). No
+  // sowId/taskId — this is about the caretaker/farm relationship itself.
+  leaveRequestDeclined('leaveRequestDeclined');
 
   const AppNotificationType(this.wire);
 
@@ -159,4 +187,17 @@ class AppNotification {
         readAt: readAt,
         createdAt: createdAt,
       );
+}
+
+/// `GoRoute.extra` payload for a `/tasks` navigation that originated from a
+/// task notification tap (Owner or Caretaker notification sheet). Carrying
+/// this wrapper — rather than a bare `taskId` string — lets the Tasks screen
+/// tell "opened from a task notification whose task is already gone"
+/// ([taskId] null) apart from "opened some other way" (`extra` not this
+/// type at all), so it can show a clear message in the first case instead of
+/// silently doing nothing.
+class TaskNotificationLaunch {
+  const TaskNotificationLaunch(this.taskId);
+
+  final String? taskId;
 }

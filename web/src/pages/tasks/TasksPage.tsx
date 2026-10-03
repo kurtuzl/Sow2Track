@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { CheckCircle2, Circle, Edit, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -47,6 +47,8 @@ export function TasksPage() {
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null)
+  const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const loadData = useCallback(async () => {
     try {
@@ -114,20 +116,46 @@ export function TasksPage() {
   }
 
   // Opened via a task notification (NotificationBell passes `openTaskId` in
-  // navigation state) — resolves the task's CURRENT status from the
-  // already-loaded list and selects the matching filter tab, rather than
-  // trusting whatever status the notification implied when it was created.
+  // navigation state, which is `null` for the two "deleted" types) —
+  // resolves the task's CURRENT status from the already-loaded list and
+  // selects the matching filter tab, rather than trusting whatever status
+  // the notification implied when it was created. Also clears any active
+  // category filter so the target can't be hidden by it, then hands off to
+  // the effect below to scroll it into view and highlight it. The key is
+  // checked with `in` (not just truthiness) so a `null` openTaskId — arrived
+  // from a notification whose task no longer exists — is distinguished from
+  // navigation state that was never set at all.
   useEffect(() => {
-    const state = location.state as { openTaskId?: string } | null
-    if (!state?.openTaskId || status !== 'ready') return
-    const target = tasks.find((t) => t.id === state.openTaskId)
+    const state = location.state as { openTaskId?: string | null } | null
+    if (!state || !('openTaskId' in state) || status !== 'ready') return
+    const targetId = state.openTaskId
+    const target = targetId ? tasks.find((t) => t.id === targetId) : undefined
     if (target) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setFilter(target.completed ? 'completed' : isOverdue(target) ? 'missing' : 'all')
+      setCategoryFilter('all')
+      setHighlightedTaskId(target.id)
+    } else {
+      toast.error(t('taskNoLongerAvailable'))
     }
     // Clear the nav state so this only ever runs once per notification tap.
     navigate(location.pathname, { replace: true, state: null })
-  }, [location, navigate, tasks, status])
+  }, [location, navigate, tasks, status, t])
+
+  // Scrolls the highlighted task card into view once it's actually rendered
+  // (filter/categoryFilter have already been set to guarantee it's in
+  // `filteredTasks`), then clears the highlight on its own after a few
+  // seconds — a single fade-out, not a repeating flash.
+  useEffect(() => {
+    if (!highlightedTaskId) return
+    const el = document.getElementById(`task-${highlightedTaskId}`)
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current)
+    highlightTimeoutRef.current = setTimeout(() => setHighlightedTaskId(null), 2500)
+    return () => {
+      if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current)
+    }
+  }, [highlightedTaskId, filteredTasks])
 
   function handleCreated(created: Task[]) {
     setTasks((prev) => sortByDeadline([...prev, ...created]))
@@ -288,12 +316,15 @@ export function TasksPage() {
                 return (
                   <div
                     key={task.id}
-                    className={`rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 ${
-                      task.completed
-                        ? 'border-neutral-100 opacity-60'
-                        : overdue
-                          ? 'border-red-200 bg-red-50/30 hover:shadow-md'
-                          : 'border-neutral-100 hover:shadow-md'
+                    id={`task-${task.id}`}
+                    className={`rounded-2xl border bg-white p-4 shadow-sm transition-all duration-700 ${
+                      highlightedTaskId === task.id
+                        ? 'border-emerald-400 bg-emerald-50/60 ring-2 ring-emerald-400 ring-offset-2'
+                        : task.completed
+                          ? 'border-neutral-100 opacity-60'
+                          : overdue
+                            ? 'border-red-200 bg-red-50/30 hover:shadow-md'
+                            : 'border-neutral-100 hover:shadow-md'
                     }`}
                   >
                     <div className="flex items-start gap-3">

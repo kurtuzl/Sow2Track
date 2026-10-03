@@ -68,7 +68,7 @@ const filterMySows = (sows, caretakerId) =>
  *  data} notification payload for a Caretaker-facing sow-assignment event.
  *  Exported for tests. */
 const buildCaretakerNotification = (type, fields) => {
-  if (type !== "sowAssigned") return null;
+  if (type !== "sowAssigned" && type !== "sowUnassigned") return null;
   return {
     type,
     sowId: fields.sowId ?? null,
@@ -363,6 +363,21 @@ const updateSow = async (req, res) => {
     if (shouldNotifyAssignment(previousAssignedTo, nextAssignedTo)) {
       try {
         await notifyCaretaker(nextAssignedTo, req.farmId, "sowAssigned", {
+          sowId: req.params.id,
+          tagId: nextTagId ?? current.tag_id,
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+
+    // Separately, tell the PREVIOUS Caretaker when the sow is taken away from
+    // them — reassigned to someone else, or unassigned outright. Fires only
+    // when `assignedTo` was actually part of this request AND really changed
+    // away from a real previous assignee.
+    if (nextAssignedTo !== undefined && previousAssignedTo && nextAssignedTo !== previousAssignedTo) {
+      try {
+        await notifyCaretaker(previousAssignedTo, req.farmId, "sowUnassigned", {
           sowId: req.params.id,
           tagId: nextTagId ?? current.tag_id,
         });

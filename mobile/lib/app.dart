@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'caretakers/caretaker_root_screen.dart';
 import 'core/api_client.dart';
+import 'core/route_observer.dart';
 import 'core/router.dart';
 import 'core/theme.dart';
 import 'farms/farm_selection_screen.dart';
@@ -298,6 +299,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
             return MaterialApp(
               debugShowCheckedModeBanner: false,
               theme: theme,
+              navigatorObservers: [caretakerRouteObserver],
               home: const CaretakerRootScreen(),
             );
           }

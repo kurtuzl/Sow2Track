@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import 'package:mobile/caretakers/sows/caretaker_sows_screen.dart';
 import 'package:mobile/core/api_client.dart';
+import 'package:mobile/core/route_observer.dart';
 import 'package:mobile/models/breeding.dart';
 import 'package:mobile/models/caretaker.dart';
 import 'package:mobile/models/health_assessment.dart';
@@ -85,9 +86,13 @@ class _FakeCaretakerSowsApi extends MyHomeApi {
 
   List<Sow> farmVisible;
   List<Sow> mine;
+  int farmVisibleCallCount = 0;
 
   @override
-  Future<List<Sow>> farmVisibleSows() async => farmVisible;
+  Future<List<Sow>> farmVisibleSows() async {
+    farmVisibleCallCount++;
+    return farmVisible;
+  }
 
   @override
   Future<List<Sow>> mySows() async => mine;
@@ -120,7 +125,10 @@ Future<_FakeCaretakerSowsApi> _pump(
         ChangeNotifierProvider<MyHomeController>.value(value: homeController),
         ChangeNotifierProvider<MyNotificationController>.value(value: notificationController),
       ],
-      child: const MaterialApp(home: CaretakerSowsScreen()),
+      child: MaterialApp(
+        navigatorObservers: [caretakerRouteObserver],
+        home: const CaretakerSowsScreen(),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -164,13 +172,100 @@ void main() {
       expect(find.text('Assigned to Maria'), findsOneWidget);
     });
 
-    testWidgets('renders exactly the sows the farm-visible endpoint returns, in order (archived exclusion is enforced server-side, Phase 1)', (tester) async {
+    testWidgets('renders exactly the sows the farm-visible endpoint returns (archived exclusion is enforced server-side, Phase 1)', (tester) async {
       await _pump(tester, farmVisible: [
         _sow(id: 's1', tagId: 'S-001', assignmentStatus: Sow.assignmentMine),
         _sow(id: 's2', tagId: 'S-002', assignmentStatus: Sow.assignmentUnassigned),
       ]);
       expect(find.text('S-001'), findsOneWidget);
       expect(find.text('S-002'), findsOneWidget);
+    });
+  });
+
+  group('CaretakerSowsScreen — All Sows section grouping', () {
+    testWidgets('scenario A: 2 assigned + 2 unassigned/other-assigned sows split into the correct sections', (tester) async {
+      await _pump(tester, farmVisible: [
+        _sow(id: 's1', tagId: 'ASSIGNED-1', assignmentStatus: Sow.assignmentMine),
+        _sow(id: 's2', tagId: 'ASSIGNED-2', assignmentStatus: Sow.assignmentMine),
+        _sow(id: 's3', tagId: 'UNASSIGNED-1', assignmentStatus: Sow.assignmentUnassigned),
+        _sow(
+          id: 's4',
+          tagId: 'OTHER-1',
+          assignmentStatus: Sow.assignmentOther,
+          assignedToName: 'Maria',
+        ),
+      ]);
+
+      expect(find.text('Assigned Sows'), findsOneWidget);
+      expect(find.text('Not Assigned Sows'), findsOneWidget);
+
+      // Both assigned sows appear under the Assigned section, above the
+      // Not Assigned section's first card.
+      final assignedHeader = tester.getTopLeft(find.text('Assigned Sows'));
+      final notAssignedHeader = tester.getTopLeft(find.text('Not Assigned Sows'));
+      final assigned1 = tester.getTopLeft(find.text('ASSIGNED-1'));
+      final assigned2 = tester.getTopLeft(find.text('ASSIGNED-2'));
+      final unassigned1 = tester.getTopLeft(find.text('UNASSIGNED-1'));
+      final other1 = tester.getTopLeft(find.text('OTHER-1'));
+
+      expect(assigned1.dy, greaterThan(assignedHeader.dy));
+      expect(assigned2.dy, greaterThan(assignedHeader.dy));
+      expect(assigned1.dy, lessThan(notAssignedHeader.dy));
+      expect(assigned2.dy, lessThan(notAssignedHeader.dy));
+      expect(unassigned1.dy, greaterThan(notAssignedHeader.dy));
+      expect(other1.dy, greaterThan(notAssignedHeader.dy));
+    });
+
+    testWidgets('scenario B: a gestating unassigned sow appears in Not Assigned Sows', (tester) async {
+      await _pump(tester, farmVisible: [
+        _sow(
+          id: 's1',
+          tagId: 'GESTATING-UNASSIGNED',
+          status: 'In Gestation',
+          assignmentStatus: Sow.assignmentUnassigned,
+        ),
+      ]);
+
+      final notAssignedHeader = tester.getTopLeft(find.text('Not Assigned Sows'));
+      final card = tester.getTopLeft(find.text('GESTATING-UNASSIGNED'));
+      expect(card.dy, greaterThan(notAssignedHeader.dy));
+      // Assigned section renders its empty message, not the card.
+      expect(find.text('You have no assigned sows yet.'), findsOneWidget);
+    });
+
+    testWidgets('scenario C: a gestating sow assigned to another caretaker appears in Not Assigned Sows', (tester) async {
+      await _pump(tester, farmVisible: [
+        _sow(
+          id: 's1',
+          tagId: 'GESTATING-OTHER',
+          status: 'In Gestation',
+          assignmentStatus: Sow.assignmentOther,
+          assignedToName: 'Maria',
+        ),
+      ]);
+
+      final notAssignedHeader = tester.getTopLeft(find.text('Not Assigned Sows'));
+      final card = tester.getTopLeft(find.text('GESTATING-OTHER'));
+      expect(card.dy, greaterThan(notAssignedHeader.dy));
+      expect(find.text('Assigned to Maria'), findsOneWidget);
+    });
+
+    testWidgets('an empty section shows its empty message rather than nothing under the header', (tester) async {
+      await _pump(tester, farmVisible: [
+        _sow(id: 's1', tagId: 'ASSIGNED-ONLY', assignmentStatus: Sow.assignmentMine),
+      ]);
+
+      expect(find.text('Not Assigned Sows'), findsOneWidget);
+      expect(find.text('Every other sow in the farm is currently assigned.'), findsOneWidget);
+    });
+
+    testWidgets('cards on All Sows never show a Farrow or Health Assessment action — detail-only', (tester) async {
+      await _pump(tester, farmVisible: [
+        _sow(id: 's1', tagId: 'ASSIGNED-1', status: 'In Gestation', assignmentStatus: Sow.assignmentMine),
+      ]);
+
+      expect(find.text('Farrowed'), findsNothing);
+      expect(find.text('Health Assessment'), findsNothing);
     });
   });
 
@@ -187,10 +282,13 @@ void main() {
       expect(find.text('Assigned to You'), findsOneWidget);
     });
 
-    testWidgets('only assigned sows render (not farm-visible data)', (tester) async {
+    testWidgets('scenario D: only assigned sows render (not farm-visible data)', (tester) async {
       await _pump(
         tester,
-        farmVisible: [_sow(id: 's2', tagId: 'S-FARM-ONLY', assignmentStatus: Sow.assignmentUnassigned)],
+        farmVisible: [
+          _sow(id: 's2', tagId: 'S-FARM-ONLY', assignmentStatus: Sow.assignmentUnassigned),
+          _sow(id: 's3', tagId: 'S-OTHER', assignmentStatus: Sow.assignmentOther, assignedToName: 'Maria'),
+        ],
         mine: [_sow(id: 's1', tagId: 'S-MINE', assignedTo: 'c1')],
       );
       await tester.tap(find.text('My Assigned Sows'));
@@ -198,6 +296,7 @@ void main() {
 
       expect(find.text('S-MINE'), findsOneWidget);
       expect(find.text('S-FARM-ONLY'), findsNothing);
+      expect(find.text('S-OTHER'), findsNothing);
     });
 
     testWidgets('empty state renders when no sows are assigned', (tester) async {
@@ -206,6 +305,44 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('No Sows Assigned Yet'), findsOneWidget);
+    });
+  });
+
+  group('CaretakerSowsScreen — refresh on re-entry', () {
+    testWidgets('scenario F: returning to the Sows screen after a pushed route pops refreshes the farm-visible list', (tester) async {
+      final api = await _pump(tester, farmVisible: [
+        _sow(id: 's1', tagId: 'S-001', assignmentStatus: Sow.assignmentMine),
+      ]);
+      expect(api.farmVisibleCallCount, 1);
+
+      final context = tester.element(find.byType(CaretakerSowsScreen));
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const Scaffold(body: Text('dummy pushed screen'))),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('dummy pushed screen'), findsOneWidget);
+
+      // Still only the initial load — pushing a route on top must not, by
+      // itself, trigger a refresh.
+      expect(api.farmVisibleCallCount, 1);
+
+      Navigator.of(context).pop();
+      await tester.pumpAndSettle();
+
+      // Popping back to Sows (didPopNext) triggers exactly one more load.
+      expect(api.farmVisibleCallCount, 2);
+    });
+
+    testWidgets('pull-to-refresh on All Sows still works alongside the re-entry refresh', (tester) async {
+      final api = await _pump(tester, farmVisible: [
+        _sow(id: 's1', tagId: 'S-001', assignmentStatus: Sow.assignmentMine),
+      ]);
+      expect(api.farmVisibleCallCount, 1);
+
+      await tester.drag(find.text('S-001'), const Offset(0, 300));
+      await tester.pumpAndSettle();
+
+      expect(api.farmVisibleCallCount, 2);
     });
   });
 }

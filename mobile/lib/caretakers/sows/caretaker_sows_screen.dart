@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/route_observer.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/caretaker.dart';
 import '../../models/sow.dart';
+import '../../shared/widgets/section_header.dart';
 import '../../state/caretaker_sows_controller.dart';
 import '../../state/my_caretaker_controller.dart';
 import '../../state/my_home_controller.dart';
@@ -35,7 +37,7 @@ class CaretakerSowsScreen extends StatefulWidget {
   State<CaretakerSowsScreen> createState() => _CaretakerSowsScreenState();
 }
 
-class _CaretakerSowsScreenState extends State<CaretakerSowsScreen> {
+class _CaretakerSowsScreenState extends State<CaretakerSowsScreen> with RouteAware {
   _SowsTab _tab = _SowsTab.all;
 
   @override
@@ -48,6 +50,30 @@ class _CaretakerSowsScreenState extends State<CaretakerSowsScreen> {
       context.read<CaretakerSowsController>().ensureLoaded();
       context.read<MyHomeController>().ensureLoaded();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    caretakerRouteObserver.subscribe(this, ModalRoute.of(context)!);
+  }
+
+  @override
+  void dispose() {
+    caretakerRouteObserver.unsubscribe(this);
+    super.dispose();
+  }
+
+  // Fires when a route pushed on top of this screen (e.g. Sow Detail) is
+  // popped back to it — refreshes the farm-visible list so data changed
+  // while away (new breeding, permission change, assignment change) isn't
+  // left stale. Pull-to-refresh on the list itself is unaffected.
+  @override
+  void didPopNext() {
+    final isActive =
+        context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
+    if (!isActive) return;
+    context.read<CaretakerSowsController>().load(silent: true);
   }
 
   void _openDetail(String sowId) {
@@ -203,26 +229,92 @@ class _AllSowsTab extends StatelessWidget {
       );
     }
 
+    // Grouping is based purely on assignment, never on gestation/status — a
+    // gestating sow belongs in whichever section its assignment puts it in,
+    // same as any other sow.
+    final assigned = c.sows.where((s) => s.assignmentStatus == Sow.assignmentMine).toList();
+    final notAssigned = c.sows.where((s) => s.assignmentStatus != Sow.assignmentMine).toList();
+
+    Widget buildCard(Sow sow) {
+      final breeding =
+          sow.assignmentStatus == Sow.assignmentMine ? _activeBreedingForSow(home, sow.id) : null;
+      return CaretakerSowListCard(
+        sow: sow,
+        assignmentStatus: sow.assignmentStatus,
+        assignedToName: sow.assignedToName,
+        gestationDay: breeding != null ? home.gestationDay(breeding) : null,
+        expectedFarrowingDate: breeding?.expectedFarrowingDate,
+        onTap: () => onOpen(sow.id),
+      );
+    }
+
     return RefreshIndicator(
       onRefresh: () => c.load(silent: true),
-      child: ListView.separated(
+      child: ListView(
         padding: const EdgeInsets.all(16),
-        itemCount: c.sows.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, i) {
-          final sow = c.sows[i];
-          final breeding =
-              sow.assignmentStatus == Sow.assignmentMine ? _activeBreedingForSow(home, sow.id) : null;
-          return CaretakerSowListCard(
-            sow: sow,
-            assignmentStatus: sow.assignmentStatus,
-            assignedToName: sow.assignedToName,
-            gestationDay: breeding != null ? home.gestationDay(breeding) : null,
-            expectedFarrowingDate: breeding?.expectedFarrowingDate,
-            onTap: () => onOpen(sow.id),
-          );
-        },
+        children: [
+          _SowSection(
+            title: context.t('assignedSowsSectionTitle'),
+            emptyMessage: context.t('noAssignedSowsInAllSowsMessage'),
+            sows: assigned,
+            buildCard: buildCard,
+          ),
+          const SizedBox(height: 24),
+          _SowSection(
+            title: context.t('notAssignedSowsSectionTitle'),
+            emptyMessage: context.t('noUnassignedSowsMessage'),
+            sows: notAssigned,
+            buildCard: buildCard,
+          ),
+        ],
       ),
+    );
+  }
+}
+
+/// A labeled group within "All Sows" — always renders its header, and
+/// either its cards or a compact empty message (never an empty header with
+/// nothing underneath).
+class _SowSection extends StatelessWidget {
+  const _SowSection({
+    required this.title,
+    required this.emptyMessage,
+    required this.sows,
+    required this.buildCard,
+  });
+
+  final String title;
+  final String emptyMessage;
+  final List<Sow> sows;
+  final Widget Function(Sow sow) buildCard;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(title),
+        const SizedBox(height: 12),
+        if (sows.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.neutral100),
+            ),
+            child: Text(
+              emptyMessage,
+              style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+            ),
+          )
+        else
+          for (final sow in sows) ...[
+            buildCard(sow),
+            if (sow != sows.last) const SizedBox(height: 12),
+          ],
+      ],
     );
   }
 }

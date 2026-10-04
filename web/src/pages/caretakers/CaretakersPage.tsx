@@ -198,6 +198,10 @@ export function CaretakersPage() {
     setReviewingLeaveFor(null)
   }
 
+  function handlePermissionChanged(updated: Caretaker) {
+    setCaretakers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
+  }
+
   return (
     <div className="min-h-full bg-neutral-50">
       <div className="border-b border-neutral-200 bg-white px-6 pb-6 pt-6">
@@ -346,6 +350,7 @@ export function CaretakersPage() {
           onAssignTask={() => setAssignModalFor(detailFor)}
           onCreateTask={() => setTaskModalFor(detailFor)}
           onRemove={() => setRemovingId(detailFor.id)}
+          onPermissionChanged={handlePermissionChanged}
         />
       )}
 

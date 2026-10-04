@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
 import { EditTaskModal } from '../tasks/EditTaskModal'
 import { taskApi } from '../../lib/api/tasks'
+import { caretakerApi } from '../../lib/api/caretakers'
 import { categoryConfig } from '../../lib/taskCategories'
 import { formatDate, formatTimeString12h, getManilaToday } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -20,6 +21,11 @@ interface Props {
   onAssignTask: () => void
   onCreateTask: () => void
   onRemove: () => void
+  /** Phase 2 — fired after a successful Farrowing-permission change, so the
+   *  page's own `caretakers` list stays in sync (e.g. for the next time this
+   *  modal is reopened). The toggle's own on-screen state is managed locally
+   *  below and does not depend on this prop updating `caretaker` itself. */
+  onPermissionChanged: (updated: Caretaker) => void
 }
 
 /** Figma `Caretaker.tsx`'s "Caretaker Details" view — a modal here (Figma
@@ -38,11 +44,20 @@ export function CaretakerDetailModal({
   onAssignTask,
   onCreateTask,
   onRemove,
+  onPermissionChanged,
 }: Props) {
   const { t } = useLanguage()
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null)
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null)
+  // Local, optimistic copy of the Farrowing permission — independent of the
+  // `caretaker` prop staying fresh (nothing else in this page re-derives
+  // `detailFor` from the `caretakers` list either; see onPermissionChanged's
+  // own comment above). Seeded once per distinct caretaker, since this modal
+  // is always fully unmounted/remounted between different caretakers (it's
+  // conditionally rendered from a single `detailFor` state in the parent).
+  const [canRecordFarrowing, setCanRecordFarrowing] = useState(caretaker.canRecordFarrowing)
+  const [permissionSaving, setPermissionSaving] = useState(false)
 
   const assignedSows = sows.filter((s) => !s.archived && s.assignedTo === caretaker.id)
   const caretakerTasks = tasks.filter((t2) => t2.assignedTo === caretaker.id)
@@ -81,6 +96,36 @@ export function CaretakerDetailModal({
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateTask'))
     } finally {
       setBusyTaskId(null)
+    }
+  }
+
+  // Immediate-save (not draft+Save) to match this modal's existing per-click
+  // action pattern (handleMarkDone/handleReopenTask/handleDeleteTask above).
+  // Optimistic: flips the switch right away, reverts it if the request
+  // fails. The `permissionSaving` guard (checked AND reflected via
+  // `disabled` on the button) prevents a second click from firing a
+  // duplicate request while one is already in flight. Sow assignment is
+  // never touched here — this only ever calls the dedicated permission
+  // endpoint, never sowApi.update.
+  async function handleToggleFarrowing() {
+    if (permissionSaving) return
+    const next = !canRecordFarrowing
+    setCanRecordFarrowing(next)
+    setPermissionSaving(true)
+    try {
+      const updated = await caretakerApi.setFarrowingPermission(caretaker.id, next)
+      setCanRecordFarrowing(updated.canRecordFarrowing)
+      onPermissionChanged(updated)
+      toast.success(
+        updated.canRecordFarrowing
+          ? t('farrowingPermissionGrantedMessage')
+          : t('farrowingPermissionRevokedMessage'),
+      )
+    } catch (error) {
+      setCanRecordFarrowing(!next)
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateFarrowingPermission'))
+    } finally {
+      setPermissionSaving(false)
     }
   }
 
@@ -211,6 +256,49 @@ export function CaretakerDetailModal({
                 ))}
               </div>
             )}
+          </div>
+
+          {/* Phase 2 — VIEW/ASSIGNED/PERMISSION/MANAGEMENT stay separate
+              concepts: sow assignment (above) never implies Farrowing
+              permission, and this toggle never assigns/unassigns a sow. */}
+          <div className="mb-6">
+            <h4 className="mb-3 text-sm font-semibold text-neutral-700">{t('permissionsLabel')}</h4>
+            <div className="space-y-3 rounded-xl border border-neutral-100 bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
+                <div className="pr-4">
+                  <div className="text-sm font-medium text-neutral-900">
+                    {t('healthAssessmentPermissionLabel')}
+                  </div>
+                </div>
+                <span className="flex-shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                  {t('permissionAllowedLabel')}
+                </span>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <div className="pr-4">
+                  <div className="text-sm font-medium text-neutral-900">
+                    {t('farrowingPermissionLabel')}
+                  </div>
+                  <div className="mt-0.5 text-xs text-neutral-500">{t('farrowingPermissionHelpText')}</div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={canRecordFarrowing}
+                  disabled={permissionSaving}
+                  onClick={() => void handleToggleFarrowing()}
+                  className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${
+                    canRecordFarrowing ? 'bg-emerald-600' : 'bg-neutral-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
+                      canRecordFarrowing ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
           </div>
 
           <div className="mb-6">

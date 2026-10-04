@@ -334,6 +334,13 @@ export interface Caretaker {
   invitedAt: string | null
   joinedAt: string | null
   createdAt: string | null
+  /** Phase 2 (Caretaker Access redesign) — Owner-granted permission to record
+   *  farrowing, independent of sow assignment: a Caretaker can be assigned a
+   *  sow without this, or have this without currently being assigned any
+   *  sow (in which case farrowing still isn't allowed — assignment is
+   *  checked separately, server-side, at the moment of the action). Exact
+   *  backend field name, no renaming/transformation. */
+  canRecordFarrowing: boolean
 }
 
 // ── Slice 4: Sow Condition / Health Assessment ─────────────────────────────

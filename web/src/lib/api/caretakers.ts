@@ -19,6 +19,10 @@ export interface CaretakerApi {
    *  Approving a request is deliberately not a separate call: it reuses
    *  `remove` above (`DELETE /api/caretakers/:id`), the same as the backend. */
   declineLeaveRequest(id: string): Promise<Caretaker>
+  /** Phase 2 — grant/revoke this caretaker's Farrowing permission. Entirely
+   *  independent of sow assignment (`sowApi.update`'s `assignedTo`) — never
+   *  call both for the same user action. */
+  setFarrowingPermission(id: string, canRecordFarrowing: boolean): Promise<Caretaker>
 }
 
 export const caretakerApi: CaretakerApi = {
@@ -46,6 +50,13 @@ export const caretakerApi: CaretakerApi = {
     const res = await apiRequest<{ caretaker: Caretaker }>(
       `/api/caretakers/${id}/leave/decline`,
       { method: 'POST' },
+    )
+    return res.caretaker
+  },
+  async setFarrowingPermission(id, canRecordFarrowing) {
+    const res = await apiRequest<{ caretaker: Caretaker }>(
+      `/api/caretakers/${id}/farrowing-permission`,
+      { method: 'PATCH', body: { canRecordFarrowing } },
     )
     return res.caretaker
   },

@@ -19,8 +19,10 @@ interface Props {
 
 /** Figma `Caretaker.tsx`'s Team Members card: avatar initial, 3-stat grid,
  *  colored "Assign Task"/"New Task" pills, assigned-sow tags, and a
- *  "View Full Details" footer. Farrowing access is no longer a separate
- *  toggle here (Requirement 18) — an assigned sow alone now grants it. */
+ *  "View Full Details" footer. Farrowing is an Owner-granted permission
+ *  (Phase 2 of the Caretaker Access redesign — see CaretakerDetailModal's
+ *  own Permissions section, where it lives, independent of sow assignment),
+ *  kept off this compact card to avoid a duplicate toggle in two places. */
 export function TeamMemberCard({
   caretaker,
   assignedSows,

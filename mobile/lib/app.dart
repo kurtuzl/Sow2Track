@@ -164,7 +164,6 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _caretakerController.reset();
     _myCaretakerController.reset();
     _myHomeController.reset();
-    _caretakerSowsController.reset();
     _mySowConditionController.reset();
     _myTaskController.reset();
     _myNotificationController.reset();

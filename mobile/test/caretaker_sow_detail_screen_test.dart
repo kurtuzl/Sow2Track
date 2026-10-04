@@ -1,6 +1,9 @@
-// Phase 4 (Caretaker Access redesign) — the new Caretaker Sow Detail screen.
-// Same MultiProvider + fake-API-subclass widget-test convention as this
-// phase's other new test files.
+// Caretaker Sow Detail — Owner-parity visual structure (Sow Information,
+// Gestation, Reproductive History), read-only. Condition, Related Tasks,
+// and Farrowing were deliberately removed from this screen since they
+// already have their own dedicated Caretaker entry points elsewhere (Sow
+// Condition, Tasks, Home/Calendar) — covered by those screens' own tests,
+// not duplicated here.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,27 +16,23 @@ import 'package:mobile/models/breeding.dart';
 import 'package:mobile/models/caretaker.dart';
 import 'package:mobile/models/health_assessment.dart';
 import 'package:mobile/models/sow.dart';
-import 'package:mobile/models/task.dart';
 import 'package:mobile/services/my_caretaker_api.dart';
 import 'package:mobile/services/my_home_api.dart';
-import 'package:mobile/services/my_task_api.dart';
 import 'package:mobile/state/auth_controller.dart';
 import 'package:mobile/state/caretaker_sows_controller.dart';
 import 'package:mobile/state/my_caretaker_controller.dart';
 import 'package:mobile/state/my_home_controller.dart';
-import 'package:mobile/state/my_task_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
 
 Future<String?> _noToken() async => null;
 
-Caretaker _caretaker({bool canRecordFarrowing = false}) => Caretaker.fromJson({
+Caretaker _caretaker() => Caretaker.fromJson({
       'id': 'c1',
       'ownerId': 'owner-1',
       'email': 'me@farm.com',
       'name': 'Me',
       'status': 'active',
-      'canRecordFarrowing': canRecordFarrowing,
       'invitedAt': '2026-01-01T00:00:00.000Z',
       'joinedAt': '2026-01-02T00:00:00.000Z',
       'farmId': 'farm-1',
@@ -71,11 +70,10 @@ Breeding _activeBreeding() => Breeding.fromJson({
     });
 
 class _FakeMyCaretakerApi extends MyCaretakerApi {
-  _FakeMyCaretakerApi(this.record) : super(ApiClient(tokenProvider: _noToken));
-  final Caretaker record;
+  _FakeMyCaretakerApi() : super(ApiClient(tokenProvider: _noToken));
 
   @override
-  Future<Caretaker> fetchMine() async => record;
+  Future<Caretaker> fetchMine() async => _caretaker();
 }
 
 class _FakeDetailApi extends MyHomeApi {
@@ -102,31 +100,18 @@ class _FakeDetailApi extends MyHomeApi {
   Future<List<HealthAssessment>> myHealthAssessments() async => [];
 }
 
-class _FakeMyTaskApi extends MyTaskApi {
-  _FakeMyTaskApi({this.tasks = const []}) : super(ApiClient(tokenProvider: _noToken));
-  List<Task> tasks;
-
-  @override
-  Future<List<Task>> list() async => tasks;
-}
-
 Future<void> _pump(
   WidgetTester tester, {
   Sow? sow,
   Object? sowError,
   List<Breeding> breedings = const [],
-  bool canRecordFarrowing = false,
-  List<Task> tasks = const [],
 }) async {
   final api = _FakeDetailApi(sow: sow, sowError: sowError, breedings: breedings);
-  final myCaretakerController =
-      MyCaretakerController(api: _FakeMyCaretakerApi(_caretaker(canRecordFarrowing: canRecordFarrowing)));
+  final myCaretakerController = MyCaretakerController(api: _FakeMyCaretakerApi());
   await myCaretakerController.load();
   final sowsController = CaretakerSowsController(api: api);
   final homeController = MyHomeController(api: api);
   await homeController.load();
-  final taskController = MyTaskController(api: _FakeMyTaskApi(tasks: tasks), myHomeApi: api);
-  await taskController.load();
 
   await tester.pumpWidget(
     MultiProvider(
@@ -135,7 +120,6 @@ Future<void> _pump(
         ChangeNotifierProvider<MyCaretakerController>.value(value: myCaretakerController),
         ChangeNotifierProvider<CaretakerSowsController>.value(value: sowsController),
         ChangeNotifierProvider<MyHomeController>.value(value: homeController),
-        ChangeNotifierProvider<MyTaskController>.value(value: taskController),
       ],
       child: const MaterialApp(home: CaretakerSowDetailScreen(sowId: 's1')),
     ),
@@ -170,19 +154,16 @@ void main() {
         sow: _sow(assignmentStatus: Sow.assignmentOther, assignedToName: 'Maria'),
       );
       expect(find.text('Assigned to Maria'), findsOneWidget);
-      expect(find.text('Health Assessment'), findsNothing); // the action button, not the (absent) section
-      expect(find.text('Farrowed'), findsNothing);
     });
 
     testWidgets('unassigned sow is read-only', (tester) async {
       await _pump(tester, sow: _sow(assignmentStatus: Sow.assignmentUnassigned));
       expect(find.text('Not Assigned'), findsOneWidget);
-      expect(find.text('Farrowed'), findsNothing);
     });
   });
 
   group('CaretakerSowDetailScreen — read-only enforcement', () {
-    testWidgets('no Owner management controls appear for any assignment state', (tester) async {
+    testWidgets('no Owner management controls, Condition, Related Tasks, or Farrowing appear for any assignment state', (tester) async {
       for (final status in [Sow.assignmentMine, Sow.assignmentOther, Sow.assignmentUnassigned]) {
         await _pump(
           tester,
@@ -193,120 +174,61 @@ void main() {
         expect(find.textContaining('Delete'), findsNothing);
         expect(find.textContaining('Archive'), findsNothing);
         expect(find.textContaining('Register'), findsNothing);
+        expect(find.text('Condition'), findsNothing);
+        expect(find.text('Related Tasks'), findsNothing);
+        expect(find.text('Farrowing'), findsNothing);
+        expect(find.text('Health Assessment'), findsNothing);
+        expect(find.text('Record Farrowing'), findsNothing);
       }
     });
   });
 
-  group('CaretakerSowDetailScreen — Health Assessment authorization', () {
-    testWidgets('assigned sow with an active breeding shows the Health Assessment action', (tester) async {
+  group('CaretakerSowDetailScreen — Owner-parity visual structure', () {
+    testWidgets('Sow Information card shows the same fields as Owner\'s, read-only', (tester) async {
+      await _pump(tester, sow: _sow(assignmentStatus: Sow.assignmentMine));
+      expect(find.text('Sow Information'), findsOneWidget);
+      expect(find.text('Registration Date'), findsOneWidget);
+      expect(find.text('Weight'), findsOneWidget);
+      expect(find.text('Status'), findsOneWidget);
+      expect(find.text('Total Farrowings'), findsOneWidget);
+      expect(find.text('Gestation Period'), findsOneWidget);
+    });
+
+    testWidgets('Gestation card shows day/expected farrowing/days left for an active breeding', (tester) async {
+      await _pump(
+        tester,
+        sow: _sow(assignmentStatus: Sow.assignmentMine),
+        breedings: [_activeBreeding()],
+      );
+      expect(find.text('Gestation'), findsOneWidget);
+      expect(find.text('Expected Farrowing'), findsWidgets);
+      expect(find.text('Days Left'), findsOneWidget);
+    });
+
+    testWidgets('Reproductive History shows a Cycle block for an active breeding, read-only', (tester) async {
       await _pump(
         tester,
         sow: _sow(assignmentStatus: Sow.assignmentMine),
         breedings: [_activeBreeding()],
       );
       await tester.dragUntilVisible(
-        find.text('Health Assessment'),
-        find.byType(ListView),
+        find.text('Reproductive History'),
+        find.byType(ListView).first,
         const Offset(0, -200),
       );
-      expect(find.text('Health Assessment'), findsOneWidget);
+      expect(find.text('Reproductive History'), findsOneWidget);
+      expect(find.text('Cycle #1'), findsOneWidget);
+      expect(find.text('View Health Assessments'), findsOneWidget);
     });
 
-    testWidgets('unassigned sow never offers assessment submission', (tester) async {
+    testWidgets('Reproductive History shows "no history" for a sow with none, never inventing data', (tester) async {
       await _pump(tester, sow: _sow(assignmentStatus: Sow.assignmentUnassigned));
-      expect(find.text('Health Assessment'), findsNothing);
-      expect(
-        find.text('Condition information is only available for your own assigned sows.'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('another caretaker\'s sow never offers assessment submission', (tester) async {
-      await _pump(
-        tester,
-        sow: _sow(assignmentStatus: Sow.assignmentOther, assignedToName: 'Maria'),
-      );
-      expect(find.text('Health Assessment'), findsNothing);
-    });
-  });
-
-  group('CaretakerSowDetailScreen — Farrowing authorization', () {
-    testWidgets('assigned + canRecordFarrowing=true shows Record Farrowing', (tester) async {
-      await _pump(
-        tester,
-        sow: _sow(assignmentStatus: Sow.assignmentMine),
-        breedings: [_activeBreeding()],
-        canRecordFarrowing: true,
-      );
       await tester.dragUntilVisible(
-        find.text('Farrowed'),
-        find.byType(ListView),
+        find.text('Reproductive History'),
+        find.byType(ListView).first,
         const Offset(0, -200),
       );
-      expect(find.text('Farrowed'), findsOneWidget);
-    });
-
-    testWidgets('assigned + canRecordFarrowing=false shows "Owner permission required"', (tester) async {
-      await _pump(
-        tester,
-        sow: _sow(assignmentStatus: Sow.assignmentMine),
-        breedings: [_activeBreeding()],
-        canRecordFarrowing: false,
-      );
-      await tester.dragUntilVisible(
-        find.text('Owner permission required.'),
-        find.byType(ListView),
-        const Offset(0, -200),
-      );
-      expect(find.text('Owner permission required.'), findsOneWidget);
-      expect(find.text('Farrowed'), findsNothing);
-    });
-
-    testWidgets('unassigned sow never shows an actionable farrowing control, even with permission=true', (tester) async {
-      await _pump(
-        tester,
-        sow: _sow(assignmentStatus: Sow.assignmentUnassigned),
-        canRecordFarrowing: true,
-      );
-      expect(find.text('Farrowed'), findsNothing);
-    });
-
-    testWidgets('another caretaker\'s sow never shows an actionable farrowing control', (tester) async {
-      await _pump(
-        tester,
-        sow: _sow(assignmentStatus: Sow.assignmentOther, assignedToName: 'Maria'),
-        canRecordFarrowing: true,
-      );
-      expect(find.text('Farrowed'), findsNothing);
-    });
-  });
-
-  group('CaretakerSowDetailScreen — tasks', () {
-    testWidgets('shows only tasks the backend already authorizes for this caretaker, related to this sow', (tester) async {
-      final task = Task.fromJson({
-        'id': 't1',
-        'title': 'Clean pen',
-        'description': '',
-        'category': 'cleaning',
-        'sowId': 's1',
-        'dueDate': '2026-02-01',
-        'dueTime': '09:00',
-        'completed': false,
-        'ownerId': 'owner-1',
-        'farmId': 'farm-1',
-        'assignedTo': 'c1',
-      });
-      await _pump(
-        tester,
-        sow: _sow(assignmentStatus: Sow.assignmentUnassigned),
-        tasks: [task],
-      );
-      expect(find.text('Clean pen'), findsOneWidget);
-    });
-
-    testWidgets('shows "no related tasks" when none are visible for this sow', (tester) async {
-      await _pump(tester, sow: _sow(assignmentStatus: Sow.assignmentUnassigned), tasks: []);
-      expect(find.text('No tasks related to this sow.'), findsOneWidget);
+      expect(find.text('No reproductive history recorded'), findsOneWidget);
     });
   });
 }

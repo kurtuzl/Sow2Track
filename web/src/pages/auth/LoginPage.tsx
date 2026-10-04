@@ -18,7 +18,7 @@ export function LoginPage() {
   const { t } = useLanguage()
   const navigate = useNavigate()
   const location = useLocation()
-  const from = (location.state as LocationState | null)?.from?.pathname ?? '/sows'
+  const from = (location.state as LocationState | null)?.from?.pathname ?? '/dashboard'
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')

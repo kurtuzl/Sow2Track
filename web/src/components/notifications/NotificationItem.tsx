@@ -54,6 +54,7 @@ const TYPE_STYLE: Record<AppNotification['type'], { Icon: typeof Bell; className
   taskEdited: { Icon: Edit, className: 'bg-blue-50 text-blue-600' },
   taskDeleted: { Icon: Trash2, className: 'bg-red-50 text-red-600' },
   healthAssessmentCreated: { Icon: Stethoscope, className: 'bg-emerald-50 text-emerald-600' },
+  healthAssessmentUpdated: { Icon: Stethoscope, className: 'bg-emerald-50 text-emerald-600' },
 }
 
 // Resolves a notification's translated title/body. The sow number / task
@@ -79,6 +80,7 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     taskEdited: 'taskEditedLabel',
     taskDeleted: 'taskDeletedLabel',
     healthAssessmentCreated: 'healthAssessmentCreatedLabel',
+    healthAssessmentUpdated: 'healthAssessmentUpdatedLabel',
   }
   const title = t(titleKeys[type])
 
@@ -156,6 +158,12 @@ function useNotificationText(notification: AppNotification): { title: string; bo
       break
     case 'healthAssessmentCreated':
       body = t('notifHealthAssessmentCreatedBody', {
+        name: data.caretakerName || '',
+        sow: data.sowNumber || '',
+      })
+      break
+    case 'healthAssessmentUpdated':
+      body = t('notifHealthAssessmentUpdatedBody', {
         name: data.caretakerName || '',
         sow: data.sowNumber || '',
       })

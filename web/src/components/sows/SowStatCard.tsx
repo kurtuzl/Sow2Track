@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 export type StatTone =
   | 'emerald'
@@ -16,6 +17,9 @@ interface SowStatCardProps {
   caption: string
   tone: StatTone
   className?: string
+  /** When set, the card renders as a link to this route with hover/focus
+   *  affordance instead of a static display card. */
+  to?: string
 }
 
 // Mirrors the summary cards on the Figma Make Sow Management screen
@@ -82,16 +86,30 @@ export function SowStatCard({
   caption,
   tone,
   className = '',
+  to,
 }: SowStatCardProps) {
   const t = TONES[tone]
-  return (
-    <div className={`rounded-xl border p-4 ${t.card} ${className}`}>
+  const content = (
+    <>
       <div className="mb-2 flex items-center gap-2">
         <Icon className={`size-5 ${t.icon}`} />
         <span className={`text-xs font-medium ${t.label}`}>{label}</span>
       </div>
       <div className={`text-3xl font-bold ${t.value}`}>{value}</div>
       <div className={`mt-1 text-xs ${t.caption}`}>{caption}</div>
-    </div>
+    </>
   )
+
+  if (to) {
+    return (
+      <Link
+        to={to}
+        className={`block rounded-xl border p-4 transition-all hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${t.card} ${className}`}
+      >
+        {content}
+      </Link>
+    )
+  }
+
+  return <div className={`rounded-xl border p-4 ${t.card} ${className}`}>{content}</div>
 }

@@ -27,10 +27,7 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 
 interface NavItem {
   to: string
-  /** Dashboard has no prototype/3c translation yet — it's a disabled,
-   *  unbuilt module — so it keeps a literal label instead of a key. */
-  label?: string
-  labelKey?: TranslationKey
+  labelKey: TranslationKey
   icon: LucideIcon
   /** Modules not yet built render but are not navigable. */
   enabled: boolean
@@ -38,7 +35,7 @@ interface NavItem {
 
 // Mirrors the Figma Make sidebar (`src/app/components/Layout.tsx`).
 const NAV_ITEMS: NavItem[] = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, enabled: false },
+  { to: '/dashboard', labelKey: 'navDashboard', icon: LayoutDashboard, enabled: true },
   { to: '/gestation', labelKey: 'navHome', icon: Home, enabled: true },
   { to: '/sows', labelKey: 'navSowBoarManagement', icon: PiggyBank, enabled: true },
   { to: '/calendar', labelKey: 'navCalendar', icon: Calendar, enabled: true },
@@ -201,8 +198,8 @@ export function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3">
-        {NAV_ITEMS.map(({ to, label, labelKey, icon: Icon, enabled }) => {
-          const text = labelKey ? t(labelKey) : (label ?? '')
+        {NAV_ITEMS.map(({ to, labelKey, icon: Icon, enabled }) => {
+          const text = t(labelKey)
           if (!enabled) {
             return (
               <div

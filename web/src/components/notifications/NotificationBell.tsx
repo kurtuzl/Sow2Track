@@ -17,6 +17,7 @@ function routeFor(notification: AppNotification): string {
       return notification.sowId ? `/sows/${notification.sowId}` : '/gestation'
     case 'sowAttention':
     case 'healthAssessmentCreated':
+    case 'healthAssessmentUpdated':
       return notification.sowId ? `/sows/${notification.sowId}` : '/sow-condition'
     case 'taskReminder':
     case 'taskOverdue':

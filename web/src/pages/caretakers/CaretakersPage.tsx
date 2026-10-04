@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { Trash2, UserPlus, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
@@ -38,6 +39,8 @@ export function CaretakersPage() {
   const { t } = useLanguage()
   const { user } = useAuth()
   const { currentFarm } = useFarm()
+  const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [caretakers, setCaretakers] = useState<Caretaker[]>([])
   const [sows, setSows] = useState<Sow[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
@@ -86,6 +89,38 @@ export function CaretakersPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Opens a specific caretaker's detail view when arriving from the Dashboard
+  // (Tasks Due → a Caretaker task) via `?caretakerId=` — mirrors this page's
+  // own `?tab=` convention (see SowManagementPage) rather than nav state, so
+  // the destination survives a refresh/back-forward. No new endpoint — just
+  // finds the caretaker in data this page already loads, then clears the
+  // param so it only fires once.
+  useEffect(() => {
+    const caretakerId = searchParams.get('caretakerId')
+    if (!caretakerId || status !== 'ready') return
+    const target = caretakers.find((c) => c.id === caretakerId)
+    if (target) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDetailFor(target)
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('caretakerId')
+        return next
+      },
+      { replace: true },
+    )
+  }, [searchParams, setSearchParams, caretakers, status])
+
+  // Scrolls to the Team Members section when arriving via a `#team-members`
+  // link (the Dashboard's "View All" for Caretaker Tasks) — client-side route
+  // changes don't auto-scroll to a hash the way a full page load would.
+  useEffect(() => {
+    if (location.hash !== '#team-members' || status !== 'ready') return
+    document.getElementById('team-members')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [location.hash, status])
 
   function retry() {
     setStatus('loading')
@@ -294,7 +329,7 @@ export function CaretakersPage() {
               </div>
             </div>
 
-            <section>
+            <section id="team-members">
               <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-neutral-500">
                 {t('teamMembersTitle')}
               </h3>

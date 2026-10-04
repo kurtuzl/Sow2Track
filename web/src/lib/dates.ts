@@ -39,6 +39,18 @@ export function formatTimeString12h(value: string | null | undefined): string {
   return `${hours12}:${minutes} ${period}`
 }
 
+/** A Date's calendar date in long form, e.g. "October 5, 2026". Used by the
+ *  Dashboard header's prominent date display. */
+export function formatLongDate(date: Date): string {
+  return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+}
+
+/** A Date's weekday name, e.g. "Monday". Pairs with `formatLongDate` on the
+ *  Dashboard header. */
+export function formatWeekday(date: Date): string {
+  return date.toLocaleDateString('en-US', { weekday: 'long' })
+}
+
 /** A Date whose local fields are "now" in the Philippines (UTC+8). */
 export function getManilaNow(): Date {
   const now = new Date()

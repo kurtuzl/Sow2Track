@@ -1,13 +1,17 @@
 import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Activity,
   CheckCircle2,
+  ChevronRight,
   ClipboardList,
   Edit,
+  LogOut,
   PiggyBank,
   RotateCcw,
   Stethoscope,
   Trash2,
+  UserX,
   Users,
 } from 'lucide-react'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -17,6 +21,7 @@ import type { AppNotification, HealthAssessment } from '../../lib/types'
 type ActivityType =
   | 'assessment'
   | 'assessment_alert'
+  | 'assessment_updated'
   | 'task_completed'
   | 'task_reopened'
   | 'task_created'
@@ -24,10 +29,17 @@ type ActivityType =
   | 'task_deleted'
   | 'farrowing_recorded'
   | 'caretaker_joined'
+  | 'invitation_declined'
+  | 'leave_requested'
 
 interface ActivityItem {
   id: string
   type: ActivityType
+  /** The caretaker's name — rendered as its own highlighted span, never
+   *  interpolated into `description` (see the row markup below). */
+  actorName: string
+  /** The verb phrase only, e.g. "completed a task" — `actorName` is
+   *  prepended at render time. */
   description: string
   sub?: string
   riskLevel?: 'low' | 'medium' | 'high'
@@ -41,6 +53,13 @@ interface Props {
    *  assessment apart from one the Owner recorded themselves (health
    *  assessments carry no role field, only `submittedBy`/`submittedByName`). */
   ownerUid: string | undefined
+  /** Overrides the default "Recent Activity" header — used by the Dashboard's
+   *  "Caretaker Activity" card for a more specific title. Omitted on
+   *  CaretakersPage, which keeps its original generic heading. */
+  title?: string
+  subtitle?: string
+  /** When set, shows a "View All" link in the header pointing here. */
+  viewAllTo?: string
 }
 
 /**
@@ -57,25 +76,35 @@ interface Props {
  * No new backend endpoint or schema — same approach as the Figma prototype's
  * own `recentActivity` memo, just against the real APIs instead of mock state.
  */
-export function RecentActivityCard({ notifications, healthAssessments, ownerUid }: Props) {
+export function RecentActivityCard({
+  notifications,
+  healthAssessments,
+  ownerUid,
+  title,
+  subtitle,
+  viewAllTo,
+}: Props) {
   const { t } = useLanguage()
 
   const activity = useMemo((): ActivityItem[] => {
     const items: ActivityItem[] = []
 
     for (const n of notifications) {
+      const actorName = n.data.caretakerName || ''
       if (n.type === 'caretakerJoined') {
         items.push({
           id: `joined-${n.id}`,
           type: 'caretaker_joined',
-          description: t('activityJoinedFarm', { name: n.data.caretakerName || '' }),
+          actorName,
+          description: t('activityJoinedFarm'),
           time: n.createdAt || '',
         })
       } else if (n.type === 'taskCompleted') {
         items.push({
           id: `task-${n.id}`,
           type: 'task_completed',
-          description: t('activityCompletedTask', { name: n.data.caretakerName || '' }),
+          actorName,
+          description: t('activityCompletedTask'),
           sub: n.data.taskTitle || undefined,
           time: n.createdAt || '',
         })
@@ -83,7 +112,8 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
         items.push({
           id: `task-${n.id}`,
           type: 'task_reopened',
-          description: t('activityReopenedTask', { name: n.data.caretakerName || '' }),
+          actorName,
+          description: t('activityReopenedTask'),
           sub: n.data.taskTitle || undefined,
           time: n.createdAt || '',
         })
@@ -91,7 +121,8 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
         items.push({
           id: `task-${n.id}`,
           type: 'task_created',
-          description: t('activityCreatedTask', { name: n.data.caretakerName || '' }),
+          actorName,
+          description: t('activityCreatedTask'),
           sub: n.data.taskTitle || undefined,
           time: n.createdAt || '',
         })
@@ -99,7 +130,8 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
         items.push({
           id: `task-${n.id}`,
           type: 'task_edited',
-          description: t('activityEditedTask', { name: n.data.caretakerName || '' }),
+          actorName,
+          description: t('activityEditedTask'),
           sub: n.data.taskTitle || undefined,
           time: n.createdAt || '',
         })
@@ -107,7 +139,8 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
         items.push({
           id: `task-${n.id}`,
           type: 'task_deleted',
-          description: t('activityDeletedTask', { name: n.data.caretakerName || '' }),
+          actorName,
+          description: t('activityDeletedTask'),
           sub: n.data.taskTitle || undefined,
           time: n.createdAt || '',
         })
@@ -115,10 +148,33 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
         items.push({
           id: `farrowing-${n.id}`,
           type: 'farrowing_recorded',
-          description: t('activityFarrowedSow', {
-            name: n.data.caretakerName || '',
-            sow: n.data.sowNumber || '',
-          }),
+          actorName,
+          description: t('activityFarrowedSow', { sow: n.data.sowNumber || '' }),
+          time: n.createdAt || '',
+        })
+      } else if (n.type === 'healthAssessmentUpdated') {
+        items.push({
+          id: `assessment-updated-${n.id}`,
+          type: 'assessment_updated',
+          actorName,
+          description: t('activityUpdatedAssessment', { sow: n.data.sowNumber || '' }),
+          sub: n.data.sowNumber || undefined,
+          time: n.createdAt || '',
+        })
+      } else if (n.type === 'invitationDeclined') {
+        items.push({
+          id: `invitation-declined-${n.id}`,
+          type: 'invitation_declined',
+          actorName,
+          description: t('activityDeclinedInvitation'),
+          time: n.createdAt || '',
+        })
+      } else if (n.type === 'caretakerLeaveRequested') {
+        items.push({
+          id: `leave-requested-${n.id}`,
+          type: 'leave_requested',
+          actorName,
+          description: t('activityRequestedLeave'),
           time: n.createdAt || '',
         })
       }
@@ -135,10 +191,8 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
         items.push({
           id: `assessment-${a.id}`,
           type: a.riskLevel === 'low' ? 'assessment' : 'assessment_alert',
-          description: t('activityAssessmentFor', {
-            name: a.submittedByName || '',
-            sow: a.sowNumber,
-          }),
+          actorName: a.submittedByName || '',
+          description: t('activityAssessmentFor', { sow: a.sowNumber }),
           sub: a.sowNumber,
           riskLevel: a.riskLevel,
           // The actual submission timestamp, not assessmentDate (a plain
@@ -189,13 +243,16 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
         <Stethoscope className={`size-4 ${risk === 'high' ? 'text-red-600' : 'text-amber-600'}`} />
       ),
     },
-    task_completed: { bg: 'bg-blue-50', render: () => <CheckCircle2 className="size-4 text-blue-600" /> },
+    task_completed: { bg: 'bg-emerald-50', render: () => <CheckCircle2 className="size-4 text-emerald-600" /> },
     task_reopened: { bg: 'bg-amber-50', render: () => <RotateCcw className="size-4 text-amber-600" /> },
-    task_created: { bg: 'bg-purple-50', render: () => <ClipboardList className="size-4 text-purple-600" /> },
-    task_edited: { bg: 'bg-blue-50', render: () => <Edit className="size-4 text-blue-600" /> },
+    task_created: { bg: 'bg-neutral-100', render: () => <ClipboardList className="size-4 text-neutral-500" /> },
+    task_edited: { bg: 'bg-neutral-100', render: () => <Edit className="size-4 text-neutral-500" /> },
     task_deleted: { bg: 'bg-red-50', render: () => <Trash2 className="size-4 text-red-600" /> },
     farrowing_recorded: { bg: 'bg-pink-50', render: () => <PiggyBank className="size-4 text-pink-600" /> },
     caretaker_joined: { bg: 'bg-emerald-50', render: () => <Users className="size-4 text-emerald-600" /> },
+    assessment_updated: { bg: 'bg-neutral-100', render: () => <Edit className="size-4 text-neutral-500" /> },
+    invitation_declined: { bg: 'bg-neutral-100', render: () => <UserX className="size-4 text-neutral-500" /> },
+    leave_requested: { bg: 'bg-amber-50', render: () => <LogOut className="size-4 text-amber-600" /> },
   }
 
   function riskBadge(riskLevel?: string) {
@@ -228,9 +285,23 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
 
   return (
     <div className="flex flex-col rounded-2xl border border-neutral-100 bg-white shadow-sm">
-      <div className="flex flex-shrink-0 items-center gap-2.5 border-b border-neutral-100 px-5 py-4">
-        <Activity className="size-5 flex-shrink-0 text-emerald-600" />
-        <h2 className="text-base font-semibold text-neutral-900">{t('recentActivityTitle')}</h2>
+      <div className="flex flex-shrink-0 items-center justify-between gap-2.5 border-b border-neutral-100 px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <Activity className="size-5 flex-shrink-0 text-emerald-600" />
+          <div>
+            <h2 className="text-base font-semibold text-neutral-900">{title ?? t('recentActivityTitle')}</h2>
+            {subtitle && <p className="text-xs text-neutral-500">{subtitle}</p>}
+          </div>
+        </div>
+        {viewAllTo && (
+          <Link
+            to={viewAllTo}
+            className="flex flex-shrink-0 items-center gap-1 text-sm font-medium text-emerald-600 hover:text-emerald-700"
+          >
+            {t('viewAll')}
+            <ChevronRight className="size-4" />
+          </Link>
+        )}
       </div>
       {activity.length === 0 ? (
         <div className="px-5 py-10 text-center">
@@ -261,6 +332,10 @@ export function RecentActivityCard({ notifications, healthAssessments, ownerUid 
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium leading-snug text-neutral-900">
+                    {item.actorName && (
+                      <span className="font-semibold text-emerald-700">{item.actorName}</span>
+                    )}
+                    {item.actorName ? ' ' : ''}
                     {item.description}
                   </p>
                   {(item.sub || badge) && (

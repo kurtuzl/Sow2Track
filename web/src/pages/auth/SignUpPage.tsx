@@ -37,7 +37,7 @@ export function SignUpPage() {
     try {
       await signUp({ displayName: displayName.trim(), email: email.trim(), password })
       toast.success('Account created. Welcome to Sow2Track!')
-      navigate('/sows', { replace: true })
+      navigate('/dashboard', { replace: true })
     } catch (error) {
       toast.error(friendlyAuthError(error))
     } finally {

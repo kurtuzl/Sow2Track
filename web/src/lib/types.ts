@@ -450,6 +450,7 @@ export type NotificationType =
   | 'taskEdited'
   | 'taskDeleted'
   | 'healthAssessmentCreated'
+  | 'healthAssessmentUpdated'
 
 export interface AppNotification {
   id: string

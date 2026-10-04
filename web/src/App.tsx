@@ -7,6 +7,7 @@ import { NotificationProvider } from './context/NotificationProvider'
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { SignUpPage } from './pages/auth/SignUpPage'
+import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { GestationPage } from './pages/gestation/GestationPage'
 import { SowDetailsPage } from './pages/sows/SowDetailsPage'
 import { SowManagementPage } from './pages/sows/SowManagementPage'
@@ -49,6 +50,7 @@ export default function App() {
           </ProtectedRoute>
         }
       >
+        <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/sows" element={<SowManagementPage />} />
         <Route path="/sows/:id" element={<SowDetailsPage />} />
         <Route path="/boars/:id" element={<BoarDetailsPage />} />
@@ -60,8 +62,8 @@ export default function App() {
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
 
-      <Route path="/" element={<Navigate to="/sows" replace />} />
-      <Route path="*" element={<Navigate to="/sows" replace />} />
+      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>
   )
 }

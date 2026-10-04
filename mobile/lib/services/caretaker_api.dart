@@ -33,6 +33,16 @@ class CaretakerApi {
   Future<Caretaker> declineLeaveRequest(String id) =>
       _one(_client.post('/api/caretakers/$id/leave/decline'));
 
+  /// Phase 3 (Caretaker Access redesign) — grants/revokes this caretaker's
+  /// Farrowing permission. Entirely independent of sow assignment; never
+  /// call this from the Assign Sows flow, and never call sow-assignment
+  /// endpoints from here.
+  Future<Caretaker> setFarrowingPermission(String id, bool canRecordFarrowing) =>
+      _one(_client.patch(
+        '/api/caretakers/$id/farrowing-permission',
+        body: {'canRecordFarrowing': canRecordFarrowing},
+      ));
+
   Future<Caretaker> _one(Future<dynamic> request) async {
     final data = await request as Map<String, dynamic>;
     return Caretaker.fromJson(data['caretaker'] as Map<String, dynamic>);

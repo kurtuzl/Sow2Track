@@ -153,9 +153,11 @@ class PendingCaretakerCard extends StatelessWidget {
 /// footer that pushes the detail screen. The old inline Approve/Decline
 /// leave banner is gone — the banner now just links to the review sheet
 /// ([onReviewLeaveRequest]), matching the separate Leave Requests section
-/// this redesign adds above Team Members. Farrowing access is no longer a
-/// separate toggle here (Requirement 18) — an assigned sow alone now grants
-/// it, enforced server-side.
+/// this redesign adds above Team Members. Farrowing is an Owner-granted
+/// permission (Phase 3 of the Caretaker Access redesign — see
+/// CaretakerDetailScreen's own Permissions section, where it lives,
+/// independent of sow assignment), kept off this compact card to avoid a
+/// duplicate toggle in two places.
 class ActiveCaretakerCard extends StatelessWidget {
   const ActiveCaretakerCard({
     super.key,

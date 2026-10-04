@@ -6,20 +6,28 @@ import 'language_toggle.dart';
 /// Shared shell for the auth screens: the Figma's emerald-50 -> white vertical
 /// gradient, a scrollable body, and content centred in a `max-w-sm` (384px)
 /// column.
+///
+/// The language toggle now sits in a single compact top row (alongside
+/// [topBar], e.g. Sign Up's "Back" link) instead of its own full-width,
+/// centred row above the logo — that used to spend a whole extra row of
+/// vertical space on a secondary action before the brand header even
+/// appeared. Pulling it up here also means every auth screen's content
+/// column starts at exactly the same place, which is a big part of what
+/// makes Login / Sign Up / Forgot Password read as one consistent system
+/// rather than three independently laid-out screens.
 class AuthScaffold extends StatelessWidget {
   const AuthScaffold({
     super.key,
     required this.child,
     this.topBar,
-    this.verticalPadding = 48,
+    this.verticalPadding = 24,
   });
 
   final Widget child;
 
-  /// Optional full-width row above the centred content (Sign Up's "Back" link).
+  /// Optional leading content in the compact top row (Sign Up's "Back" link).
   final Widget? topBar;
 
-  /// `py-12` (48) for Login / Reset, `py-8` (32) for Sign Up.
   final double verticalPadding;
 
   @override
@@ -36,7 +44,15 @@ class AuthScaffold extends StatelessWidget {
         child: SafeArea(
           child: Column(
             children: [
-              ?topBar,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 16, 0),
+                child: Row(
+                  children: [
+                    Expanded(child: topBar ?? const SizedBox.shrink()),
+                    const LanguageToggle(),
+                  ],
+                ),
+              ),
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
@@ -45,7 +61,16 @@ class AuthScaffold extends StatelessWidget {
                         constraints:
                             BoxConstraints(minHeight: constraints.maxHeight),
                         child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                          // Anchored near the top rather than vertically
+                          // centred: centring a short form (Login, Forgot
+                          // Password) in a tall phone screen leaves large,
+                          // equal gaps above AND below it — exactly the
+                          // "excessive empty space" a polished auth screen
+                          // should avoid. Starting from the top instead
+                          // reads as a deliberately composed screen, with
+                          // any leftover room settling naturally at the
+                          // bottom.
+                          mainAxisAlignment: MainAxisAlignment.start,
                           children: [
                             Padding(
                               padding: EdgeInsets.symmetric(
@@ -55,14 +80,7 @@ class AuthScaffold extends StatelessWidget {
                               child: ConstrainedBox(
                                 constraints:
                                     const BoxConstraints(maxWidth: 384),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    const LanguageToggle(),
-                                    const SizedBox(height: 16),
-                                    child,
-                                  ],
-                                ),
+                                child: child,
                               ),
                             ),
                           ],

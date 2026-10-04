@@ -28,7 +28,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _identifier = TextEditingController();
+  final _email = TextEditingController();
   final _password = TextEditingController();
 
   SignUpRole _role = SignUpRole.owner;
@@ -37,7 +37,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
-    _identifier.dispose();
+    _email.dispose();
     _password.dispose();
     super.dispose();
   }
@@ -55,7 +55,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       await auth.signInWithRole(
-        email: _identifier.text.trim(),
+        email: _email.text.trim(),
         password: _password.text,
         expectedRole: _role == SignUpRole.owner
             ? UserProfile.roleOwner
@@ -72,13 +72,12 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  String? _validateIdentifier(String? value) {
+  String? _validateEmail(String? value) {
     final text = value?.trim() ?? '';
-    if (text.isEmpty) return context.tRead('enterYourEmailOrUsername');
-    if (!text.contains('@')) {
-      return context.tRead('signInWithEmailOnAccount');
+    if (text.isEmpty) return context.tRead('enterYourEmail');
+    if (!text.contains('@') || !text.contains('.')) {
+      return context.tRead('enterValidEmail');
     }
-    if (!text.contains('.')) return context.tRead('enterValidEmail');
     return null;
   }
 
@@ -100,7 +99,7 @@ class _LoginScreenState extends State<LoginScreen> {
               title: context.t('authWelcomeBack'),
               subtitle: context.t('authSignInSubtitle'),
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 24),
             if (bannerMessage != null) ...[
               AuthErrorBanner(message: bannerMessage),
               const SizedBox(height: 16),
@@ -120,14 +119,14 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 16),
             AppTextField(
-              label: context.t('authEmailOrUsername'),
-              controller: _identifier,
-              hintText: 'you@farm.com or username',
+              label: context.t('emailLabel'),
+              controller: _email,
+              hintText: 'you@farm.com',
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.username],
+              autofillHints: const [AutofillHints.email],
               enabled: !busy,
-              validator: _validateIdentifier,
+              validator: _validateEmail,
             ),
             const SizedBox(height: 16),
             PasswordField(
@@ -149,13 +148,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       },
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 22),
             PrimaryButton(
               label: context.t('authSignIn'),
               loading: busy,
               onPressed: _submit,
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             AuthFooterLink(
               prompt: context.t('authNoAccount'),
               action: context.t('authSignUp'),

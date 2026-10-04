@@ -53,14 +53,14 @@ export function LoginPage() {
 
       <form onSubmit={handleSubmit} className="space-y-3" noValidate>
         <TextField
-          label={t('authEmailOrUsername')}
-          type="text"
+          label={t('emailLabel')}
+          type="email"
           name="email"
-          autoComplete="username"
+          autoComplete="email"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@farm.com or username"
+          placeholder="you@farm.com"
         />
         <TextField
           label={t('authPassword')}

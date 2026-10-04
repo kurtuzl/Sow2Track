@@ -7,8 +7,11 @@ import '../../core/theme.dart';
 /// vocabulary (`Owner` / `Caretaker`) sent to `POST /api/users/profile`.
 enum SignUpRole { owner, caretaker }
 
-/// The Figma "I am a" segmented control: two `border-2` `rounded-xl` buttons,
-/// the selected one emerald-filled.
+/// "I am a" role picker — a single segmented pill (matching the same
+/// filled-segment convention as [LanguageToggle] and the Owner Sow
+/// Management status tabs) rather than two separately bordered buttons with
+/// a gap between them. Reads as one cohesive control instead of two, and
+/// keeps the selected state unambiguous via a solid emerald fill.
 class RoleSelector extends StatelessWidget {
   const RoleSelector({
     super.key,
@@ -23,34 +26,43 @@ class RoleSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final labelStyle = Theme.of(context)
-        .textTheme
-        .bodyMedium
-        ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500);
+    final labelStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: AppColors.neutral600,
+        );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('I am a', style: labelStyle),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: _RoleButton(
-                label: 'Owner',
-                selected: value == SignUpRole.owner,
-                onTap: enabled ? () => onChanged(SignUpRole.owner) : null,
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: AppColors.neutral100,
+            borderRadius: BorderRadius.circular(AppRadius.field),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _RoleButton(
+                  label: 'Owner',
+                  selected: value == SignUpRole.owner,
+                  onTap: enabled ? () => onChanged(SignUpRole.owner) : null,
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _RoleButton(
-                label: 'Caretaker',
-                selected: value == SignUpRole.caretaker,
-                onTap: enabled ? () => onChanged(SignUpRole.caretaker) : null,
+              const SizedBox(width: 4),
+              Expanded(
+                child: _RoleButton(
+                  label: 'Caretaker',
+                  selected: value == SignUpRole.caretaker,
+                  onTap:
+                      enabled ? () => onChanged(SignUpRole.caretaker) : null,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -71,27 +83,20 @@ class _RoleButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? AppColors.emerald50 : Colors.transparent,
-      borderRadius: BorderRadius.circular(AppRadius.field),
+      color: selected ? AppColors.emerald600 : Colors.transparent,
+      borderRadius: BorderRadius.circular(AppRadius.field - 4),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.field),
+        borderRadius: BorderRadius.circular(AppRadius.field - 4),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.field),
-            border: Border.all(
-              width: 2,
-              color: selected ? AppColors.emerald600 : AppColors.neutral300,
-            ),
-          ),
+          padding: const EdgeInsets.symmetric(vertical: 11),
           alignment: Alignment.center,
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
-              color: selected ? AppColors.emerald700 : AppColors.neutral700,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: selected ? AppColors.white : AppColors.neutral600,
             ),
           ),
         ),

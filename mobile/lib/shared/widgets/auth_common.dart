@@ -3,35 +3,49 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import 'app_logo.dart';
 
-/// Logo + title + subtitle block shared by Login and Sign Up.
-/// (Figma: 96px `rounded-2xl` logo, `text-2xl` bold title, `text-neutral-600`
-/// subtitle.)
+/// Logo/icon + title + subtitle block shared by every auth screen (Login,
+/// Sign Up, Forgot/Reset Password) — the single header pattern that makes
+/// all three read as one consistent system rather than three separately
+/// designed screens. [leading] defaults to the brand logo (Login/Sign Up);
+/// Forgot/Reset Password pass their own icon badge through the same slot
+/// instead of building a bespoke header layout.
 class AuthHeader extends StatelessWidget {
-  const AuthHeader({super.key, required this.title, required this.subtitle});
+  const AuthHeader({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.leading = const AppLogo(size: 76),
+  });
 
   final String title;
   final String subtitle;
+  final Widget leading;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const AppLogo(size: 96),
-        const SizedBox(height: 16),
+        leading,
+        const SizedBox(height: 14),
         Text(
           title,
           textAlign: TextAlign.center,
           style: const TextStyle(
-            fontSize: 24,
+            fontSize: 22,
             fontWeight: FontWeight.w700,
             color: AppColors.neutral900,
+            letterSpacing: -0.3,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         Text(
           subtitle,
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 16, color: AppColors.neutral600),
+          style: const TextStyle(
+            fontSize: 14,
+            color: AppColors.neutral500,
+            height: 1.4,
+          ),
         ),
       ],
     );
@@ -53,31 +67,40 @@ class AuthFooterLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    return Column(
       children: [
-        Text(
-          prompt,
-          style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
-        ),
-        GestureDetector(
-          onTap: onTap,
-          child: Text(
-            action,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: AppColors.emerald600,
+        const Divider(height: 1, color: AppColors.neutral200),
+        const SizedBox(height: 20),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              prompt,
+              style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
             ),
-          ),
+            GestureDetector(
+              onTap: onTap,
+              child: Text(
+                action,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.emerald600,
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 }
 
-/// Top-left "< Back" row used on the Sign Up screen (`px-4 pt-4` in Figma).
+/// "< Back" row used on the Sign Up screen, sitting in [AuthScaffold]'s
+/// compact top row alongside the language toggle (no longer its own
+/// full-width banded row — that used to cost an extra row of vertical
+/// space before the header even started).
 class AuthBackBar extends StatelessWidget {
   const AuthBackBar({super.key, required this.onTap});
 
@@ -87,28 +110,25 @@ class AuthBackBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Align(
       alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 12, top: 12),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: const Padding(
-            padding: EdgeInsets.all(4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
-                SizedBox(width: 6),
-                Text(
-                  'Back',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.neutral600,
-                  ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
+              SizedBox(width: 6),
+              Text(
+                'Back',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.neutral600,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -137,7 +157,11 @@ class BackToSignInLink extends StatelessWidget {
               SizedBox(width: 8),
               Text(
                 'Back to Sign In',
-                style: TextStyle(fontSize: 14, color: AppColors.neutral600),
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.neutral600,
+                ),
               ),
             ],
           ),

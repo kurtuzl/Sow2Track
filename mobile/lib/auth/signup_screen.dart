@@ -22,9 +22,11 @@ import '../shared/widgets/role_selector.dart';
 /// to `POST /api/users/profile` and becomes the canonical name of their very
 /// first farm (see `ensureOwnerFarm` in the backend's `farmContext.js`) —
 /// empty/whitespace-only falls back to "Main Farm", same as Web (which never
-/// collects a farm name at signup). **Username is still captured for Figma
-/// parity but not persisted — `POST /api/users/profile` has no field for it
-/// (reported as a backend gap).**
+/// collects a farm name at signup). No Username field — it never existed on
+/// the backend (no column, no endpoint field) and was never surfaced to
+/// either Owner or Caretaker anywhere in the app, so collecting it here was
+/// pure UI with no effect; removed rather than wired up, since nothing in
+/// the product actually needs an account username.
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
 
@@ -35,7 +37,6 @@ class SignUpScreen extends StatefulWidget {
 class _SignUpScreenState extends State<SignUpScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
-  final _username = TextEditingController();
   final _farmName = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
@@ -47,7 +48,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
   @override
   void dispose() {
     _name.dispose();
-    _username.dispose();
     _farmName.dispose();
     _email.dispose();
     _password.dispose();
@@ -97,7 +97,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     final isOwner = _role == SignUpRole.owner;
 
     return AuthScaffold(
-      verticalPadding: 32,
+      verticalPadding: 20,
       topBar: AuthBackBar(onTap: _loading ? null : _goToLogin),
       child: Form(
         key: _formKey,
@@ -108,17 +108,17 @@ class _SignUpScreenState extends State<SignUpScreen> {
               title: context.t('authCreateAccount'),
               subtitle: context.t('startTrackingSubtitle'),
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 22),
             if (_error != null) ...[
               AuthErrorBanner(message: _error!),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
             ],
             RoleSelector(
               value: _role,
               enabled: !_loading,
               onChanged: (role) => setState(() => _role = role),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             AppTextField(
               label: context.t('fullNameFieldLabel'),
               controller: _name,
@@ -130,17 +130,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ? context.tRead('enterYourName')
                   : null,
             ),
-            const SizedBox(height: 16),
-            AppTextField(
-              label: context.t('usernameFieldLabel'),
-              controller: _username,
-              hintText: 'johndoe',
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.newUsername],
-              enabled: !_loading,
-            ),
             if (isOwner) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               AppTextField(
                 label: context.t('farmNameFieldLabel'),
                 controller: _farmName,
@@ -149,7 +140,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 enabled: !_loading,
               ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             AppTextField(
               label: context.t('emailLabel'),
               controller: _email,
@@ -160,7 +151,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
               enabled: !_loading,
               validator: _validateEmail,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             PasswordField(
               controller: _password,
               enabled: !_loading,
@@ -171,13 +162,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ? context.tRead('atLeastSixCharacters')
                   : null,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             PrimaryButton(
               label: context.t('authCreateAccount'),
               loading: _loading,
               onPressed: _submit,
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             AuthFooterLink(
               prompt: context.t('authAlreadyHaveAccount'),
               action: context.t('authSignIn'),

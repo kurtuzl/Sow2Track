@@ -155,32 +155,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Column(
-              children: [
-                const _MailBadge(size: 64, iconSize: 32, circle: false),
-                const SizedBox(height: 20),
-                Text(
-                  context.t('authResetPassword'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.neutral900,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  context.t('resetPasswordEmailInstructions'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    height: 1.6,
-                    color: AppColors.neutral600,
-                  ),
-                ),
-              ],
+            AuthHeader(
+              title: context.t('authResetPassword'),
+              subtitle: context.t('resetPasswordEmailInstructions'),
+              leading: const _MailBadge(size: 68, iconSize: 30, circle: false),
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 24),
             if (_error != null) ...[
               AuthErrorBanner(message: _error!),
               const SizedBox(height: 16),
@@ -196,7 +176,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               onFieldSubmitted: (_) => _submit(),
               validator: _validateEmail,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 22),
             PrimaryButton(
               label: context.t('authSendResetLink'),
               loading: _loading,
@@ -240,26 +220,10 @@ class _SentView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _MailBadge(size: 80, iconSize: 36, circle: true),
-          const SizedBox(height: 24),
-          Text(
-            context.t('checkYourEmailTitle'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              color: AppColors.neutral900,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            context.t('resetLinkSentMessage'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 14,
-              height: 1.6,
-              color: AppColors.neutral600,
-            ),
+          AuthHeader(
+            title: context.t('checkYourEmailTitle'),
+            subtitle: context.t('resetLinkSentMessage'),
+            leading: const _MailBadge(size: 76, iconSize: 34, circle: true),
           ),
           const SizedBox(height: 24),
           OutlinedButton.icon(

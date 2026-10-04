@@ -34,10 +34,13 @@ class SowManagementScreen extends StatefulWidget {
 
 enum _Tab { sows, boars }
 
+enum _StatusTab { inGestation, open }
+
 class _SowManagementScreenState extends State<SowManagementScreen> {
   final _search = TextEditingController();
   String _query = '';
   _Tab _tab = _Tab.sows;
+  _StatusTab _statusTab = _StatusTab.inGestation;
   String? _boarDetailId;
 
   @override
@@ -107,6 +110,8 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
                 search: _search,
                 query: _query,
                 onQuery: (v) => setState(() => _query = v),
+                statusTab: _statusTab,
+                onStatusTab: (t) => setState(() => _statusTab = t),
               )
             else
               _BoarsSection(
@@ -188,8 +193,10 @@ class _HeaderBand extends StatelessWidget {
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     minimumSize: Size.zero,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     textStyle: const TextStyle(
                       fontSize: 14,
@@ -291,12 +298,16 @@ class _SowsSection extends StatelessWidget {
     required this.search,
     required this.query,
     required this.onQuery,
+    required this.statusTab,
+    required this.onStatusTab,
   });
 
   final SowController controller;
   final TextEditingController search;
   final String query;
   final ValueChanged<String> onQuery;
+  final _StatusTab statusTab;
+  final ValueChanged<_StatusTab> onStatusTab;
 
   @override
   Widget build(BuildContext context) {
@@ -319,6 +330,9 @@ class _SowsSection extends StatelessWidget {
     }
 
     final active = c.filterActive(query);
+    final statusFiltered = active
+        .where((s) => s.isInGestation == (statusTab == _StatusTab.inGestation))
+        .toList();
     final archived = c.archivedSows;
     final isOwner = context.watch<AuthController>().isOwner;
 
@@ -330,10 +344,7 @@ class _SowsSection extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
           child: Column(
             children: [
-              SowStatCards(
-                inGestation: c.inGestationCount,
-                open: c.openCount,
-              ),
+              SowStatCards(inGestation: c.inGestationCount, open: c.openCount),
               const SizedBox(height: 16),
               TextField(
                 controller: search,
@@ -341,7 +352,32 @@ class _SowsSection extends StatelessWidget {
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   hintText: context.t('searchSowPlaceholder'),
-                  prefixIcon: const Icon(Icons.search, color: AppColors.neutral400),
+                  prefixIcon: const Icon(
+                    Icons.search,
+                    color: AppColors.neutral400,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: AppColors.neutral100,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    _TabButton(
+                      label: context.t('inGestation'),
+                      active: statusTab == _StatusTab.inGestation,
+                      onTap: () => onStatusTab(_StatusTab.inGestation),
+                    ),
+                    _TabButton(
+                      label: context.t('openStatus'),
+                      active: statusTab == _StatusTab.open,
+                      onTap: () => onStatusTab(_StatusTab.open),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -368,8 +404,22 @@ class _SowsSection extends StatelessWidget {
                     ),
                   ),
                 )
+              else if (statusFiltered.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 48),
+                  child: Center(
+                    child: Text(
+                      query.trim().isNotEmpty
+                          ? context.t('noSowsFoundSearch')
+                          : statusTab == _StatusTab.inGestation
+                          ? context.t('noSowsInGestationMessage')
+                          : context.t('noOpenSowsMessage'),
+                      style: const TextStyle(color: AppColors.neutral500),
+                    ),
+                  ),
+                )
               else
-                for (final sow in active) ...[
+                for (final sow in statusFiltered) ...[
                   SowListCard(
                     sow: sow,
                     onTap: () => context.push('/sow/${sow.id}', extra: sow),
@@ -474,36 +524,20 @@ class _BoarsSection extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
           child: Column(
             children: [
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: SowStatCard(
-                        icon: Icons.fitness_center,
-                        label: context.t('totalBoars'),
-                        value: c.activeBoars.length,
-                        caption: context.t('allActiveBoarsCaption'),
-                        background: AppColors.emerald50,
-                        border: AppColors.emerald200,
-                        strong: AppColors.emerald700,
-                        soft: AppColors.emerald600,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SowStatCard(
-                        icon: Icons.savings_rounded,
-                        label: context.t('totalBreedingAttempts'),
-                        value: c.totalBreedingAttempts,
-                        caption: context.t('acrossAllBoarsCaption'),
-                        background: AppColors.blue50,
-                        border: AppColors.blue200,
-                        strong: AppColors.blue700,
-                        soft: AppColors.blue600,
-                      ),
-                    ),
-                  ],
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: 0.5,
+                  child: SowStatCard(
+                    icon: Icons.fitness_center,
+                    label: context.t('totalBoars'),
+                    value: c.activeBoars.length,
+                    caption: context.t('allActiveBoarsCaption'),
+                    background: AppColors.emerald50,
+                    border: AppColors.emerald200,
+                    strong: AppColors.emerald700,
+                    soft: AppColors.emerald600,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -513,7 +547,10 @@ class _BoarsSection extends StatelessWidget {
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   hintText: context.t('searchBoarPlaceholder'),
-                  prefixIcon: const Icon(Icons.search, color: AppColors.neutral400),
+                  prefixIcon: const Icon(
+                    Icons.search,
+                    color: AppColors.neutral400,
+                  ),
                 ),
               ),
             ],
@@ -542,11 +579,7 @@ class _BoarsSection extends StatelessWidget {
                 )
               else
                 for (final boar in active) ...[
-                  BoarListCard(
-                    boar: boar,
-                    attemptCount: c.attemptCountFor(boar.id),
-                    onTap: () => onOpenBoar(boar.id),
-                  ),
+                  BoarListCard(boar: boar, onTap: () => onOpenBoar(boar.id)),
                   const SizedBox(height: 12),
                 ],
               if (isOwner && archived.isNotEmpty)
@@ -594,11 +627,7 @@ class _ArchivedBoarsSectionState extends State<_ArchivedBoarsSection> {
       filteredCount: filtered.length,
       children: [
         for (final boar in filtered) ...[
-          ArchivedBoarCard(
-            boar: boar,
-            attemptCount: widget.controller.attemptCountFor(boar.id),
-            onTap: () => widget.onOpenBoar(boar.id),
-          ),
+          ArchivedBoarCard(boar: boar, onTap: () => widget.onOpenBoar(boar.id)),
           const SizedBox(height: 12),
         ],
       ],
@@ -634,7 +663,10 @@ class _BoarDetailView extends StatelessWidget {
     try {
       await context.read<BoarController>().archiveBoar(boar.id);
       if (!context.mounted) return;
-      showSnack(context, context.tRead('boarArchivedToast', {'tag': boar.boarNumber}));
+      showSnack(
+        context,
+        context.tRead('boarArchivedToast', {'tag': boar.boarNumber}),
+      );
       onBack();
     } catch (error) {
       if (!context.mounted) return;
@@ -646,7 +678,10 @@ class _BoarDetailView extends StatelessWidget {
     try {
       await context.read<BoarController>().restoreBoar(boar.id);
       if (!context.mounted) return;
-      showSnack(context, context.tRead('boarRestoredToast', {'tag': boar.boarNumber}));
+      showSnack(
+        context,
+        context.tRead('boarRestoredToast', {'tag': boar.boarNumber}),
+      );
     } catch (error) {
       if (!context.mounted) return;
       showSnack(context, describeError(error), isError: true);
@@ -660,10 +695,9 @@ class _BoarDetailView extends StatelessWidget {
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteBoarTitle'),
-      message: context.tRead(
-        'deleteBoarLinkedRecordsWarning',
-        {'boar': boar.boarNumber},
-      ),
+      message: context.tRead('deleteBoarLinkedRecordsWarning', {
+        'boar': boar.boarNumber,
+      }),
       confirmLabel: context.tRead('delete'),
       confirmColor: AppColors.red600,
     );
@@ -750,7 +784,10 @@ class _BackButton extends StatelessWidget {
           children: [
             const Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
             const SizedBox(width: 8),
-            Text(context.t('back'), style: const TextStyle(color: AppColors.neutral600)),
+            Text(
+              context.t('back'),
+              style: const TextStyle(color: AppColors.neutral600),
+            ),
           ],
         ),
       ),
@@ -783,8 +820,9 @@ class _BoarDetailBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final confirmed =
-        history.where((b) => b.pregnancyStatus == Breeding.statusConfirmed).length;
+    final confirmed = history
+        .where((b) => b.pregnancyStatus == Breeding.statusConfirmed)
+        .length;
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -841,8 +879,11 @@ class _BoarDetailBody extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             child: Row(
               children: [
-                const Icon(Icons.archive_rounded,
-                    size: 16, color: AppColors.amber600),
+                const Icon(
+                  Icons.archive_rounded,
+                  size: 16,
+                  color: AppColors.amber600,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -993,7 +1034,11 @@ class _DetailActions extends StatelessWidget {
               value: 'delete',
               child: Row(
                 children: [
-                  const Icon(Icons.delete_rounded, size: 18, color: AppColors.red600),
+                  const Icon(
+                    Icons.delete_rounded,
+                    size: 18,
+                    color: AppColors.red600,
+                  ),
                   const SizedBox(width: 12),
                   Text(
                     context.tRead('deleteBoarMenuItem'),
@@ -1030,19 +1075,19 @@ class _BoarHistoryEntry extends StatelessWidget {
           badge = (
             label: context.t('pendingConfirmation'),
             fg: AppColors.amber700,
-            bg: AppColors.amber50
+            bg: AppColors.amber50,
           );
         case Breeding.statusUnsuccessful:
           badge = (
             label: context.t('unsuccessful'),
             fg: AppColors.red700,
-            bg: AppColors.red50
+            bg: AppColors.red50,
           );
         default:
           badge = (
             label: context.t('inGestation'),
             fg: AppColors.emerald700,
-            bg: AppColors.emerald50
+            bg: AppColors.emerald50,
           );
       }
     }
@@ -1070,7 +1115,11 @@ class _BoarHistoryEntry extends StatelessWidget {
                       color: AppColors.neutral700,
                     ),
                     children: [
-                      TextSpan(text: context.t('attemptNumberDash', {'n': attemptNumber})),
+                      TextSpan(
+                        text: context.t('attemptNumberDash', {
+                          'n': attemptNumber,
+                        }),
+                      ),
                       TextSpan(
                         text: b.sowNumber,
                         style: const TextStyle(color: AppColors.neutral900),
@@ -1081,8 +1130,10 @@ class _BoarHistoryEntry extends StatelessWidget {
               ),
               if (badge != null)
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: badge.bg,
                     borderRadius: BorderRadius.circular(999),
@@ -1164,8 +1215,10 @@ class _BoarHistoryEntry extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     context.t('notes'),
-                    style:
-                        const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.neutral500,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -1284,8 +1337,11 @@ class _ArchivedShell extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: [
-                const Icon(Icons.archive_rounded,
-                    size: 16, color: AppColors.neutral500),
+                const Icon(
+                  Icons.archive_rounded,
+                  size: 16,
+                  color: AppColors.neutral500,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -1390,7 +1446,10 @@ class _ErrorBox extends StatelessWidget {
             style: const TextStyle(color: AppColors.red700),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
+          OutlinedButton(
+            onPressed: onRetry,
+            child: Text(context.t('tryAgain')),
+          ),
         ],
       ),
     );

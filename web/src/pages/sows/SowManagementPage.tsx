@@ -8,10 +8,9 @@ import { SowStatCard } from '../../components/sows/SowStatCard'
 import { BoarCard } from '../../components/boars/BoarCard'
 import { isUsingMockSowApi, sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
-import { breedingApi } from '../../lib/api/breedings'
 import { formatDate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding, Sow } from '../../lib/types'
+import type { Boar, Sow } from '../../lib/types'
 import { SowRegistrationForm } from './SowRegistrationForm'
 import { BoarRegistrationForm } from './BoarRegistrationForm'
 
@@ -24,7 +23,6 @@ export function SowManagementPage() {
 
   const [sows, setSows] = useState<Sow[]>([])
   const [boars, setBoars] = useState<Boar[]>([])
-  const [breedings, setBreedings] = useState<Breeding[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
   const [sowModalOpen, setSowModalOpen] = useState(false)
@@ -32,6 +30,7 @@ export function SowManagementPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [showArchivedBoars, setShowArchivedBoars] = useState(false)
+  const [statusTab, setStatusTab] = useState<'inGestation' | 'open'>('inGestation')
 
   const setTab = useCallback(
     (tab: Tab) => {
@@ -51,14 +50,12 @@ export function SowManagementPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [sowList, boarList, breedingList] = await Promise.all([
+      const [sowList, boarList] = await Promise.all([
         sowApi.list(),
         boarApi.list(),
-        breedingApi.list(),
       ])
       setSows(sowList)
       setBoars(boarList)
-      setBreedings(breedingList)
       setStatus('ready')
     } catch (error) {
       setErrorMessage(
@@ -123,27 +120,6 @@ export function SowManagementPage() {
   const activeBoars = useMemo(() => boars.filter((b) => !b.archived), [boars])
   const archivedBoars = useMemo(() => boars.filter((b) => b.archived), [boars])
 
-  // Total breeding attempts recorded against each boar (by boar document id).
-  const boarAttemptCounts = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const br of breedings) {
-      const attempts = br.breedingAttempts ?? []
-      if (attempts.length > 0) {
-        for (const a of attempts) {
-          if (a.boarId) map.set(a.boarId, (map.get(a.boarId) ?? 0) + 1)
-        }
-      } else if (br.boarId) {
-        map.set(br.boarId, (map.get(br.boarId) ?? 0) + 1)
-      }
-    }
-    return map
-  }, [breedings])
-
-  const totalBreedingAttempts = useMemo(
-    () => [...boarAttemptCounts.values()].reduce((a, b) => a + b, 0),
-    [boarAttemptCounts],
-  )
-
   const q = searchQuery.trim().toLowerCase()
 
   const matchesSow = useCallback(
@@ -165,6 +141,16 @@ export function SowManagementPage() {
     () => activeSows.filter(matchesSow),
     [activeSows, matchesSow],
   )
+  const filteredSowsInGestation = useMemo(
+    () => filteredSows.filter((sow) => sow.status === 'In Gestation'),
+    [filteredSows],
+  )
+  const filteredSowsOpen = useMemo(
+    () => filteredSows.filter((sow) => sow.status !== 'In Gestation'),
+    [filteredSows],
+  )
+  const statusFilteredSows =
+    statusTab === 'inGestation' ? filteredSowsInGestation : filteredSowsOpen
   const filteredArchivedSows = useMemo(
     () => archivedSows.filter(matchesSow),
     [archivedSows, matchesSow],
@@ -266,21 +252,13 @@ export function SowManagementPage() {
             />
           </div>
         ) : (
-          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <div className="mb-4 max-w-xs">
             <SowStatCard
               icon={PiggyBank}
               label={t('totalBoars')}
               value={activeBoars.length}
               caption={t('allActiveBoarsCaption')}
               tone="teal"
-            />
-            <SowStatCard
-              icon={PiggyBank}
-              label={t('totalBreedingAttempts')}
-              value={totalBreedingAttempts}
-              caption={t('acrossAllBoarsCaption')}
-              tone="blue"
-              className="hidden lg:block"
             />
           </div>
         )}
@@ -347,18 +325,56 @@ export function SowManagementPage() {
                 </Button>
               </div>
             ) : (
-              <>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                  {filteredSows.map((sow) => (
-                    <SowCard key={sow.id} sow={sow} />
-                  ))}
+              <div className="space-y-6">
+                {/* In Gestation / Open filter — same pill-switch style as
+                    Mobile's status tab (neutral-100 track, active tab white
+                    with a soft shadow), filtering within the Sows tab rather
+                    than switching herds. */}
+                <div className="inline-flex gap-0 rounded-xl bg-neutral-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setStatusTab('inGestation')}
+                    className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+                      statusTab === 'inGestation'
+                        ? 'bg-white text-neutral-900 shadow-sm'
+                        : 'text-neutral-500 hover:text-neutral-700'
+                    }`}
+                  >
+                    <span className="size-2 rounded-full bg-emerald-600" />
+                    {t('inGestation')} ({filteredSowsInGestation.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusTab('open')}
+                    className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+                      statusTab === 'open'
+                        ? 'bg-white text-neutral-900 shadow-sm'
+                        : 'text-neutral-500 hover:text-neutral-700'
+                    }`}
+                  >
+                    <span className="size-2 rounded-full bg-blue-600" />
+                    {t('openStatus')} ({filteredSowsOpen.length})
+                  </button>
                 </div>
-                {filteredSows.length === 0 && (
+
+                {statusFilteredSows.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                    {statusFilteredSows.map((sow) => (
+                      <SowCard key={sow.id} sow={sow} />
+                    ))}
+                  </div>
+                ) : (
                   <div className="py-12 text-center">
-                    <p className="text-neutral-500">{t('noSowsFoundSearch')}</p>
+                    <p className="text-neutral-500">
+                      {q
+                        ? t('noSowsFoundSearch')
+                        : statusTab === 'inGestation'
+                          ? t('noSowsInGestationMessage')
+                          : t('noOpenSowsMessage')}
+                    </p>
                   </div>
                 )}
-              </>
+              </div>
             )}
 
             {archivedSows.length > 0 && (
@@ -434,11 +450,7 @@ export function SowManagementPage() {
               <>
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                   {filteredBoars.map((boar) => (
-                    <BoarCard
-                      key={boar.id}
-                      boar={boar}
-                      attemptCount={boarAttemptCounts.get(boar.id) ?? 0}
-                    />
+                    <BoarCard key={boar.id} boar={boar} />
                   ))}
                 </div>
                 {filteredBoars.length === 0 && (

@@ -11,12 +11,10 @@ class BoarListCard extends StatelessWidget {
   const BoarListCard({
     super.key,
     required this.boar,
-    required this.attemptCount,
     required this.onTap,
   });
 
   final Boar boar;
-  final int attemptCount;
   final VoidCallback onTap;
 
   @override
@@ -45,35 +43,21 @@ class BoarListCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        boar.boarNumber,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.neutral900,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        boar.breed.isEmpty ? '—' : boar.breed,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          color: AppColors.neutral600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                _AttemptChip(count: attemptCount),
-              ],
+            Text(
+              boar.boarNumber,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: AppColors.neutral900,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              boar.breed.isEmpty ? '—' : boar.breed,
+              style: const TextStyle(
+                fontSize: 14,
+                color: AppColors.neutral600,
+              ),
             ),
             const SizedBox(height: 12),
             Row(
@@ -102,12 +86,10 @@ class ArchivedBoarCard extends StatelessWidget {
   const ArchivedBoarCard({
     super.key,
     required this.boar,
-    required this.attemptCount,
     required this.onTap,
   });
 
   final Boar boar;
-  final int attemptCount;
   final VoidCallback onTap;
 
   @override
@@ -129,35 +111,21 @@ class ArchivedBoarCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          boar.boarNumber,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.neutral700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          boar.breed.isEmpty ? '—' : boar.breed,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            color: AppColors.neutral500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _AttemptChip(count: attemptCount, muted: true),
-                ],
+              Text(
+                boar.boarNumber,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                boar.breed.isEmpty ? '—' : boar.breed,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: AppColors.neutral500,
+                ),
               ),
               if (archivedAt != null) ...[
                 const SizedBox(height: 8),
@@ -171,32 +139,6 @@ class ArchivedBoarCard extends StatelessWidget {
               ],
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AttemptChip extends StatelessWidget {
-  const _AttemptChip({required this.count, this.muted = false});
-
-  final int count;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: muted ? AppColors.neutral100 : AppColors.blue50,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        context.t(count == 1 ? 'attemptCountOne' : 'attemptCountMany', {'n': count}),
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          color: muted ? AppColors.neutral500 : AppColors.blue700,
         ),
       ),
     );

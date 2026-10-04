@@ -17,13 +17,17 @@ export function AuthShell({ children, cardClassName = '' }: AuthShellProps) {
   return (
     <div className="relative min-h-screen">
       <div
-        className="fixed inset-0 -z-10 bg-cover bg-center"
+        className="fixed -inset-2 -z-10 bg-cover bg-center blur-[2px] brightness-95"
         style={{ backgroundImage: "url('/pigBG.jpg')", backgroundPosition: 'center 65%' }}
       />
-      {/* A single pale-green wash, low opacity — just enough to carry the
-          brand color without fogging the photo out like the previous
-          multi-stop white gradient did. */}
-      <div className="fixed inset-0 -z-10 bg-emerald-50/20" />
+      {/* A single Sow2Track-green wash, kept subtle — enough to clearly tint
+          the photo (rather than a near-white fog) while the pigs/farm scene
+          stays recognizable underneath. Combined with the slight blur +
+          brightness dip above, this quiets the photo down so it reads as
+          backdrop, not focal point — the white login card (its own
+          z-index-stacked layer, untouched by either) stays the clear focal
+          point either way. */}
+      <div className="fixed inset-0 -z-10 bg-emerald-700/20" />
 
       <div className="flex min-h-screen items-center justify-center overflow-y-auto px-4 py-8">
         <div className="w-full max-w-[420px] -translate-y-7 py-2">

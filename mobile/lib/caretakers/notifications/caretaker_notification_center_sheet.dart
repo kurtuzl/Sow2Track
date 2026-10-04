@@ -10,6 +10,7 @@ import '../farm_invitation_screen.dart';
 import '../home/caretaker_home_screen.dart';
 import '../settings/caretaker_settings_screen.dart';
 import '../sow_condition/caretaker_sow_condition_screen.dart';
+import '../sows/caretaker_sow_detail_screen.dart';
 import '../tasks/caretaker_tasks_screen.dart';
 
 /// Phase 10 — Caretaker's own in-app Notification Center. Opens as a bottom
@@ -21,10 +22,17 @@ import '../tasks/caretaker_tasks_screen.dart';
 /// via GoRouter (`context.push`/`context.go` to `/tasks`, `/sow-condition`,
 /// `/sow/:id`), none of which exist in the Caretaker's plain-`Navigator`
 /// shell — this version pushes `CaretakerTasksScreen`/
-/// `CaretakerSowConditionScreen` directly instead, matching
-/// `caretaker_drawer.dart`'s own navigation pattern. There is no per-sow
-/// detail screen on the Caretaker side, so Farrowing Reminder/Sow Attention
-/// taps land on the general Sow Condition screen, not a specific sow.
+/// `CaretakerSowConditionScreen`/`CaretakerSowDetailScreen` directly instead,
+/// matching `caretaker_drawer.dart`'s own navigation pattern.
+///
+/// Phase 4 (Caretaker Access redesign) closed the long-standing "no per-sow
+/// detail screen" gap: every sow-related notification that carries a
+/// `sowId` now navigates to that specific sow's
+/// `CaretakerSowDetailScreen` (VIEW-gated by farm membership alone, so this
+/// works even for an unassigned sow or one reassigned to someone else since
+/// the notification fired) instead of the generic Sow Condition list. A
+/// notification whose `sowId` is somehow absent still falls back to the
+/// general Sow Condition screen, same as before.
 Future<void> openCaretakerNotificationCenterSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -56,11 +64,24 @@ class _CaretakerNotificationCenterSheetState
     });
   }
 
+  /// Phase 4 — the specific sow's detail screen when the notification
+  /// carries a `sowId`, falling back to the general Sow Condition list when
+  /// it doesn't (defensive — every sow-related notification type is
+  /// expected to carry one). `CaretakerSowDetailScreen` itself handles a
+  /// sow that has since become inaccessible (deleted/archived/wrong farm)
+  /// with its own "not available" state — it never leaks another farm's
+  /// sow, the same 404-handling the backend already enforces.
+  Widget _sowScreenFor(AppNotification notification) {
+    final sowId = notification.sowId;
+    if (sowId == null) return const CaretakerSowConditionScreen();
+    return CaretakerSowDetailScreen(sowId: sowId);
+  }
+
   Widget? _screenFor(AppNotification notification) {
     switch (notification.type) {
       case AppNotificationType.farrowingReminder:
       case AppNotificationType.sowAttention:
-        return const CaretakerSowConditionScreen();
+        return _sowScreenFor(notification);
       case AppNotificationType.taskReminder:
       case AppNotificationType.taskOverdue:
       case AppNotificationType.taskAssigned:
@@ -88,36 +109,29 @@ class _CaretakerNotificationCenterSheetState
           initialOpenTaskId: notification.taskId,
           openedFromNotification: true,
         );
+      // Phase 4 — now that a VIEW-gated (not assignment-gated) sow detail
+      // screen exists, both directions of assignment can navigate straight
+      // to the specific sow: it remains visible either way (farm-wide
+      // visibility, independent of assignment).
       case AppNotificationType.sowAssigned:
-      // The sow is no longer assigned to this Caretaker — same destination
-      // as sowAssigned itself; there is no per-sow detail screen on the
-      // Caretaker side to distinguish which specific sow it was.
       case AppNotificationType.sowUnassigned:
-        return const CaretakerHomeScreen();
       // The Owner recorded a farrowing / created a health assessment for a
-      // sow assigned to this Caretaker — same destination as
-      // farrowingReminder/sowAttention above: there is no per-sow detail
-      // screen on the Caretaker side, so this lands on the general Sow
-      // Condition screen rather than a specific sow.
+      // sow assigned to this Caretaker.
       case AppNotificationType.farrowingRecordedByOwner:
       case AppNotificationType.healthAssessmentCreatedByOwner:
-      // Batch 2 — breeding/gestation lifecycle events. Same destination as
-      // the two above: there is no per-sow detail screen on the Caretaker
-      // side, so this lands on the general Sow Condition screen rather than
-      // the specific sow. Reusing the existing architecture, as instructed —
-      // this is a known navigation limitation, not a new design decision.
+      // Batch 2 — breeding/gestation lifecycle events.
       case AppNotificationType.breedingRecordedByOwner:
       case AppNotificationType.pregnancyConfirmedByOwner:
       case AppNotificationType.gestationReopenedByOwner:
       case AppNotificationType.breedingRemovedByOwner:
       // Batch 3 — health-assessment edit/delete and the remaining breeding/
-      // farrowing correction events. Same destination/limitation as above.
+      // farrowing correction events.
       case AppNotificationType.healthAssessmentUpdatedByOwner:
       case AppNotificationType.healthAssessmentDeletedByOwner:
       case AppNotificationType.breedingUpdatedByOwner:
       case AppNotificationType.breedingUnsuccessfulByOwner:
       case AppNotificationType.rebreedingRecordedByOwner:
-        return const CaretakerSowConditionScreen();
+        return _sowScreenFor(notification);
       // The Owner declined this Caretaker's pending request to leave the
       // farm — Settings is where the leave-request action/status lives.
       case AppNotificationType.leaveRequestDeclined:

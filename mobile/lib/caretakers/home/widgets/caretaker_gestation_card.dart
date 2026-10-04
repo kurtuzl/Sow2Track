@@ -14,12 +14,15 @@ import '../../../shared/widgets/pill.dart';
 /// Owner's card has no such row either.
 ///
 /// The "Farrowed" action (Figma `SowGestationCard.tsx`'s `canFarrow` button:
-/// full-width, `bg-blue-50`/`text-blue-700`/`rounded-xl`, positioned last)
-/// always shows — Requirement 18 removed the separate Farrowing Access flag,
-/// and every card this widget renders is, by construction, already for one
-/// of this caretaker's own assigned sows (`MyHomeController` only ever loads
-/// `GET /api/breedings/mine`). The backend remains the only authoritative
-/// enforcement (`POST /api/breedings/mine/:id/farrow`).
+/// full-width, `bg-blue-50`/`text-blue-700`/`rounded-xl`, positioned last) —
+/// every card this widget renders is, by construction, already for one of
+/// this caretaker's own assigned sows (`MyHomeController` only ever loads
+/// `GET /api/breedings/mine`), but Phase 4 of the Caretaker Access redesign
+/// means assignment alone is NO LONGER sufficient: [canRecordFarrowing] (the
+/// caller's own `canRecordFarrowing`, from `MyCaretakerController`) also
+/// gates it — assigned-but-not-permitted shows "Owner permission required"
+/// instead of an actionable button. The backend remains the only
+/// authoritative enforcement regardless (`POST /api/breedings/mine/:id/farrow`).
 class CaretakerGestationCard extends StatelessWidget {
   const CaretakerGestationCard({
     super.key,
@@ -28,6 +31,7 @@ class CaretakerGestationCard extends StatelessWidget {
     required this.gestationDay,
     required this.progressPercent,
     required this.latestAssessment,
+    required this.canRecordFarrowing,
     required this.onFarrowed,
   });
 
@@ -36,6 +40,10 @@ class CaretakerGestationCard extends StatelessWidget {
   final int gestationDay;
   final int progressPercent;
   final HealthAssessment? latestAssessment;
+
+  /// Phase 4 — the signed-in caretaker's own Farrowing permission (assigned
+  /// sow + this flag both required; see this class's own doc comment).
+  final bool canRecordFarrowing;
 
   /// Called when "Farrowed" is tapped.
   final VoidCallback onFarrowed;
@@ -184,25 +192,53 @@ class CaretakerGestationCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: TextButton(
-              style: TextButton.styleFrom(
-                backgroundColor: AppColors.blue50,
-                foregroundColor: AppColors.blue700,
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+          if (canRecordFarrowing)
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  backgroundColor: AppColors.blue50,
+                  foregroundColor: AppColors.blue700,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-                textStyle: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
+                onPressed: onFarrowed,
+                child: Text(context.t('farrowed')),
               ),
-              onPressed: onFarrowed,
-              child: Text(context.t('farrowed')),
+            )
+          else
+            // CASE 2 — assigned, but the Owner has not granted Farrowing
+            // permission. Presentation only; the backend remains the sole
+            // authoritative check regardless.
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+              decoration: BoxDecoration(
+                color: AppColors.amber50,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.lock_rounded, size: 16, color: AppColors.amber700),
+                  const SizedBox(width: 6),
+                  Text(
+                    context.t('ownerPermissionRequiredMessage'),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.amber900,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );

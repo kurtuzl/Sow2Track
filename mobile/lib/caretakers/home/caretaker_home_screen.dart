@@ -114,6 +114,12 @@ class _Body extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = controller;
+    // Phase 4 — the signed-in caretaker's own Farrowing permission; see
+    // CaretakerGestationCard's own doc comment for why assignment alone (the
+    // only thing that gated this card's existence before Phase 4) is no
+    // longer sufficient.
+    final canRecordFarrowing =
+        context.watch<MyCaretakerController>().record?.canRecordFarrowing ?? false;
 
     if (!c.initialised && c.status == MyHomeLoadStatus.loading) {
       return const Padding(
@@ -148,6 +154,7 @@ class _Body extends StatelessWidget {
               gestationDay: c.gestationDay(breeding),
               progressPercent: c.progressPercent(breeding),
               latestAssessment: c.latestAssessment(breeding.id),
+              canRecordFarrowing: canRecordFarrowing,
               onFarrowed: () => _openFarrowing(context, breeding),
             ),
             const SizedBox(height: 12),

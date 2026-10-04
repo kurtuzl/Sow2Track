@@ -26,6 +26,7 @@ import 'state/auth_controller.dart';
 import 'state/boar_controller.dart';
 import 'state/breeding_controller.dart';
 import 'state/caretaker_controller.dart';
+import 'state/caretaker_sows_controller.dart';
 import 'state/farm_controller.dart';
 import 'state/health_assessment_controller.dart';
 import 'state/my_caretaker_controller.dart';
@@ -69,6 +70,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final CaretakerController _caretakerController;
   late final MyCaretakerController _myCaretakerController;
   late final MyHomeController _myHomeController;
+  late final CaretakerSowsController _caretakerSowsController;
   late final MySowConditionController _mySowConditionController;
   late final MyTaskController _myTaskController;
   late final MyNotificationController _myNotificationController;
@@ -125,6 +127,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _caretakerController = CaretakerController(caretakerApi: _caretakerApi);
     _myCaretakerController = MyCaretakerController(api: _myCaretakerApi);
     _myHomeController = MyHomeController(api: _myHomeApi);
+    _caretakerSowsController = CaretakerSowsController(api: _myHomeApi);
     _mySowConditionController = MySowConditionController(api: _myHomeApi);
     _myTaskController = MyTaskController(api: _myTaskApi, myHomeApi: _myHomeApi);
     _myNotificationController = MyNotificationController(api: _myNotificationApi);
@@ -160,6 +163,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _caretakerController.reset();
     _myCaretakerController.reset();
     _myHomeController.reset();
+    _caretakerSowsController.reset();
     _mySowConditionController.reset();
     _myTaskController.reset();
     _myNotificationController.reset();
@@ -236,6 +240,9 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ),
         ChangeNotifierProvider<MyHomeController>.value(
           value: _myHomeController,
+        ),
+        ChangeNotifierProvider<CaretakerSowsController>.value(
+          value: _caretakerSowsController,
         ),
         ChangeNotifierProvider<MySowConditionController>.value(
           value: _mySowConditionController,

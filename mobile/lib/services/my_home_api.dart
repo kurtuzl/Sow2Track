@@ -19,6 +19,27 @@ class MyHomeApi {
     return items.whereType<Map<String, dynamic>>().map(Sow.fromJson).toList();
   }
 
+  /// Phase 4 (Caretaker Access redesign) — VIEW: every non-archived sow in
+  /// the caretaker's farm, independent of assignment (Phase 1's
+  /// `GET /api/sows/farm-visible`). Deliberately a separate method from
+  /// [mySows] above, which keeps its own distinct "my assigned sows only"
+  /// meaning — never reconstruct one from the other on the client.
+  Future<List<Sow>> farmVisibleSows() async {
+    final data =
+        await _client.get('/api/sows/farm-visible') as Map<String, dynamic>;
+    final items = data['sows'] as List<dynamic>? ?? const [];
+    return items.whereType<Map<String, dynamic>>().map(Sow.fromJson).toList();
+  }
+
+  /// Phase 4 — one sow, read-only, VIEW-gated by farm membership alone (same
+  /// rule as [farmVisibleSows]) — assignment is NOT required
+  /// (`GET /api/sows/farm-visible/:id`).
+  Future<Sow> farmVisibleSowById(String id) async {
+    final data = await _client.get('/api/sows/farm-visible/$id')
+        as Map<String, dynamic>;
+    return Sow.fromJson(data['sow'] as Map<String, dynamic>);
+  }
+
   Future<List<Breeding>> myBreedings() async {
     final data = await _client.get('/api/breedings/mine') as Map<String, dynamic>;
     final items = data['breedings'] as List<dynamic>? ?? const [];

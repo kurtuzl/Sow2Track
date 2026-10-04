@@ -9,6 +9,7 @@ import '../../../state/my_caretaker_controller.dart';
 import '../../calendar/caretaker_calendar_screen.dart';
 import '../../settings/caretaker_settings_screen.dart';
 import '../../sow_condition/caretaker_sow_condition_screen.dart';
+import '../../sows/caretaker_sows_screen.dart';
 import '../../tasks/caretaker_tasks_screen.dart';
 
 /// Which Caretaker screen the drawer is currently opened from — drives the
@@ -18,16 +19,19 @@ import '../../tasks/caretaker_tasks_screen.dart';
 /// `CaretakerAppBar`/drawer, per Figma's persistent `Layout` shell — there is
 /// no single shared parent widget in this app's Navigator-based,
 /// GoRouter-less Caretaker shell).
-enum CaretakerDestination { home, calendar, tasks, sowCondition, settings }
+enum CaretakerDestination { home, calendar, tasks, sows, sowCondition, settings }
 
 /// Caretaker's own nav drawer — visually matches the Figma `Layout.tsx`
 /// Caretaker branch (and, by extension, Owner's `_AppDrawer` in
 /// `shared/widgets/app_scaffold.dart`, which follows the same Figma pattern):
 /// gradient header, static (non-switchable) farm badge, a nav list, and
-/// Logout. Row order: Home, Calendar, Tasks, Sow Condition, Settings, Log
-/// Out — every row is now a real destination (Settings shipped in Phase 9).
-/// Entirely separate from Owner's private `_AppDrawer`/`_DrawerRow` classes —
-/// nothing here touches that file.
+/// Logout. Row order: Home, Calendar, Tasks, Sows, Sow Condition, Settings,
+/// Log Out — every row is a real destination (Settings shipped in Phase 9;
+/// Sows — the farm-wide All Sows / My Assigned Sows experience — shipped in
+/// Phase 4 of the Caretaker Access redesign, placed next to the pre-existing
+/// risk-focused Sow Condition screen since both are sow-browsing
+/// destinations, left otherwise unchanged). Entirely separate from Owner's
+/// private `_AppDrawer`/`_DrawerRow` classes — nothing here touches that file.
 class CaretakerDrawer extends StatelessWidget {
   const CaretakerDrawer({super.key, required this.current});
 
@@ -194,6 +198,16 @@ class CaretakerDrawer extends StatelessWidget {
                   enabled: true,
                   active: current == CaretakerDestination.tasks,
                   onTap: () => _goTo(context, const CaretakerTasksScreen()),
+                ),
+                _CaretakerDrawerRow(
+                  item: const _CaretakerNavItem(
+                    icon: Icons.savings_rounded,
+                    labelKey: 'navSows',
+                    subtitleKey: 'navSowsSubtitle',
+                  ),
+                  enabled: true,
+                  active: current == CaretakerDestination.sows,
+                  onTap: () => _goTo(context, const CaretakerSowsScreen()),
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(

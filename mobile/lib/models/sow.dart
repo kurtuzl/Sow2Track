@@ -15,6 +15,8 @@ class Sow {
     this.assignedTo,
     this.archivedAt,
     this.createdAt,
+    this.assignmentStatus,
+    this.assignedToName,
   });
 
   final String id;
@@ -44,8 +46,26 @@ class Sow {
   final DateTime? archivedAt;
   final DateTime? createdAt;
 
+  /// Phase 4 (Caretaker Access redesign) — present only on responses from the
+  /// farm-wide Caretaker visibility endpoints (`GET /api/sows/farm-visible`
+  /// and `.../farm-visible/:id`), backend-derived there so the client never
+  /// has to infer it from a raw [assignedTo] id: `"mine" | "other" |
+  /// "unassigned"`. Null on every Owner-side response (list/get/create/
+  /// update) and on `GET /api/sows/mine` (always "mine" there anyway, by
+  /// construction — not worth sending).
+  final String? assignmentStatus;
+
+  /// Set only when [assignmentStatus] is `"other"` — the other caretaker's
+  /// display name (falling back to the local part of their email
+  /// server-side), never their email or any other identity detail. Null
+  /// otherwise.
+  final String? assignedToName;
+
   static const String statusOpen = 'Open';
   static const String statusInGestation = 'In Gestation';
+  static const String assignmentMine = 'mine';
+  static const String assignmentOther = 'other';
+  static const String assignmentUnassigned = 'unassigned';
 
   bool get isInGestation => status == statusInGestation;
 
@@ -63,6 +83,8 @@ class Sow {
         assignedTo: json['assignedTo'] as String?,
         archivedAt: _parseDate(json['archivedAt']),
         createdAt: _parseDate(json['createdAt']),
+        assignmentStatus: json['assignmentStatus'] as String?,
+        assignedToName: json['assignedToName'] as String?,
       );
 
   static DateTime? _parseDate(Object? value) =>

@@ -639,7 +639,6 @@ export function DashboardPage() {
                 ownerUid={user?.uid}
                 title={t('yourActivityTitle')}
                 subtitle={t('yourActivitySubtitle')}
-                viewAllTo="/tasks"
               />
               <RecentActivityCard
                 notifications={notifications}
@@ -647,7 +646,6 @@ export function DashboardPage() {
                 ownerUid={user?.uid}
                 title={t('caretakerActivityTitle')}
                 subtitle={t('caretakerActivitySubtitle')}
-                viewAllTo="/caretaker"
               />
             </div>
           </>

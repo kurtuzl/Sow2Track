@@ -298,8 +298,8 @@ export function YourActivityCard({
         </div>
       ) : (
         <ul
-          className="max-h-[340px] divide-y divide-neutral-50 overflow-y-auto px-5 [&::-webkit-scrollbar]:hidden"
-          style={{ scrollbarWidth: 'none' }}
+          className="max-h-[340px] divide-y divide-neutral-50 overflow-y-auto py-0.5 pl-5 pr-3 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-200 [&::-webkit-scrollbar-thumb:hover]:bg-neutral-300 [&::-webkit-scrollbar-track]:bg-transparent"
+          style={{ scrollbarWidth: 'thin', scrollbarColor: '#e5e5e5 transparent' }}
         >
           {activity.map((item) => {
             const cfg = ICON_CONFIG[item.type]

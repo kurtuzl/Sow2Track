@@ -173,6 +173,21 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
           .where((t) => t.assignedTo == caretaker.id && t.completed)
           .length;
 
+  /// Same overdue definition used inline by `_ActiveTaskTile` on the detail
+  /// screen (active task whose due date is before today, date-only
+  /// comparison) — duplicated here as an aggregate count for the card's
+  /// stat row.
+  int _overdueTaskCount(TaskController tasks, Caretaker caretaker) {
+    final today = DateTime.now();
+    final todayDateOnly = DateTime(today.year, today.month, today.day);
+    return tasks.caretakerManagementTasks.where((t) {
+      if (t.assignedTo != caretaker.id || t.completed) return false;
+      final due = DateTime.tryParse(t.dueDate);
+      if (due == null) return false;
+      return DateTime(due.year, due.month, due.day).isBefore(todayDateOnly);
+    }).length;
+  }
+
   Widget _body(
     CaretakerController c,
     SowController sows,
@@ -261,6 +276,7 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
                     .where((s) => !s.archived && s.assignedTo == caretaker.id)
                     .toList(),
                 activeTaskCount: _activeTaskCount(tasks, caretaker),
+                overdueTaskCount: _overdueTaskCount(tasks, caretaker),
                 completedTaskCount: _completedTaskCount(tasks, caretaker),
                 onRemove: () => _remove(c, caretaker),
                 onCreateTask: () =>

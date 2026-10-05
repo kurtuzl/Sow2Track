@@ -21,6 +21,7 @@ import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { useAuth } from '../../hooks/useAuth'
 import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
+import { getManilaToday } from '../../lib/dates'
 import type { AppNotification, Caretaker, HealthAssessment, Sow, Task } from '../../lib/types'
 
 /**
@@ -58,6 +59,11 @@ export function CaretakersPage() {
   const [assignSowsModalFor, setAssignSowsModalFor] = useState<Caretaker | null>(null)
   const [reviewingLeaveFor, setReviewingLeaveFor] = useState<Caretaker | null>(null)
   const [detailFor, setDetailFor] = useState<Caretaker | null>(null)
+  // Set only by the Team Member card's Overdue Tasks stat, so the modal
+  // knows to auto-scroll — the regular "View Full Details" path leaves this
+  // false, same as the existing `?caretakerId=` deep link from the
+  // Dashboard.
+  const [scrollToOverdueOnOpen, setScrollToOverdueOnOpen] = useState(false)
 
   const loadData = useCallback(async () => {
     try {
@@ -144,6 +150,16 @@ export function CaretakersPage() {
 
   function completedTaskCount(caretaker: Caretaker): number {
     return tasks.filter((tsk) => tsk.assignedTo === caretaker.id && tsk.completed).length
+  }
+
+  // Same "overdue" definition as CaretakerDetailModal's own `isOverdue`, so
+  // the count shown here always matches what the modal shows once opened.
+  function overdueTaskCount(caretaker: Caretaker): number {
+    const today = getManilaToday()
+    return tasks.filter((tsk) => {
+      if (tsk.assignedTo !== caretaker.id || tsk.completed) return false
+      return new Date(`${tsk.dueDate}T00:00:00`) < today
+    }).length
   }
 
   function handleInvited(caretaker: Caretaker) {
@@ -339,7 +355,7 @@ export function CaretakersPage() {
                   <p className="text-neutral-500">{t('noActiveCaretakers')}</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(360px,480px))]">
                   {active.map((caretaker) => (
                     <TeamMemberCard
                       key={caretaker.id}
@@ -348,6 +364,7 @@ export function CaretakersPage() {
                         (s) => !s.archived && s.assignedTo === caretaker.id,
                       )}
                       activeTaskCount={activeTaskCount(caretaker)}
+                      overdueTaskCount={overdueTaskCount(caretaker)}
                       completedTaskCount={completedTaskCount(caretaker)}
                       busy={busyId === caretaker.id}
                       onAssignSows={() => setAssignSowsModalFor(caretaker)}
@@ -355,7 +372,14 @@ export function CaretakersPage() {
                       onAssignTask={() => setAssignModalFor(caretaker)}
                       onCreateTask={() => setTaskModalFor(caretaker)}
                       onReviewLeaveRequest={() => setReviewingLeaveFor(caretaker)}
-                      onViewDetails={() => setDetailFor(caretaker)}
+                      onViewDetails={() => {
+                        setScrollToOverdueOnOpen(false)
+                        setDetailFor(caretaker)
+                      }}
+                      onViewOverdueTasks={() => {
+                        setScrollToOverdueOnOpen(true)
+                        setDetailFor(caretaker)
+                      }}
                     />
                   ))}
                 </div>
@@ -386,6 +410,7 @@ export function CaretakersPage() {
           onCreateTask={() => setTaskModalFor(detailFor)}
           onRemove={() => setRemovingId(detailFor.id)}
           onPermissionChanged={handlePermissionChanged}
+          initialScrollToOverdue={scrollToOverdueOnOpen}
         />
       )}
 

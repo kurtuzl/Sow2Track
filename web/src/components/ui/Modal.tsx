@@ -43,11 +43,12 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
-        className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl bg-white shadow-2xl ${
+        className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl bg-white shadow-2xl [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-200 [&::-webkit-scrollbar-thumb:hover]:bg-neutral-300 [&::-webkit-scrollbar-track]:bg-transparent ${
           size === '2xl' ? 'max-w-2xl' : 'max-w-lg'
         }`}
+        style={{ scrollbarWidth: 'thin', scrollbarColor: '#e5e5e5 transparent' }}
       >
-        <div className="flex items-center justify-between gap-4 border-b border-neutral-200 bg-white px-6 py-4">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-neutral-200 bg-white px-6 py-4">
           <div>
             <h2 id="modal-title" className="text-xl font-semibold text-neutral-900">
               {title}

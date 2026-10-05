@@ -147,14 +147,20 @@ class PendingCaretakerCard extends StatelessWidget {
   }
 }
 
-/// Figma `Caretaker.tsx`'s Team Members card — avatar initial, a 3-stat
-/// grid (Assigned Sows / Active Tasks / Completed), colored "Assign
-/// Task"/"New Task" pills, assigned-sow tags, and a "View Full Details"
-/// footer that pushes the detail screen. The old inline Approve/Decline
-/// leave banner is gone — the banner now just links to the review sheet
-/// ([onReviewLeaveRequest]), matching the separate Leave Requests section
-/// this redesign adds above Team Members. Farrowing is an Owner-granted
-/// permission (Phase 3 of the Caretaker Access redesign — see
+/// The Owner's Team Members card — adapted from the current Web Caretaker
+/// Team Member card (`web/src/components/caretakers/TeamMemberCard.tsx`),
+/// which is this widget's visual source of truth: gradient avatar + inline
+/// Active badge, a single divider, one unified 4-stat row (Assigned Sows /
+/// Active Tasks / Overdue Tasks / Completed — icons above each figure,
+/// hairline dividers instead of four separate colored boxes), an ASSIGNED
+/// SOWS section with a small "Assign Sow" pill button and compact sow cards
+/// (tag/breed/status-dot, matching `CaretakerSowListCard`'s language — no
+/// pink-dominant chips), compact neutral/emerald Assign Task + New Task
+/// buttons (no purple), then View Full Details and a subtle destructive
+/// Remove. The old inline Approve/Decline leave banner is gone — the banner
+/// now just links to the review sheet ([onReviewLeaveRequest]), matching the
+/// separate Leave Requests section above Team Members. Farrowing is an
+/// Owner-granted permission (Phase 3 of the Caretaker Access redesign — see
 /// CaretakerDetailScreen's own Permissions section, where it lives,
 /// independent of sow assignment), kept off this compact card to avoid a
 /// duplicate toggle in two places.
@@ -165,6 +171,7 @@ class ActiveCaretakerCard extends StatelessWidget {
     required this.busy,
     required this.assignedSows,
     required this.activeTaskCount,
+    required this.overdueTaskCount,
     required this.completedTaskCount,
     required this.onRemove,
     required this.onCreateTask,
@@ -181,6 +188,7 @@ class ActiveCaretakerCard extends StatelessWidget {
   /// Non-archived sows currently assigned to this caretaker.
   final List<Sow> assignedSows;
   final int activeTaskCount;
+  final int overdueTaskCount;
   final int completedTaskCount;
 
   final VoidCallback onRemove;
@@ -259,11 +267,18 @@ class ActiveCaretakerCard extends StatelessWidget {
                 Container(
                   width: 52,
                   height: 52,
-                  decoration: const BoxDecoration(color: AppColors.emerald100, shape: BoxShape.circle),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [AppColors.emerald500, AppColors.emerald600],
+                    ),
+                    shape: BoxShape.circle,
+                  ),
                   alignment: Alignment.center,
                   child: Text(
                     caretaker.name.isNotEmpty ? caretaker.name[0].toUpperCase() : '?',
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.emerald700),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.white),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -271,11 +286,19 @@ class ActiveCaretakerCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        caretaker.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.neutral900),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              caretaker.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.neutral900),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          const _ActiveBadge(),
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -284,8 +307,6 @@ class ActiveCaretakerCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
                       ),
-                      const SizedBox(height: 4),
-                      const _ActiveBadge(),
                     ],
                   ),
                 ),
@@ -295,53 +316,120 @@ class ActiveCaretakerCard extends StatelessWidget {
             const SizedBox(height: 14),
             const Divider(height: 1, color: AppColors.neutral100),
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: busy ? null : onAssignSows,
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.emerald600,
-                  foregroundColor: AppColors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-                icon: const Icon(Icons.savings_rounded, size: 18),
-                label: Text(
-                  context.t('assignSows'),
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
+
+            // One unified stat row (icon + value + label per cell, hairline
+            // dividers) — matches Web's `CaretakerMetricsRow`, not four
+            // separate colored boxes.
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.neutral50,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _StatCell(
+                      icon: Icons.savings_rounded,
+                      value: '${assignedSows.length}',
+                      label: context.t('assignedSowsLabel'),
+                    ),
+                  ),
+                  const _StatDivider(),
+                  Expanded(
+                    child: _StatCell(
+                      icon: Icons.assignment_rounded,
+                      value: '$activeTaskCount',
+                      label: context.t('activeTasksLabel'),
+                    ),
+                  ),
+                  const _StatDivider(),
+                  Expanded(
+                    child: _StatCell(
+                      icon: Icons.error_rounded,
+                      value: '$overdueTaskCount',
+                      label: context.t('overdueTasksLabel'),
+                      iconColor: overdueTaskCount > 0 ? AppColors.red500 : AppColors.neutral300,
+                      valueColor: overdueTaskCount > 0 ? AppColors.red600 : AppColors.neutral900,
+                      labelColor: overdueTaskCount > 0 ? AppColors.red500 : AppColors.neutral500,
+                    ),
+                  ),
+                  const _StatDivider(),
+                  Expanded(
+                    child: _StatCell(
+                      icon: Icons.check_circle_rounded,
+                      value: '$completedTaskCount',
+                      label: context.t('completedLabel'),
+                      iconColor: AppColors.emerald500,
+                      valueColor: AppColors.emerald700,
+                      labelColor: AppColors.emerald600,
+                    ),
+                  ),
+                ],
               ),
             ),
 
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
+
+            // Assigned Sows — small "Assign Sow(s)" pill beside the section
+            // label (a real button, not a giant full-width one), then
+            // compact sow cards matching the Caretaker Sow Management
+            // card language (tag / breed / status dot) instead of pink
+            // chips.
             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Expanded(
-                  child: _StatBlock(
-                    value: '${assignedSows.length}',
-                    label: context.t('assignedSowsLabel'),
-                    color: AppColors.neutral900,
-                  ),
+                Row(
+                  children: [
+                    const Icon(Icons.savings_rounded, size: 14, color: AppColors.neutral400),
+                    const SizedBox(width: 6),
+                    Text(
+                      context.t('assignedSowsLabel').toUpperCase(),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
+                        color: AppColors.neutral400,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _StatBlock(
-                    value: '$activeTaskCount',
-                    label: context.t('activeTasksLabel'),
-                    color: AppColors.neutral900,
+                TextButton.icon(
+                  onPressed: busy ? null : onAssignSows,
+                  style: TextButton.styleFrom(
+                    backgroundColor: AppColors.emerald50,
+                    foregroundColor: AppColors.emerald700,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: const BorderSide(color: AppColors.emerald200),
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _StatBlock(
-                    value: '$completedTaskCount',
-                    label: context.t('completedLabel'),
-                    color: AppColors.emerald600,
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 15),
+                  label: Text(
+                    context.t('assignSows'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 8),
+            if (assignedSows.isEmpty)
+              Text(
+                context.t('noSowsAssignedTitle'),
+                style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final sow in assignedSows) _SowMiniCard(sow: sow),
+                ],
+              ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             const Divider(height: 1, color: AppColors.neutral100),
             const SizedBox(height: 12),
             Row(
@@ -350,11 +438,14 @@ class ActiveCaretakerCard extends StatelessWidget {
                   child: FilledButton.tonalIcon(
                     onPressed: busy ? null : onAssignTask,
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.purple50,
-                      foregroundColor: AppColors.purple700,
+                      backgroundColor: AppColors.neutral100,
+                      foregroundColor: AppColors.neutral600,
                     ),
                     icon: const Icon(Icons.assignment_rounded, size: 16),
-                    label: Text(context.t('assignTaskButton')),
+                    label: Text(
+                      context.t('assignTaskButton'),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -366,41 +457,14 @@ class ActiveCaretakerCard extends StatelessWidget {
                       foregroundColor: AppColors.emerald700,
                     ),
                     icon: const Icon(Icons.add, size: 16),
-                    label: Text(context.t('newTaskButton')),
+                    label: Text(
+                      context.t('newTaskButton'),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ),
               ],
             ),
-
-            if (assignedSows.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Divider(height: 1, color: AppColors.neutral100),
-              const SizedBox(height: 12),
-              Text(
-                context.t('assignedSowsLabel'),
-                style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final sow in assignedSows)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: AppColors.pink50,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.pink100),
-                      ),
-                      child: Text(
-                        sow.tagId,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.pink700),
-                      ),
-                    ),
-                ],
-              ),
-            ],
 
             const SizedBox(height: 12),
             SizedBox(
@@ -456,26 +520,114 @@ class _ActiveBadge extends StatelessWidget {
   }
 }
 
-class _StatBlock extends StatelessWidget {
-  const _StatBlock({required this.value, required this.label, required this.color});
+/// One cell of the unified stat row — icon above a bold value above a small
+/// label, all centered. Matches Web's `CaretakerMetricsRow` cells (icon +
+/// value + label, status color only on Overdue>0/Completed).
+class _StatCell extends StatelessWidget {
+  const _StatCell({
+    required this.icon,
+    required this.value,
+    required this.label,
+    this.iconColor = AppColors.neutral400,
+    this.valueColor = AppColors.neutral900,
+    this.labelColor = AppColors.neutral500,
+  });
 
+  final IconData icon;
   final String value;
   final String label;
-  final Color color;
+  final Color iconColor;
+  final Color valueColor;
+  final Color labelColor;
 
   @override
   Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+      child: Column(
+        children: [
+          Icon(icon, size: 16, color: iconColor),
+          const SizedBox(height: 4),
+          Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: valueColor)),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 10, color: labelColor),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Hairline vertical separator between stat cells — the same "divide-x"
+/// treatment Web uses instead of four separate colored boxes.
+class _StatDivider extends StatelessWidget {
+  const _StatDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      height: 44,
+      child: VerticalDivider(width: 1, thickness: 1, color: AppColors.neutral200),
+    );
+  }
+}
+
+/// Compact assigned-sow card — tag / breed / status dot, matching
+/// `CaretakerSowListCard`'s visual language (not a pink-dominant chip).
+class _SowMiniCard extends StatelessWidget {
+  const _SowMiniCard({required this.sow});
+
+  final Sow sow;
+
+  @override
+  Widget build(BuildContext context) {
+    final inGestation = sow.isInGestation;
+    final statusColor = inGestation ? AppColors.emerald500 : AppColors.blue500;
+    final statusTextColor = inGestation ? AppColors.emerald600 : AppColors.blue600;
     return Container(
+      width: 150,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppColors.neutral100,
+        color: AppColors.white,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral100),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: color)),
-          Text(label, style: const TextStyle(fontSize: 11, color: AppColors.neutral500)),
+          Text(
+            sow.tagId,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+          ),
+          Text(
+            sow.breed.isEmpty ? '—' : sow.breed,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                context.t(inGestation ? 'inGestation' : 'openStatus'),
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: statusTextColor),
+              ),
+            ],
+          ),
         ],
       ),
     );

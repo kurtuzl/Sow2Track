@@ -6,8 +6,10 @@ interface ModalProps {
   onClose: () => void
   title: string
   description?: string
-  /** Panel max width. Defaults to `lg`; `2xl` matches the Figma Farrowing Result modal. */
-  size?: 'lg' | '2xl'
+  /** Panel max width. Defaults to `lg`; `2xl` matches the Figma Farrowing
+   *  Result modal; `3xl` matches the Figma Make Caretaker Details modal
+   *  (`max-w-3xl`), used only by CaretakerDetailModal. */
+  size?: 'lg' | '2xl' | '3xl'
   children: ReactNode
 }
 
@@ -44,7 +46,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby="modal-title"
         className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl bg-white shadow-2xl [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-200 [&::-webkit-scrollbar-thumb:hover]:bg-neutral-300 [&::-webkit-scrollbar-track]:bg-transparent ${
-          size === '2xl' ? 'max-w-2xl' : 'max-w-lg'
+          size === '3xl' ? 'max-w-3xl' : size === '2xl' ? 'max-w-2xl' : 'max-w-lg'
         }`}
         style={{ scrollbarWidth: 'thin', scrollbarColor: '#e5e5e5 transparent' }}
       >

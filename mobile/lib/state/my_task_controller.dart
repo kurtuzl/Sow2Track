@@ -90,7 +90,12 @@ class MyTaskController extends ChangeNotifier {
   // ---- derived views (mirror Owner's TaskController) ----
 
   List<Task> get activeTasks => _tasks.where((t) => !t.completed).toList();
-  List<Task> get completedTasks => _tasks.where((t) => t.completed).toList();
+
+  /// Most-recently-completed first — the shared comparator
+  /// (core/date_utils.dart), also used by `TaskController` and
+  /// `CaretakerDetailScreen`'s Task History.
+  List<Task> get completedTasks => _tasks.where((t) => t.completed).toList()
+    ..sort((a, b) => compareByCompletedAtDesc(a.completedAt, b.completedAt));
 
   Sow? sowById(String? id) {
     if (id == null) return null;

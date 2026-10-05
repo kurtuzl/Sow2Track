@@ -111,6 +111,48 @@ export function taskStatus(task: Pick<Task, 'completed' | 'dueDate'>): TaskStatu
   return parseISODate(task.dueDate).getTime() < getManilaToday().getTime() ? 'overdue' : 'upcoming'
 }
 
+/**
+ * Whether a task belongs in the Owner's own Tasks page `tasks` state, which
+ * only ever loads via `GET /api/tasks` (backend's `isOwnerTask` filter):
+ * unassigned, or assigned to a Caretaker but completed by the Owner. Used to
+ * re-classify a task client-side after an edit (assignment changed) or after
+ * an Owner undoes their own completion of a Caretaker-assigned task
+ * (completedByRole clears) — in both cases the task must be DROPPED from
+ * this page's state rather than patched in place, otherwise it would keep
+ * showing under Owner Active/Completed Tasks instead of moving back to the
+ * assigned Caretaker's own Active Tasks (Caretaker Management/Calendar
+ * already re-fetch their own assignment-scoped lists independently).
+ */
+export function isStillOwnerTask(task: Pick<Task, 'assignedTo' | 'completedByRole'>): boolean {
+  return !task.assignedTo || task.completedByRole === 'owner'
+}
+
+// Used only when completedAt is missing — every completion path
+// (POST /api/tasks/:id/complete and /api/tasks/mine/:id/complete) always
+// writes a real `completed_at = now()` timestamp server-side now, so this is
+// a legacy-data safety net that should never actually trigger in practice.
+// An empty string sorts before every real ISO timestamp, guaranteeing a
+// record with no completedAt is always treated as the OLDEST entry and can
+// never outrank a record with a real completedAt — deliberately NOT a
+// dueDate fallback, since a future due date could otherwise make an
+// unfinished-looking record sort above a genuinely-completed one.
+const MISSING_COMPLETED_AT_SORT_KEY = ''
+
+/**
+ * Most-recently-completed first (to the exact timestamp, not just the
+ * date) — the order every completed-task/history view (Tasks page
+ * "Completed" filter, Caretaker Details Task History) must show completed
+ * tasks in. `completedAt` is a full ISO-8601 timestamp (backend's
+ * `tasks.completed_at` is TIMESTAMPTZ, written via `now()`), so two tasks
+ * completed on the same calendar day still sort correctly by time of day.
+ * Never sorts by dueDate, createdAt, title, or id.
+ */
+export function sortByCompletedDesc<T extends Pick<Task, 'completedAt'>>(tasks: T[]): T[] {
+  return [...tasks].sort((a, b) =>
+    (b.completedAt ?? MISSING_COMPLETED_AT_SORT_KEY).localeCompare(a.completedAt ?? MISSING_COMPLETED_AT_SORT_KEY),
+  )
+}
+
 /** Looks up a category's display config, falling back to "general". */
 export function categoryConfig(category: string | undefined | null): CategoryConfig {
   if (category === 'expected-farrowing') return EXPECTED_FARROWING_CONFIG

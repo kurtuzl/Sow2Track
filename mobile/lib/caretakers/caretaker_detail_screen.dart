@@ -51,8 +51,7 @@ class CaretakerDetailScreen extends StatelessWidget {
     final caretakerTasks = tasks.where((t) => t.assignedTo == caretaker.id).toList();
     final activeTasks = caretakerTasks.where((t) => !t.completed).toList();
     final completedTasks = caretakerTasks.where((t) => t.completed).toList()
-      ..sort((a, b) =>
-          (b.completedAt ?? b.dueDate).compareTo(a.completedAt ?? a.dueDate));
+      ..sort((a, b) => compareByCompletedAtDesc(a.completedAt, b.completedAt));
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,

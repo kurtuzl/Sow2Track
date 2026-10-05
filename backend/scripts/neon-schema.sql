@@ -251,7 +251,18 @@ CREATE TABLE tasks (
   -- exactly. No TIME conversion in this first migration.
   due_time         TEXT NOT NULL DEFAULT '09:00',
   completed        BOOLEAN NOT NULL DEFAULT false,
-  completed_at     DATE,
+  -- Changed from DATE to TIMESTAMPTZ: completed-task/history lists must sort
+  -- by exact completion time, and multiple tasks completed on the same
+  -- calendar day need a real order between them (a DATE column can't express
+  -- that — see completeTask/completeMyTask, which now write now() instead of
+  -- a date-only string). Existing rows were migrated in place via
+  -- `ALTER TABLE tasks ALTER COLUMN completed_at TYPE TIMESTAMPTZ USING
+  -- completed_at::timestamptz` — pre-migration completions only ever had a
+  -- date, so they now read as midnight UTC of that date; their relative
+  -- same-day order couldn't be recovered (the original time was never
+  -- captured) and may still tie among themselves, but every completion from
+  -- this point forward carries a real distinguishing timestamp.
+  completed_at     TIMESTAMPTZ,
   completion_notes TEXT,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()

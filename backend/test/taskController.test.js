@@ -491,6 +491,29 @@ test("completeTask — 200, leaves completed_by null, notifies the assignee", as
   assert.equal(notifyCall.params[0], "taskCompletedByOwner"); // type
 });
 
+test("completeTask — writes completed_at = now() (a real timestamp, not a date-only string)", async () => {
+  const calls = queuePool([
+    { rows: [TASK_ROW] },
+    { rows: [{ ...TASK_ROW, completed: true, completed_at: new Date("2026-10-05T10:30:00.000Z") }] },
+    { rows: [{ display_name: "Kurt", email: "kurt@farm.com" }] },
+  ]);
+  const res = makeRes();
+
+  await completeTask({ params: { id: "t1" }, ...REQ }, res);
+
+  const updateCall = calls.find((c) => /UPDATE tasks/.test(c.sql));
+  assert.match(updateCall.sql, /completed_at\s*=\s*now\(\)/i);
+  // No date-only string is ever bound as a param for completed_at — same-day
+  // completions need the database's own clock, not a once-a-day JS Date.
+  assert.ok(
+    !updateCall.params.some((p) => typeof p === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p)),
+    "expected no YYYY-MM-DD param bound for completed_at",
+  );
+  // And the round trip preserves full timestamp precision through
+  // serializeTask's toISO(), not just the date.
+  assert.equal(res.body.task.completedAt, "2026-10-05T10:30:00.000Z");
+});
+
 test("completeTask — no notification for an unassigned task", async () => {
   const calls = queuePool([
     { rows: [TASK_ROW] },
@@ -536,6 +559,11 @@ test("reopenTask — notifies the assignee (Task Undone) when the Owner undoes a
   await reopenTask({ params: { id: "t1" }, ...REQ }, res);
 
   assert.equal(res.statusCode, 200);
+  // Undo must never change the task's original Caretaker assignment — the
+  // actor who completed/undid it (here, the Owner) must not determine where
+  // it belongs. reopenTask's UPDATE never touches assigned_to; this asserts
+  // the serialized response reflects that.
+  assert.equal(res.body.task.assignedTo, "c1");
   const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
   assert.ok(notifyCall, "expected a notification INSERT");
   assert.equal(notifyCall.params[0], "taskReopenedByOwner"); // type
@@ -624,6 +652,40 @@ test("completeMyTask — 404 when the task isn't visible to the caller", async (
   const res = makeRes();
   await completeMyTask({ params: { id: "t1" }, user: { uid: "caretaker-uid" }, body: {} }, res);
   assert.equal(res.statusCode, 404);
+});
+
+test("completeMyTask — writes completed_at = now() (a real timestamp, not a date-only string)", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
+    { rows: [{ ...TASK_ROW, assigned_to: "c1" }] },
+    {
+      rows: [
+        {
+          ...TASK_ROW,
+          assigned_to: "c1",
+          completed: true,
+          completed_by: "caretaker-uid",
+          completed_at: new Date("2026-10-05T09:15:00.000Z"),
+        },
+      ],
+    },
+    {}, // notifyOwner INSERT
+    { rows: [{ display_name: "Ana", email: "ana@farm.com" }] },
+  ]);
+  const res = makeRes();
+
+  await completeMyTask(
+    { params: { id: "t1" }, user: { uid: "caretaker-uid" }, userProfile: { displayName: "Ana" }, body: {} },
+    res
+  );
+
+  const updateCall = calls.find((c) => /UPDATE tasks/.test(c.sql));
+  assert.match(updateCall.sql, /completed_at\s*=\s*now\(\)/i);
+  assert.ok(
+    !updateCall.params.some((p) => typeof p === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p)),
+    "expected no YYYY-MM-DD param bound for completed_at",
+  );
+  assert.equal(res.body.task.completedAt, "2026-10-05T09:15:00.000Z");
 });
 
 test("completeMyTask — 200 sets completedBy to the caller and notifies the Owner", async () => {

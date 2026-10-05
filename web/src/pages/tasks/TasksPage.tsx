@@ -8,7 +8,13 @@ import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { taskApi } from '../../lib/api/tasks'
 import { sowApi } from '../../lib/api/sows'
 import { caretakerApi } from '../../lib/api/caretakers'
-import { categoryConfig, TASK_CATEGORY_OPTIONS, taskStatus } from '../../lib/taskCategories'
+import {
+  categoryConfig,
+  isStillOwnerTask,
+  sortByCompletedDesc,
+  TASK_CATEGORY_OPTIONS,
+  taskStatus,
+} from '../../lib/taskCategories'
 import { formatDate, formatTimeString12h } from '../../lib/dates'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -29,6 +35,7 @@ function sortByDeadline(tasks: Task[]): Task[] {
     `${a.dueDate}T${a.dueTime || '00:00'}`.localeCompare(`${b.dueDate}T${b.dueTime || '00:00'}`),
   )
 }
+
 
 export function TasksPage() {
   const { t } = useLanguage()
@@ -78,7 +85,7 @@ export function TasksPage() {
   }
 
   const activeTasks = useMemo(() => tasks.filter((t) => !t.completed), [tasks])
-  const completedTasks = useMemo(() => tasks.filter((t) => t.completed), [tasks])
+  const completedTasks = useMemo(() => sortByCompletedDesc(tasks.filter((t) => t.completed)), [tasks])
 
   const filteredTasks = useMemo(() => {
     const byStatus =
@@ -163,16 +170,8 @@ export function TasksPage() {
   }
 
   function handleUpdated(task: Task) {
-    // This page only ever loads via taskApi.list() (GET /api/tasks), which
-    // the backend scopes to isOwnerTask rows: unassigned, or assigned but
-    // completed by the Owner. Editing a task here to assign it to a
-    // Caretaker makes it fail that same test, so it must be dropped from
-    // this list — otherwise it would keep showing as an Owner task here
-    // AND start showing as a Caretaker task on Caretaker Management/Calendar,
-    // which already both re-fetch assignment-scoped lists independently.
-    const stillOwnerTask = !task.assignedTo || task.completedByRole === 'owner'
     setTasks((prev) =>
-      stillOwnerTask
+      isStillOwnerTask(task)
         ? sortByDeadline(prev.map((t) => (t.id === task.id ? task : t)))
         : prev.filter((t) => t.id !== task.id),
     )
@@ -185,7 +184,18 @@ export function TasksPage() {
       const updated = task.completed
         ? await taskApi.reopen(task.id)
         : await taskApi.complete(task.id)
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)))
+      // Undoing an Owner's completion of a Caretaker-assigned task clears
+      // completedByRole, so the task is no longer an Owner task (its
+      // assignedTo was never touched by complete/reopen — it was always a
+      // Caretaker task underneath). It must leave this list, the same way
+      // handleUpdated already drops a task whose assignment changed, rather
+      // than being patched in place and incorrectly lingering under Owner
+      // Active Tasks.
+      setTasks((prev) =>
+        isStillOwnerTask(updated)
+          ? prev.map((t) => (t.id === task.id ? updated : t))
+          : prev.filter((t) => t.id !== task.id),
+      )
       toast.success(updated.completed ? t('taskCompletedMessage') : t('taskMarkedIncomplete'))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateTaskGeneric'))

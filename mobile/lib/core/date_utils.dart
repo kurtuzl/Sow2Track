@@ -64,6 +64,29 @@ TaskStatus taskStatus({required bool completed, required String dueDate}) {
   return due.isBefore(today) ? TaskStatus.overdue : TaskStatus.upcoming;
 }
 
+// Used only when completedAt is missing — every completion path
+// (TaskApi.complete / MyTaskApi.complete) always writes a real
+// `completed_at = now()` timestamp server-side now, so this is a
+// legacy-data safety net that should never actually trigger in practice. An
+// empty string sorts before every real ISO timestamp, guaranteeing a record
+// with no completedAt is always treated as the OLDEST entry and can never
+// outrank a record with a real completedAt — deliberately NOT a dueDate
+// fallback, since a future due date could otherwise make an
+// unfinished-looking record sort above a genuinely-completed one.
+const String _missingCompletedAtSortKey = '';
+
+/// Most-recently-completed first (to the exact timestamp, not just the
+/// date) — the single shared comparator every completed-task/history view
+/// (`TaskController`/`MyTaskController`'s `completedTasks`,
+/// `CaretakerDetailScreen`'s Task History) sorts by, mirroring Web's
+/// `sortByCompletedDesc` (taskCategories.ts) so the two platforms can never
+/// drift onto different comparators. `completedAt` is a full ISO-8601
+/// timestamp (backend's `tasks.completed_at` is TIMESTAMPTZ), so two tasks
+/// completed on the same calendar day still sort correctly by time of day.
+/// Never sorts by dueDate, createdAt, title, or id.
+int compareByCompletedAtDesc(String? aCompletedAt, String? bCompletedAt) =>
+    (bCompletedAt ?? _missingCompletedAtSortKey).compareTo(aCompletedAt ?? _missingCompletedAtSortKey);
+
 /// Whole calendar days from [from] to [to] (both floored to midnight).
 int calendarDaysBetween(DateTime from, DateTime to) {
   final a = DateTime(from.year, from.month, from.day);

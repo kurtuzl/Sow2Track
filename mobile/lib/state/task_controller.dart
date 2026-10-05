@@ -146,7 +146,12 @@ class TaskController extends ChangeNotifier {
   // ---- derived views (mirror Web TasksPage) ----
 
   List<Task> get activeTasks => _tasks.where((t) => !t.completed).toList();
-  List<Task> get completedTasks => _tasks.where((t) => t.completed).toList();
+
+  /// Most-recently-completed first — the shared comparator
+  /// (core/date_utils.dart), also used by `MyTaskController` and
+  /// `CaretakerDetailScreen`'s Task History.
+  List<Task> get completedTasks => _tasks.where((t) => t.completed).toList()
+    ..sort((a, b) => compareByCompletedAtDesc(a.completedAt, b.completedAt));
 
   /// Active task whose due date is before Manila "today" — delegates to the
   /// shared taskStatus() (core/date_utils.dart), also used by the Calendar

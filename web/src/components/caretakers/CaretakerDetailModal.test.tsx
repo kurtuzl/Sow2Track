@@ -9,7 +9,7 @@ import { CaretakerDetailModal } from './CaretakerDetailModal'
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
 import * as caretakersApi from '../../lib/api/caretakers'
-import type { Caretaker, Sow } from '../../lib/types'
+import type { Caretaker, Sow, Task } from '../../lib/types'
 
 vi.mock('../../lib/api/caretakers', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/caretakers')>()
@@ -50,7 +50,7 @@ const ASSIGNED_SOW: Sow = {
   createdAt: '2026-01-01T00:00:00.000Z',
 }
 
-function renderModal(overrides: Partial<Caretaker> = {}, sows: Sow[] = []) {
+function renderModal(overrides: Partial<Caretaker> = {}, sows: Sow[] = [], tasks: Task[] = []) {
   const value = {
     language: 'en' as const,
     setLanguage: vi.fn(async () => {}),
@@ -66,7 +66,7 @@ function renderModal(overrides: Partial<Caretaker> = {}, sows: Sow[] = []) {
       <CaretakerDetailModal
         caretaker={{ ...CARETAKER, ...overrides }}
         sows={sows}
-        tasks={[]}
+        tasks={tasks}
         onClose={vi.fn()}
         onTaskChanged={vi.fn()}
         onTaskDeleted={vi.fn()}
@@ -224,5 +224,76 @@ describe('CaretakerDetailModal — Farrowing permission', () => {
   it('does not display Assisted Farrowing as a permission', () => {
     renderModal()
     expect(screen.queryByText(/assisted farrowing/i)).toBeNull()
+  })
+})
+
+function completedTask(overrides: Partial<Task>): Task {
+  return {
+    id: 't1',
+    title: 'Task',
+    description: '',
+    category: 'general',
+    sowId: null,
+    dueDate: '2026-01-01',
+    dueTime: '09:00',
+    completed: true,
+    completedAt: '2026-01-01T09:00:00.000Z',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    assignedTo: 'c1',
+    completedByRole: 'owner',
+    ...overrides,
+  }
+}
+
+describe('CaretakerDetailModal — Task History ordering', () => {
+  it('renders the most recently completed task first, proven with dueDate/completedAt deliberately reversed', () => {
+    // Task A was completed LAST (most recent) despite having the EARLIER
+    // due date; Task B was completed FIRST (older) despite having the LATER
+    // due date. A dueDate-based (or creation-order-based) sort would render
+    // them in the wrong order — this proves the actual rendered DOM list is
+    // sorted by completedAt, not dueDate.
+    const taskA = completedTask({
+      id: 'a',
+      title: 'Task A',
+      dueDate: '2026-10-01',
+      completedAt: '2026-10-05T12:00:00.000Z',
+    })
+    const taskB = completedTask({
+      id: 'b',
+      title: 'Task B',
+      dueDate: '2026-10-05',
+      completedAt: '2026-10-02T12:00:00.000Z',
+    })
+
+    // Passed in creation/array order B-then-A, so a naive "keep array order"
+    // render would also get this wrong.
+    renderModal({}, [], [taskB, taskA])
+
+    const titles = screen.getAllByText(/^Task [AB]$/).map((el) => el.textContent)
+    expect(titles).toEqual(['Task A', 'Task B'])
+  })
+
+  it('still sorts correctly with 3+ tasks completed on different dates', () => {
+    const oldest = completedTask({ id: 'old', title: 'Oldest', completedAt: '2026-01-01T09:00:00.000Z' })
+    const middle = completedTask({ id: 'mid', title: 'Middle', completedAt: '2026-01-15T09:00:00.000Z' })
+    const newest = completedTask({ id: 'new', title: 'Newest', completedAt: '2026-01-20T09:00:00.000Z' })
+
+    renderModal({}, [], [oldest, newest, middle])
+
+    const titles = screen.getAllByText(/^(Oldest|Middle|Newest)$/).map((el) => el.textContent)
+    expect(titles).toEqual(['Newest', 'Middle', 'Oldest'])
+  })
+
+  it('breaks SAME-DAY ties by time of day — the exact RETURN/POSTCORE/Ligo scenario', () => {
+    // All three completed on 2026-10-05, at three different times.
+    const returnTask = completedTask({ id: 'return', title: 'RETURN', completedAt: '2026-10-05T10:30:00.000Z' })
+    const postcore = completedTask({ id: 'postcore', title: 'POSTCORE', completedAt: '2026-10-05T09:45:00.000Z' })
+    const ligo = completedTask({ id: 'ligo', title: 'Ligo', completedAt: '2026-10-05T08:20:00.000Z' })
+
+    // Passed in deliberately scrambled array order.
+    renderModal({}, [], [postcore, returnTask, ligo])
+
+    const titles = screen.getAllByText(/^(RETURN|POSTCORE|Ligo)$/).map((el) => el.textContent)
+    expect(titles).toEqual(['RETURN', 'POSTCORE', 'Ligo'])
   })
 })

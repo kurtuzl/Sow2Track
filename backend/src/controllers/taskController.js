@@ -17,13 +17,18 @@ const CATEGORIES = [
 
 const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
 
-// Columns selected on every read — date columns are cast to text so they
+// Columns selected on every read — DATE columns are cast to text so they
 // always come back as plain "YYYY-MM-DD" strings, independent of
 // node-postgres's DATE type parsing. due_time is already TEXT (HH:mm), per
-// the approved schema's decision to keep it that way.
+// the approved schema's decision to keep it that way. completed_at is
+// TIMESTAMPTZ (not DATE — see neon-schema.sql's comment on that column) and
+// is deliberately NOT cast to text here, so node-postgres returns a real JS
+// Date that serializeTask below runs through the same toISO() used for
+// created_at/updated_at, giving a full-precision ISO string every
+// completed-task/history list sorts by.
 const SELECT_COLUMNS = `id, farm_id, owner_id, sow_id, assigned_to, created_by, completed_by,
   title, description, category, due_date::text AS due_date, due_time, completed,
-  completed_at::text AS completed_at, completion_notes, created_at, updated_at`;
+  completed_at, completion_notes, created_at, updated_at`;
 
 // A row belongs to the request's active farm.
 const inFarm = (row, req) =>
@@ -82,7 +87,7 @@ const serializeTask = async (row, nameCache = new Map()) => {
     dueDate: row.due_date,
     dueTime: row.due_time || "09:00",
     completed,
-    completedAt: row.completed_at ?? null,
+    completedAt: toISO(row.completed_at),
     completionNotes: row.completion_notes ?? null,
     completedBy: row.completed_by ?? null,
     completedByName,
@@ -619,10 +624,13 @@ const completeTask = async (req, res) => {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
 
-    const completedAt = new Date().toISOString().split("T")[0];
+    // completed_at = now() (not a date-only string) — see neon-schema.sql's
+    // comment on that column: completed-task/history lists sort by exact
+    // completion time, and same-day completions need a real order between
+    // them.
     const { rows: updatedRows } = await pool.query(
-      `UPDATE tasks SET completed = true, completed_at = $1, updated_at = now() WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
-      [completedAt, req.params.id]
+      `UPDATE tasks SET completed = true, completed_at = now(), updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+      [req.params.id]
     );
     const saved = updatedRows[0];
 
@@ -778,12 +786,12 @@ const completeMyTask = async (req, res) => {
     const { caretaker, row } = resolved;
     const body = req.body || {};
     const notes = typeof body.completionNotes === "string" ? body.completionNotes.trim() : "";
-    const completedAt = new Date().toISOString().split("T")[0];
 
+    // completed_at = now() — see completeTask's identical comment above.
     const { rows } = await pool.query(
-      `UPDATE tasks SET completed = true, completed_at = $1, completion_notes = $2, completed_by = $3,
-         updated_at = now() WHERE id = $4 RETURNING ${SELECT_COLUMNS}`,
-      [completedAt, notes || null, req.user.uid, req.params.id]
+      `UPDATE tasks SET completed = true, completed_at = now(), completion_notes = $1, completed_by = $2,
+         updated_at = now() WHERE id = $3 RETURNING ${SELECT_COLUMNS}`,
+      [notes || null, req.user.uid, req.params.id]
     );
     const saved = rows[0];
 

@@ -23,6 +23,7 @@ import { AssignedSowMiniCard } from './AssignedSowMiniCard'
 import { taskApi } from '../../lib/api/tasks'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { formatDate, formatTimeString12h, getManilaToday, toISODate } from '../../lib/dates'
+import { sortByCompletedDesc } from '../../lib/taskCategories'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker, Sow, Task } from '../../lib/types'
 
@@ -113,9 +114,7 @@ export function CaretakerDetailModal({
   const assignedSows = sows.filter((s) => !s.archived && s.assignedTo === caretaker.id)
   const caretakerTasks = tasks.filter((t2) => t2.assignedTo === caretaker.id)
   const activeTasksAll = caretakerTasks.filter((t2) => !t2.completed)
-  const completedTasks = caretakerTasks
-    .filter((t2) => t2.completed)
-    .sort((a, b) => (b.completedAt ?? b.dueDate).localeCompare(a.completedAt ?? a.dueDate))
+  const completedTasks = sortByCompletedDesc(caretakerTasks.filter((t2) => t2.completed))
 
   const today = getManilaToday()
   const todayISO = toISODate(today)

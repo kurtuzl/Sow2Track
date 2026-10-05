@@ -418,6 +418,76 @@ export interface HealthAssessmentUpdateInput {
   actionTaken?: string
 }
 
+// ── Vaccination & Medication (Health tab #2) ─────────────────────────────────
+/** Ported from the Figma Make prototype's `VaxRecord`, now a real
+ *  PostgreSQL-backed record (`/api/vaccination-records`) instead of
+ *  localStorage. */
+export type VaccinationRecordType = 'sow' | 'piglet'
+export type VaccinationCategory = 'vaccine' | 'medication' | 'practice'
+
+/**
+ * A single vaccination, medication, or health-practice entry. `breedingId` is
+ * null for a `type: 'sow'` record that stands outside any gestation cycle
+ * (a pre-breeding gilt, or an "Open" sow between cycles) — a `type: 'piglet'`
+ * record always has one (it belongs to that litter's breeding/farrowing row).
+ */
+export interface VaccinationRecord {
+  id: string
+  farmId: string
+  ownerId: string
+  sowId: string
+  breedingId: string | null
+  type: VaccinationRecordType
+  name: string
+  category: VaccinationCategory
+  notes: string
+  /** Timeline slot key (e.g. "2w-bf"), if created from one. Purely
+   *  informational — display grouping is recomputed client-side from
+   *  `scheduledDate`/`completedDate` against the breeding's farrowing date. */
+  timingKey: string | null
+  scheduledDate: string | null
+  completed: boolean
+  completedDate: string | null
+  completedBy: string | null
+  completionNotes: string | null
+  isAdHoc: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** Fields sent when creating a new record. Exactly one of
+ *  `{ breedingId, sowId }` is required by the backend: `breedingId` alone for
+ *  a cycle-scoped record (sowId is derived from it), or `sowId` alone for a
+ *  `type: 'sow'` record with no cycle. */
+export interface VaccinationRecordInput {
+  breedingId?: string
+  sowId?: string
+  type: VaccinationRecordType
+  category: VaccinationCategory
+  name: string
+  notes?: string
+  timingKey?: string
+  scheduledDate?: string
+  /** Already-completed when created, instead of scheduled. */
+  isAdHoc?: boolean
+  completedDate?: string
+  completedBy?: string
+  completionNotes?: string
+}
+
+/** Partial record edit — name/category/notes always editable; the
+ *  completion fields only take effect while the record is already completed
+ *  (the backend ignores them otherwise). */
+export interface VaccinationRecordUpdateInput {
+  name?: string
+  category?: VaccinationCategory
+  notes?: string
+  scheduledDate?: string | null
+  completedDate?: string
+  completedBy?: string
+  completionNotes?: string
+}
+
 // ── Notifications (Phase 4) ─────────────────────────────────────────────────
 /**
  * In-app notification — generated lazily by the backend (`GET

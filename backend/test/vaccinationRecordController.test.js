@@ -1,0 +1,656 @@
+// vaccinationRecordController (PostgreSQL) behavior tests. Same stubbing
+// approach as healthAssessmentController.test.js: pool.query is a response
+// queue consumed in call order. No real database connection is made.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const { pool } = require("../src/config/postgres");
+const {
+  listRecords,
+  getMyRecords,
+  createRecord,
+  createMyRecord,
+  updateRecord,
+  updateMyRecord,
+  completeRecord,
+  completeMyRecord,
+  undoRecord,
+  undoMyRecord,
+  deleteRecord,
+  deleteMyRecord,
+  parseCreateBody,
+  serializeRecord,
+} = require("../src/controllers/vaccinationRecordController");
+
+const REQ = { farmId: "farm-1", user: { uid: "owner-1" }, userProfile: { displayName: "Kurt", role: "Owner" } };
+
+function queuePool(responses) {
+  let i = 0;
+  const calls = [];
+  pool.query = async (sql, params) => {
+    calls.push({ sql, params });
+    const next = responses[i++];
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  return calls;
+}
+
+function makeRes() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    },
+  };
+}
+
+const BREEDING_ROW = {
+  id: "b1",
+  sow_id: "s1",
+  farm_id: "farm-1",
+  owner_id: "owner-1",
+};
+
+const RECORD_ROW = {
+  id: "v1",
+  farm_id: "farm-1",
+  owner_id: "owner-1",
+  sow_id: "s1",
+  breeding_id: "b1",
+  type: "sow",
+  name: "PRRS Vaccine",
+  category: "vaccine",
+  notes: "",
+  timing_key: "2w-bf",
+  scheduled_date: "2026-04-01",
+  completed: false,
+  completed_date: null,
+  completed_by: null,
+  completion_notes: null,
+  is_ad_hoc: false,
+  created_at: new Date("2026-03-01T00:00:00.000Z"),
+  updated_at: new Date("2026-03-01T00:00:00.000Z"),
+};
+
+// ── Pure helpers ─────────────────────────────────────────────────────────
+
+test("parseCreateBody — rejects a missing/invalid type", () => {
+  const result = parseCreateBody({ sowId: "s1", breedingId: "b1", type: "litter", category: "vaccine", name: "X" });
+  assert.match(result.error, /type must be one of/);
+});
+
+test("parseCreateBody — rejects a missing/invalid category", () => {
+  const result = parseCreateBody({ sowId: "s1", breedingId: "b1", type: "sow", category: "dewormer", name: "X" });
+  assert.match(result.error, /category must be one of/);
+});
+
+test("parseCreateBody — rejects an empty name", () => {
+  const result = parseCreateBody({ sowId: "s1", breedingId: "b1", type: "sow", category: "vaccine", name: "   " });
+  assert.match(result.error, /name is required/);
+});
+
+test("parseCreateBody — rejects a malformed scheduledDate", () => {
+  const result = parseCreateBody({
+    sowId: "s1",
+    breedingId: "b1",
+    type: "sow",
+    category: "vaccine",
+    name: "PRRS",
+    scheduledDate: "04/01/2026",
+  });
+  assert.match(result.error, /scheduledDate must be/);
+});
+
+test("parseCreateBody — ad-hoc record requires a valid completedDate", () => {
+  const result = parseCreateBody({
+    sowId: "s1",
+    breedingId: "b1",
+    type: "sow",
+    category: "medication",
+    name: "Iron Injection",
+    isAdHoc: true,
+  });
+  assert.match(result.error, /completedDate is required/);
+});
+
+test("parseCreateBody — a valid scheduled (non-ad-hoc) record parses with completed=false", () => {
+  const result = parseCreateBody({
+    sowId: "s1",
+    breedingId: "b1",
+    type: "sow",
+    category: "vaccine",
+    name: "PRRS Vaccine",
+    timingKey: "2w-bf",
+    scheduledDate: "2026-04-01",
+  });
+  assert.deepEqual(result.value, {
+    type: "sow",
+    name: "PRRS Vaccine",
+    category: "vaccine",
+    notes: "",
+    timingKey: "2w-bf",
+    scheduledDate: "2026-04-01",
+    completed: false,
+    completedDate: null,
+    completedBy: null,
+    completionNotes: null,
+    isAdHoc: false,
+  });
+});
+
+test("parseCreateBody — a valid ad-hoc record parses as already completed", () => {
+  const result = parseCreateBody({
+    sowId: "s1",
+    breedingId: "b1",
+    type: "piglet",
+    category: "practice",
+    name: "Tail Docking",
+    isAdHoc: true,
+    completedDate: "2026-03-15",
+    completedBy: "Kurt",
+  });
+  assert.equal(result.value.completed, true);
+  assert.equal(result.value.scheduledDate, null);
+  assert.equal(result.value.completedDate, "2026-03-15");
+  assert.equal(result.value.completedBy, "Kurt");
+});
+
+test("serializeRecord — maps snake_case columns to the camelCase API shape", () => {
+  assert.deepEqual(serializeRecord(RECORD_ROW), {
+    id: "v1",
+    farmId: "farm-1",
+    ownerId: "owner-1",
+    sowId: "s1",
+    breedingId: "b1",
+    type: "sow",
+    name: "PRRS Vaccine",
+    category: "vaccine",
+    notes: "",
+    timingKey: "2w-bf",
+    scheduledDate: "2026-04-01",
+    completed: false,
+    completedDate: null,
+    completedBy: null,
+    completionNotes: null,
+    isAdHoc: false,
+    createdAt: "2026-03-01T00:00:00.000Z",
+    updatedAt: "2026-03-01T00:00:00.000Z",
+  });
+});
+
+// ── listRecords / getMyRecords ──────────────────────────────────────────
+
+test("listRecords — 200 with records scoped to the active farm", async () => {
+  queuePool([{ rows: [RECORD_ROW] }]);
+  const res = makeRes();
+  await listRecords(REQ, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.records.length, 1);
+  assert.equal(res.body.records[0].id, "v1");
+});
+
+test("listRecords — 500 on database failure", async () => {
+  queuePool([new Error("boom")]);
+  const res = makeRes();
+  await listRecords(REQ, res);
+  assert.equal(res.statusCode, 500);
+});
+
+test("getMyRecords — 404 when no active caretaker relationship", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await getMyRecords({ user: { uid: "cg-1" } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("getMyRecords — 200 with records for the caller's assigned sows", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [RECORD_ROW] },
+  ]);
+  const res = makeRes();
+  await getMyRecords({ user: { uid: "cg-1" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.records.length, 1);
+});
+
+// ── createRecord (Owner) ─────────────────────────────────────────────────
+
+test("createRecord — 400 when breedingId is missing", async () => {
+  const res = makeRes();
+  await createRecord({ ...REQ, body: { type: "sow", category: "vaccine", name: "PRRS" } }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("createRecord — 404 when the breeding is not found / wrong farm", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await createRecord({ ...REQ, body: { breedingId: "nope", type: "sow", category: "vaccine", name: "PRRS" } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("createRecord — 400 when sowId is supplied but doesn't match the breeding", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const res = makeRes();
+  await createRecord(
+    { ...REQ, body: { breedingId: "b1", sowId: "someone-else", type: "sow", category: "vaccine", name: "PRRS" } },
+    res
+  );
+  assert.equal(res.statusCode, 400);
+});
+
+test("createRecord — 400 on an invalid category", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }]);
+  const res = makeRes();
+  await createRecord({ ...REQ, body: { breedingId: "b1", type: "sow", category: "dewormer", name: "PRRS" } }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("createRecord — 201 on a valid scheduled record, farm/owner inherited from the breeding", async () => {
+  const calls = queuePool([{ rows: [BREEDING_ROW] }, { rows: [RECORD_ROW] }]);
+  const res = makeRes();
+  await createRecord(
+    {
+      ...REQ,
+      body: {
+        breedingId: "b1",
+        type: "sow",
+        category: "vaccine",
+        name: "PRRS Vaccine",
+        timingKey: "2w-bf",
+        scheduledDate: "2026-04-01",
+      },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.record.id, "v1");
+  const insertCall = calls.find((c) => /INSERT INTO vaccination_records/.test(c.sql));
+  assert.equal(insertCall.params[0], "farm-1"); // farm_id
+  assert.equal(insertCall.params[1], "owner-1"); // owner_id
+  assert.equal(insertCall.params[2], "s1"); // sow_id (derived from the breeding)
+  assert.equal(insertCall.params[3], "b1"); // breeding_id
+});
+
+// ── breeding_id nullability (chk_vax_breeding_required_for_piglet) ───────
+// Five cases required after making breeding_id nullable for sow-type
+// records only: (1) sow + no breedingId succeeds, (2) sow + valid
+// breedingId succeeds [already covered above], (3) piglet + no breedingId
+// is rejected, (4) an invalid/nonexistent breedingId is still rejected,
+// (5) a cross-farm breedingId is rejected.
+
+test("parseCreateBody — a sow-type record with no breedingId is valid (pure rule check)", () => {
+  const result = parseCreateBody({
+    type: "sow",
+    category: "practice",
+    name: "Deworming",
+    scheduledDate: "2026-05-01",
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.value.type, "sow");
+});
+
+test("parseCreateBody — a piglet-type record with no breedingId is rejected (pure rule check)", () => {
+  const result = parseCreateBody({ type: "piglet", category: "vaccine", name: "Iron Injection" });
+  assert.match(result.error, /breedingId is required for piglet records/);
+});
+
+test("createRecord — 1) sow-type, no breedingId, valid sowId — 201, breeding_id inserted as NULL", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1" }] }, // sow lookup
+    { rows: [{ ...RECORD_ROW, breeding_id: null, timing_key: null, scheduled_date: "2026-05-01" }] },
+  ]);
+  const res = makeRes();
+  await createRecord(
+    {
+      ...REQ,
+      body: { sowId: "s1", type: "sow", category: "practice", name: "Deworming", scheduledDate: "2026-05-01" },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.record.breedingId, null);
+  const insertCall = calls.find((c) => /INSERT INTO vaccination_records/.test(c.sql));
+  assert.equal(insertCall.params[2], "s1"); // sow_id
+  assert.equal(insertCall.params[3], null); // breeding_id
+});
+
+test("createRecord — 2) sow-type, WITH a valid breedingId — still 201 (unchanged path)", async () => {
+  const calls = queuePool([{ rows: [BREEDING_ROW] }, { rows: [RECORD_ROW] }]);
+  const res = makeRes();
+  await createRecord(
+    { ...REQ, body: { breedingId: "b1", type: "sow", category: "vaccine", name: "PRRS Vaccine" } },
+    res
+  );
+  assert.equal(res.statusCode, 201);
+  const insertCall = calls.find((c) => /INSERT INTO vaccination_records/.test(c.sql));
+  assert.equal(insertCall.params[3], "b1"); // breeding_id
+});
+
+test("createRecord — 3) piglet-type with no breedingId is rejected (400)", async () => {
+  queuePool([{ rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1" }] }]); // sow lookup still runs first
+  const res = makeRes();
+  await createRecord(
+    { ...REQ, body: { sowId: "s1", type: "piglet", category: "vaccine", name: "Iron Injection" } },
+    res
+  );
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.message, /breedingId is required for piglet records/);
+});
+
+test("createRecord — 3b) piglet-type with neither breedingId nor sowId is rejected (400, no DB call)", async () => {
+  const calls = queuePool([]);
+  const res = makeRes();
+  await createRecord({ ...REQ, body: { type: "piglet", category: "vaccine", name: "Iron Injection" } }, res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(calls.length, 0);
+});
+
+test("createRecord — 4) an invalid/nonexistent breedingId is rejected (404)", async () => {
+  queuePool([{ rows: [] }]); // breeding lookup finds nothing
+  const res = makeRes();
+  await createRecord(
+    { ...REQ, body: { breedingId: "does-not-exist", type: "sow", category: "vaccine", name: "PRRS" } },
+    res
+  );
+  assert.equal(res.statusCode, 404);
+});
+
+test("createRecord — 5) a cross-farm breedingId is rejected (404)", async () => {
+  queuePool([{ rows: [{ ...BREEDING_ROW, farm_id: "farm-OTHER", owner_id: "owner-OTHER" }] }]);
+  const res = makeRes();
+  await createRecord(
+    { ...REQ, body: { breedingId: "b1", type: "sow", category: "vaccine", name: "PRRS" } },
+    res
+  );
+  assert.equal(res.statusCode, 404);
+});
+
+test("createRecord — 400 when neither breedingId nor sowId is given", async () => {
+  const res = makeRes();
+  await createRecord({ ...REQ, body: { type: "sow", category: "vaccine", name: "PRRS" } }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("createRecord — 404 when the sow for a breedingId-less record is not found / wrong farm", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await createRecord(
+    { ...REQ, body: { sowId: "does-not-exist", type: "sow", category: "vaccine", name: "PRRS" } },
+    res
+  );
+  assert.equal(res.statusCode, 404);
+});
+
+// ── createMyRecord (Caretaker) ───────────────────────────────────────────
+
+test("createMyRecord — 404 when the sow isn't currently assigned to the caller", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [BREEDING_ROW] },
+    { rows: [{ id: "s1", assigned_to: "someone-else" }] },
+  ]);
+  const res = makeRes();
+  await createMyRecord(
+    { user: { uid: "cg-1" }, body: { breedingId: "b1", type: "sow", category: "vaccine", name: "PRRS" } },
+    res
+  );
+  assert.equal(res.statusCode, 404);
+});
+
+test("createMyRecord — 201 inherits ownerId/farmId from the breeding", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [BREEDING_ROW] },
+    { rows: [{ id: "s1", assigned_to: "c1" }] },
+    { rows: [RECORD_ROW] },
+  ]);
+  const res = makeRes();
+  await createMyRecord(
+    {
+      user: { uid: "cg-1" },
+      userProfile: { displayName: "Ana", role: "Caretaker" },
+      body: { breedingId: "b1", type: "sow", category: "vaccine", name: "PRRS Vaccine", scheduledDate: "2026-04-01" },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 201);
+});
+
+test("createMyRecord — sow-type, no breedingId, sow assigned to caller — 201, breeding_id inserted as NULL", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1", assigned_to: "c1" }] }, // resolveMySow's sow lookup
+    { rows: [{ ...RECORD_ROW, breeding_id: null }] },
+  ]);
+  const res = makeRes();
+  await createMyRecord(
+    {
+      user: { uid: "cg-1" },
+      userProfile: { displayName: "Ana", role: "Caretaker" },
+      body: { sowId: "s1", type: "sow", category: "practice", name: "Deworming", scheduledDate: "2026-05-01" },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.record.breedingId, null);
+  const insertCall = calls.find((c) => /INSERT INTO vaccination_records/.test(c.sql));
+  assert.equal(insertCall.params[3], null); // breeding_id
+});
+
+test("createMyRecord — sow-type, no breedingId, sow NOT assigned to caller — 404", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1", assigned_to: "someone-else" }] },
+  ]);
+  const res = makeRes();
+  await createMyRecord(
+    { user: { uid: "cg-1" }, body: { sowId: "s1", type: "sow", category: "practice", name: "Deworming" } },
+    res
+  );
+  assert.equal(res.statusCode, 404);
+});
+
+test("createMyRecord — piglet-type with no breedingId is rejected (400)", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1", assigned_to: "c1" }] },
+  ]);
+  const res = makeRes();
+  await createMyRecord(
+    { user: { uid: "cg-1" }, body: { sowId: "s1", type: "piglet", category: "vaccine", name: "Iron Injection" } },
+    res
+  );
+  assert.equal(res.statusCode, 400);
+});
+
+// ── updateRecord ─────────────────────────────────────────────────────────
+
+test("updateRecord — 404 when not found / wrong farm", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await updateRecord({ ...REQ, params: { id: "missing" }, body: { name: "New Name" } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("updateRecord — 400 on an invalid category", async () => {
+  queuePool([{ rows: [RECORD_ROW] }]);
+  const res = makeRes();
+  await updateRecord({ ...REQ, params: { id: "v1" }, body: { category: "dewormer" } }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("updateRecord — 400 when name is cleared to empty", async () => {
+  queuePool([{ rows: [RECORD_ROW] }]);
+  const res = makeRes();
+  await updateRecord({ ...REQ, params: { id: "v1" }, body: { name: "   " } }, res);
+  assert.equal(res.statusCode, 400);
+});
+
+test("updateRecord — 200 updates name/notes on an incomplete record", async () => {
+  queuePool([
+    { rows: [RECORD_ROW] },
+    { rows: [{ ...RECORD_ROW, name: "PRRS Booster", notes: "2nd dose" }] },
+  ]);
+  const res = makeRes();
+  await updateRecord({ ...REQ, params: { id: "v1" }, body: { name: "PRRS Booster", notes: "2nd dose" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.record.name, "PRRS Booster");
+});
+
+test("updateRecord — completion fields are ignored on an incomplete record (not in the SET clause)", async () => {
+  const calls = queuePool([{ rows: [RECORD_ROW] }]);
+  const res = makeRes();
+  // RECORD_ROW.completed is false, so completedBy here must be a no-op —
+  // the update becomes "nothing but updated_at changed" and short-circuits
+  // to returning the current row without a second query.
+  await updateRecord({ ...REQ, params: { id: "v1" }, body: { completedBy: "Someone" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.filter((c) => /UPDATE vaccination_records/.test(c.sql)).length, 0);
+});
+
+test("updateRecord — completion fields ARE editable on an already-completed record", async () => {
+  const completedRow = { ...RECORD_ROW, completed: true, completed_date: "2026-03-20", completed_by: "Kurt" };
+  const calls = queuePool([
+    { rows: [completedRow] },
+    { rows: [{ ...completedRow, completed_by: "Ana" }] },
+  ]);
+  const res = makeRes();
+  await updateRecord({ ...REQ, params: { id: "v1" }, body: { completedBy: "Ana" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.record.completedBy, "Ana");
+  const updateCall = calls.find((c) => /UPDATE vaccination_records/.test(c.sql));
+  assert.match(updateCall.sql, /completed_by/);
+});
+
+// ── completeRecord / undoRecord ──────────────────────────────────────────
+
+test("completeRecord — 404 when not found / wrong farm", async () => {
+  queuePool([{ rows: [] }]);
+  const res = makeRes();
+  await completeRecord({ ...REQ, params: { id: "missing" }, body: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("completeRecord — 200 sets completed/completedDate/completedBy", async () => {
+  const calls = queuePool([
+    { rows: [RECORD_ROW] },
+    { rows: [{ ...RECORD_ROW, completed: true, completed_date: "2026-03-20", completed_by: "Kurt • Owner" }] },
+  ]);
+  const res = makeRes();
+  await completeRecord({ ...REQ, params: { id: "v1" }, body: {} }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.record.completed, true);
+  assert.equal(res.body.record.completedBy, "Kurt • Owner");
+  const updateCall = calls.find((c) => /UPDATE vaccination_records/.test(c.sql));
+  assert.equal(updateCall.params[1], "Kurt • Owner"); // defaults to actionByLabel(req)
+});
+
+test("completeRecord — honors a caller-supplied completedDate/completedBy/completionNotes", async () => {
+  const calls = queuePool([
+    { rows: [RECORD_ROW] },
+    { rows: [{ ...RECORD_ROW, completed: true }] },
+  ]);
+  const res = makeRes();
+  await completeRecord(
+    {
+      ...REQ,
+      params: { id: "v1" },
+      body: { completedDate: "2026-03-18", completedBy: "Ana", completionNotes: "Given with feed" },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  const updateCall = calls.find((c) => /UPDATE vaccination_records/.test(c.sql));
+  assert.deepEqual(updateCall.params.slice(0, 3), ["2026-03-18", "Ana", "Given with feed"]);
+});
+
+test("undoRecord — 200 clears all three completion fields", async () => {
+  const completedRow = { ...RECORD_ROW, completed: true, completed_date: "2026-03-20", completed_by: "Kurt" };
+  const calls = queuePool([
+    { rows: [completedRow] },
+    { rows: [RECORD_ROW] },
+  ]);
+  const res = makeRes();
+  await undoRecord({ ...REQ, params: { id: "v1" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.record.completed, false);
+  const updateCall = calls.find((c) => /UPDATE vaccination_records/.test(c.sql));
+  assert.match(updateCall.sql, /completed_date = NULL/);
+  assert.match(updateCall.sql, /completed_by = NULL/);
+  assert.match(updateCall.sql, /completion_notes = NULL/);
+});
+
+// ── Caretaker completion/undo authorization ─────────────────────────────
+
+test("completeMyRecord — 404 when the sow is no longer assigned to the caller", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [RECORD_ROW] },
+    { rows: [{ assigned_to: "someone-else" }] },
+  ]);
+  const res = makeRes();
+  await completeMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" }, body: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("undoMyRecord — 200 when the caller is assigned the sow", async () => {
+  const completedRow = { ...RECORD_ROW, completed: true, completed_date: "2026-03-20" };
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [completedRow] },
+    { rows: [{ assigned_to: "c1" }] },
+    { rows: [RECORD_ROW] },
+  ]);
+  const res = makeRes();
+  await undoMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" } }, res);
+  assert.equal(res.statusCode, 200);
+});
+
+// ── deleteRecord / deleteMyRecord ────────────────────────────────────────
+
+test("deleteRecord — 404 when not found / wrong farm", async () => {
+  queuePool([{ rowCount: 0 }]);
+  const res = makeRes();
+  await deleteRecord({ ...REQ, params: { id: "missing" } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("deleteRecord — 200 on success, scoped by farm_id + owner_id", async () => {
+  const calls = queuePool([{ rowCount: 1 }]);
+  const res = makeRes();
+  await deleteRecord({ ...REQ, params: { id: "v1" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(calls[0].params, ["v1", "farm-1", "owner-1"]);
+});
+
+test("deleteMyRecord — 404 when the sow isn't assigned to the caller", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [RECORD_ROW] },
+    { rows: [{ assigned_to: "someone-else" }] },
+  ]);
+  const res = makeRes();
+  await deleteMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("deleteMyRecord — 200 on success when assigned", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [RECORD_ROW] },
+    { rows: [{ assigned_to: "c1" }] },
+    { rowCount: 1 },
+  ]);
+  const res = makeRes();
+  await deleteMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" } }, res);
+  assert.equal(res.statusCode, 200);
+});

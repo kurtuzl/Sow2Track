@@ -373,3 +373,72 @@ CREATE INDEX idx_notifications_owner ON notifications(owner_id);
 CREATE INDEX idx_notifications_caretaker ON notifications(caretaker_id);
 CREATE INDEX idx_notifications_farm ON notifications(farm_id);
 CREATE INDEX idx_notifications_recipient_uid ON notifications(recipient_uid);
+
+-- ============================================================================
+-- 10. vaccination_records
+-- ============================================================================
+-- Vaccination & Medication (Health tab #2). Added post-initial-migration —
+-- applied directly against the live Neon database (not part of the original
+-- Firestore migration package), following this file's existing house style.
+--
+-- Ported from the Figma Make prototype's client-only `VaxRecord` model
+-- (localStorage), made real and farm-scoped:
+--   - breeding_id is nullable, but ONLY for type = 'sow' records (see
+--     chk_vax_breeding_required_for_piglet below) — revised from an
+--     initial NOT NULL draft after inspecting the live sow/breeding data:
+--     7 of 13 active sows (54%) have never had a single breeding record, so
+--     requiring a cycle would make Vaccination & Medication unreachable for
+--     over half the herd (routine herd-health practices — core vaccines,
+--     deworming — apply to gilts pre-breeding and to "Open" sows between
+--     cycles, independent of any gestation). A `type = 'piglet'` record has
+--     no such case: a litter only exists as a breedings row's own
+--     farrowing_date/born_alive/etc. (no separate litters table), so it
+--     always needs a breeding_id to belong to.
+--   - sow_id is denormalized alongside breeding_id (not derivable from it
+--     alone without a join, and required even when breeding_id is NULL) —
+--     same shape/reasoning as health_assessments.sow_id.
+--   - completed_by is a plain TEXT label (not a users FK), matching
+--     health_assessments.action_taken_by: the Figma UI lets this be
+--     freely edited/typed, not strictly "the acting account".
+--   - updated_at is new (not in the Figma type) — added only for the same
+--     auditability every other table here already has.
+CREATE TABLE vaccination_records (
+  id                TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  farm_id           TEXT NOT NULL REFERENCES farms(id) ON DELETE RESTRICT,
+  owner_id          TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
+  sow_id            TEXT NOT NULL REFERENCES sows(id) ON DELETE RESTRICT,
+  breeding_id       TEXT REFERENCES breedings(id) ON DELETE RESTRICT,
+  type              TEXT NOT NULL CHECK (type IN ('sow', 'piglet')),
+  name              TEXT NOT NULL,
+  category          TEXT NOT NULL CHECK (category IN ('vaccine', 'medication', 'practice')),
+  notes             TEXT NOT NULL DEFAULT '',
+  -- Timeline column key (e.g. "2w-bf", "d14") for records created from a
+  -- timeline slot; NULL for a custom/no-timing entry.
+  timing_key        TEXT,
+  scheduled_date    DATE,
+  completed         BOOLEAN NOT NULL DEFAULT false,
+  completed_date    DATE,
+  completed_by      TEXT,
+  completion_notes  TEXT,
+  is_ad_hoc         BOOLEAN NOT NULL DEFAULT false,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- A completed record always carries when/who; an incomplete one never
+  -- carries completion data — keeps the two states from drifting into an
+  -- inconsistent half-completed row.
+  CONSTRAINT chk_vax_completion CHECK (
+    (completed AND completed_date IS NOT NULL)
+    OR (NOT completed AND completed_date IS NULL AND completed_by IS NULL AND completion_notes IS NULL)
+  ),
+  -- A piglet-type record always belongs to the litter's breeding row; a
+  -- sow-type record may stand alone (pre-breeding gilt / between cycles).
+  CONSTRAINT chk_vax_breeding_required_for_piglet CHECK (
+    breeding_id IS NOT NULL OR type = 'sow'
+  )
+);
+
+CREATE INDEX idx_vax_records_farm ON vaccination_records(farm_id);
+CREATE INDEX idx_vax_records_sow ON vaccination_records(sow_id);
+-- Matches the Figma prototype's own primary read pattern exactly:
+-- vaxRecords.filter(r => r.breedingId === X && r.type === "sow" | "piglet").
+CREATE INDEX idx_vax_records_breeding_type ON vaccination_records(breeding_id, type);

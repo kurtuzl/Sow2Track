@@ -13,6 +13,7 @@ import { HealthAssessmentModal } from '../../components/sowCondition/HealthAsses
 import { AssessmentHistoryModal } from '../../components/sowCondition/AssessmentHistoryModal'
 import { AssessmentViewModal } from '../../components/sowCondition/AssessmentViewModal'
 import { RISK_STYLES } from '../../components/sowCondition/riskStyles'
+import { VaccinationTab } from '../../components/sowCondition/vaccination/VaccinationTab'
 import { breedingApi } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
@@ -23,6 +24,7 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, HealthAssessment, RiskLevel, Sow } from '../../lib/types'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
+type HealthTab = 'assessment' | 'vaccination'
 
 const FILTER_CHIPS: { value: RiskFilter; labelKey: TranslationKey }[] = [
   { value: 'all', labelKey: 'allSowsFilter' },
@@ -30,6 +32,11 @@ const FILTER_CHIPS: { value: RiskFilter; labelKey: TranslationKey }[] = [
   { value: 'medium', labelKey: 'needsMonitoringFilter' },
   { value: 'low', labelKey: 'normalFilter' },
   { value: 'none', labelKey: 'notAssessedFilter' },
+]
+
+const HEALTH_TABS: { id: HealthTab; labelKey: TranslationKey }[] = [
+  { id: 'assessment', labelKey: 'healthRiskAssessmentTitle' },
+  { id: 'vaccination', labelKey: 'vaccinationMedicationTabLabel' },
 ]
 
 // Figma Make `SowCondition.tsx` — daily health-risk monitoring for every active
@@ -47,6 +54,7 @@ export function SowConditionPage() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
+  const [activeTab, setActiveTab] = useState<HealthTab>('assessment')
   const [filter, setFilter] = useState<RiskFilter>('all')
   const [assessingBreedingId, setAssessingBreedingId] = useState<string | null>(
     null,
@@ -185,12 +193,36 @@ export function SowConditionPage() {
 
         <h1 className="mb-1 text-2xl font-bold text-neutral-900">
           {focusedSowId
-            ? t('healthAssessmentForSow', { sow: sowData[0]?.breeding.sowNumber ?? t('sow') })
-            : t('healthRiskAssessmentTitle')}
+            ? t('healthForSowTitle', { sow: sowData[0]?.breeding.sowNumber ?? t('sow') })
+            : t('healthPageTitle')}
         </h1>
-        <p className="text-sm text-neutral-500">{t('dailyConditionMonitoring')}</p>
+        <p className="text-sm text-neutral-500">
+          {activeTab === 'assessment' ? t('dailyConditionMonitoring') : t('vaccinationMedicationSubtitle')}
+        </p>
 
+        {/* Tab bar — hidden on a sow-focused deep link, which always lands
+            on (and stays locked to) the Assessment view, same as before this
+            tab bar existed. */}
         {!focusedSowId && (
+          <div className="-mb-px mt-4 flex gap-0">
+            {HEALTH_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`border-b-2 px-5 py-2.5 text-sm font-semibold transition-colors ${
+                  activeTab === tab.id
+                    ? 'border-emerald-600 text-emerald-700'
+                    : 'border-transparent text-neutral-500 hover:text-neutral-700'
+                }`}
+              >
+                {t(tab.labelKey)}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {!focusedSowId && activeTab === 'assessment' && (
           <>
             {/* Today's condition stats */}
             <div className="mt-5 grid grid-cols-3 gap-3">
@@ -245,27 +277,32 @@ export function SowConditionPage() {
         )}
       </div>
 
-      {/* Body */}
+      {/* sows/breedings loading/error — shared by both tabs (same fetch);
+          shown regardless of activeTab so switching to Vaccination while
+          this is still in flight never flashes an empty "no sows" state. */}
+      {status === 'loading' && (
+        <div className="flex items-center justify-center gap-3 px-8 py-12 text-sm text-neutral-500">
+          <span
+            aria-hidden="true"
+            className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
+          />
+          {t('loadingHealthAssessments')}
+        </div>
+      )}
+
+      {status === 'error' && (
+        <div className="px-8 py-12 text-center">
+          <p className="text-sm text-neutral-600">{errorMessage}</p>
+          <Button variant="outline" size="sm" className="mt-4" onClick={retry}>
+            {t('tryAgain')}
+          </Button>
+        </div>
+      )}
+
+      {/* Assessment tab body — unchanged from before the tab bar existed,
+          just now gated on activeTab + status === 'ready'. */}
+      {activeTab === 'assessment' && (
       <div className="px-8 py-6">
-        {status === 'loading' && (
-          <div className="flex items-center justify-center gap-3 py-12 text-sm text-neutral-500">
-            <span
-              aria-hidden="true"
-              className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
-            />
-            {t('loadingHealthAssessments')}
-          </div>
-        )}
-
-        {status === 'error' && (
-          <div className="py-12 text-center">
-            <p className="text-sm text-neutral-600">{errorMessage}</p>
-            <Button variant="outline" size="sm" className="mt-4" onClick={retry}>
-              {t('tryAgain')}
-            </Button>
-          </div>
-        )}
-
         {status === 'ready' && (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
             {filteredData.length === 0 ? (
@@ -457,6 +494,16 @@ export function SowConditionPage() {
           </div>
         )}
       </div>
+      )}
+
+      {/* Vaccination & Medication tab — reuses the page's own sows/breedings
+          once loaded above; its own vaccination-records fetch/loading is
+          entirely VaccinationTab's own concern. */}
+      {activeTab === 'vaccination' && !focusedSowId && status === 'ready' && (
+        <div className="px-8 py-6">
+          <VaccinationTab sows={sows} breedings={breedings} />
+        </div>
+      )}
 
       {assessingBreeding && (
         <HealthAssessmentModal

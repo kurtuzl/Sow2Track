@@ -25,6 +25,7 @@ const boarRoutes = require("./src/routes/boarRoutes");
 const breedingRoutes = require("./src/routes/breedingRoutes");
 const taskRoutes = require("./src/routes/taskRoutes");
 const healthAssessmentRoutes = require("./src/routes/healthAssessmentRoutes");
+const vaccinationRecordRoutes = require("./src/routes/vaccinationRecordRoutes");
 const notificationRoutes = require("./src/routes/notificationRoutes");
 const caretakerRoutes = require("./src/routes/caretakerRoutes");
 const { startNotificationScheduler } = require("./src/jobs/notificationScheduler");
@@ -55,6 +56,7 @@ app.use("/api/boars", boarRoutes);
 app.use("/api/breedings", breedingRoutes);
 app.use("/api/tasks", taskRoutes);
 app.use("/api/health-assessments", healthAssessmentRoutes);
+app.use("/api/vaccination-records", vaccinationRecordRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/caretakers", caretakerRoutes);
 

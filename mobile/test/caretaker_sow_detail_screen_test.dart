@@ -191,7 +191,7 @@ void main() {
       expect(find.text('Weight'), findsOneWidget);
       expect(find.text('Status'), findsOneWidget);
       expect(find.text('Total Farrowings'), findsOneWidget);
-      expect(find.text('Gestation Period'), findsOneWidget);
+      expect(find.text('Previous Gestation'), findsOneWidget);
     });
 
     testWidgets('Gestation card shows day/expected farrowing/days left for an active breeding', (tester) async {

@@ -33,15 +33,20 @@ class SowController extends ChangeNotifier {
   List<Sow> _sows = const [];
   List<Sow> get sows => _sows;
 
-  /// Cache of the most recent `GET /api/breedings` result, refreshed every time
-  /// a Sow Details screen loads its Reproductive History.
+  /// Cache of the most recent `GET /api/breedings` result — refreshed by
+  /// [load] (every sow's breedings, for the herd list's own card stats) and
+  /// again, more narrowly, whenever a Sow Details screen loads its
+  /// Reproductive History via [loadSowBreedings].
   List<Breeding> _breedings = const [];
+  List<Breeding> get breedings => _breedings;
 
   // ---- list loading ----
 
-  /// Fetches the herd. Pass [silent] for a background refresh (after a mutation
-  /// or pull-to-refresh) so the list stays on screen instead of flashing the
-  /// full-screen spinner.
+  /// Fetches the herd and every breeding (for each card's reproductive
+  /// summary — total farrowings, previous gestation, last farrowing, live
+  /// gestation progress). Pass [silent] for a background refresh (after a
+  /// mutation or pull-to-refresh) so the list stays on screen instead of
+  /// flashing the full-screen spinner.
   Future<void> load({bool silent = false}) async {
     if (!silent) {
       _status = SowLoadStatus.loading;
@@ -49,7 +54,9 @@ class SowController extends ChangeNotifier {
       notifyListeners();
     }
     try {
-      _sows = await sowApi.list();
+      final results = await Future.wait([sowApi.list(), breedingApi.list()]);
+      _sows = results[0] as List<Sow>;
+      _breedings = results[1] as List<Breeding>;
       _initialised = true;
       _status = SowLoadStatus.ready;
       _error = null;

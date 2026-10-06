@@ -68,6 +68,8 @@ export const translations = {
     weight: 'Weight',
     status: 'Status',
     totalFarrowings: 'Total Farrowings',
+    notRecorded: 'Not recorded',
+    lastFarrowingLabel: 'Last Farrowing',
 
     // Prototype: Calendar
     allEvents: 'All Events',
@@ -170,6 +172,8 @@ export const translations = {
     // App (3c): Sow & Boar Management
     readyForBreeding: 'Ready for breeding',
     totalBreedingAttempts: 'Total Breeding Attempts',
+    totalSowsBred: 'Total Sows Bred',
+    activeBoarBadge: 'Active',
     searchSowPlaceholder: 'Search by sow number or breed...',
     searchBoarPlaceholder: 'Search by boar ID or breed...',
     noBoarsRegisteredShort:
@@ -220,7 +224,8 @@ export const translations = {
       'This boar will be removed from active boar management, but all records and history will be preserved.',
     deleteSowTitle: 'Delete this sow?',
     deleteBoarTitle: 'Delete this boar?',
-    gestationPeriod: 'Gestation Period',
+    previousGestation: 'Previous Gestation',
+    noPreviousGestationRecord: 'No previous record',
     standard: 'Standard',
     previousRecord: 'Previous Record',
     contactNumber: 'Contact Number',
@@ -1206,6 +1211,8 @@ export const translations = {
     weight: 'Timbang',
     status: 'Katayuan',
     totalFarrowings: 'Kabuuang Panganganak',
+    notRecorded: 'Walang tala',
+    lastFarrowingLabel: 'Huling Panganganak',
 
     // Prototype: Calendar
     allEvents: 'Mga Kaganapan',
@@ -1309,6 +1316,8 @@ export const translations = {
     // App (3c): Sow & Boar Management
     readyForBreeding: 'Handa nang i-breed',
     totalBreedingAttempts: 'Kabuuang Pagsubok sa Breeding',
+    totalSowsBred: 'Kabuuang Inahing Na-breed',
+    activeBoarBadge: 'Aktibo',
     searchSowPlaceholder: 'Maghanap gamit ang numero o lahi ng inahin...',
     searchBoarPlaceholder: 'Maghanap gamit ang ID o lahi ng barako...',
     noBoarsRegisteredShort:
@@ -1359,7 +1368,8 @@ export const translations = {
       'Aalisin ang barakong ito sa aktibong listahan, ngunit mananatili ang lahat ng tala at kasaysayan.',
     deleteSowTitle: 'Tanggalin ang inahing ito?',
     deleteBoarTitle: 'Tanggalin ang barakong ito?',
-    gestationPeriod: 'Tagal ng Pagbubuntis',
+    previousGestation: 'Nakaraang Pagbubuntis',
+    noPreviousGestationRecord: 'Walang nakaraang tala',
     standard: 'Karaniwan',
     previousRecord: 'Nakaraang Tala',
     contactNumber: 'Numero ng Contact',

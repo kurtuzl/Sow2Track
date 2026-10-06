@@ -1,22 +1,67 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
+import '../../models/breeding.dart';
 import '../../models/sow.dart';
+import '../../state/sow_controller.dart';
 
 /// Active-herd card on Sow Management — Figma `SowProfile.tsx`
-/// (`bg-white rounded-2xl p-4 shadow-sm border-neutral-100`).
+/// (`bg-white rounded-2xl p-4 shadow-sm border-neutral-100`), filled out with
+/// the reproductive summary that used to live only on Sow Details: total
+/// farrowings, previous gestation length, last farrowing date, and (while
+/// she's actively in gestation) a live day/progress readout — all derived
+/// from real breeding records, never hardcoded.
 class SowListCard extends StatelessWidget {
-  const SowListCard({super.key, required this.sow, required this.onTap});
+  const SowListCard({
+    super.key,
+    required this.sow,
+    required this.breedings,
+    required this.onTap,
+  });
 
   final Sow sow;
+
+  /// Every breeding the owner has recorded — this card filters down to the
+  /// ones for this sow itself (never another sow's).
+  final List<Breeding> breedings;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final registered =
         sow.createdAt == null ? '—' : formatDate(sow.createdAt!.toIso8601String());
+
+    final sowBreedings = breedings.where((b) => b.sowId == sow.id).toList();
+    Breeding? activeBreeding;
+    for (final b in sowBreedings) {
+      if (!b.completed) {
+        activeBreeding = b;
+        break;
+      }
+    }
+    final completed = sowBreedings.where((b) => b.completed).toList();
+    final totalFarrowings = completed.length;
+    String? lastFarrowingDate;
+    for (final b in completed) {
+      final fd = b.farrowingDate;
+      if (fd == null) continue;
+      if (lastFarrowingDate == null || fd.compareTo(lastFarrowingDate) > 0) {
+        lastFarrowingDate = fd;
+      }
+    }
+
+    final showProgress = activeBreeding != null &&
+        activeBreeding.pregnancyStatus == Breeding.statusConfirmed;
+    int day = 0;
+    int progress = 0;
+    if (showProgress) {
+      final sowCtrl = context.read<SowController>();
+      day = sowCtrl.gestationDay(activeBreeding);
+      progress = sowCtrl.progressPercent(activeBreeding);
+    }
 
     return InkWell(
       onTap: onTap,
@@ -69,20 +114,115 @@ class SowListCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
+            const Divider(height: 1, color: AppColors.neutral100),
+            const SizedBox(height: 12),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: _Field(label: context.t('registrationDate'), value: registered),
+                  child: _IconField(
+                    icon: Icons.calendar_today_rounded,
+                    label: context.t('registrationDate'),
+                    value: registered,
+                  ),
                 ),
                 Expanded(
-                  child: _Field(
+                  child: _IconField(
+                    icon: Icons.scale_rounded,
                     label: context.t('weight'),
-                    value: sow.weight.isEmpty ? '—' : '${sow.weight} kg',
+                    value: sow.weight.isEmpty
+                        ? context.t('notRecorded')
+                        : '${sow.weight} kg',
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _IconField(
+                    icon: Icons.savings_rounded,
+                    label: context.t('totalFarrowings'),
+                    value: '$totalFarrowings',
+                  ),
+                ),
+                Expanded(
+                  child: _IconField(
+                    icon: Icons.history_rounded,
+                    label: context.t('previousGestation'),
+                    value: sow.previousGestationDays != null
+                        ? context.t(
+                            'daysLeftShort',
+                            {'n': sow.previousGestationDays!},
+                          )
+                        : context.t('noPreviousGestationRecord'),
+                  ),
+                ),
+              ],
+            ),
+            if (lastFarrowingDate != null) ...[
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: AppColors.neutral100),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.event_available_rounded,
+                    size: 16,
+                    color: AppColors.neutral400,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    context.t('lastFarrowingLabel'),
+                    style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+                  ),
+                  const Spacer(),
+                  Text(
+                    formatDate(lastFarrowingDate),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.neutral900,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (showProgress) ...[
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: AppColors.neutral100),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.t('dayXofY', {'day': day, 'total': activeBreeding.gestationDays}),
+                      style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+                    ),
+                  ),
+                  Text(
+                    '$progress%',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.emerald600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: (progress / 100).clamp(0, 1).toDouble(),
+                  minHeight: 6,
+                  backgroundColor: AppColors.neutral200,
+                  valueColor: const AlwaysStoppedAnimation<Color>(AppColors.emerald600),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -229,28 +369,40 @@ class _Chip extends StatelessWidget {
   }
 }
 
-class _Field extends StatelessWidget {
-  const _Field({required this.label, required this.value});
+/// Small icon + label/value pair — the Sow card's own reproductive-summary
+/// fields (registration date, weight, total farrowings, previous gestation).
+class _IconField extends StatelessWidget {
+  const _IconField({required this.icon, required this.label, required this.value});
 
+  final IconData icon;
   final String label;
   final String value;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: AppColors.neutral900,
+        Icon(icon, size: 16, color: AppColors.neutral400),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.neutral900,
+                ),
+              ),
+            ],
           ),
         ),
       ],

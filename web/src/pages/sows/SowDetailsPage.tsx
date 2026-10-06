@@ -350,12 +350,11 @@ export function SowDetailsPage() {
               <div className="font-medium text-neutral-900">{totalFarrowings}</div>
             </div>
             <div>
-              <div className="mb-1 text-sm text-neutral-500">{t('gestationPeriod')}</div>
+              <div className="mb-1 text-sm text-neutral-500">{t('previousGestation')}</div>
               <div className="font-medium text-neutral-900">
-                {t('daysLeftShort', { n: sow.previousGestationDays ?? 114 })}
-              </div>
-              <div className="text-xs text-neutral-400">
-                {sow.previousGestationDays != null ? t('previousRecord') : t('standard')}
+                {sow.previousGestationDays != null
+                  ? t('daysLeftShort', { n: sow.previousGestationDays })
+                  : t('noPreviousGestationRecord')}
               </div>
             </div>
           </div>

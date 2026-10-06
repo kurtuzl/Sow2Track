@@ -417,11 +417,10 @@ class _Card extends StatelessWidget {
 }
 
 class _Kv extends StatelessWidget {
-  const _Kv({required this.label, required this.value, this.subtitle});
+  const _Kv({required this.label, required this.value});
 
   final String label;
   final String value;
-  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -441,13 +440,6 @@ class _Kv extends StatelessWidget {
             color: AppColors.neutral900,
           ),
         ),
-        if (subtitle != null) ...[
-          const SizedBox(height: 2),
-          Text(
-            subtitle!,
-            style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
-          ),
-        ],
       ],
     );
   }
@@ -518,13 +510,12 @@ class _SowInformationCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _Kv(
-                  label: context.t('gestationPeriod'),
-                  value: context.t('daysLeftShort', {
-                    'n': sow.previousGestationDays ?? 114,
-                  }),
-                  subtitle: sow.previousGestationDays != null
-                      ? context.t('previousRecord')
-                      : context.t('standard'),
+                  label: context.t('previousGestation'),
+                  value: sow.previousGestationDays != null
+                      ? context.t('daysLeftShort', {
+                          'n': sow.previousGestationDays!,
+                        })
+                      : context.t('noPreviousGestationRecord'),
                 ),
               ),
               const Expanded(child: SizedBox.shrink()),

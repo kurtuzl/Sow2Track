@@ -8,9 +8,10 @@ import { SowStatCard } from '../../components/sows/SowStatCard'
 import { BoarCard } from '../../components/boars/BoarCard'
 import { isUsingMockSowApi, sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
+import { breedingApi } from '../../lib/api/breedings'
 import { formatDate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Sow } from '../../lib/types'
+import type { Boar, Breeding, Sow } from '../../lib/types'
 import { SowRegistrationForm } from './SowRegistrationForm'
 import { BoarRegistrationForm } from './BoarRegistrationForm'
 
@@ -23,6 +24,7 @@ export function SowManagementPage() {
 
   const [sows, setSows] = useState<Sow[]>([])
   const [boars, setBoars] = useState<Boar[]>([])
+  const [breedings, setBreedings] = useState<Breeding[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
   const [sowModalOpen, setSowModalOpen] = useState(false)
@@ -50,12 +52,14 @@ export function SowManagementPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [sowList, boarList] = await Promise.all([
+      const [sowList, boarList, breedingList] = await Promise.all([
         sowApi.list(),
         boarApi.list(),
+        breedingApi.list(),
       ])
       setSows(sowList)
       setBoars(boarList)
+      setBreedings(breedingList)
       setStatus('ready')
     } catch (error) {
       setErrorMessage(
@@ -360,7 +364,7 @@ export function SowManagementPage() {
                 {statusFilteredSows.length > 0 ? (
                   <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                     {statusFilteredSows.map((sow) => (
-                      <SowCard key={sow.id} sow={sow} />
+                      <SowCard key={sow.id} sow={sow} breedings={breedings} />
                     ))}
                   </div>
                 ) : (
@@ -450,7 +454,7 @@ export function SowManagementPage() {
               <>
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                   {filteredBoars.map((boar) => (
-                    <BoarCard key={boar.id} boar={boar} />
+                    <BoarCard key={boar.id} boar={boar} breedings={breedings} />
                   ))}
                 </div>
                 {filteredBoars.length === 0 && (

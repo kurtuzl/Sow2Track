@@ -422,6 +422,7 @@ class _SowsSection extends StatelessWidget {
                 for (final sow in statusFiltered) ...[
                   SowListCard(
                     sow: sow,
+                    breedings: c.breedings,
                     onTap: () => context.push('/sow/${sow.id}', extra: sow),
                   ),
                   const SizedBox(height: 12),

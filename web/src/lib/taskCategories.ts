@@ -6,7 +6,6 @@ import {
   PiggyBank,
   Syringe,
   Thermometer,
-  UserCheck,
   Wheat,
   type LucideIcon,
 } from 'lucide-react'
@@ -81,14 +80,6 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
     bgClass: 'bg-amber-50',
     dotClass: 'bg-amber-400',
     badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
-  },
-  'assisted-farrowing': {
-    labelKey: 'categoryAssistedFarrowing',
-    Icon: UserCheck,
-    textClass: 'text-teal-600',
-    bgClass: 'bg-teal-50',
-    dotClass: 'bg-teal-500',
-    badgeClass: 'bg-teal-50 text-teal-700 border-teal-200',
   },
   general: {
     labelKey: 'categoryGeneral',
@@ -213,7 +204,6 @@ export const TASK_CATEGORY_OPTIONS: { value: TaskCategory; labelKey: Translation
   { value: 'cleaning', labelKey: 'categoryCleaning' },
   { value: 'health-monitoring', labelKey: 'categoryHealthMonitoring' },
   { value: 'farrowing', labelKey: 'categoryFarrowing' },
-  { value: 'assisted-farrowing', labelKey: 'categoryAssistedFarrowing' },
 ]
 
 /**
@@ -259,8 +249,6 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
         return 'bg-amber-500 text-white border-amber-500'
       case 'farrowing':
         return 'bg-emerald-500 text-white border-emerald-500'
-      case 'assisted-farrowing':
-        return 'bg-teal-600 text-white border-teal-600'
       case 'vaccine':
         return 'bg-indigo-600 text-white border-indigo-600'
       case 'medication':
@@ -282,8 +270,6 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
       return 'bg-amber-50 text-amber-600 border-amber-200 hover:bg-amber-100'
     case 'farrowing':
       return 'bg-emerald-50 text-emerald-600 border-emerald-200 hover:bg-emerald-100'
-    case 'assisted-farrowing':
-      return 'bg-teal-50 text-teal-600 border-teal-200 hover:bg-teal-100'
     case 'vaccine':
       return 'bg-indigo-50 text-indigo-600 border-indigo-200 hover:bg-indigo-100'
     case 'medication':
@@ -303,7 +289,6 @@ export const CALENDAR_LEGEND: { labelKey: TranslationKey; dotClass: string }[] =
   { labelKey: 'categoryCleaning', dotClass: 'bg-purple-500' },
   { labelKey: 'categoryHealthMonitoring', dotClass: 'bg-amber-400' },
   { labelKey: 'farrowingTaskLegend', dotClass: 'bg-emerald-400' },
-  { labelKey: 'categoryAssistedFarrowing', dotClass: 'bg-teal-500' },
   { labelKey: 'vaccineCategory', dotClass: 'bg-indigo-500' },
   { labelKey: 'medicationCategory', dotClass: 'bg-rose-500' },
   { labelKey: 'practiceCategory', dotClass: 'bg-cyan-500' },

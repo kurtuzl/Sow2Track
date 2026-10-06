@@ -75,17 +75,6 @@ const Map<TaskCategory, CategoryConfig> _config = {
     dot: AppColors.amber500,
     activeColor: AppColors.amber500,
   ),
-  TaskCategory.assistedFarrowing: CategoryConfig(
-    labelKey: 'categoryAssistedFarrowing',
-    // Matches Web's UserCheck (lucide-react) — a person-verified icon, not
-    // a generic medical-services bag.
-    icon: Icons.how_to_reg_rounded,
-    foreground: AppColors.teal700,
-    background: AppColors.teal50,
-    border: AppColors.teal200,
-    dot: AppColors.teal500,
-    activeColor: AppColors.teal600,
-  ),
   TaskCategory.general: CategoryConfig(
     labelKey: 'categoryGeneral',
     icon: Icons.checklist_rounded,
@@ -108,5 +97,4 @@ const List<TaskCategory> taskCategoryOrder = [
   TaskCategory.cleaning,
   TaskCategory.healthMonitoring,
   TaskCategory.farrowing,
-  TaskCategory.assistedFarrowing,
 ];

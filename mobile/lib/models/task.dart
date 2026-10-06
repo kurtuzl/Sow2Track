@@ -1,4 +1,4 @@
-/// The six task categories recognised by the backend
+/// The five task categories recognised by the backend
 /// (`backend/src/controllers/taskController.js` `CATEGORIES`) and the Sow2Track
 /// Web UI (`web/src/lib/types.ts`).
 enum TaskCategory {
@@ -6,8 +6,7 @@ enum TaskCategory {
   feeding('feeding'),
   cleaning('cleaning'),
   healthMonitoring('health-monitoring'),
-  farrowing('farrowing'),
-  assistedFarrowing('assisted-farrowing');
+  farrowing('farrowing');
 
   const TaskCategory(this.wire);
 

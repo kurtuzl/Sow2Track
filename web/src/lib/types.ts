@@ -223,7 +223,6 @@ export type TaskCategory =
   | 'cleaning'
   | 'health-monitoring'
   | 'farrowing'
-  | 'assisted-farrowing'
 
 /** A caretaking task, optionally tied to a sow. Owner-only in this slice. */
 export interface Task {

@@ -177,8 +177,6 @@ void main() {
       expect(calCategoryFromTask(TaskCategory.cleaning), CalCategory.cleaning);
       expect(calCategoryFromTask(TaskCategory.healthMonitoring),
           CalCategory.healthMonitoring);
-      expect(calCategoryFromTask(TaskCategory.assistedFarrowing),
-          CalCategory.assistedFarrowing);
       expect(calCategoryFromTask(TaskCategory.general), CalCategory.general);
     });
   });

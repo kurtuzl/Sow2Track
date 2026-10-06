@@ -116,10 +116,6 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
           value: CalCategory.healthMonitoring
         ),
         (label: context.t(calCategoryConfig(CalCategory.farrowing).labelKey), value: CalCategory.farrowing),
-        (
-          label: context.t(calCategoryConfig(CalCategory.assistedFarrowing).labelKey),
-          value: CalCategory.assistedFarrowing
-        ),
       ];
 
   @override

@@ -12,15 +12,15 @@ void main() {
         TaskCategory.healthMonitoring,
       );
       expect(TaskCategory.fromWire('farrowing'), TaskCategory.farrowing);
-      expect(
-        TaskCategory.fromWire('assisted-farrowing'),
-        TaskCategory.assistedFarrowing,
-      );
     });
 
     test('falls back to general for unknown / null', () {
       expect(TaskCategory.fromWire('nope'), TaskCategory.general);
       expect(TaskCategory.fromWire(null), TaskCategory.general);
+    });
+
+    test('falls back to general for the removed "assisted-farrowing" category (legacy data safety)', () {
+      expect(TaskCategory.fromWire('assisted-farrowing'), TaskCategory.general);
     });
 
     test('wire round-trips', () {

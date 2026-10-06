@@ -17,7 +17,6 @@ enum CalCategory {
   feeding,
   cleaning,
   healthMonitoring,
-  assistedFarrowing,
   general,
 }
 
@@ -75,15 +74,6 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
     pillForeground: AppColors.amber700,
     dot: AppColors.amber500,
   ),
-  CalCategory.assistedFarrowing: CalCategoryConfig(
-    labelKey: 'categoryAssistedFarrowing',
-    // Matches Web's UserCheck (lucide-react) — a person-verified icon, not
-    // a generic medical-services bag.
-    icon: Icons.how_to_reg_rounded,
-    pillBackground: AppColors.teal50,
-    pillForeground: AppColors.teal700,
-    dot: AppColors.teal500,
-  ),
   CalCategory.general: CalCategoryConfig(
     labelKey: 'categoryGeneral',
     icon: Icons.checklist_rounded,
@@ -101,7 +91,6 @@ CalCategory calCategoryFromTask(TaskCategory category) => switch (category) {
       TaskCategory.feeding => CalCategory.feeding,
       TaskCategory.cleaning => CalCategory.cleaning,
       TaskCategory.healthMonitoring => CalCategory.healthMonitoring,
-      TaskCategory.assistedFarrowing => CalCategory.assistedFarrowing,
       TaskCategory.general => CalCategory.general,
     };
 

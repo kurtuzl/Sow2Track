@@ -70,9 +70,8 @@ abstract final class AppColors {
   static const Color purple600 = Color(0xFF9333EA);
   static const Color purple700 = Color(0xFF7E22CE);
 
-  // Teal — "Assisted Farrowing" task category
+  // Teal — notification center accents
   static const Color teal50 = Color(0xFFF0FDFA);
-  static const Color teal200 = Color(0xFF99F6E4);
   static const Color teal500 = Color(0xFF14B8A6);
   static const Color teal600 = Color(0xFF0D9488);
   static const Color teal700 = Color(0xFF0F766E);

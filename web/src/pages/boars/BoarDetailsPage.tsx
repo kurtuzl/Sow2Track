@@ -46,6 +46,9 @@ export function BoarDetailsPage() {
   const [showMoreMenu, setShowMoreMenu] = useState(false)
   const [busy, setBusy] = useState(false)
   const moreMenuRef = useRef<HTMLDivElement>(null)
+  // null = "All Sows". Breeding History groups by sow below; this narrows
+  // that grouped list down to one sow's section at a time.
+  const [sowFilter, setSowFilter] = useState<string | null>(null)
 
   const loadData = useCallback(async () => {
     try {
@@ -97,6 +100,26 @@ export function BoarDetailsPage() {
       return timeValue(b.breedingDate) - timeValue(a.breedingDate)
     })
   }, [breedings, id])
+
+  // Groups boarBreedings by sow for the Breeding History section, preserving
+  // boarBreedings' own order (active-first, then newest) both across groups
+  // (a sow's group appears where its first/most-relevant record would have)
+  // and within each group's own records.
+  const sowGroups = useMemo(() => {
+    const order: string[] = []
+    const bySow = new Map<string, Breeding[]>()
+    for (const br of boarBreedings) {
+      if (!bySow.has(br.sowId)) {
+        bySow.set(br.sowId, [])
+        order.push(br.sowId)
+      }
+      bySow.get(br.sowId)!.push(br)
+    }
+    return order.map((sowId) => {
+      const records = bySow.get(sowId)!
+      return { sowId, sowNumber: records[0].sowNumber, breed: records[0].breed, records }
+    })
+  }, [boarBreedings])
 
   const totalAttempts = useMemo(
     () =>
@@ -335,208 +358,270 @@ export function BoarDetailsPage() {
               {t('noBreedingHistoryForBoar')}
             </p>
           ) : (
-            <div className="space-y-3">
-              {boarBreedings.map((br) => {
-                const isActive = !br.completed
-                const cycleNumber = cycleNumberFor(br)
-                const day = gestationDay(br.breedingDate)
-                const progress = gestationProgress(day, br.gestationDays)
-
-                const thisBoarAttempts = br.breedingAttempts.filter(
-                  (a) => a.boarId === id,
-                )
-                const displayAttempts =
-                  thisBoarAttempts.length > 0
-                    ? thisBoarAttempts
-                    : br.boarId === id
-                      ? [
-                          {
-                            date: br.breedingDate,
-                            boarId: id,
-                            result: br.pregnancyStatus,
-                          },
-                        ]
-                      : []
-
-                const badge: { labelKey: TranslationKey; cls: string } = isActive
-                  ? br.pregnancyStatus === 'pending'
-                    ? { labelKey: 'pendingConfirmation', cls: 'bg-amber-50 text-amber-700' }
-                    : br.pregnancyStatus === 'unsuccessful'
-                      ? { labelKey: 'unsuccessful', cls: 'bg-red-50 text-red-700' }
-                      : { labelKey: 'inGestation', cls: 'bg-emerald-50 text-emerald-700' }
-                  : { labelKey: 'farrowed', cls: 'bg-teal-50 text-teal-700' }
-
-                return (
-                  <div
-                    key={br.id}
-                    className={`rounded-xl border p-4 ${
-                      isActive
-                        ? 'border-neutral-200 bg-white'
-                        : 'border-neutral-100 bg-neutral-50/60'
+            <>
+              {/* Sow filter — "All Sows" plus one pill per sow this boar has
+               *  bred, each with its own record count. Only worth showing
+               *  once there's more than one sow to tell apart. */}
+              {sowGroups.length > 1 && (
+                <div className="mb-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSowFilter(null)}
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                      sowFilter === null
+                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                        : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
                     }`}
                   >
-                    {/* Cycle header */}
-                    <div className="mb-3 flex items-center justify-between">
-                      <div className="flex flex-wrap items-center gap-2">
+                    {t('allSowsFilterLabel')} ({boarBreedings.length})
+                  </button>
+                  {sowGroups.map((group) => (
+                    <button
+                      key={group.sowId}
+                      type="button"
+                      onClick={() => setSowFilter(group.sowId)}
+                      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                        sowFilter === group.sowId
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
+                      }`}
+                    >
+                      {group.sowNumber} ({group.records.length})
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-5">
+                {sowGroups
+                  .filter((group) => sowFilter === null || sowFilter === group.sowId)
+                  .map((group, groupIndex) => (
+                    <div
+                      key={group.sowId}
+                      className={groupIndex > 0 ? 'border-t border-neutral-100 pt-5' : ''}
+                    >
+                      {/* Sow section header — shown once per sow so its
+                       *  name/breed never has to repeat on every card below. */}
+                      <div className="mb-2.5 flex flex-wrap items-center gap-2">
                         <span
                           className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${SOW_BADGE}`}
                         >
-                          {br.sowNumber}
+                          {group.sowNumber}
                         </span>
-                        <span className="text-xs text-neutral-500">
-                          {br.breed || '—'}
+                        <span className="text-xs text-neutral-500">{group.breed || '—'}</span>
+                        <span className="text-xs text-neutral-400">
+                          ·{' '}
+                          {t(
+                            group.records.length === 1
+                              ? 'breedingCycleCountOne'
+                              : 'breedingCycleCountMany',
+                            { n: group.records.length },
+                          )}
                         </span>
-                        <span className="text-sm font-semibold text-neutral-700">
-                          · {t('cycleNumber', { n: cycleNumber })}
-                        </span>
-                        {displayAttempts.length > 0 && (
-                          <span className="text-xs text-neutral-400">
-                            ·{' '}
-                            {t(
-                              displayAttempts.length === 1
-                                ? 'attemptCountInlineOne'
-                                : 'attemptCountInlineMany',
-                              { n: displayAttempts.length },
-                            )}
-                          </span>
-                        )}
-                      </div>
-                      <span
-                        className={`rounded-full px-2 py-1 text-xs font-medium ${badge.cls}`}
-                      >
-                        {t(badge.labelKey)}
-                      </span>
-                    </div>
-
-                    {/* Core dates grid */}
-                    <div className="mb-3 grid grid-cols-2 gap-2">
-                      <div>
-                        <div className="text-xs text-neutral-500">{t('breedingDate')}</div>
-                        <div className="text-sm font-medium text-neutral-900">
-                          {formatDate(br.breedingDate)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-xs text-neutral-500">
-                          {t('expectedFarrowingLabel')}
-                        </div>
-                        <div className="text-sm font-medium text-neutral-900">
-                          {formatDate(br.expectedFarrowingDate)}
-                        </div>
                       </div>
 
-                      {!isActive && (
-                        <>
-                          <div>
-                            <div className="text-xs text-neutral-500">
-                              {t('actualFarrowingLabel')}
-                            </div>
-                            <div className="text-sm font-semibold text-neutral-900">
-                              {br.farrowingDate
-                                ? formatDate(br.farrowingDate)
-                                : '—'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-xs text-neutral-500">{t('totalBorn')}</div>
-                            <div className="text-sm font-bold text-neutral-900">
-                              {br.totalBorn ?? '—'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-xs text-emerald-600">{t('bornAlive')}</div>
-                            <div className="text-sm font-bold text-emerald-700">
-                              {br.bornAlive ?? '—'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-xs text-neutral-500">{t('stillborn')}</div>
-                            <div className="text-sm font-semibold text-neutral-700">
-                              {br.stillborn ?? 0}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-xs text-neutral-500">{t('mummified')}</div>
-                            <div className="text-sm font-semibold text-neutral-700">
-                              {br.mummified ?? 0}
-                            </div>
-                          </div>
-                        </>
-                      )}
-                    </div>
+                      <div className="space-y-2.5">
+                        {group.records.map((br) => {
+                          const isActive = !br.completed
+                          const cycleNumber = cycleNumberFor(br)
+                          const day = gestationDay(br.breedingDate)
+                          const progress = gestationProgress(day, br.gestationDays)
 
-                    {/* Active: gestation progress */}
-                    {isActive && br.pregnancyStatus === 'confirmed' && (
-                      <div className="mb-3">
-                        <div className="mb-1 flex items-center justify-between">
-                          <span className="text-xs text-neutral-600">
-                            {t('dayXofY', { day, total: br.gestationDays })}
-                          </span>
-                          <span className="text-xs font-semibold text-emerald-600">
-                            {progress}%
-                          </span>
-                        </div>
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-200">
-                          <div
-                            className="h-full bg-emerald-600 transition-all duration-300"
-                            style={{ width: `${progress}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
+                          const thisBoarAttempts = br.breedingAttempts.filter(
+                            (a) => a.boarId === id,
+                          )
+                          const displayAttempts =
+                            thisBoarAttempts.length > 0
+                              ? thisBoarAttempts
+                              : br.boarId === id
+                                ? [
+                                    {
+                                      date: br.breedingDate,
+                                      boarId: id,
+                                      result: br.pregnancyStatus,
+                                    },
+                                  ]
+                                : []
 
-                    {/* Breeding attempts */}
-                    {displayAttempts.length > 0 && (
-                      <div className="mb-3 rounded-xl border border-neutral-100 bg-neutral-50 p-3">
-                        <div className="mb-2 text-xs font-semibold text-neutral-600">
-                          {t('breedingAttemptsWithCount', { n: displayAttempts.length })}
-                        </div>
-                        <div className="space-y-2">
-                          {displayAttempts.map((attempt, i) => (
+                          const badge: { labelKey: TranslationKey; cls: string } = isActive
+                            ? br.pregnancyStatus === 'pending'
+                              ? { labelKey: 'pendingConfirmation', cls: 'bg-amber-50 text-amber-700' }
+                              : br.pregnancyStatus === 'unsuccessful'
+                                ? { labelKey: 'unsuccessful', cls: 'bg-red-50 text-red-700' }
+                                : { labelKey: 'inGestation', cls: 'bg-emerald-50 text-emerald-700' }
+                            : { labelKey: 'farrowed', cls: 'bg-teal-50 text-teal-700' }
+
+                          return (
                             <div
-                              key={i}
-                              className="flex items-center gap-2 text-xs"
+                              key={br.id}
+                              className={`rounded-xl border p-3.5 ${
+                                isActive
+                                  ? 'border-neutral-200 bg-white'
+                                  : 'border-neutral-100 bg-neutral-50/60'
+                              }`}
                             >
-                              {attempt.result === 'confirmed' ? (
-                                <CheckCircle2 className="size-3.5 flex-shrink-0 text-emerald-600" />
-                              ) : attempt.result === 'unsuccessful' ? (
-                                <XCircle className="size-3.5 flex-shrink-0 text-red-500" />
-                              ) : (
-                                <Clock className="size-3.5 flex-shrink-0 text-amber-500" />
-                              )}
-                              <span className="font-medium text-neutral-700">
-                                {t('attemptLabel', { n: i + 1, date: formatDate(attempt.date) })}
-                              </span>
-                              <span
-                                className={`ml-auto font-semibold capitalize ${
-                                  attempt.result === 'confirmed'
-                                    ? 'text-emerald-600'
-                                    : attempt.result === 'unsuccessful'
-                                      ? 'text-red-500'
-                                      : 'text-amber-600'
-                                }`}
-                              >
-                                {attempt.result}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                              {/* Cycle header — the sow's own name/breed lives
+                               *  in the section header above, not here, so it
+                               *  isn't repeated on every card. */}
+                              <div className="mb-2 flex items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-sm font-semibold text-neutral-900">
+                                    {t('cycleNumber', { n: cycleNumber })}
+                                  </span>
+                                  {displayAttempts.length > 0 && (
+                                    <span className="text-xs text-neutral-400">
+                                      ·{' '}
+                                      {t(
+                                        displayAttempts.length === 1
+                                          ? 'attemptCountInlineOne'
+                                          : 'attemptCountInlineMany',
+                                        { n: displayAttempts.length },
+                                      )}
+                                    </span>
+                                  )}
+                                </div>
+                                <span
+                                  className={`flex-shrink-0 rounded-full px-2 py-1 text-xs font-medium ${badge.cls}`}
+                                >
+                                  {t(badge.labelKey)}
+                                </span>
+                              </div>
 
-                    {/* Notes */}
-                    {(isActive ? br.notes : br.farrowingNotes) && (
-                      <div className="border-t border-neutral-100 pt-2">
-                        <div className="mb-0.5 text-xs text-neutral-500">{t('notes')}</div>
-                        <div className="text-sm text-neutral-800">
-                          {isActive ? br.notes : br.farrowingNotes}
-                        </div>
+                              {/* Core dates grid */}
+                              <div className="mb-2 grid grid-cols-2 gap-x-3 gap-y-2">
+                                <div>
+                                  <div className="text-xs text-neutral-500">{t('breedingDate')}</div>
+                                  <div className="text-sm font-medium text-neutral-900">
+                                    {formatDate(br.breedingDate)}
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="text-xs text-neutral-500">
+                                    {t('expectedFarrowingLabel')}
+                                  </div>
+                                  <div className="text-sm font-medium text-neutral-900">
+                                    {formatDate(br.expectedFarrowingDate)}
+                                  </div>
+                                </div>
+
+                                {!isActive && (
+                                  <>
+                                    <div>
+                                      <div className="text-xs text-neutral-500">
+                                        {t('actualFarrowingLabel')}
+                                      </div>
+                                      <div className="text-sm font-semibold text-neutral-900">
+                                        {br.farrowingDate
+                                          ? formatDate(br.farrowingDate)
+                                          : '—'}
+                                      </div>
+                                    </div>
+                                    <div>
+                                      <div className="text-xs text-neutral-500">{t('totalBorn')}</div>
+                                      <div className="text-sm font-bold text-neutral-900">
+                                        {br.totalBorn ?? '—'}
+                                      </div>
+                                    </div>
+                                    <div>
+                                      <div className="text-xs text-emerald-600">{t('bornAlive')}</div>
+                                      <div className="text-sm font-bold text-emerald-700">
+                                        {br.bornAlive ?? '—'}
+                                      </div>
+                                    </div>
+                                    <div>
+                                      <div className="text-xs text-neutral-500">{t('stillborn')}</div>
+                                      <div className="text-sm font-semibold text-neutral-700">
+                                        {br.stillborn ?? 0}
+                                      </div>
+                                    </div>
+                                    <div>
+                                      <div className="text-xs text-neutral-500">{t('mummified')}</div>
+                                      <div className="text-sm font-semibold text-neutral-700">
+                                        {br.mummified ?? 0}
+                                      </div>
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+
+                              {/* Active: gestation progress */}
+                              {isActive && br.pregnancyStatus === 'confirmed' && (
+                                <div className="mb-2">
+                                  <div className="mb-1 flex items-center justify-between">
+                                    <span className="text-xs text-neutral-600">
+                                      {t('dayXofY', { day, total: br.gestationDays })}
+                                    </span>
+                                    <span className="text-xs font-semibold text-emerald-600">
+                                      {progress}%
+                                    </span>
+                                  </div>
+                                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200">
+                                    <div
+                                      className="h-full bg-emerald-600 transition-all duration-300"
+                                      style={{ width: `${progress}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Breeding attempts — indented as a secondary
+                               *  detail beneath the cycle's own fields above,
+                               *  rather than another bordered card of its own. */}
+                              {displayAttempts.length > 0 && (
+                                <div className="mb-2 ml-1 border-l-2 border-neutral-200 pl-3">
+                                  <div className="mb-1 text-xs font-medium text-neutral-500">
+                                    {t('breedingAttemptsWithCount', { n: displayAttempts.length })}
+                                  </div>
+                                  <div className="space-y-1">
+                                    {displayAttempts.map((attempt, i) => (
+                                      <div
+                                        key={i}
+                                        className="flex items-center gap-2 text-xs"
+                                      >
+                                        {attempt.result === 'confirmed' ? (
+                                          <CheckCircle2 className="size-3.5 flex-shrink-0 text-emerald-600" />
+                                        ) : attempt.result === 'unsuccessful' ? (
+                                          <XCircle className="size-3.5 flex-shrink-0 text-red-500" />
+                                        ) : (
+                                          <Clock className="size-3.5 flex-shrink-0 text-amber-500" />
+                                        )}
+                                        <span className="text-neutral-600">
+                                          {t('attemptLabel', { n: i + 1, date: formatDate(attempt.date) })}
+                                        </span>
+                                        <span
+                                          className={`ml-auto font-semibold capitalize ${
+                                            attempt.result === 'confirmed'
+                                              ? 'text-emerald-600'
+                                              : attempt.result === 'unsuccessful'
+                                                ? 'text-red-500'
+                                                : 'text-amber-600'
+                                          }`}
+                                        >
+                                          {attempt.result}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Notes */}
+                              {(isActive ? br.notes : br.farrowingNotes) && (
+                                <div className="border-t border-neutral-100 pt-2">
+                                  <div className="mb-0.5 text-xs text-neutral-500">{t('notes')}</div>
+                                  <div className="text-sm text-neutral-800">
+                                    {isActive ? br.notes : br.farrowingNotes}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
                       </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
+                    </div>
+                  ))}
+              </div>
+            </>
           )}
         </div>
       </div>

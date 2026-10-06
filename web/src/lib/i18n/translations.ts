@@ -350,6 +350,9 @@ export const translations = {
     breedingAttemptsWithCount: 'Breeding Attempts ({n})',
     attemptCountInlineOne: '{n} attempt',
     attemptCountInlineMany: '{n} attempts',
+    allSowsFilterLabel: 'All Sows',
+    breedingCycleCountOne: '{n} cycle',
+    breedingCycleCountMany: '{n} cycles',
 
     // App (3c): Calendar
     calendarPageTitle: 'Gestation Calendar',
@@ -1488,6 +1491,9 @@ export const translations = {
     breedingAttemptsWithCount: 'Mga Pagsubok sa Breeding ({n})',
     attemptCountInlineOne: '{n} pagsubok',
     attemptCountInlineMany: '{n} na pagsubok',
+    allSowsFilterLabel: 'Lahat ng Inahin',
+    breedingCycleCountOne: '{n} ikot',
+    breedingCycleCountMany: '{n} na ikot',
 
     // App (3c): Calendar
     calendarPageTitle: 'Kalendaryo ng Pagbubuntis',

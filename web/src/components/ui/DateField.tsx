@@ -68,7 +68,32 @@ export function DateField({
     function updatePosition() {
       const rect = anchorRef.current?.getBoundingClientRect()
       if (!rect) return
-      setPopoverPos({ top: rect.bottom + 8, left: rect.left })
+      const margin = 8
+      // The popover's rendered box is effectively fixed-size — a `p-3`
+      // wrapper around the Calendar's header + up to six week rows — so a
+      // known, generous estimate is enough to decide whether it fits below
+      // the field without waiting for a post-mount remeasure (which would
+      // otherwise flash the popover at the wrong spot for a frame). Used
+      // only to keep the popover on-screen; never changes its actual size.
+      const estimatedHeight = 360
+      const estimatedWidth = 300
+      const viewportHeight = window.innerHeight
+      const viewportWidth = window.innerWidth
+
+      const fitsBelow = rect.bottom + margin + estimatedHeight <= viewportHeight
+      const fitsAbove = rect.top - margin - estimatedHeight >= 0
+      const openUpward = !fitsBelow && fitsAbove
+
+      const top = openUpward
+        ? Math.max(margin, rect.top - estimatedHeight - margin)
+        : Math.min(rect.bottom + margin, viewportHeight - margin)
+
+      const left = Math.min(
+        Math.max(margin, rect.left),
+        Math.max(margin, viewportWidth - estimatedWidth - margin),
+      )
+
+      setPopoverPos({ top, left })
     }
     updatePosition()
     window.addEventListener('resize', updatePosition)

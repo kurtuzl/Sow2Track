@@ -5,40 +5,14 @@ import '../../core/app_colors.dart';
 import '../../core/errors.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
-import '../../models/sow.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
 import '../../state/breeding_controller.dart';
-import '../../state/sow_controller.dart';
 
 const _standardGestationDays = 114;
-
-/// Always 114 (Standard) + this sow's own previous record if she has one —
-/// plus, unconditionally, the breeding's existing value so an already-saved
-/// custom gestationDays is never dropped from the menu or silently changed.
-List<int> _gestationOptionsFor(Sow? sow, int currentGestationDays) {
-  final options = <int>{_standardGestationDays, currentGestationDays};
-  final previous = sow?.previousGestationDays;
-  if (previous != null) options.add(previous);
-  return options.toList()..sort();
-}
-
-String _gestationOptionLabel(
-  BuildContext context,
-  int day,
-  Sow? sow,
-  int currentGestationDays,
-) {
-  if (sow?.previousGestationDays == day && day != _standardGestationDays) {
-    return ' (${context.t('previousRecord')})';
-  }
-  if (day == _standardGestationDays) return ' (${context.t('standard')})';
-  if (day == currentGestationDays) return ' (${context.t('current')})';
-  return '';
-}
 
 /// Figma `modals/EditBreedingModal.tsx` → `PATCH /api/breedings/:id`.
 Future<void> openEditBreedingSheet(BuildContext context, Breeding breeding) {
@@ -63,17 +37,20 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
   late final TextEditingController _notes =
       TextEditingController(text: widget.breeding.notes);
   late String _breedingDate = widget.breeding.breedingDate;
-  late int _gestationDays = widget.breeding.gestationDays;
   late String? _boarId =
       widget.breeding.boarId.isEmpty ? null : widget.breeding.boarId;
   bool _saving = false;
+
+  // Gestation Days is fixed — not user-editable here. A breeding keeps
+  // whatever value it already has (almost always the 114-day standard);
+  // editing never changes it.
+  int get _gestationDays => widget.breeding.gestationDays;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<BoarController>().ensureLoaded();
-      context.read<SowController>().ensureLoaded();
     });
   }
 
@@ -111,16 +88,6 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
   @override
   Widget build(BuildContext context) {
     final boarCtrl = context.watch<BoarController>();
-    final sows = context.watch<SowController>().sows;
-    Sow? sow;
-    for (final s in sows) {
-      if (s.id == widget.breeding.sowId) {
-        sow = s;
-        break;
-      }
-    }
-    final gestationOptions =
-        _gestationOptionsFor(sow, widget.breeding.gestationDays);
     // Non-archived boars, plus the breeding's current boar even if since
     // archived, plus a legacy free-text boarId so an edit never blanks it.
     final options = <_BoarOption>[
@@ -170,22 +137,28 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
           const SizedBox(height: 16),
           _Label(context.t('gestationDaysLabel')),
           const SizedBox(height: 6),
-          DropdownButtonFormField<int>(
-            initialValue: _gestationDays,
-            isExpanded: true,
-            items: [
-              for (final d in gestationOptions)
-                DropdownMenuItem(
-                  value: d,
-                  child: Text(
-                    '$d days'
-                    '${_gestationOptionLabel(context, d, sow, widget.breeding.gestationDays)}',
-                  ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: AppColors.neutral50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.neutral200),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '$_gestationDays days',
+                  style: const TextStyle(color: AppColors.neutral700),
                 ),
-            ],
-            onChanged: _saving
-                ? null
-                : (v) => setState(() => _gestationDays = v ?? _gestationDays),
+                if (_gestationDays == _standardGestationDays)
+                  Text(
+                    context.t('standard'),
+                    style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           _Label(context.t('selectBoar')),

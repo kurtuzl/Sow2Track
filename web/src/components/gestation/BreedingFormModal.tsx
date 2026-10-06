@@ -10,18 +10,6 @@ import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate } from '../../lib/gestati
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow } from '../../lib/types'
 
-/**
- * Selectable Gestation Days for a given sow: always the 114-day standard,
- * plus that specific sow's own previously-recorded gestation length if she
- * has one. Never another sow's value.
- */
-function gestationOptionsFor(sow: Sow | null): number[] {
-  if (sow?.previousGestationDays == null) return [DEFAULT_GESTATION_DAYS]
-  return Array.from(
-    new Set([DEFAULT_GESTATION_DAYS, sow.previousGestationDays]),
-  ).sort((a, b) => a - b)
-}
-
 const SELECT_CLASS =
   'block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
 
@@ -45,36 +33,23 @@ export function BreedingFormModal({
   const { t } = useLanguage()
   const sowSelectId = useId()
   const boarSelectId = useId()
-  const gestationSelectId = useId()
 
   const [sowId, setSowId] = useState('')
   const [breedingDate, setBreedingDate] = useState(getTodayString())
-  const [gestationDays, setGestationDays] = useState(DEFAULT_GESTATION_DAYS)
   const [boarId, setBoarId] = useState('')
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   const noSows = availableSows.length === 0
   const noBoars = availableBoars.length === 0
-  const selectedSow = availableSows.find((s) => s.id === sowId) ?? null
-  const gestationOptions = gestationOptionsFor(selectedSow)
   const efdPreview =
     breedingDate && /^\d{4}-\d{2}-\d{2}$/.test(breedingDate)
-      ? expectedFarrowingDate(breedingDate, gestationDays)
+      ? expectedFarrowingDate(breedingDate, DEFAULT_GESTATION_DAYS)
       : ''
-
-  // A different sow may not offer the currently-selected value (e.g. it was
-  // her previous record, not this one's) — fall back to the 114-day standard
-  // rather than silently keeping an option that no longer applies.
-  function handleSowChange(nextSowId: string) {
-    setSowId(nextSowId)
-    setGestationDays(DEFAULT_GESTATION_DAYS)
-  }
 
   function reset() {
     setSowId('')
     setBreedingDate(getTodayString())
-    setGestationDays(DEFAULT_GESTATION_DAYS)
     setBoarId('')
     setNotes('')
   }
@@ -103,7 +78,7 @@ export function BreedingFormModal({
         sowNumber: sow.tagId,
         breed: sow.breed,
         breedingDate,
-        gestationDays,
+        gestationDays: DEFAULT_GESTATION_DAYS,
         boarId,
         notes,
       })
@@ -138,7 +113,7 @@ export function BreedingFormModal({
               id={sowSelectId}
               required
               value={sowId}
-              onChange={(e) => handleSowChange(e.target.value)}
+              onChange={(e) => setSowId(e.target.value)}
               className={SELECT_CLASS}
             >
               <option value="">{t('chooseSow')}</option>
@@ -159,27 +134,15 @@ export function BreedingFormModal({
         />
 
         <div>
-          <label
-            htmlFor={gestationSelectId}
-            className="mb-1.5 block text-sm font-medium text-neutral-700"
-          >
+          <span className="mb-1.5 block text-sm font-medium text-neutral-700">
             {t('gestationDaysLabel')}
-          </label>
-          <select
-            id={gestationSelectId}
-            value={gestationDays}
-            onChange={(e) => setGestationDays(Number(e.target.value))}
-            className={SELECT_CLASS}
-          >
-            {gestationOptions.map((day) => (
-              <option key={day} value={day}>
-                {t('daysLeftShort', { n: day })}
-                {day === DEFAULT_GESTATION_DAYS
-                  ? ` (${t('standard')})`
-                  : ` (${t('previousRecord')})`}
-              </option>
-            ))}
-          </select>
+          </span>
+          <div className="flex items-center justify-between rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
+            <span className="text-sm text-neutral-700">
+              {t('daysLeftShort', { n: DEFAULT_GESTATION_DAYS })}
+            </span>
+            <span className="text-xs text-neutral-500">{t('standard')}</span>
+          </div>
         </div>
 
         <div>
@@ -226,7 +189,7 @@ export function BreedingFormModal({
             <span className="font-semibold">{formatDate(efdPreview)}</span>
             <span className="text-emerald-600">
               {' '}
-              ({gestationDays} {t('daysAfterBreeding')})
+              ({DEFAULT_GESTATION_DAYS} {t('daysAfterBreeding')})
             </span>
           </div>
         )}

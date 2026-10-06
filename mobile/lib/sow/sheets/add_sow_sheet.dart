@@ -51,12 +51,10 @@ class _AddSowFormState extends State<_AddSowForm> {
   final _sowId = TextEditingController();
   final _weight = TextEditingController();
   final _notes = TextEditingController();
-  final _previousGestationDays = TextEditingController();
   final _otherBreedText = TextEditingController();
 
   _Mode _mode = _Mode.single;
   String _breed = _breeds.first;
-  bool _hasPreviousGestation = false;
   bool _saving = false;
   final List<String> _added = [];
 
@@ -65,7 +63,6 @@ class _AddSowFormState extends State<_AddSowForm> {
     _sowId.dispose();
     _weight.dispose();
     _notes.dispose();
-    _previousGestationDays.dispose();
     _otherBreedText.dispose();
     super.dispose();
   }
@@ -74,11 +71,9 @@ class _AddSowFormState extends State<_AddSowForm> {
     _sowId.clear();
     _weight.clear();
     _notes.clear();
-    _previousGestationDays.clear();
     _otherBreedText.clear();
     setState(() {
       _breed = _breeds.first;
-      _hasPreviousGestation = false;
     });
   }
 
@@ -99,25 +94,6 @@ class _AddSowFormState extends State<_AddSowForm> {
       return null;
     }
 
-    int? previousGestationDays;
-    if (_hasPreviousGestation) {
-      final parsed = int.tryParse(_previousGestationDays.text.trim());
-      if (parsed == null ||
-          parsed < _minGestationDays ||
-          parsed > _maxGestationDays) {
-        showSnack(
-          context,
-          context.tRead('previousGestationDaysRange', {
-            'min': _minGestationDays,
-            'max': _maxGestationDays,
-          }),
-          isError: true,
-        );
-        return null;
-      }
-      previousGestationDays = parsed;
-    }
-
     // "Other" saves the typed text as the actual breed — never the literal
     // word "Other".
     final breed =
@@ -134,7 +110,6 @@ class _AddSowFormState extends State<_AddSowForm> {
             breed: breed,
             weight: _weight.text.trim().isEmpty ? null : _weight.text.trim(),
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
-            previousGestationDays: previousGestationDays,
           );
       return tagId;
     } catch (error) {
@@ -213,12 +188,7 @@ class _AddSowFormState extends State<_AddSowForm> {
             enabled: !_saving,
             onBreedChanged: (v) => setState(() => _breed = v),
             otherBreedText: _otherBreedText,
-            hasPreviousGestation: _hasPreviousGestation,
-            onHasPreviousGestationChanged: (v) => setState(() {
-              _hasPreviousGestation = v;
-              if (!v) _previousGestationDays.clear();
-            }),
-            previousGestationDays: _previousGestationDays,
+            showPreviousGestationToggle: false,
           ),
           const SizedBox(height: 24),
           if (_mode == _Mode.single)
@@ -375,6 +345,13 @@ class _SessionList extends StatelessWidget {
 }
 
 /// The shared fields — used by Add Sow (both modes) and Edit Sow.
+///
+/// [showPreviousGestationToggle] defaults to `true` (Edit Sow's existing
+/// behavior, via [SowFormFields], is unchanged); Add Sow passes `false` to
+/// drop the "Has Previous Gestation Record" checkbox from registration —
+/// new sows now always start from the 114-day standard. The three
+/// gestation-record params are only meaningful (and only required) when
+/// that toggle is shown.
 class _SowFields extends StatelessWidget {
   const _SowFields({
     required this.sowId,
@@ -384,9 +361,10 @@ class _SowFields extends StatelessWidget {
     required this.enabled,
     required this.onBreedChanged,
     required this.otherBreedText,
-    required this.hasPreviousGestation,
-    required this.onHasPreviousGestationChanged,
-    required this.previousGestationDays,
+    this.showPreviousGestationToggle = true,
+    this.hasPreviousGestation = false,
+    this.onHasPreviousGestationChanged,
+    this.previousGestationDays,
     this.breedOptions = _breeds,
   });
 
@@ -397,9 +375,10 @@ class _SowFields extends StatelessWidget {
   final bool enabled;
   final ValueChanged<String> onBreedChanged;
   final TextEditingController otherBreedText;
+  final bool showPreviousGestationToggle;
   final bool hasPreviousGestation;
-  final ValueChanged<bool> onHasPreviousGestationChanged;
-  final TextEditingController previousGestationDays;
+  final ValueChanged<bool>? onHasPreviousGestationChanged;
+  final TextEditingController? previousGestationDays;
   final List<String> breedOptions;
 
   @override
@@ -459,6 +438,7 @@ class _SowFields extends StatelessWidget {
         const SizedBox(height: 16),
         _GestationRecordField(
           enabled: enabled,
+          showToggle: showPreviousGestationToggle,
           hasPreviousGestation: hasPreviousGestation,
           onChanged: onHasPreviousGestationChanged,
           previousGestationDays: previousGestationDays,
@@ -575,23 +555,27 @@ List<String> get sowBreedOptions => List.unmodifiable(_breeds);
 /// the free-text "Other Breed" field; it is never itself saved as the breed.
 const String sowOtherBreedOption = _otherBreed;
 
-/// "Standard Gestation: 114 days" info row + "Has Previous Gestation Record"
-/// checkbox + conditional "Previous Gestation Days" number field. Used by Add
-/// Sow (both modes) and Edit Sow — the previous-gestation value is captured
-/// here and saved on the sow, then offered as a Gestation Days option when
-/// creating a breeding for this specific sow.
+/// "Standard Gestation: 114 days" info row, plus (when [showToggle] is true)
+/// the "Has Previous Gestation Record" checkbox + conditional "Previous
+/// Gestation Days" number field. Used by Add Sow (both modes, toggle hidden
+/// — see [_SowFields]) and Edit Sow (via [SowFormFields], toggle shown) —
+/// the previous-gestation value is captured here and saved on the sow, then
+/// offered as a Gestation Days option when creating a breeding for this
+/// specific sow.
 class _GestationRecordField extends StatelessWidget {
   const _GestationRecordField({
     required this.enabled,
-    required this.hasPreviousGestation,
-    required this.onChanged,
-    required this.previousGestationDays,
+    this.showToggle = true,
+    this.hasPreviousGestation = false,
+    this.onChanged,
+    this.previousGestationDays,
   });
 
   final bool enabled;
+  final bool showToggle;
   final bool hasPreviousGestation;
-  final ValueChanged<bool> onChanged;
-  final TextEditingController previousGestationDays;
+  final ValueChanged<bool>? onChanged;
+  final TextEditingController? previousGestationDays;
 
   @override
   Widget build(BuildContext context) {
@@ -623,42 +607,44 @@ class _GestationRecordField extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          InkWell(
-            onTap: enabled ? () => onChanged(!hasPreviousGestation) : null,
-            borderRadius: BorderRadius.circular(8),
-            child: Row(
-              children: [
-                Checkbox(
-                  value: hasPreviousGestation,
-                  onChanged:
-                      enabled ? (v) => onChanged(v ?? false) : null,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity: VisualDensity.compact,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  context.t('hasPreviousGestation'),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.neutral700,
+          if (showToggle) ...[
+            const SizedBox(height: 10),
+            InkWell(
+              onTap: enabled ? () => onChanged!(!hasPreviousGestation) : null,
+              borderRadius: BorderRadius.circular(8),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: hasPreviousGestation,
+                    onChanged:
+                        enabled ? (v) => onChanged!(v ?? false) : null,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  Text(
+                    context.t('hasPreviousGestation'),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.neutral700,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          if (hasPreviousGestation) ...[
-            const SizedBox(height: 6),
-            _Label.optional(context.t('previousGestationDays')),
-            const SizedBox(height: 6),
-            TextFormField(
-              controller: previousGestationDays,
-              enabled: enabled,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(hintText: '116'),
-            ),
+            if (hasPreviousGestation) ...[
+              const SizedBox(height: 6),
+              _Label.optional(context.t('previousGestationDays')),
+              const SizedBox(height: 6),
+              TextFormField(
+                controller: previousGestationDays,
+                enabled: enabled,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(hintText: '116'),
+              ),
+            ],
           ],
         ],
       ),

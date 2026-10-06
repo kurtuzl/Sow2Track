@@ -16,16 +16,6 @@ import '../../state/breeding_controller.dart';
 
 const _standardGestationDays = 114;
 
-/// Selectable Gestation Days for a given sow: always the 114-day standard,
-/// plus that specific sow's own previously-recorded gestation length if she
-/// has one. Never another sow's value.
-List<int> _gestationOptionsFor(Sow? sow) {
-  final options = <int>{_standardGestationDays};
-  final previous = sow?.previousGestationDays;
-  if (previous != null) options.add(previous);
-  return options.toList()..sort();
-}
-
 /// Figma `modals/CreateBreedingModal.tsx` → `POST /api/breedings`.
 Future<void> openCreateBreedingSheet(BuildContext context) {
   return showAppBottomSheet<void>(
@@ -49,7 +39,6 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
   String? _sowId;
   String? _boarId;
   String _breedingDate = todayString();
-  int _gestationDays = _standardGestationDays;
   bool _saving = false;
 
   @override
@@ -85,7 +74,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
             breed: sow.breed,
             breedingDate: _breedingDate,
             boarId: _boarId!,
-            gestationDays: _gestationDays,
+            gestationDays: _standardGestationDays,
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
           );
       if (!mounted) return;
@@ -106,15 +95,6 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
     final boars = context.select<BoarController, List<Boar>>(
       (c) => c.activeBoars,
     );
-    Sow? selectedSow;
-    for (final s in available) {
-      if (s.id == _sowId) {
-        selectedSow = s;
-        break;
-      }
-    }
-    final gestationOptions = _gestationOptionsFor(selectedSow);
-
     return Form(
       key: _formKey,
       child: Column(
@@ -136,14 +116,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
                     child: Text('${s.tagId} - ${s.breed}'),
                   ),
               ],
-              // A different sow may not have the previously-selected
-              // Gestation Days as an option (that belonged to another sow) —
-              // fall back to the 114-day standard rather than silently
-              // keeping a value that no longer applies.
-              onChanged: (v) => setState(() {
-                _sowId = v;
-                _gestationDays = _standardGestationDays;
-              }),
+              onChanged: (v) => setState(() => _sowId = v),
             ),
           const SizedBox(height: 16),
           DateField(
@@ -155,25 +128,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
           const SizedBox(height: 16),
           _Label(context.t('gestationDaysLabel')),
           const SizedBox(height: 6),
-          DropdownButtonFormField<int>(
-            initialValue: _gestationDays,
-            isExpanded: true,
-            items: [
-              for (final d in gestationOptions)
-                DropdownMenuItem(
-                  value: d,
-                  child: Text(
-                    '$d days'
-                    '${d == _standardGestationDays ? ' (${context.t('standard')})' : ' (${context.t('previousRecord')})'}',
-                  ),
-                ),
-            ],
-            onChanged: _saving
-                ? null
-                : (v) => setState(
-                      () => _gestationDays = v ?? _standardGestationDays,
-                    ),
-          ),
+          _FixedGestationDays(days: _standardGestationDays),
           const SizedBox(height: 16),
           _Label(context.t('selectBoar')),
           const SizedBox(height: 6),
@@ -236,6 +191,38 @@ class _Label extends StatelessWidget {
               ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
         ),
       );
+}
+
+/// Gestation Days is fixed, not user-editable — just the 114-day standard
+/// shown as plain read-only text.
+class _FixedGestationDays extends StatelessWidget {
+  const _FixedGestationDays({required this.days});
+
+  final int days;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral200),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text('$days days', style: const TextStyle(color: AppColors.neutral700)),
+          if (days == _standardGestationDays)
+            Text(
+              context.t('standard'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 enum _BoxTone { neutral, error }

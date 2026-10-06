@@ -12,7 +12,6 @@ const EMPTY: SowRegistrationInput = {
   breed: 'Landrace',
   weight: '',
   notes: '',
-  previousGestationDays: null,
 }
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
@@ -28,8 +27,6 @@ const BREEDS = [
   'Philippine Native Pig',
   OTHER_BREED,
 ]
-const MIN_GESTATION_DAYS = 105
-const MAX_GESTATION_DAYS = 125
 const STANDARD_GESTATION_DAYS = 114
 
 type Mode = 'single' | 'multiple'
@@ -48,26 +45,15 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
   const [mode, setMode] = useState<Mode>('single')
   const [form, setForm] = useState<SowRegistrationInput>(EMPTY)
   const [otherBreedText, setOtherBreedText] = useState('')
-  const [hasPreviousGestation, setHasPreviousGestation] = useState(false)
-  const [previousGestationDaysText, setPreviousGestationDaysText] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [addedThisSession, setAddedThisSession] = useState<string[]>([])
   const breedId = useId()
-  const previousGestationId = useId()
 
   function update<K extends keyof SowRegistrationInput>(
     key: K,
     value: SowRegistrationInput[K],
   ) {
     setForm((prev) => ({ ...prev, [key]: value }))
-  }
-
-  function toggleHasPreviousGestation(checked: boolean) {
-    setHasPreviousGestation(checked)
-    if (!checked) {
-      setPreviousGestationDaysText('')
-      update('previousGestationDays', null)
-    }
   }
 
   function switchMode(next: Mode) {
@@ -78,8 +64,6 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
   function resetFields() {
     setForm(EMPTY)
     setOtherBreedText('')
-    setHasPreviousGestation(false)
-    setPreviousGestationDaysText('')
   }
 
   /** Validates and creates one sow. Returns it on success, `null` on failure
@@ -106,33 +90,12 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
       return null
     }
 
-    if (hasPreviousGestation) {
-      const days = Number(previousGestationDaysText)
-      if (
-        !previousGestationDaysText.trim() ||
-        !Number.isInteger(days) ||
-        days < MIN_GESTATION_DAYS ||
-        days > MAX_GESTATION_DAYS
-      ) {
-        toast.error(
-          t('previousGestationDaysRange', {
-            min: MIN_GESTATION_DAYS,
-            max: MAX_GESTATION_DAYS,
-          }),
-        )
-        return null
-      }
-    }
-
     setSubmitting(true)
     try {
       const sow = await sowApi.create({
         ...form,
         tagId,
         breed,
-        previousGestationDays: hasPreviousGestation
-          ? Number(previousGestationDaysText)
-          : null,
       })
       return sow
     } catch (error) {
@@ -294,34 +257,6 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
               {t('daysLeftShort', { n: STANDARD_GESTATION_DAYS })}
             </span>
           </div>
-
-          <label className="mt-3 flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={hasPreviousGestation}
-              onChange={(e) => toggleHasPreviousGestation(e.target.checked)}
-              className="size-4 rounded border-neutral-300 text-emerald-600 focus:ring-emerald-500"
-            />
-            <span className="text-sm font-medium text-neutral-700">
-              {t('hasPreviousGestation')}
-            </span>
-          </label>
-
-          {hasPreviousGestation && (
-            <div className="mt-3">
-              <TextField
-                id={previousGestationId}
-                label={t('previousGestationDays')}
-                type="number"
-                inputMode="numeric"
-                min={MIN_GESTATION_DAYS}
-                max={MAX_GESTATION_DAYS}
-                value={previousGestationDaysText}
-                onChange={(e) => setPreviousGestationDaysText(e.target.value)}
-                placeholder="116"
-              />
-            </div>
-          )}
         </div>
 
         <TextArea

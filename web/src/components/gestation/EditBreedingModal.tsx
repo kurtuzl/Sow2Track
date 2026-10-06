@@ -8,7 +8,7 @@ import { breedingApi } from '../../lib/api/breedings'
 import { formatDate } from '../../lib/dates'
 import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding, Sow } from '../../lib/types'
+import type { Boar, Breeding } from '../../lib/types'
 
 const SELECT_CLASS =
   'block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
@@ -18,9 +18,6 @@ interface EditBreedingModalProps {
   /** All of the owner's boars — the picker lists non-archived ones plus the
    *  breeding's current boar (even if since archived). */
   boars: Boar[]
-  /** All of the owner's sows — used to look up this breeding's sow for her
-   *  own previously-recorded gestation length. */
-  sows: Sow[]
   onClose: () => void
   onUpdated: (breeding: Breeding) => void
 }
@@ -28,41 +25,20 @@ interface EditBreedingModalProps {
 export function EditBreedingModal({
   breeding,
   boars,
-  sows,
   onClose,
   onUpdated,
 }: EditBreedingModalProps) {
   const { t } = useLanguage()
-  const gestationSelectId = useId()
   const boarSelectId = useId()
   const [breedingDate, setBreedingDate] = useState(breeding.breedingDate)
-  const [gestationDays, setGestationDays] = useState(breeding.gestationDays)
   const [boarId, setBoarId] = useState(breeding.boarId)
   const [notes, setNotes] = useState(breeding.notes)
   const [submitting, setSubmitting] = useState(false)
 
-  const sow = sows.find((s) => s.id === breeding.sowId) ?? null
-
-  // Always 114 (Standard) + this sow's own previous record if she has one —
-  // plus, unconditionally, the breeding's existing value so an already-saved
-  // custom gestationDays is never dropped from the menu or silently changed.
-  const gestationOptions = useMemo(() => {
-    const options = new Set<number>([DEFAULT_GESTATION_DAYS])
-    if (sow?.previousGestationDays != null) {
-      options.add(sow.previousGestationDays)
-    }
-    options.add(breeding.gestationDays)
-    return Array.from(options).sort((a, b) => a - b)
-  }, [sow, breeding.gestationDays])
-
-  function gestationOptionLabel(day: number): string {
-    if (sow?.previousGestationDays === day && day !== DEFAULT_GESTATION_DAYS) {
-      return ` (${t('previousRecord')})`
-    }
-    if (day === DEFAULT_GESTATION_DAYS) return ` (${t('standard')})`
-    if (day === breeding.gestationDays) return ` (${t('current')})`
-    return ''
-  }
+  // Gestation Days is fixed — not user-editable here. A breeding keeps
+  // whatever value it already has (almost always the 114-day standard);
+  // editing never changes it.
+  const gestationDays = breeding.gestationDays
 
   // Non-archived boars, plus the current boar if it isn't already in that set.
   const boarOptions = useMemo(() => {
@@ -130,25 +106,17 @@ export function EditBreedingModal({
         />
 
         <div>
-          <label
-            htmlFor={gestationSelectId}
-            className="mb-1.5 block text-sm font-medium text-neutral-700"
-          >
+          <span className="mb-1.5 block text-sm font-medium text-neutral-700">
             {t('gestationDaysLabel')}
-          </label>
-          <select
-            id={gestationSelectId}
-            value={gestationDays}
-            onChange={(e) => setGestationDays(Number(e.target.value))}
-            className={SELECT_CLASS}
-          >
-            {gestationOptions.map((day) => (
-              <option key={day} value={day}>
-                {t('daysLeftShort', { n: day })}
-                {gestationOptionLabel(day)}
-              </option>
-            ))}
-          </select>
+          </span>
+          <div className="flex items-center justify-between rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
+            <span className="text-sm text-neutral-700">
+              {t('daysLeftShort', { n: gestationDays })}
+            </span>
+            {gestationDays === DEFAULT_GESTATION_DAYS && (
+              <span className="text-xs text-neutral-500">{t('standard')}</span>
+            )}
+          </div>
         </div>
 
         <div>

@@ -302,7 +302,6 @@ export function GestationPage() {
         <EditBreedingModal
           breeding={editing}
           boars={boars}
-          sows={sows}
           onClose={() => setEditing(null)}
           onUpdated={handleUpdated}
         />

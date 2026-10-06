@@ -22,6 +22,7 @@ import { sowApi } from '../../lib/api/sows'
 import { breedingApi } from '../../lib/api/breedings'
 import { taskApi } from '../../lib/api/tasks'
 import { caretakerApi } from '../../lib/api/caretakers'
+import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
 import { formatDate, formatTimeString12h, getManilaNow, toISODate } from '../../lib/dates'
 import {
@@ -32,9 +33,18 @@ import {
   taskStatus,
   type CalendarFilterKey,
 } from '../../lib/taskCategories'
+import {
+  computeGestationInfo,
+  computePigletAgeInfo,
+  daysBetween,
+  timingLabelOf,
+  PIGLET_COLS,
+  SOW_COLS,
+} from '../../lib/vaccinationTimeline'
+import { AddEditVaxRecordModal } from '../../components/sowCondition/vaccination/AddEditVaxRecordModal'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
-import type { Breeding, Caretaker, Sow, Task } from '../../lib/types'
+import type { Breeding, Caretaker, Sow, Task, VaccinationRecord } from '../../lib/types'
 
 const MONTH_PICKER_LABELS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -50,7 +60,7 @@ function pickerButtonClasses(active: boolean): string {
 
 interface CalEvent {
   id: string
-  type: 'farrowing' | 'task'
+  type: 'farrowing' | 'task' | 'vaccination'
   date: string
   primary: string
   secondary: string
@@ -61,10 +71,11 @@ interface CalEvent {
   assignedToName?: string | null
   /** `HH:mm` due time — tasks only, null/omitted when farrowing or no time set. */
   time?: string | null
-  /** Tasks only — a completed task still becomes an event (see
-   *  getEventsForDate's own comment for why) and needs this to render its
-   *  muted "Completed" state instead of Upcoming/Overdue. Always false for
-   *  farrowing events, which are never completed-but-shown this way. */
+  /** Tasks and vaccination records only — a completed one still becomes an
+   *  event (see getEventsForDate's own comment for why) and needs this to
+   *  render its muted "Completed" state instead of Upcoming/Overdue. Always
+   *  false for farrowing events, which are never completed-but-shown this
+   *  way. */
   completed?: boolean
 }
 
@@ -98,6 +109,7 @@ export function CalendarPage() {
   const [breedings, setBreedings] = useState<Breeding[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [caretakers, setCaretakers] = useState<Caretaker[]>([])
+  const [vaccinationRecords, setVaccinationRecords] = useState<VaccinationRecord[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
@@ -112,6 +124,9 @@ export function CalendarPage() {
   const [editingCalTaskId, setEditingCalTaskId] = useState<string | null>(null)
   const [farrowingFor, setFarrowingFor] = useState<Breeding | null>(null)
   const [deletingBreedingId, setDeletingBreedingId] = useState<string | null>(null)
+  const [editingVaxRecordId, setEditingVaxRecordId] = useState<string | null>(null)
+  const [deletingVaxId, setDeletingVaxId] = useState<string | null>(null)
+  const [busyVaxId, setBusyVaxId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const filterRef = useRef<HTMLDivElement>(null)
   const monthPickerRef = useRef<HTMLDivElement>(null)
@@ -125,17 +140,19 @@ export function CalendarPage() {
       // from `listCaretakerManagement()` (`GET /api/tasks/caretaker-management`).
       // The two lists are exact complements server-side — they never
       // overlap, so no dedup is needed.
-      const [sowList, breedingList, ownTasks, caretakerTasks, caretakerList] = await Promise.all([
+      const [sowList, breedingList, ownTasks, caretakerTasks, caretakerList, vaccinationList] = await Promise.all([
         sowApi.list(),
         breedingApi.list(),
         taskApi.list(),
         taskApi.listCaretakerManagement(),
         caretakerApi.list(),
+        vaccinationRecordApi.list(),
       ])
       setSows(sowList)
       setBreedings(breedingList)
       setTasks([...ownTasks, ...caretakerTasks])
       setCaretakers(caretakerList)
+      setVaccinationRecords(vaccinationList)
       setStatus('ready')
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadCalendarData'))
@@ -241,9 +258,36 @@ export function CalendarPage() {
     [sows, caretakers, t],
   )
 
-  // "expected-farrowing" shows only breeding events; any task-category tab
-  // shows only tasks (breeding events don't match a task-category tab); "all"
-  // shows everything.
+  // Only an actual saved vaccination_records row ever reaches this — a
+  // Recommended Schedule suggestion is never written to the database until
+  // the user applies it (see VaccinationTab.tsx), so there is nothing to
+  // exclude here beyond the two checks below. The event's date is always
+  // `scheduledDate`, never `completedDate`, even once completed — an
+  // ad-hoc/completed-without-a-schedule record has no `scheduledDate` at
+  // all and so has no date to place it on, and is excluded entirely.
+  const vaxRecordToEvent = useCallback(
+    (record: VaccinationRecord): CalEvent | null => {
+      if (!record.scheduledDate) return null
+      const relatedSow = sows.find((s) => s.id === record.sowId) ?? null
+      const sowLabel = relatedSow?.tagId ?? record.sowId
+      return {
+        id: `v-${record.id}`,
+        type: 'vaccination',
+        date: record.scheduledDate,
+        primary: record.type === 'piglet' ? `${sowLabel} · ${t('vaxPigletViewLabel')}` : sowLabel,
+        secondary: record.name,
+        category: record.category,
+        sourceId: record.id,
+        sowId: record.sowId,
+        completed: record.completed,
+      }
+    },
+    [sows, t],
+  )
+
+  // "expected-farrowing" shows only breeding events; any task-category (or
+  // vaccination-category) tab shows only matching events; "all" shows
+  // everything.
   const matchesFilter = useCallback(
     (event: CalEvent) => {
       if (activeFilter === 'all') return true
@@ -254,10 +298,10 @@ export function CalendarPage() {
     [activeFilter],
   )
 
-  // Tasks are NOT filtered by completed here (unlike breedings, and unlike
-  // allEvents below) — a completed task must stay visible in the Selected
-  // Day panel, just rendered muted (see CalendarEventCard), not vanish the
-  // moment it's done.
+  // Tasks and vaccination records are NOT filtered by completed here
+  // (unlike breedings, and unlike allEvents below) — a completed one must
+  // stay visible in the Selected Day panel, just rendered muted (see
+  // CalendarEventCard), not vanish the moment it's done.
   const getEventsForDate = useCallback(
     (dateStr: string): CalEvent[] => {
       const events: CalEvent[] = []
@@ -267,13 +311,17 @@ export function CalendarPage() {
       tasks.forEach((t) => {
         if (t.dueDate === dateStr) events.push(taskToEvent(t))
       })
-      // Completed tasks sink to the bottom, below anything still open —
+      vaccinationRecords.forEach((r) => {
+        const event = vaxRecordToEvent(r)
+        if (event && event.date === dateStr) events.push(event)
+      })
+      // Completed items sink to the bottom, below anything still open —
       // a stable sort, so same-status events keep their original order.
       return events
         .filter(matchesFilter)
         .sort((a, b) => Number(a.completed ?? false) - Number(b.completed ?? false))
     },
-    [breedings, tasks, breedingToEvent, taskToEvent, matchesFilter],
+    [breedings, tasks, vaccinationRecords, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter],
   )
 
   const allEvents = useMemo(() => {
@@ -284,8 +332,16 @@ export function CalendarPage() {
     tasks.forEach((t) => {
       if (!t.completed) events.push(taskToEvent(t))
     })
+    // Completed vaccination records are excluded here too, matching the
+    // task convention — they stay visible on their own day (above), just
+    // not in the Upcoming/All Events list once resolved.
+    vaccinationRecords.forEach((r) => {
+      if (r.completed) return
+      const event = vaxRecordToEvent(r)
+      if (event) events.push(event)
+    })
     return events.filter(matchesFilter).sort((a, b) => a.date.localeCompare(b.date))
-  }, [breedings, tasks, breedingToEvent, taskToEvent, matchesFilter])
+  }, [breedings, tasks, vaccinationRecords, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter])
 
   const groupedSidebar = useMemo(() => {
     const groups: Record<string, CalEvent[]> = {}
@@ -317,6 +373,36 @@ export function CalendarPage() {
     selectedEvent?.type === 'task' ? (tasks.find((t) => t.id === selectedEvent.sourceId) ?? null) : null
   const selSow = selTask?.sowId ? (sows.find((s) => s.id === selTask.sowId) ?? null) : null
   const selBreedingSow = selBreeding ? (sows.find((s) => s.id === selBreeding.sowId) ?? null) : null
+  const selVaxRecord =
+    selectedEvent?.type === 'vaccination'
+      ? (vaccinationRecords.find((r) => r.id === selectedEvent.sourceId) ?? null)
+      : null
+  const selVaxSow = selVaxRecord ? (sows.find((s) => s.id === selVaxRecord.sowId) ?? null) : null
+  // The record's own cycle/litter — already loaded for the Farrowing events,
+  // so no new fetch. Omitted entirely (no gestation/timing section at all)
+  // for a no-cycle sow record, which has no breedingId to resolve.
+  const selVaxBreeding = selVaxRecord?.breedingId
+    ? (breedings.find((b) => b.id === selVaxRecord.breedingId) ?? null)
+    : null
+  // Same calculation VaccinationTab's own Gestation Summary panel uses —
+  // `isHistory` (2nd arg) is what makes it switch from "today-relative day/
+  // week/phase" to the completed-cycle shape (daysToFarrowing: null,
+  // phase: 'completed'), so a past cycle is never shown as if still active.
+  const selVaxGestation =
+    selVaxBreeding && selVaxRecord?.type === 'sow'
+      ? computeGestationInfo(selVaxBreeding, selVaxBreeding.completed, todayStr)
+      : null
+  const selVaxPigletAge =
+    selVaxBreeding?.farrowingDate && selVaxRecord?.type === 'piglet'
+      ? computePigletAgeInfo(selVaxBreeding.farrowingDate, todayStr)
+      : null
+  const selVaxTimingLabel =
+    selVaxRecord?.timingKey
+      ? timingLabelOf(selVaxRecord.type === 'piglet' ? PIGLET_COLS : SOW_COLS, selVaxRecord.timingKey)
+      : null
+  const editingVaxRecord = editingVaxRecordId
+    ? (vaccinationRecords.find((r) => r.id === editingVaxRecordId) ?? null)
+    : null
   const editingCalTask = editingCalTaskId ? (tasks.find((t) => t.id === editingCalTaskId) ?? null) : null
   // Resolved for the Task Details modal — when set, the Owner is viewing a
   // task assigned to a Caretaker, so "Mark Done" is hidden (that's the
@@ -391,6 +477,65 @@ export function CalendarPage() {
       )
     } finally {
       setBusy(false)
+    }
+  }
+
+  // Mark Done / Undo update local state only (no full reload), same pattern
+  // as handleMarkTaskDone/handleUndoTaskCompletion above — and deliberately
+  // do NOT close the detail modal (unlike those two): the modal stays open
+  // and re-renders from the updated record, showing the new Completed/
+  // Planned state in place. `.complete()` is called with no extra details,
+  // so the backend applies its own existing defaults (completedBy = the
+  // authenticated caller, completedDate = today) — the exact same
+  // unrestricted one-click behavior VaxRecordCard's own Mark Done button
+  // already has.
+  async function handleCompleteVaxRecord() {
+    if (!selVaxRecord) return
+    setBusyVaxId(selVaxRecord.id)
+    try {
+      const updated = await vaccinationRecordApi.complete(selVaxRecord.id)
+      setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      toast.success(t('recordMarkedDone'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateRecordGeneric'))
+    } finally {
+      setBusyVaxId(null)
+    }
+  }
+
+  async function handleUndoVaxRecord() {
+    if (!selVaxRecord) return
+    setBusyVaxId(selVaxRecord.id)
+    try {
+      const updated = await vaccinationRecordApi.undo(selVaxRecord.id)
+      setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      toast.success(t('recordUndone'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateRecordGeneric'))
+    } finally {
+      setBusyVaxId(null)
+    }
+  }
+
+  function handleVaxRecordSaved(updated: VaccinationRecord) {
+    setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+    setEditingVaxRecordId(null)
+  }
+
+  async function handleDeleteVaxRecord() {
+    if (!deletingVaxId) return
+    const id = deletingVaxId
+    setBusyVaxId(id)
+    try {
+      await vaccinationRecordApi.remove(id)
+      setVaccinationRecords((prev) => prev.filter((r) => r.id !== id))
+      toast.success(t('recordDeleted'))
+      setDeletingVaxId(null)
+      setSelectedEvent(null)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotDeleteRecordGeneric'))
+    } finally {
+      setBusyVaxId(null)
     }
   }
 
@@ -849,7 +994,9 @@ export function CalendarPage() {
                         <h3 className="text-base font-semibold text-neutral-900">
                           {selectedEvent.type === 'farrowing'
                             ? t('expectedFarrowingTitle')
-                            : t('taskDetailsTitle')}
+                            : selectedEvent.type === 'vaccination'
+                              ? selVaxRecord?.name ?? t(cfg.labelKey)
+                              : t('taskDetailsTitle')}
                         </h3>
                         <p className={`text-xs font-medium ${cfg.textClass}`}>
                           {selectedEvent.type === 'farrowing' ? t('navHome') : t(cfg.labelKey)}
@@ -1047,6 +1194,187 @@ export function CalendarPage() {
                         </div>
                       </>
                     )}
+
+                    {selectedEvent.type === 'vaccination' && selVaxRecord && (
+                      <>
+                        <div className={`rounded-xl p-4 ${cfg.bgClass}`}>
+                          <p className="text-base font-bold text-neutral-900">{selVaxRecord.name}</p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
+                            <p className="mb-1 text-xs text-neutral-500">{t('relatedSow')}</p>
+                            <p className="text-sm font-semibold text-neutral-900">
+                              {selVaxSow
+                                ? selVaxRecord.type === 'piglet'
+                                  ? `${selVaxSow.tagId} · ${t('vaxPigletViewLabel')}`
+                                  : `${selVaxSow.tagId} · ${selVaxSow.breed}`
+                                : '—'}
+                            </p>
+                          </div>
+
+                          {/* Gestation context — same calculation and
+                              wording as VaccinationTab's own Gestation
+                              Summary panel, including its history branch
+                              (an already-farrowed cycle shows actual
+                              farrowing/gestation instead of a meaningless
+                              today-relative day count). Omitted entirely
+                              when the record has no breedingId to resolve
+                              (a no-cycle sow record). */}
+                          {selVaxBreeding && selVaxRecord.type === 'sow' && selVaxGestation && (
+                            selVaxBreeding.completed ? (
+                              <>
+                                <div className="rounded-xl bg-neutral-50 p-3.5">
+                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxActualFarrowingLabel')}</p>
+                                  <p className="text-sm font-semibold text-neutral-900">
+                                    {formatDate(selVaxBreeding.farrowingDate)}
+                                  </p>
+                                </div>
+                                <div className="rounded-xl bg-neutral-50 p-3.5">
+                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxActualGestationLabel')}</p>
+                                  <p className="text-sm font-semibold text-neutral-900">
+                                    {selVaxBreeding.farrowingDate
+                                      ? t('vaxDaysCountLabel', {
+                                          n: daysBetween(selVaxBreeding.breedingDate, selVaxBreeding.farrowingDate),
+                                        })
+                                      : '—'}
+                                  </p>
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
+                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxGestationLabel')}</p>
+                                  <p className="text-sm font-semibold text-emerald-700">
+                                    {t('vaxGestationValueLabel', {
+                                      day: selVaxGestation.gestationDay,
+                                      total: selVaxGestation.gestationLength,
+                                      week: selVaxGestation.gestationWeek,
+                                    })}
+                                  </p>
+                                </div>
+                                <div className="rounded-xl bg-neutral-50 p-3.5">
+                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxDaysToFarrowingLabel')}</p>
+                                  <p className="text-sm font-semibold text-neutral-900">
+                                    {selVaxGestation.daysToFarrowing === null
+                                      ? '—'
+                                      : selVaxGestation.daysToFarrowing > 0
+                                        ? t('vaxDaysCountLabel', { n: selVaxGestation.daysToFarrowing })
+                                        : selVaxGestation.daysToFarrowing === 0
+                                          ? t('vaxTodayExclaim')
+                                          : t('vaxDaysOverdueLabel', { n: -selVaxGestation.daysToFarrowing })}
+                                  </p>
+                                </div>
+                                <div className="rounded-xl bg-neutral-50 p-3.5">
+                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxPhaseLabel')}</p>
+                                  <p className="text-sm font-semibold text-neutral-900">
+                                    {selVaxGestation.phase === 'before'
+                                      ? t('beforeFarrowingPhase')
+                                      : selVaxGestation.phase === 'farrowing'
+                                        ? t('farrowingPhase')
+                                        : selVaxGestation.phase === 'overdue'
+                                          ? t('overdueLabel')
+                                          : '—'}
+                                  </p>
+                                </div>
+                                <div className="rounded-xl bg-neutral-50 p-3.5">
+                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxExpFarrowingLabel')}</p>
+                                  <p className="text-sm font-semibold text-neutral-900">
+                                    {formatDate(selVaxBreeding.expectedFarrowingDate)}
+                                  </p>
+                                </div>
+                              </>
+                            )
+                          )}
+
+                          {/* Piglet age context — same calculation as
+                              VaccinationTab's own Litter Info panel. A
+                              piglet record's breeding is always completed
+                              by definition (the litter already farrowed),
+                              so there's no active/historical branch here. */}
+                          {selVaxBreeding && selVaxRecord.type === 'piglet' && selVaxPigletAge && (
+                            <>
+                              <div className="rounded-xl bg-neutral-50 p-3.5">
+                                <p className="mb-1 text-xs text-neutral-500">{t('vaxPigletAgeLabel')}</p>
+                                <p className="text-sm font-semibold text-pink-700">
+                                  {t('vaxPigletAgeValueLabel', {
+                                    day: selVaxPigletAge.ageInDays,
+                                    week: selVaxPigletAge.ageInWeeks,
+                                  })}
+                                </p>
+                              </div>
+                              <div className="rounded-xl bg-neutral-50 p-3.5">
+                                <p className="mb-1 text-xs text-neutral-500">{t('vaxFarrowingDateLabel')}</p>
+                                <p className="text-sm font-semibold text-neutral-900">
+                                  {formatDate(selVaxBreeding.farrowingDate)}
+                                </p>
+                              </div>
+                            </>
+                          )}
+
+                          {/* Timing — the slot this record was created from
+                              (SOW_COLS/PIGLET_COLS label), via the existing
+                              timingLabelOf helper — never a second/hardcoded
+                              label set. Omitted for a true custom record
+                              (no timingKey at all). */}
+                          {selVaxTimingLabel && (
+                            <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
+                              <p className="mb-1 text-xs text-neutral-500">{t('vaxTimingLabel')}</p>
+                              <p className="text-sm font-semibold text-neutral-900">{selVaxTimingLabel}</p>
+                            </div>
+                          )}
+
+                          <div className="rounded-xl bg-neutral-50 p-3.5">
+                            <p className="mb-1 text-xs text-neutral-500">{t('scheduledDateLabel')}</p>
+                            <p className="text-sm font-semibold text-neutral-900">
+                              {formatDate(selVaxRecord.scheduledDate)}
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-neutral-50 p-3.5">
+                            <p className="mb-1 text-xs text-neutral-500">{t('statusLabel')}</p>
+                            <div
+                              className={`flex items-center gap-1.5 text-sm font-semibold ${
+                                selVaxRecord.completed ? 'text-emerald-600' : 'text-blue-600'
+                              }`}
+                            >
+                              {selVaxRecord.completed ? (
+                                <CheckCircle2 className="size-4 flex-shrink-0" />
+                              ) : (
+                                <Clock className="size-4 flex-shrink-0" />
+                              )}
+                              {selVaxRecord.completed ? t('vaxStatusCompleted') : t('vaxStatusPlanned')}
+                            </div>
+                          </div>
+                          {selVaxRecord.completed && (
+                            <>
+                              <div className="rounded-xl bg-neutral-50 p-3.5">
+                                <p className="mb-1 text-xs text-neutral-500">{t('vaxCompletedDateLabel')}</p>
+                                <p className="text-sm font-semibold text-neutral-900">
+                                  {formatDate(selVaxRecord.completedDate)}
+                                </p>
+                              </div>
+                              {selVaxRecord.completedBy && (
+                                <div className="rounded-xl bg-neutral-50 p-3.5">
+                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxCompletedByLabel')}</p>
+                                  <p className="text-sm font-semibold text-neutral-900">{selVaxRecord.completedBy}</p>
+                                </div>
+                              )}
+                              {selVaxRecord.completionNotes && (
+                                <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
+                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxCompletionNotesLabel')}</p>
+                                  <p className="text-sm text-neutral-700">{selVaxRecord.completionNotes}</p>
+                                </div>
+                              )}
+                            </>
+                          )}
+                          {selVaxRecord.notes && (
+                            <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
+                              <p className="mb-1 text-xs text-neutral-500">{t('notes')}</p>
+                              <p className="text-sm text-neutral-700">{selVaxRecord.notes}</p>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   {selectedEvent.type === 'farrowing' && selBreeding ? (
@@ -1119,6 +1447,52 @@ export function CalendarPage() {
                         </button>
                       )}
                     </div>
+                  ) : selectedEvent.type === 'vaccination' && selVaxRecord ? (
+                    <div className="grid grid-cols-2 gap-2 px-6 pb-5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingVaxRecordId(selVaxRecord.id)
+                          setSelectedEvent(null)
+                        }}
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                      >
+                        <Edit className="size-4" /> {t('edit')}
+                      </button>
+                      {selVaxRecord.completed ? (
+                        <button
+                          type="button"
+                          onClick={handleUndoVaxRecord}
+                          disabled={busyVaxId === selVaxRecord.id}
+                          className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 py-2.5 text-sm font-semibold text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <RotateCcw className="size-4" /> {t('undoCompletion')}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleCompleteVaxRecord}
+                          disabled={busyVaxId === selVaxRecord.id}
+                          className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="size-4" /> {t('markDone')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setDeletingVaxId(selVaxRecord.id)}
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-red-200 py-2.5 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50"
+                      >
+                        <Trash2 className="size-4" /> {t('delete')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEvent(null)}
+                        className="flex items-center justify-center rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                      >
+                        {t('close')}
+                      </button>
+                    </div>
                   ) : (
                     <div className="px-6 pb-5">
                       <button
@@ -1153,6 +1527,50 @@ export function CalendarPage() {
           onClose={() => setFarrowingFor(null)}
           onSaved={handleFarrowingSaved}
         />
+      )}
+
+      {editingVaxRecord && (
+        <AddEditVaxRecordModal
+          mode="edit"
+          record={editingVaxRecord}
+          onClose={() => setEditingVaxRecordId(null)}
+          onSaved={handleVaxRecordSaved}
+        />
+      )}
+
+      {/* Delete confirmation — same pattern as the breeding-delete overlay
+          above, reusing VaccinationTab's own existing delete-confirm copy. */}
+      {deletingVaxId && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-5 flex items-start gap-3">
+              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
+                <Trash2 className="size-5 text-red-600" />
+              </div>
+              <div>
+                <h3 className="mb-1 font-semibold text-neutral-900">{t('deleteRecordConfirmTitle')}</h3>
+                <p className="text-sm leading-relaxed text-neutral-500">{t('deleteRecordConfirmMessage')}</p>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setDeletingVaxId(null)}
+                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteVaxRecord}
+                disabled={busyVaxId === deletingVaxId}
+                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {t('delete')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {deletingBreedingId && (

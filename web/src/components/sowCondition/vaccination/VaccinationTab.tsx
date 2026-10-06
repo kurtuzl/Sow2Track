@@ -1,22 +1,31 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, History, PiggyBank, Plus, Syringe } from 'lucide-react'
+import { Activity, History, PiggyBank, Plus, Sparkles, Syringe } from 'lucide-react'
 import { toast } from 'sonner'
 import { vaccinationRecordApi } from '../../../lib/api/vaccinationRecords'
 import { formatDate, getTodayString } from '../../../lib/dates'
 import {
   canUsePigletView,
+  colDateOf,
   computeGestationInfo,
   computePigletAgeInfo,
   daysBetween,
   mostRecentFarrowingOf,
+  timingLabelOf,
   PIGLET_COLS,
   SOW_COLS,
 } from '../../../lib/vaccinationTimeline'
+import {
+  pendingRecommendations,
+  RECOMMENDED_PIGLET_SCHEDULE,
+  RECOMMENDED_SOW_SCHEDULE,
+  type RecommendedVaxItem,
+} from '../../../lib/vaccinationRecommendations'
 import { useLanguage } from '../../../hooks/useLanguage'
-import type { Breeding, Sow, VaccinationRecord, VaccinationRecordType } from '../../../lib/types'
+import type { Breeding, Sow, VaccinationCategory, VaccinationRecord, VaccinationRecordType } from '../../../lib/types'
 import { VaxTimeline } from './VaxTimeline'
 import { VaxRecordCard } from './VaxRecordCard'
 import { AddEditVaxRecordModal } from './AddEditVaxRecordModal'
+import { RecommendedScheduleModal } from './RecommendedScheduleModal'
 
 interface Props {
   sows: Sow[]
@@ -33,6 +42,10 @@ interface AddingContext {
   timingKey?: string
   timingLabel?: string
   scheduledDate?: string
+  /** Set when opened from a Recommended Schedule card's own "+ Add" — the
+   *  Add modal pre-fills Name/Category with these, still freely editable. */
+  initialName?: string
+  initialCategory?: VaccinationCategory
 }
 
 /** Vaccination & Medication tab — Owner-only (the Web app is the Owner
@@ -78,6 +91,9 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
   const [addingContext, setAddingContext] = useState<AddingContext | null>(null)
   const [editingRecord, setEditingRecord] = useState<VaccinationRecord | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [viewingSchedule, setViewingSchedule] = useState(false)
+  const [confirmingApplySchedule, setConfirmingApplySchedule] = useState(false)
+  const [applyingSchedule, setApplyingSchedule] = useState(false)
 
   const loadRecords = useCallback(async () => {
     try {
@@ -140,6 +156,14 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     [cycleId, currentBreeding, sowBreedings],
   )
   const isViewingHistory = cycleId !== 'current' || Boolean(viewingBreeding?.completed)
+  // The cycle's farrowing anchor — expected date for an active cycle, actual
+  // date once completed. Shared by the sow timeline's own refDate and by the
+  // Add/Edit modal's timeline-aware Scheduled Date constraint.
+  const viewingBreedingAnchor = viewingBreeding
+    ? viewingBreeding.completed && viewingBreeding.farrowingDate
+      ? viewingBreeding.farrowingDate
+      : viewingBreeding.expectedFarrowingDate
+    : null
   const gestationInfo = viewingBreeding ? computeGestationInfo(viewingBreeding, isViewingHistory, today) : null
   const pigletAgeInfo = mostRecentFarrowing?.farrowingDate
     ? computePigletAgeInfo(mostRecentFarrowing.farrowingDate, today)
@@ -159,6 +183,19 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     if (!mostRecentFarrowing) return []
     return records.filter((r) => r.breedingId === mostRecentFarrowing.id && r.type === 'piglet')
   }, [records, mostRecentFarrowing])
+
+  // Recommended Schedule — suggestions only, never written to
+  // vaccination_records until the user applies them (per-item or in bulk).
+  // Never offered on a read-only history cycle, matching the per-column
+  // "+ Add" button's own gating.
+  const pendingSowRecommendations = useMemo(() => {
+    if (!hasAnyCycle || isViewingHistory) return []
+    return pendingRecommendations(RECOMMENDED_SOW_SCHEDULE, sowRecords)
+  }, [hasAnyCycle, isViewingHistory, sowRecords])
+  const pendingPigletRecommendations = useMemo(() => {
+    if (!pigletViewAvailable) return []
+    return pendingRecommendations(RECOMMENDED_PIGLET_SCHEDULE, pigletRecords)
+  }, [pigletViewAvailable, pigletRecords])
 
   function upsertLocal(record: VaccinationRecord) {
     setRecords((prev) =>
@@ -212,6 +249,74 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     }
   }
 
+  // Opens the Add modal pre-filled from a single Recommended Schedule
+  // row's own "+ Add" (inside RecommendedScheduleModal) — nothing is
+  // created until the user actually saves. Closes the schedule modal first
+  // so the two never stack.
+  function handleAddRecommendation(item: RecommendedVaxItem) {
+    const cols = view === 'sow' ? SOW_COLS : PIGLET_COLS
+    const refDate = view === 'sow' ? viewingBreedingAnchor : mostRecentFarrowing?.farrowingDate
+    if (!refDate) return
+    setAddingContext({
+      type: item.type,
+      timingKey: item.timingKey,
+      timingLabel: timingLabelOf(cols, item.timingKey) ?? undefined,
+      scheduledDate: colDateOf(cols, item.timingKey, refDate) ?? undefined,
+      initialName: item.name,
+      initialCategory: item.category,
+    })
+    setViewingSchedule(false)
+  }
+
+  // Bulk "Apply Recommended Schedule" — creates every currently-pending
+  // suggestion for the active view in one go, each Planned (never
+  // completed) with its slot's own default scheduled date. Re-running this
+  // is safe: the pending list is recomputed from live records each time, so
+  // anything already applied simply won't be in `items` again.
+  async function handleApplyRecommendedSchedule() {
+    const items = view === 'sow' ? pendingSowRecommendations : pendingPigletRecommendations
+    const cols = view === 'sow' ? SOW_COLS : PIGLET_COLS
+    const refDate = view === 'sow' ? viewingBreedingAnchor : mostRecentFarrowing?.farrowingDate
+    const breedingId = view === 'sow' ? viewingBreeding?.id : mostRecentFarrowing?.id
+    if (items.length === 0 || !refDate || !breedingId || !selectedSowId) {
+      setConfirmingApplySchedule(false)
+      return
+    }
+    setApplyingSchedule(true)
+    try {
+      const results = await Promise.allSettled(
+        items.map((item) =>
+          vaccinationRecordApi.create({
+            sowId: selectedSowId,
+            breedingId,
+            type: item.type,
+            category: item.category,
+            name: item.name,
+            timingKey: item.timingKey,
+            isAdHoc: false,
+            scheduledDate: colDateOf(cols, item.timingKey, refDate) ?? undefined,
+          }),
+        ),
+      )
+      let createdCount = 0
+      for (const result of results) {
+        if (result.status === 'fulfilled') {
+          upsertLocal(result.value)
+          createdCount++
+        }
+      }
+      const failedCount = results.length - createdCount
+      if (failedCount === 0) {
+        toast.success(t('vaxScheduleAppliedSuccess', { n: createdCount }))
+      } else {
+        toast.error(t('vaxScheduleAppliedPartial', { created: createdCount, failed: failedCount }))
+      }
+    } finally {
+      setApplyingSchedule(false)
+      setConfirmingApplySchedule(false)
+    }
+  }
+
   if (status === 'loading') {
     return (
       <div className="flex items-center justify-center gap-3 py-12 text-sm text-neutral-500">
@@ -262,6 +367,11 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     addingContext?.type === 'piglet'
       ? t('vaxLitterLabel', { sow: selectedSow?.tagId ?? '' })
       : (selectedSow?.tagId ?? '')
+  // Only a cycle-linked sow-type record gets the timeline-aware date
+  // constraint — never a piglet record (no Before/Farrowing/After concept)
+  // and never a no-cycle sow record (no farrowing date to anchor against).
+  const addingCycleAnchor =
+    addingContext?.type === 'sow' && hasAnyCycle ? (viewingBreedingAnchor ?? undefined) : undefined
 
   return (
     <div className="space-y-4">
@@ -325,6 +435,40 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
           </p>
         )}
       </div>
+
+      {/* Recommended Health Schedule — a section of its own, deliberately
+          kept OUTSIDE the timeline grid below (which must show only actual
+          saved records). Hidden once nothing is left to apply for the
+          active view (sow or piglet). */}
+      {(view === 'sow' ? pendingSowRecommendations : pendingPigletRecommendations).length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/60 px-5 py-4 shadow-sm">
+          <div className="flex items-start gap-2.5">
+            <Sparkles className="mt-0.5 size-4 flex-shrink-0 text-emerald-500" />
+            <div>
+              <p className="text-sm font-semibold text-neutral-800">{t('vaxRecommendedScheduleTitle')}</p>
+              <p className="text-xs text-neutral-500">
+                {t(view === 'sow' ? 'vaxRecommendedScheduleHintSow' : 'vaxRecommendedScheduleHintPiglet')}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-shrink-0 gap-2">
+            <button
+              type="button"
+              onClick={() => setViewingSchedule(true)}
+              className="rounded-xl border border-emerald-300 bg-white px-4 py-2 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
+            >
+              {t('vaxViewRecommendedScheduleButton')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingApplySchedule(true)}
+              className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+            >
+              {t('vaxApplyRecommendedScheduleButton')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {view === 'sow' ? (
         <>
@@ -494,7 +638,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
               {viewingBreeding ? (
                 <VaxTimeline
                   cols={SOW_COLS}
-                  refDate={viewingBreeding.completed && viewingBreeding.farrowingDate ? viewingBreeding.farrowingDate : viewingBreeding.expectedFarrowingDate}
+                  refDate={viewingBreedingAnchor!}
                   records={sowRecords}
                   busyId={busyId}
                   readOnly={isViewingHistory}
@@ -626,6 +770,9 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
           timingKey={addingContext.timingKey}
           timingLabel={addingContext.timingLabel}
           scheduledDate={addingContext.scheduledDate}
+          cycleAnchor={addingCycleAnchor}
+          initialName={addingContext.initialName}
+          initialCategory={addingContext.initialCategory}
           onClose={() => setAddingContext(null)}
           onSaved={(record) => {
             upsertLocal(record)
@@ -644,6 +791,44 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
             setEditingRecord(null)
           }}
         />
+      )}
+
+      {viewingSchedule && (
+        <RecommendedScheduleModal
+          cols={view === 'sow' ? SOW_COLS : PIGLET_COLS}
+          pending={view === 'sow' ? pendingSowRecommendations : pendingPigletRecommendations}
+          onAdd={handleAddRecommendation}
+          onClose={() => setViewingSchedule(false)}
+        />
+      )}
+
+      {/* Apply Recommended Schedule confirmation — shown before anything is
+          created, per explicit requirement. */}
+      {confirmingApplySchedule && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+            <h3 className="mb-1 font-semibold text-neutral-900">{t('vaxApplyScheduleConfirmTitle')}</h3>
+            <p className="mb-4 text-sm leading-relaxed text-neutral-500">{t('vaxApplyScheduleConfirmMessage')}</p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmingApplySchedule(false)}
+                disabled={applyingSchedule}
+                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyRecommendedSchedule}
+                disabled={applyingSchedule}
+                className="flex-1 rounded-xl bg-emerald-600 py-3 font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {t('vaxApplyScheduleButton')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Delete confirmation overlay — same pattern as AssessmentHistoryModal. */}

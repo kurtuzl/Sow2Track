@@ -1,0 +1,675 @@
+// Calendar / Vaccination & Medication integration — every data API mocked
+// at the module boundary (no network/backend), same conventions as
+// SowConditionPage.test.tsx / CaretakerDetailModal.test.tsx. Dates are
+// computed relative to the real "today" (via getManilaNow/toISODate)
+// rather than hardcoded, so the suite is deterministic regardless of which
+// day it actually runs on and events land inside the Calendar's default
+// (current-month) view without needing to navigate.
+//
+// An event scheduled for today legitimately renders twice at once (the
+// day-grid cell's chip AND the "Upcoming Events" sidebar card) — both are
+// built from the same CalEvent and share an onClick, so presence checks use
+// getAllByText/length>0 rather than getByText, and a click targets
+// getAllByText(...)[0] (either occurrence opens the same modal). The
+// event-detail modal itself has no `role="dialog"` and its own category
+// label text (e.g. "Medication") is NOT unique on the page either — it also
+// appears in the legend and the filter tab — so it's located via its
+// unique `.z-50` wrapper class (the only element on this page with that
+// exact class; the delete-confirm overlay uses the different `z-[60]`).
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react'
+import { CalendarPage } from './CalendarPage'
+import { LanguageContext } from '../../context/language-context'
+import { AuthContext, type AuthContextValue } from '../../context/auth-context'
+import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
+import * as sowsApi from '../../lib/api/sows'
+import * as breedingsApi from '../../lib/api/breedings'
+import * as tasksApi from '../../lib/api/tasks'
+import * as caretakersApi from '../../lib/api/caretakers'
+import * as vaxApi from '../../lib/api/vaccinationRecords'
+import { getManilaNow, toISODate, formatDate } from '../../lib/dates'
+import { addDaysToDate, daysBetween, timingLabelOf, SOW_COLS } from '../../lib/vaccinationTimeline'
+import type { Breeding, Sow, Task, VaccinationRecord } from '../../lib/types'
+
+vi.mock('../../lib/api/sows', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api/sows')>()
+  return { ...actual, sowApi: { ...actual.sowApi, list: vi.fn() } }
+})
+vi.mock('../../lib/api/breedings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api/breedings')>()
+  return { ...actual, breedingApi: { ...actual.breedingApi, list: vi.fn(), remove: vi.fn() } }
+})
+vi.mock('../../lib/api/tasks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api/tasks')>()
+  return {
+    ...actual,
+    taskApi: { ...actual.taskApi, list: vi.fn(), listCaretakerManagement: vi.fn(), complete: vi.fn(), reopen: vi.fn() },
+  }
+})
+vi.mock('../../lib/api/caretakers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api/caretakers')>()
+  return { ...actual, caretakerApi: { ...actual.caretakerApi, list: vi.fn() } }
+})
+vi.mock('../../lib/api/vaccinationRecords', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api/vaccinationRecords')>()
+  return {
+    ...actual,
+    vaccinationRecordApi: {
+      ...actual.vaccinationRecordApi,
+      list: vi.fn(),
+      update: vi.fn(),
+      complete: vi.fn(),
+      undo: vi.fn(),
+      remove: vi.fn(),
+    },
+  }
+})
+
+const TODAY = toISODate(getManilaNow())
+
+const SOW: Sow = {
+  id: 's1',
+  tagId: 'SW-001',
+  breed: 'Landrace',
+  weight: '150kg',
+  status: 'In Gestation',
+  notes: '',
+  previousGestationDays: null,
+  archived: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+}
+
+function vaxRecord(overrides: Partial<VaccinationRecord>): VaccinationRecord {
+  return {
+    id: 'v1',
+    farmId: 'farm-1',
+    ownerId: 'owner-1',
+    sowId: 's1',
+    breedingId: null,
+    type: 'sow',
+    name: 'E. coli Vaccine',
+    category: 'vaccine',
+    notes: '',
+    timingKey: null,
+    scheduledDate: TODAY,
+    completed: false,
+    completedDate: null,
+    completedBy: null,
+    completionNotes: null,
+    isAdHoc: false,
+    createdAt: '2026-01-05T00:00:00.000Z',
+    updatedAt: '2026-01-05T00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+function task(overrides: Partial<Task>): Task {
+  return {
+    id: 't1',
+    title: 'Clean pens',
+    description: '',
+    category: 'cleaning',
+    sowId: null,
+    dueDate: TODAY,
+    dueTime: '',
+    completed: false,
+    completedAt: null,
+    createdAt: '2026-01-05T00:00:00.000Z',
+    assignedTo: null,
+    ...overrides,
+  }
+}
+
+function breeding(overrides: Partial<Breeding>): Breeding {
+  return {
+    id: 'b1',
+    sowId: 's1',
+    sowNumber: 'SW-001',
+    breed: 'Landrace',
+    breedingDate: '2026-01-01',
+    gestationDays: 114,
+    expectedFarrowingDate: TODAY,
+    boarId: '',
+    notes: '',
+    pregnancyStatus: 'confirmed',
+    breedingAttempts: [],
+    completed: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+function renderPage() {
+  const langValue = {
+    language: 'en' as const,
+    setLanguage: vi.fn(async () => {}),
+    t: (key: TranslationKey, values?: Record<string, string | number>) => {
+      const template = translations.en[key] ?? key
+      return values ? formatTranslation(template, values) : template
+    },
+  }
+  // AddEditVaxRecordModal (opened by the vaccination modal's Edit action)
+  // calls useAuth() internally, so an AuthContext is required even though
+  // most of these tests never open it.
+  const authValue: AuthContextValue = {
+    user: null,
+    initializing: false,
+    signIn: vi.fn(),
+    signUp: vi.fn(),
+    sendReset: vi.fn(),
+    signOutUser: vi.fn(),
+    updateDisplayName: vi.fn(),
+    changePassword: vi.fn(),
+    updateEmail: vi.fn(),
+  }
+  return render(
+    <AuthContext.Provider value={authValue}>
+      <LanguageContext.Provider value={langValue}>
+        <CalendarPage />
+      </LanguageContext.Provider>
+    </AuthContext.Provider>,
+  )
+}
+
+/** The event-detail modal's unique wrapper — see file header comment. */
+function findEventModal(): HTMLElement {
+  const modal = document.querySelector('.z-50')
+  if (!modal) throw new Error('Event detail modal not found')
+  return modal as HTMLElement
+}
+
+beforeEach(() => {
+  vi.mocked(sowsApi.sowApi.list).mockReset().mockResolvedValue([SOW])
+  vi.mocked(breedingsApi.breedingApi.list).mockReset().mockResolvedValue([])
+  vi.mocked(tasksApi.taskApi.list).mockReset().mockResolvedValue([])
+  vi.mocked(tasksApi.taskApi.listCaretakerManagement).mockReset().mockResolvedValue([])
+  vi.mocked(caretakersApi.caretakerApi.list).mockReset().mockResolvedValue([])
+  vi.mocked(vaxApi.vaccinationRecordApi.list).mockReset().mockResolvedValue([])
+  vi.mocked(vaxApi.vaccinationRecordApi.update).mockReset()
+  vi.mocked(vaxApi.vaccinationRecordApi.complete).mockReset()
+  vi.mocked(vaxApi.vaccinationRecordApi.undo).mockReset()
+  vi.mocked(vaxApi.vaccinationRecordApi.remove).mockReset()
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('CalendarPage — vaccination event conversion', () => {
+  it('shows a Vaccine record on its scheduledDate', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([vaxRecord({})])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    expect((await screen.findAllByText('SW-001')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('E. coli Vaccine').length).toBeGreaterThan(0)
+  })
+
+  it('shows a Medication record', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v2', name: 'Deworming', category: 'medication' }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    expect((await screen.findAllByText('Deworming')).length).toBeGreaterThan(0)
+  })
+
+  it('shows a Practice record', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v3', name: 'Transfer to Farrowing Pen', category: 'practice' }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    expect((await screen.findAllByText('Transfer to Farrowing Pen')).length).toBeGreaterThan(0)
+  })
+
+  it('excludes a record with no scheduledDate (ad-hoc, nothing to place on the calendar)', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v4', name: 'No-Date Record', scheduledDate: null }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByText(translations.en.upcomingEvents)).toBeTruthy())
+
+    expect(screen.queryByText('No-Date Record')).not.toBeTruthy()
+  })
+
+  it('shows nothing when no vaccination records exist yet (Recommended Schedule suggestions are never in this list)', async () => {
+    // Recommended Schedule items never reach vaccinationRecordApi.list() at
+    // all until applied (they're pure frontend config) — an empty response
+    // here is exactly what "nothing applied yet" looks like.
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    expect(screen.getByText(translations.en.noEventsToShow)).toBeTruthy()
+  })
+
+  it('applying a recommendation (a new real record appearing in the list) makes it show up on the Calendar', async () => {
+    // Simulates the state right after VaccinationTab applies a
+    // recommendation: the record now exists via the same API this page
+    // already consumes.
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v5', name: 'Hog Cholera Vaccine', category: 'vaccine' }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    expect((await screen.findAllByText('Hog Cholera Vaccine')).length).toBeGreaterThan(0)
+  })
+})
+
+describe('CalendarPage — sow and piglet display', () => {
+  it('shows just the sow tag for a sow-type record', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([vaxRecord({ type: 'sow' })])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    expect((await screen.findAllByText('SW-001')).length).toBeGreaterThan(0)
+    expect(screen.queryByText(`SW-001 · ${translations.en.vaxPigletViewLabel}`)).not.toBeTruthy()
+  })
+
+  it('clearly marks a piglet-type record as "Piglets", associated with the parent sow', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v6', type: 'piglet', breedingId: 'b1', name: 'Iron Injection', category: 'medication' }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    expect((await screen.findAllByText(`SW-001 · ${translations.en.vaxPigletViewLabel}`)).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Iron Injection').length).toBeGreaterThan(0)
+  })
+})
+
+describe('CalendarPage — vaccination detail modal', () => {
+  it('opens an actionable detail modal showing category, name, sow+breed, scheduled date, and Planned status', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([vaxRecord({})])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('E. coli Vaccine'))[0])
+
+    const modal = findEventModal()
+    // Appears twice by design — the modal's own header title AND its
+    // content box both show the record's name (same pattern the Farrowing
+    // branch already uses for its own title).
+    expect(within(modal).getAllByText('E. coli Vaccine').length).toBe(2)
+    expect(within(modal).getByText(translations.en.vaccineCategory)).toBeTruthy()
+    expect(within(modal).getByText('SW-001 · Landrace')).toBeTruthy()
+    expect(within(modal).getByText(formatDate(TODAY))).toBeTruthy()
+    expect(within(modal).getByText(translations.en.vaxStatusPlanned)).toBeTruthy()
+    // Actionable — Edit, Mark Done, Delete, Close all present; Undo is not
+    // (only shown once completed).
+    expect(within(modal).getByRole('button', { name: translations.en.close })).toBeTruthy()
+    expect(within(modal).getByRole('button', { name: translations.en.edit })).toBeTruthy()
+    expect(within(modal).getByRole('button', { name: translations.en.markDone })).toBeTruthy()
+    expect(within(modal).getByRole('button', { name: translations.en.delete })).toBeTruthy()
+    expect(within(modal).queryByRole('button', { name: translations.en.undoCompletion })).not.toBeTruthy()
+  })
+
+  it('shows completion details for a Completed record, still on its scheduledDate', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({
+        id: 'v7',
+        name: 'Deworming',
+        category: 'medication',
+        completed: true,
+        completedDate: TODAY,
+        completedBy: 'Kurt',
+        completionNotes: 'Done during the morning round.',
+      }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    // Completed vaccination events are excluded from Upcoming/All Events —
+    // only the day-grid chip renders it.
+    fireEvent.click((await screen.findAllByText('Deworming'))[0])
+
+    const modal = findEventModal()
+    expect(within(modal).getByText(translations.en.vaxStatusCompleted)).toBeTruthy()
+    expect(within(modal).getAllByText(formatDate(TODAY)).length).toBeGreaterThan(0)
+    expect(within(modal).getByText('Kurt')).toBeTruthy()
+    expect(within(modal).getByText('Done during the morning round.')).toBeTruthy()
+    // Completed -> Undo shown, Mark Done is not.
+    expect(within(modal).getByRole('button', { name: translations.en.undoCompletion })).toBeTruthy()
+    expect(within(modal).queryByRole('button', { name: translations.en.markDone })).not.toBeTruthy()
+  })
+
+  it('shows the Piglets indicator (not breed) in the detail modal for a piglet-type record', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v8', type: 'piglet', breedingId: 'b1', name: 'Teeth Cutting', category: 'practice' }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('Teeth Cutting'))[0])
+
+    const modal = findEventModal()
+    expect(within(modal).getByText(`SW-001 · ${translations.en.vaxPigletViewLabel}`)).toBeTruthy()
+    expect(within(modal).queryByText('SW-001 · Landrace')).not.toBeTruthy()
+  })
+})
+
+describe('CalendarPage — completed vaccination records', () => {
+  it('excludes a completed vaccination record from Upcoming/All Events, matching Task behavior', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v9', name: 'Completed Vaccine', completed: true, completedDate: TODAY, completedBy: 'Kurt' }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByText(translations.en.noEventsToShow)).toBeTruthy())
+
+    // Still on the day grid (muted), just never in the sidebar list.
+    expect(screen.getAllByText('Completed Vaccine').length).toBe(1)
+  })
+})
+
+describe('CalendarPage — filtering', () => {
+  async function renderWithThreeCategories() {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v-vac', name: 'E. coli Vaccine', category: 'vaccine' }),
+      vaxRecord({ id: 'v-med', name: 'Deworming', category: 'medication' }),
+      vaxRecord({ id: 'v-prac', name: 'Transfer to Farrowing Pen', category: 'practice' }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+    await screen.findAllByText('E. coli Vaccine')
+  }
+
+  it('"All" shows every vaccination category at once', async () => {
+    await renderWithThreeCategories()
+    expect(screen.getAllByText('E. coli Vaccine').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Deworming').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Transfer to Farrowing Pen').length).toBeGreaterThan(0)
+  })
+
+  it('"Vaccine" filter shows only vaccine records', async () => {
+    await renderWithThreeCategories()
+    fireEvent.click(screen.getByRole('button', { name: translations.en.vaccineCategory }))
+
+    expect(screen.getAllByText('E. coli Vaccine').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Deworming')).not.toBeTruthy()
+    expect(screen.queryByText('Transfer to Farrowing Pen')).not.toBeTruthy()
+  })
+
+  it('"Medication" filter shows only medication records', async () => {
+    await renderWithThreeCategories()
+    fireEvent.click(screen.getByRole('button', { name: translations.en.medicationCategory }))
+
+    expect(screen.getAllByText('Deworming').length).toBeGreaterThan(0)
+    expect(screen.queryByText('E. coli Vaccine')).not.toBeTruthy()
+    expect(screen.queryByText('Transfer to Farrowing Pen')).not.toBeTruthy()
+  })
+
+  it('"Practice" filter shows only practice records', async () => {
+    await renderWithThreeCategories()
+    fireEvent.click(screen.getByRole('button', { name: translations.en.practiceCategory }))
+
+    expect(screen.getAllByText('Transfer to Farrowing Pen').length).toBeGreaterThan(0)
+    expect(screen.queryByText('E. coli Vaccine')).not.toBeTruthy()
+    expect(screen.queryByText('Deworming')).not.toBeTruthy()
+  })
+})
+
+describe('CalendarPage — existing Task and Farrowing behavior stays intact', () => {
+  it('still shows an existing Task event and opens its own Task Details modal', async () => {
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([task({})])
+    renderPage()
+    await waitFor(() => expect(tasksApi.taskApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('Clean pens'))[0])
+
+    const modal = findEventModal()
+    expect(within(modal).getByText(translations.en.taskDetailsTitle)).toBeTruthy()
+  })
+
+  it('still shows an existing Farrowing event and opens its own Expected Farrowing modal', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([breeding({})])
+    renderPage()
+    await waitFor(() => expect(breedingsApi.breedingApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('SW-001'))[0])
+
+    const modal = findEventModal()
+    // Appears twice by design — the modal's own header title, and again as
+    // the "Expected Farrowing" date field's own label.
+    expect(within(modal).getAllByText(translations.en.expectedFarrowingTitle).length).toBe(2)
+  })
+
+  it('"Farrowing" (expected-farrowing) filter still isolates breeding events only', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([breeding({})])
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([vaxRecord({})])
+    renderPage()
+    await waitFor(() => expect(breedingsApi.breedingApi.list).toHaveBeenCalled())
+    await screen.findAllByText('E. coli Vaccine')
+
+    fireEvent.click(screen.getByRole('button', { name: translations.en.expectedFarrowingTitle }))
+
+    expect(screen.queryByText('E. coli Vaccine')).not.toBeTruthy()
+  })
+
+  it('mixed "All" view shows Farrowing, Task, and vaccination events together', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([breeding({})])
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([task({})])
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([vaxRecord({})])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    expect((await screen.findAllByText('Clean pens')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('E. coli Vaccine').length).toBeGreaterThan(0)
+    // SW-001 appears for both the farrowing event and the vaccination event.
+    expect(screen.getAllByText('SW-001').length).toBeGreaterThan(1)
+  })
+})
+
+describe('CalendarPage — gestation and timing context in the vaccination modal', () => {
+  it('shows live gestation day/week, days-to-farrowing, phase, and expected farrowing for an active cycle', async () => {
+    // breedingDate -27 days -> gestation day 27, week 4 (ceil(27/7)); +87
+    // days to the expected farrowing date — the exact numbers from the
+    // brief's own mockup.
+    const activeBreeding: Breeding = {
+      id: 'b2',
+      sowId: 's1',
+      sowNumber: 'SW-001',
+      breed: 'Landrace',
+      breedingDate: addDaysToDate(TODAY, -27),
+      gestationDays: 114,
+      expectedFarrowingDate: addDaysToDate(TODAY, 87),
+      boarId: '',
+      notes: '',
+      pregnancyStatus: 'confirmed',
+      breedingAttempts: [],
+      completed: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    }
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([activeBreeding])
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v10', breedingId: 'b2', timingKey: '4w-bf' }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('E. coli Vaccine'))[0])
+    const modal = findEventModal()
+
+    expect(within(modal).getByText(translations.en.vaxGestationValueLabel.replace('{day}', '27').replace('{total}', '114').replace('{week}', '4'))).toBeTruthy()
+    expect(within(modal).getByText(translations.en.vaxDaysCountLabel.replace('{n}', '87'))).toBeTruthy()
+    expect(within(modal).getByText(translations.en.beforeFarrowingPhase)).toBeTruthy()
+    expect(within(modal).getByText(formatDate(activeBreeding.expectedFarrowingDate))).toBeTruthy()
+    // Timing — the "4 Wks Before Farrowing" slot's own existing label.
+    expect(within(modal).getByText(timingLabelOf(SOW_COLS, '4w-bf')!)).toBeTruthy()
+  })
+
+  it('shows actual farrowing/gestation (not a today-relative day count) for a completed/historical cycle', async () => {
+    const historicalBreeding = breeding({
+      id: 'b3',
+      breedingDate: '2025-10-01',
+      completed: true,
+      farrowingDate: '2026-01-20',
+    })
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([historicalBreeding])
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v11', breedingId: 'b3', name: 'Antibiotic Injection', category: 'medication' }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('Antibiotic Injection'))[0])
+    const modal = findEventModal()
+
+    expect(within(modal).getByText(translations.en.vaxActualFarrowingLabel)).toBeTruthy()
+    expect(within(modal).getByText(formatDate('2026-01-20'))).toBeTruthy()
+    expect(
+      within(modal).getByText(
+        translations.en.vaxDaysCountLabel.replace('{n}', String(daysBetween('2025-10-01', '2026-01-20'))),
+      ),
+    ).toBeTruthy()
+    // Never a today-relative "Day X of 114" for a cycle that already ended.
+    expect(within(modal).queryByText(translations.en.vaxGestationLabel)).not.toBeTruthy()
+  })
+
+  it('shows piglet age and the piglet timing label for a piglet-type record', async () => {
+    const farrowedBreeding = breeding({
+      id: 'b4',
+      completed: true,
+      farrowingDate: addDaysToDate(TODAY, -10),
+    })
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([farrowedBreeding])
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({
+        id: 'v12',
+        type: 'piglet',
+        breedingId: 'b4',
+        name: 'Iron Injection',
+        category: 'medication',
+        timingKey: 'd10',
+      }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('Iron Injection'))[0])
+    const modal = findEventModal()
+
+    expect(within(modal).getByText(translations.en.vaxPigletAgeValueLabel.replace('{day}', '10').replace('{week}', '1'))).toBeTruthy()
+    expect(within(modal).getByText(formatDate(farrowedBreeding.farrowingDate))).toBeTruthy()
+    expect(within(modal).getByText('Day 10')).toBeTruthy()
+  })
+
+  it('omits the gestation/timing sections entirely for a no-cycle sow record', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v13', breedingId: null, timingKey: null }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('E. coli Vaccine'))[0])
+    const modal = findEventModal()
+
+    expect(within(modal).queryByText(translations.en.vaxGestationLabel)).not.toBeTruthy()
+    expect(within(modal).queryByText(translations.en.vaxTimingLabel)).not.toBeTruthy()
+  })
+})
+
+describe('CalendarPage — vaccination modal actions', () => {
+  it('Edit closes the detail modal and opens the existing Add/Edit Vax Record modal, prefilled', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([vaxRecord({})])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('E. coli Vaccine'))[0])
+    const modal = findEventModal()
+    fireEvent.click(within(modal).getByRole('button', { name: translations.en.edit }))
+
+    // The read-only detail modal closed — its own "Status" field is gone —
+    // and the Add/Edit form is open instead, prefilled.
+    expect(screen.queryByText(translations.en.statusLabel)).not.toBeTruthy()
+    const nameInput = (await screen.findByLabelText(/Name/i)) as HTMLInputElement
+    expect(nameInput.value).toBe('E. coli Vaccine')
+  })
+
+  it('refreshes the calendar after an edit is saved', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([vaxRecord({})])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('E. coli Vaccine'))[0])
+    fireEvent.click(within(findEventModal()).getByRole('button', { name: translations.en.edit }))
+
+    const nameInput = await screen.findByLabelText(/Name/i)
+    fireEvent.change(nameInput, { target: { value: 'E. coli Vaccine (Renamed)' } })
+    vi.mocked(vaxApi.vaccinationRecordApi.update).mockResolvedValue(
+      vaxRecord({ name: 'E. coli Vaccine (Renamed)' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: translations.en.save }))
+
+    expect((await screen.findAllByText('E. coli Vaccine (Renamed)')).length).toBeGreaterThan(0)
+  })
+
+  it('Mark Done completes the record, keeps the modal open showing Completed, and keeps its scheduledDate', async () => {
+    const planned = vaxRecord({})
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([planned])
+    vi.mocked(vaxApi.vaccinationRecordApi.complete).mockResolvedValue({
+      ...planned,
+      completed: true,
+      completedDate: TODAY,
+      completedBy: 'Kurt',
+    })
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('E. coli Vaccine'))[0])
+    fireEvent.click(within(findEventModal()).getByRole('button', { name: translations.en.markDone }))
+
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.complete).toHaveBeenCalledWith('v1'))
+    // Modal stays open and now shows Completed, with Undo in place of Mark Done.
+    const modal = findEventModal()
+    expect(within(modal).getByText(translations.en.vaxStatusCompleted)).toBeTruthy()
+    expect(within(modal).getByRole('button', { name: translations.en.undoCompletion })).toBeTruthy()
+    // Scheduled Date is unchanged — still showing (alongside the new
+    // Completion Date, which happens to be the same day in this fixture).
+    expect(within(modal).getAllByText(formatDate(TODAY)).length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('Undo reverts a completed record to Planned, keeping its scheduledDate', async () => {
+    const completed = vaxRecord({ completed: true, completedDate: TODAY, completedBy: 'Kurt' })
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([completed])
+    vi.mocked(vaxApi.vaccinationRecordApi.undo).mockResolvedValue(
+      vaxRecord({ completed: false, completedDate: null, completedBy: null }),
+    )
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('E. coli Vaccine'))[0])
+    fireEvent.click(within(findEventModal()).getByRole('button', { name: translations.en.undoCompletion }))
+
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.undo).toHaveBeenCalledWith('v1'))
+    const modal = findEventModal()
+    expect(within(modal).getByText(translations.en.vaxStatusPlanned)).toBeTruthy()
+    expect(within(modal).getByRole('button', { name: translations.en.markDone })).toBeTruthy()
+  })
+
+  it('Delete asks for confirmation, then removes the record and closes the modal', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([vaxRecord({})])
+    vi.mocked(vaxApi.vaccinationRecordApi.remove).mockResolvedValue(undefined)
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+
+    fireEvent.click((await screen.findAllByText('E. coli Vaccine'))[0])
+    fireEvent.click(within(findEventModal()).getByRole('button', { name: translations.en.delete }))
+
+    // Confirmation dialog — nothing deleted yet.
+    const confirmHeading = await screen.findByText(translations.en.deleteRecordConfirmTitle)
+    expect(vaxApi.vaccinationRecordApi.remove).not.toHaveBeenCalled()
+
+    const confirmDialog = confirmHeading.closest('.z-\\[60\\]') as HTMLElement
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: translations.en.delete }))
+
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.remove).toHaveBeenCalledWith('v1'))
+    expect(document.querySelector('.z-50')).not.toBeTruthy()
+    expect(screen.queryByText('E. coli Vaccine')).not.toBeTruthy()
+  })
+})

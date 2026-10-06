@@ -10,6 +10,11 @@ import {
   groupColsByPhase,
   computeGestationInfo,
   computePigletAgeInfo,
+  schedulableWindowOf,
+  timelinePositionOf,
+  timingLabelOf,
+  slotDateRangeOf,
+  gestationInfoForDate,
   SOW_COLS,
   PIGLET_COLS,
 } from './vaccinationTimeline'
@@ -136,6 +141,50 @@ describe('findTodayColKey', () => {
     expect(findTodayColKey(PIGLET_COLS, '2026-04-25', '2026-04-25')).toBe('birth')
     expect(findTodayColKey(PIGLET_COLS, '2026-04-25', '2026-05-09')).toBe('d14')
   })
+  it('returns null when today is outside every column\'s range, instead of the nearest one (regression)', () => {
+    // Reported bug: breeding 2026-09-09, expected farrowing 2027-01-01,
+    // today 2026-10-06 — 87 days before farrowing, far outside even the
+    // "4 Wks Before Farrowing" column's own -28..-22 range. The old
+    // nearest-column search incorrectly placed Today on that column; the
+    // fixed range-containment search must not place it anywhere.
+    expect(findTodayColKey(SOW_COLS, '2027-01-01', '2026-10-06')).toBeNull()
+  })
+  it('still finds today when it falls just inside the first column\'s own range', () => {
+    // -28..-22 is "4 Wks Before Farrowing"'s own range; day -25 is inside it.
+    expect(findTodayColKey(SOW_COLS, '2027-01-01', '2026-12-07')).toBe('4w-bf')
+  })
+  it('still finds today when it falls just inside the last column\'s own range', () => {
+    // "Day 31-35" (35d-af, offset 33) covers offsets 31..33 relative to farrowing.
+    expect(findTodayColKey(SOW_COLS, '2027-01-01', addDaysToDate('2027-01-01', 32))).toBe('35d-af')
+  })
+  it('returns null just past the end of the last column\'s range', () => {
+    expect(findTodayColKey(SOW_COLS, '2027-01-01', addDaysToDate('2027-01-01', 34))).toBeNull()
+  })
+})
+
+describe('slotDateRangeOf', () => {
+  // The exact worked example from the bug report: breeding 2026-09-09,
+  // expected farrowing 2027-01-01. Ranges must come from the live column
+  // offsets, never a hardcoded date table.
+  const FARROWING = '2027-01-01'
+
+  it.each([
+    ['4w-bf', '2026-12-04', '2026-12-10'],
+    ['3w-bf', '2026-12-11', '2026-12-17'],
+    ['2w-bf', '2026-12-18', '2026-12-21'],
+    ['10d-bf', '2026-12-22', '2026-12-24'],
+    ['7d-bf', '2026-12-25', '2026-12-31'],
+    ['farrowing', '2027-01-01', '2027-01-01'],
+    ['1w-af', '2027-01-02', '2027-01-08'],
+    ['2w-af', '2027-01-09', '2027-01-15'],
+    ['4w-af', '2027-01-16', '2027-01-29'],
+  ])('%s -> %s..%s', (key, minDate, maxDate) => {
+    expect(slotDateRangeOf(SOW_COLS, key, FARROWING)).toEqual({ minDate, maxDate })
+  })
+
+  it('is null for an unknown timingKey', () => {
+    expect(slotDateRangeOf(SOW_COLS, 'not-a-real-key', FARROWING)).toBeNull()
+  })
 })
 
 describe('groupColsByPhase', () => {
@@ -194,5 +243,62 @@ describe('computePigletAgeInfo', () => {
   })
   it('clamps to zero before the farrowing date (data edge case)', () => {
     expect(computePigletAgeInfo('2026-04-15', '2026-04-01')).toEqual({ ageInDays: 0, ageInWeeks: 0 })
+  })
+})
+
+describe('schedulableWindowOf', () => {
+  it('is exactly 4 weeks before through 4 weeks after the farrowing date', () => {
+    expect(schedulableWindowOf('2026-04-25')).toEqual({
+      farrowingDate: '2026-04-25',
+      minDate: '2026-03-28',
+      maxDate: '2026-05-23',
+    })
+  })
+})
+
+describe('timingLabelOf', () => {
+  it('builds the label + subLabel text for a known sow slot', () => {
+    expect(timingLabelOf(SOW_COLS, '2w-bf')).toBe('2 Wks Before Farr.')
+  })
+  it('builds the label + subLabel text for a known piglet slot', () => {
+    expect(timingLabelOf(PIGLET_COLS, 'd7')).toBe('Day 7 Week 1')
+  })
+  it('is null for an unknown timingKey', () => {
+    expect(timingLabelOf(SOW_COLS, 'not-a-real-key')).toBeNull()
+  })
+})
+
+describe('timelinePositionOf', () => {
+  it('is "farrowing" with 0 days exactly on the farrowing date', () => {
+    expect(timelinePositionOf('2026-04-25', '2026-04-25')).toEqual({ phase: 'farrowing', days: 0 })
+  })
+  it('is "before" with a positive day count ahead of farrowing', () => {
+    expect(timelinePositionOf('2026-04-11', '2026-04-25')).toEqual({ phase: 'before', days: 14 })
+  })
+  it('is "after" with a positive day count past farrowing', () => {
+    expect(timelinePositionOf('2026-05-09', '2026-04-25')).toEqual({ phase: 'after', days: 14 })
+  })
+  it('is "before" the day right before farrowing (boundary)', () => {
+    expect(timelinePositionOf('2026-04-24', '2026-04-25')).toEqual({ phase: 'before', days: 1 })
+  })
+  it('is "after" the day right after farrowing (boundary)', () => {
+    expect(timelinePositionOf('2026-04-26', '2026-04-25')).toEqual({ phase: 'after', days: 1 })
+  })
+})
+
+describe('gestationInfoForDate', () => {
+  // Matches the bug report's own worked numbers: breeding 2026-09-09, today
+  // 2026-10-06 -> Gestation Day 27, Week 4.
+  it('computes gestation day/week for an arbitrary date, not just "today"', () => {
+    expect(gestationInfoForDate('2026-09-09', '2026-10-06')).toEqual({ gestationDay: 27, gestationWeek: 4 })
+  })
+  it('rounds the week up (day 90 -> week 13)', () => {
+    expect(gestationInfoForDate('2026-01-01', addDaysToDate('2026-01-01', 90))).toEqual({
+      gestationDay: 90,
+      gestationWeek: 13,
+    })
+  })
+  it('is gestation day 0 / week 0 exactly on the breeding date', () => {
+    expect(gestationInfoForDate('2026-09-09', '2026-09-09')).toEqual({ gestationDay: 0, gestationWeek: 0 })
   })
 })

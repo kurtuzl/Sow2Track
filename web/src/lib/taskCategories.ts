@@ -1,14 +1,17 @@
 import {
+  Activity,
   ClipboardList,
   Droplets,
+  Heart,
   PiggyBank,
+  Syringe,
   Thermometer,
   UserCheck,
   Wheat,
   type LucideIcon,
 } from 'lucide-react'
 import { getManilaToday, parseISODate } from './dates'
-import type { Task, TaskCategory } from './types'
+import type { Task, TaskCategory, VaccinationCategory } from './types'
 import type { TranslationKey } from './i18n/translations'
 
 /**
@@ -97,6 +100,43 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
   },
 }
 
+/**
+ * Vaccination & Medication's own categories, given their own Calendar
+ * config rather than being forced into `TaskCategory` (a vaccination event
+ * is never a `Task`, just displayed alongside them). Colors are chosen to
+ * not collide with any existing task-category color above. Icons mirror
+ * `categoryStyles.ts` (the Vaccination & Medication tab's own icons) for
+ * conceptual consistency between the two screens.
+ */
+const VACCINATION_CATEGORY_CONFIG: Record<VaccinationCategory, CategoryConfig> = {
+  vaccine: {
+    labelKey: 'vaccineCategory',
+    Icon: Syringe,
+    textClass: 'text-indigo-600',
+    bgClass: 'bg-indigo-50',
+    dotClass: 'bg-indigo-500',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  },
+  medication: {
+    labelKey: 'medicationCategory',
+    Icon: Heart,
+    textClass: 'text-rose-600',
+    bgClass: 'bg-rose-50',
+    dotClass: 'bg-rose-500',
+    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+  },
+  practice: {
+    labelKey: 'practiceCategory',
+    Icon: Activity,
+    textClass: 'text-cyan-600',
+    bgClass: 'bg-cyan-50',
+    dotClass: 'bg-cyan-500',
+    badgeClass: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+  },
+}
+
+const VACCINATION_CATEGORIES = new Set<string>(['vaccine', 'medication', 'practice'])
+
 export type TaskStatus = 'completed' | 'overdue' | 'upcoming'
 
 /**
@@ -153,9 +193,16 @@ export function sortByCompletedDesc<T extends Pick<Task, 'completedAt'>>(tasks: 
   )
 }
 
-/** Looks up a category's display config, falling back to "general". */
+/** Looks up a category's display config, falling back to "general". Checks
+ *  the vaccination categories too (a vaccination CalEvent's own `category`
+ *  is `vaccine`/`medication`/`practice`, never a `TaskCategory`) — these
+ *  three strings never collide with any real `TaskCategory` value, so this
+ *  is safe for every existing Task/Tasks-page call site too. */
 export function categoryConfig(category: string | undefined | null): CategoryConfig {
   if (category === 'expected-farrowing') return EXPECTED_FARROWING_CONFIG
+  if (category && VACCINATION_CATEGORIES.has(category)) {
+    return VACCINATION_CATEGORY_CONFIG[category as VaccinationCategory]
+  }
   return CATEGORY_CONFIG[category as TaskCategory] ?? CATEGORY_CONFIG.general
 }
 
@@ -171,15 +218,30 @@ export const TASK_CATEGORY_OPTIONS: { value: TaskCategory; labelKey: Translation
 
 /**
  * Calendar-only filter key: adds "expected-farrowing" (breeding due-date
- * events) as its own tab, distinct from the task category "farrowing".
+ * events) as its own tab, distinct from the task category "farrowing", plus
+ * the three Vaccination & Medication categories.
  */
-export type CalendarFilterKey = 'all' | 'expected-farrowing' | TaskCategory
+export type CalendarFilterKey = 'all' | 'expected-farrowing' | TaskCategory | VaccinationCategory
 
-/** Calendar page filter tabs, in Figma's order ("All", "Expected Farrowing", then task categories). */
+/** `<select>`-style options for the three vaccination categories, in the
+ *  same shape as `TASK_CATEGORY_OPTIONS` — appended to the Calendar's own
+ *  filter tabs below, never inserted into `TASK_CATEGORY_OPTIONS` itself
+ *  (that list is also used by the Task create/edit forms, which have
+ *  nothing to do with vaccination categories). */
+const VACCINATION_CATEGORY_OPTIONS: { value: VaccinationCategory; labelKey: TranslationKey }[] = [
+  { value: 'vaccine', labelKey: 'vaccineCategory' },
+  { value: 'medication', labelKey: 'medicationCategory' },
+  { value: 'practice', labelKey: 'practiceCategory' },
+]
+
+/** Calendar page filter tabs, in Figma's original order ("All", "Expected
+ *  Farrowing", then task categories), with the three vaccination categories
+ *  appended at the end — every existing tab keeps its original position. */
 export const CALENDAR_FILTER_TABS: { key: CalendarFilterKey; labelKey: TranslationKey }[] = [
   { key: 'all', labelKey: 'filterAll' },
   { key: 'expected-farrowing', labelKey: 'expectedFarrowingTitle' },
   ...TASK_CATEGORY_OPTIONS.map((option) => ({ key: option.value, labelKey: option.labelKey })),
+  ...VACCINATION_CATEGORY_OPTIONS.map((option) => ({ key: option.value, labelKey: option.labelKey })),
 ]
 
 /** Filter-tab pill classes, mirroring Figma's `getTabClasses`. */
@@ -199,6 +261,12 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
         return 'bg-emerald-500 text-white border-emerald-500'
       case 'assisted-farrowing':
         return 'bg-teal-600 text-white border-teal-600'
+      case 'vaccine':
+        return 'bg-indigo-600 text-white border-indigo-600'
+      case 'medication':
+        return 'bg-rose-600 text-white border-rose-600'
+      case 'practice':
+        return 'bg-cyan-600 text-white border-cyan-600'
       default:
         return 'bg-neutral-600 text-white border-neutral-600'
     }
@@ -216,12 +284,19 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
       return 'bg-emerald-50 text-emerald-600 border-emerald-200 hover:bg-emerald-100'
     case 'assisted-farrowing':
       return 'bg-teal-50 text-teal-600 border-teal-200 hover:bg-teal-100'
+    case 'vaccine':
+      return 'bg-indigo-50 text-indigo-600 border-indigo-200 hover:bg-indigo-100'
+    case 'medication':
+      return 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100'
+    case 'practice':
+      return 'bg-cyan-50 text-cyan-600 border-cyan-200 hover:bg-cyan-100'
     default:
       return 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50'
   }
 }
 
-/** Calendar page legend (top-right of the header), in Figma's order. */
+/** Calendar page legend (top-right of the header), in Figma's order, with
+ *  the three vaccination categories appended. */
 export const CALENDAR_LEGEND: { labelKey: TranslationKey; dotClass: string }[] = [
   { labelKey: 'expectedFarrowingTitle', dotClass: 'bg-emerald-500' },
   { labelKey: 'categoryFeeding', dotClass: 'bg-blue-500' },
@@ -229,4 +304,7 @@ export const CALENDAR_LEGEND: { labelKey: TranslationKey; dotClass: string }[] =
   { labelKey: 'categoryHealthMonitoring', dotClass: 'bg-amber-400' },
   { labelKey: 'farrowingTaskLegend', dotClass: 'bg-emerald-400' },
   { labelKey: 'categoryAssistedFarrowing', dotClass: 'bg-teal-500' },
+  { labelKey: 'vaccineCategory', dotClass: 'bg-indigo-500' },
+  { labelKey: 'medicationCategory', dotClass: 'bg-rose-500' },
+  { labelKey: 'practiceCategory', dotClass: 'bg-cyan-500' },
 ]

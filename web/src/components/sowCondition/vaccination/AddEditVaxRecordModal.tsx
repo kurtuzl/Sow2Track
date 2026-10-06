@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
+import { Lock } from 'lucide-react'
 import { Modal } from '../../ui/Modal'
 import { Button } from '../../ui/Button'
 import { TextField } from '../../ui/TextField'
 import { TextArea } from '../../ui/TextArea'
 import { DateField } from '../../ui/DateField'
 import { vaccinationRecordApi } from '../../../lib/api/vaccinationRecords'
-import { getTodayString } from '../../../lib/dates'
+import { getTodayString, formatDate, formatShortDate } from '../../../lib/dates'
 import { useAuth } from '../../../hooks/useAuth'
 import { useLanguage } from '../../../hooks/useLanguage'
-import { formatDate } from '../../../lib/dates'
+import { timingLabelOf, slotDateRangeOf, SOW_COLS, PIGLET_COLS } from '../../../lib/vaccinationTimeline'
 import type { VaccinationCategory, VaccinationRecord, VaccinationRecordType } from '../../../lib/types'
 import { CATEGORY_ORDER, CATEGORY_STYLES } from './categoryStyles'
 
@@ -22,11 +23,22 @@ interface CreateModeProps {
    *  or "S-001's Litter" — mirrors the Figma prototype's `sowNumber` prop. */
   sowLabel: string
   /** Set when opened from a timeline column's own "+ Add" button — pre-fills
-   *  and locks the slot; omitted (or `"__none__"`) for "Add Custom", which
-   *  leaves the date freely editable instead (see below). */
+   *  and locks the slot; omitted for a true custom record (a no-cycle sow's
+   *  "Add Record"), which leaves the date freely editable instead. */
   timingKey?: string
   timingLabel?: string
   scheduledDate?: string
+  /** The breeding cycle's own farrowing date (expected for an active cycle,
+   *  actual for a completed one) — only set for a `type: 'sow'` record tied
+   *  to a cycle. Used to compute the slot's own narrower sub-range — see
+   *  `slotDateRangeOf`. Omitted for a no-cycle sow record or a piglet
+   *  record, which stay unconstrained. */
+  cycleAnchor?: string
+  /** Pre-fills Name/Category when opened from a Recommended Schedule card's
+   *  own "+ Add" (see RecommendedVaxCard) — the user can still change
+   *  either before saving; this only sets the initial value. */
+  initialName?: string
+  initialCategory?: VaccinationCategory
 }
 
 interface EditModeProps {
@@ -42,36 +54,76 @@ type Props = (CreateModeProps | EditModeProps) & {
 /** Shared Add/Edit form for a vaccination/medication/practice record —
  *  adapted from the Figma prototype's `AddTimelineModal` + `EditPracticeModal`
  *  into one component, using Sow2Track's own `Modal`/`Button`/`TextField`
- *  shell instead of Figma's bespoke fixed-position modal markup. */
+ *  shell instead of Figma's bespoke fixed-position modal markup. Field
+ *  order: Name, Category, Scheduled Date, Status, Completion Details (only
+ *  when Completed), Notes, Save. */
 export function AddEditVaxRecordModal(props: Props) {
   const { t } = useLanguage()
   const { user } = useAuth()
   const isEdit = props.mode === 'edit'
   const existing = isEdit ? props.record : null
-  // A real timeline slot (not "Add Custom", which passes no timingKey or the
-  // "__none__" sentinel) — its date is fixed by the column that was clicked,
-  // mirroring the Figma prototype's AddTimelineModal exactly.
-  const isSlot = props.mode === 'create' && Boolean(props.timingKey) && props.timingKey !== '__none__'
+  // A real timeline slot (a true custom record passes no timingKey at
+  // all) — its date is fixed by the column that was clicked, mirroring the
+  // Figma prototype's AddTimelineModal exactly.
+  const isSlot = props.mode === 'create' && Boolean(props.timingKey)
+  // Editing a record that was itself created from a timeline slot — its date
+  // stays fixed too; moving it to a different slot means delete + recreate
+  // from that slot, not an in-place date edit.
+  const isTimelineLinkedEdit = isEdit && Boolean(existing?.timingKey)
+  const isTimelineLinked = isSlot || isTimelineLinkedEdit
+  const timelineLabel =
+    props.mode === 'create' && isSlot
+      ? (props.timingLabel ?? null)
+      : isTimelineLinkedEdit
+        ? timingLabelOf(existing?.type === 'piglet' ? PIGLET_COLS : SOW_COLS, existing!.timingKey!)
+        : null
+  const timelineDate =
+    props.mode === 'create' && isSlot ? (props.scheduledDate ?? null) : isTimelineLinkedEdit ? existing!.scheduledDate : null
+  // A sow-type slot creation on a cycle-linked sow gets a date picker
+  // narrowed to that slot's own sub-range (e.g. "4 Wks Before Farrowing" →
+  // its own 7-day window), computed dynamically from the timeline columns —
+  // never the full cycle window, and never a single hardcoded date. Any
+  // other timeline-linked case (a piglet slot, or editing an already-saved
+  // linked record) falls back to the fully-fixed read-only display below.
+  const slotRange =
+    props.mode === 'create' && isSlot && props.type === 'sow' && props.cycleAnchor
+      ? slotDateRangeOf(SOW_COLS, props.timingKey!, props.cycleAnchor)
+      : null
 
-  const [name, setName] = useState(existing?.name ?? '')
-  const [category, setCategory] = useState<VaccinationCategory>(existing?.category ?? 'vaccine')
+  const [name, setName] = useState(existing?.name ?? (props.mode === 'create' ? props.initialName ?? '' : ''))
+  const [category, setCategory] = useState<VaccinationCategory>(
+    existing?.category ?? (props.mode === 'create' ? props.initialCategory ?? 'vaccine' : 'vaccine'),
+  )
   const [notes, setNotes] = useState(existing?.notes ?? '')
-  const [isAdHoc, setIsAdHoc] = useState(false)
+  // "Planned" vs "Completed" — a new record always starts Planned.
+  const [status, setStatus] = useState<'planned' | 'completed'>('planned')
   const [scheduledDate, setScheduledDate] = useState(
     existing?.scheduledDate ?? (props.mode === 'create' ? (props.scheduledDate ?? '') : ''),
   )
   const [completedDate, setCompletedDate] = useState(existing?.completedDate ?? getTodayString())
-  const [completedBy, setCompletedBy] = useState(
-    existing?.completedBy ?? user?.displayName ?? user?.email ?? '',
-  )
   const [completionNotes, setCompletionNotes] = useState(existing?.completionNotes ?? '')
   const [submitting, setSubmitting] = useState(false)
   const [nameError, setNameError] = useState<string | undefined>()
 
+  // "Completed By" is never a free-text field — it's always the signed-in
+  // user, shown as the fixed word "You" and submitted as their real
+  // name/email, exactly as EditPracticeModal's own completedBy resolution
+  // did, just no longer editable.
+  const completedByValue = user?.displayName ?? user?.email ?? ''
+
+  const isValidScheduledDate = /^\d{4}-\d{2}-\d{2}$/.test(scheduledDate)
+  // A record can't be marked completed before it's even due — "Completed"
+  // is only selectable once the Scheduled Date is today or earlier. Derived
+  // (not a separate effect) so flipping the date back into the future while
+  // Completed is selected reverts the status automatically.
+  const scheduledInFuture = isValidScheduledDate && scheduledDate > getTodayString()
+  const effectiveStatus = scheduledInFuture ? 'planned' : status
+  const isCompleted = effectiveStatus === 'completed'
   // Completion fields show in two cases: creating an already-completed
-  // (ad-hoc) record, or editing a record that's already completed (mirrors
-  // EditPracticeModal, which only exposes these once `record.completed`).
-  const showCompletionFields = isEdit ? Boolean(existing?.completed) : isAdHoc
+  // record (Status = Completed), or editing a record that's already
+  // completed (mirrors EditPracticeModal, which only exposes these once
+  // `record.completed`).
+  const showCompletionFields = isEdit ? Boolean(existing?.completed) : isCompleted
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -90,12 +142,12 @@ export function AddEditVaxRecordModal(props: Props) {
           category,
           name: name.trim(),
           notes: notes.trim() || undefined,
-          timingKey: props.timingKey && props.timingKey !== '__none__' ? props.timingKey : undefined,
-          isAdHoc,
-          scheduledDate: isAdHoc ? undefined : scheduledDate || undefined,
-          completedDate: isAdHoc ? completedDate : undefined,
-          completedBy: isAdHoc ? completedBy.trim() || undefined : undefined,
-          completionNotes: isAdHoc ? completionNotes.trim() || undefined : undefined,
+          timingKey: props.timingKey,
+          isAdHoc: isCompleted,
+          scheduledDate: isCompleted ? undefined : scheduledDate || undefined,
+          completedDate: isCompleted ? completedDate : undefined,
+          completedBy: isCompleted ? completedByValue || undefined : undefined,
+          completionNotes: isCompleted ? completionNotes.trim() || undefined : undefined,
         })
         toast.success(t('recordSavedSuccess'))
         props.onSaved(record)
@@ -107,7 +159,7 @@ export function AddEditVaxRecordModal(props: Props) {
           ...(props.record.completed
             ? {
                 completedDate,
-                completedBy: completedBy.trim() || undefined,
+                completedBy: completedByValue || undefined,
                 completionNotes: completionNotes.trim() || undefined,
               }
             : { scheduledDate: scheduledDate || null }),
@@ -123,12 +175,17 @@ export function AddEditVaxRecordModal(props: Props) {
     }
   }
 
+  const slotRangeText = slotRange
+    ? slotRange.minDate === slotRange.maxDate
+      ? formatDate(slotRange.minDate)
+      : `${formatDate(slotRange.minDate)} – ${formatDate(slotRange.maxDate)}`
+    : null
   const slotDescription =
     props.mode === 'create' && isSlot
       ? t('vaxModalSlotContext', {
           sow: props.sowLabel,
           timing: props.timingLabel ?? '',
-          date: formatDate(props.scheduledDate ?? null),
+          date: slotRangeText ?? formatDate(props.scheduledDate ?? null),
         })
       : undefined
 
@@ -140,6 +197,7 @@ export function AddEditVaxRecordModal(props: Props) {
       description={slotDescription}
     >
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
+        {/* 1. Name */}
         <TextField
           label={
             <>
@@ -157,6 +215,7 @@ export function AddEditVaxRecordModal(props: Props) {
           autoFocus
         />
 
+        {/* 2. Category */}
         <div>
           <span className="mb-1.5 block text-sm font-medium text-neutral-700">{t('categoryLabel')}</span>
           <div className="flex gap-2">
@@ -182,53 +241,114 @@ export function AddEditVaxRecordModal(props: Props) {
           </div>
         </div>
 
-        {!isEdit && (
-          <div className="flex items-center justify-between rounded-xl border border-neutral-100 bg-neutral-50 p-3">
-            <div>
-              <div className="text-sm font-semibold text-neutral-700">{t('alreadyCompletedToggleLabel')}</div>
-              <div className="text-[11px] text-neutral-500">{t('alreadyCompletedToggleHint')}</div>
+        {/* 3. Scheduled Date — a timeline-linked record whose slot has no
+            dynamic sub-range (a piglet slot, or editing an already-saved
+            linked record) shows a fully fixed, read-only date — matches
+            the Figma prototype's AddTimelineModal, extended to Edit per
+            explicit instruction: moving a linked record to another slot
+            means delete + recreate, not an in-place edit. */}
+        {((!isEdit && isTimelineLinked && !slotRange) ||
+          (isEdit && !existing?.completed && isTimelineLinked)) && (
+          <div>
+            <span className="mb-1.5 block text-sm font-medium text-neutral-700">{t('scheduledDateLabel')}</span>
+            <div className="flex items-center gap-2.5 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
+              <Lock className="size-4 flex-shrink-0 text-neutral-400" />
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-neutral-700">{timelineLabel}</div>
+                <div className="text-xs text-neutral-500">{formatDate(timelineDate)}</div>
+              </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isAdHoc}
-              onClick={() => setIsAdHoc((v) => !v)}
-              className={`relative h-6 w-10 flex-shrink-0 rounded-full transition-colors ${
-                isAdHoc ? 'bg-emerald-600' : 'bg-neutral-200'
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 size-5 rounded-full bg-white transition-transform ${
-                  isAdHoc ? 'translate-x-4' : 'translate-x-0.5'
-                }`}
-              />
-            </button>
+            <p className="mt-1.5 text-[11px] text-neutral-400">{t('vaxTimelineLinkedDateNote')}</p>
           </div>
         )}
 
-        {/* A slot-created record's date comes from the column that was
-            clicked — shown as fixed context in the header above, not an
-            editable field here (matches the Figma prototype's
-            AddTimelineModal exactly). A custom (non-slot) record keeps a
-            normal editable date field. */}
-        {!isEdit && !isAdHoc && !isSlot && (
-          <DateField label={t('scheduledDateLabel')} value={scheduledDate} onChange={setScheduledDate} />
+        {/* A sow-type slot creation on a cycle-linked sow: still tied to
+            that slot (its `timingKey` is sent as-is on submit), but free to
+            pick any date within the slot's own dynamically-computed
+            sub-range rather than a single fixed day. */}
+        {!isEdit && isSlot && slotRange && (
+          <div>
+            <DateField
+              label={t('scheduledDateLabel')}
+              value={scheduledDate}
+              onChange={setScheduledDate}
+              minDate={slotRange.minDate}
+              maxDate={slotRange.maxDate}
+            />
+            <p className="mt-1.5 text-[11px] text-neutral-400">
+              {t('vaxDateRangeHelper', { min: formatShortDate(slotRange.minDate), max: formatShortDate(slotRange.maxDate) })}
+            </p>
+          </div>
         )}
-        {isEdit && !existing?.completed && (
+
+        {/* A true custom record (no timeline slot at all) keeps a normal,
+            freely editable date field — only reachable today via a
+            no-cycle sow's "Add Record"/Edit, which never has a cycle to
+            constrain against. */}
+        {((!isEdit && !isTimelineLinked) || (isEdit && !existing?.completed && !isTimelineLinked)) && (
           <DateField label={t('scheduledDateLabel')} value={scheduledDate} onChange={setScheduledDate} />
         )}
 
+        {/* 4. Status (create-only — editing an existing record's completion
+            state happens via Mark Done/Undo on its card, not here). */}
+        {!isEdit && (
+          <div>
+            <span className="mb-1.5 block text-sm font-medium text-neutral-700">{t('vaxStatusLabel')}</span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setStatus('planned')}
+                className={`flex-1 rounded-xl border py-2 text-sm font-semibold transition-colors ${
+                  effectiveStatus === 'planned'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                    : 'border-neutral-200 bg-white text-neutral-500 hover:bg-neutral-50'
+                }`}
+              >
+                {t('vaxStatusPlanned')}
+              </button>
+              <button
+                type="button"
+                disabled={scheduledInFuture}
+                onClick={() => setStatus('completed')}
+                className={`flex-1 rounded-xl border py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  effectiveStatus === 'completed'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                    : 'border-neutral-200 bg-white text-neutral-500 hover:bg-neutral-50'
+                }`}
+              >
+                {t('vaxStatusCompleted')}
+              </button>
+            </div>
+            {scheduledInFuture && (
+              <p className="mt-1.5 text-[11px] text-neutral-500">{t('vaxCannotCompleteBeforeScheduledNote')}</p>
+            )}
+          </div>
+        )}
+
+        {/* 5-8. Completion Details — only when Completed, and visually
+            secondary (a plain top-border separator, not its own card) so it
+            reads as supplementary info rather than a form of its own. */}
         {showCompletionFields && (
-          <div className="space-y-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-              {t('completionDetailsLabel')}
-            </p>
-            <DateField label={t('vaxCompletedDateLabel')} value={completedDate} onChange={setCompletedDate} />
-            <TextField
-              label={t('vaxCompletedByLabel')}
-              value={completedBy}
-              onChange={(e) => setCompletedBy(e.target.value)}
-            />
+          <div className="space-y-3 border-t border-neutral-100 pt-3">
+            <p className="text-xs font-medium text-neutral-500">{t('completionDetailsLabel')}</p>
+            <div>
+              <DateField
+                label={t('vaxCompletedDateLabel')}
+                value={completedDate}
+                onChange={setCompletedDate}
+                minDate={isValidScheduledDate ? scheduledDate : undefined}
+                maxDate={getTodayString()}
+              />
+              {isValidScheduledDate && (
+                <p className="mt-1.5 text-[11px] text-neutral-400">
+                  {t('vaxDateRangeHelper', { min: formatShortDate(scheduledDate), max: formatShortDate(getTodayString()) })}
+                </p>
+              )}
+            </div>
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-neutral-500">{t('vaxCompletedByLabel')}</span>
+              <span className="font-medium text-neutral-700">{t('vaxCompletedByValue')}</span>
+            </div>
             <TextArea
               label={t('vaxCompletionNotesLabel')}
               rows={2}
@@ -238,6 +358,7 @@ export function AddEditVaxRecordModal(props: Props) {
           </div>
         )}
 
+        {/* 9. Notes */}
         <TextArea
           label={t('notesLabel')}
           rows={2}
@@ -246,6 +367,7 @@ export function AddEditVaxRecordModal(props: Props) {
           placeholder={t('recordNotesPlaceholder')}
         />
 
+        {/* 10. Save */}
         <Button type="submit" fullWidth size="lg" loading={submitting}>
           {t('save')}
         </Button>

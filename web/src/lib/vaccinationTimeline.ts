@@ -1,5 +1,6 @@
 import { parseISODate, toISODate } from './dates'
 import type { VaccinationRecord } from './types'
+import type { TranslationKey } from './i18n/translations'
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24
 
@@ -60,6 +61,20 @@ export interface TimelineCol {
   phase: SowPhase | PigletPhase
 }
 
+// Phase band labels — the same keys used for the sow/piglet view's section
+// headers; shared by the timeline's own spanning header band (VaxTimeline)
+// and the Recommended Schedule modal's phase grouping, so the two never
+// drift into different wording for the same phase.
+export const PHASE_LABEL_KEYS: Record<string, TranslationKey> = {
+  before: 'beforeFarrowingPhase',
+  farrowing: 'farrowingPhase',
+  after: 'afterFarrowingPhase',
+  birth: 'pigletBirthPhase',
+  early: 'pigletEarlyPhase',
+  mid: 'pigletMidPhase',
+  late: 'pigletLaterPhase',
+}
+
 export const SOW_COLS: TimelineCol[] = [
   { key: '4w-bf', label: '4 Wks', subLabel: 'Before Farr.', offsetDays: -28, phase: 'before' },
   { key: '3w-bf', label: '3 Wks', subLabel: 'Before Farr.', offsetDays: -21, phase: 'before' },
@@ -87,13 +102,71 @@ export const PIGLET_COLS: TimelineCol[] = [
   { key: 'd37', label: 'Day 37', subLabel: 'Week 5', offsetDays: 37, phase: 'late' },
 ]
 
-/** The column whose offset is closest to "today" relative to `refDate` —
- *  drives the timeline's Today ring/badge and auto-scroll target. */
-export function findTodayColKey(cols: TimelineCol[], refDate: string, today: string): string {
+/** A column's own span of day-offsets, derived dynamically from its
+ *  neighbors rather than hardcoded: a "before" column (negative offset)
+ *  starts at its own offset and runs up to just before the next column; an
+ *  "after" column (positive offset) starts just after the previous column
+ *  and ends at its own offset; offset 0 (farrowing) is a single exact day.
+ *  Shared by `slotDateRangeOf` (date-string range for a date picker) and
+ *  `findTodayColKey` (offset containment check for the Today indicator). */
+function slotOffsetRange(cols: TimelineCol[], index: number): { start: number; end: number } {
+  const col = cols[index]
+  if (col.offsetDays === 0) return { start: 0, end: 0 }
+  if (col.offsetDays < 0) {
+    const next = cols[index + 1]
+    return { start: col.offsetDays, end: next ? next.offsetDays - 1 : col.offsetDays }
+  }
+  const prev = cols[index - 1]
+  return { start: prev ? prev.offsetDays + 1 : col.offsetDays, end: col.offsetDays }
+}
+
+/** The column containing "today" (relative to `refDate`), or null when
+ *  today falls outside every column's range — e.g. early gestation, long
+ *  before the "4 Wks Before Farrowing" column's own window begins. Unlike a
+ *  "nearest column" search, this never places the Today indicator on a
+ *  column today isn't actually inside. */
+export function findTodayColKey(cols: TimelineCol[], refDate: string, today: string): string | null {
   const todayOffset = daysBetween(refDate, today)
-  return cols.reduce((best, col) =>
-    Math.abs(col.offsetDays - todayOffset) < Math.abs(best.offsetDays - todayOffset) ? col : best,
-  ).key
+  for (let i = 0; i < cols.length; i++) {
+    const { start, end } = slotOffsetRange(cols, i)
+    if (todayOffset >= start && todayOffset <= end) return cols[i].key
+  }
+  return null
+}
+
+/** The display label for a timeline slot, e.g. "4 Wks Before Farr." — the
+ *  same `label + subLabel` text the timeline grid shows for that column.
+ *  Null when `timingKey` doesn't match any column (e.g. a stale/removed
+ *  slot key, or a custom record with no timingKey at all). */
+export function timingLabelOf(cols: TimelineCol[], timingKey: string): string | null {
+  const col = cols.find((c) => c.key === timingKey)
+  return col ? `${col.label} ${col.subLabel}`.trim() : null
+}
+
+/** A timeline slot's own exact default date (the same value VaxTimeline's
+ *  own `colDate` already computes for its per-column "+ Add" button) — used
+ *  by the Recommended Schedule feature to pick a scheduled date when
+ *  bulk-applying a recommendation, without opening the Add modal for each
+ *  one. Null when `timingKey` doesn't match any column. */
+export function colDateOf(cols: TimelineCol[], timingKey: string, refDate: string): string | null {
+  const col = cols.find((c) => c.key === timingKey)
+  return col ? addDaysToDate(refDate, col.offsetDays) : null
+}
+
+export interface SlotDateRange {
+  minDate: string
+  maxDate: string
+}
+
+/** The actual pickable date range for one timeline slot, e.g. "4 Wks Before
+ *  Farrowing" → 7 days ending a week before the next slot begins — computed
+ *  dynamically from the column list and `refDate`, never hardcoded. Null
+ *  when `timingKey` doesn't match any column. */
+export function slotDateRangeOf(cols: TimelineCol[], timingKey: string, refDate: string): SlotDateRange | null {
+  const index = cols.findIndex((c) => c.key === timingKey)
+  if (index === -1) return null
+  const { start, end } = slotOffsetRange(cols, index)
+  return { minDate: addDaysToDate(refDate, start), maxDate: addDaysToDate(refDate, end) }
 }
 
 /** Collapses consecutive same-phase columns into {phase, count} runs, for
@@ -150,6 +223,22 @@ export function computeGestationInfo(
   return { gestationDay, gestationLength, gestationWeek, daysToFarrowing, progress, phase }
 }
 
+export interface DateGestationInfo {
+  gestationDay: number
+  gestationWeek: number
+}
+
+/** Same `gestationDay`/`gestationWeek` formula as `computeGestationInfo`, but
+ *  for an arbitrary `date` (e.g. a custom record's selected Scheduled Date)
+ *  instead of "today" — the custom date picker's own gestation-aware
+ *  caption. Not clamped to 0: a date before the breeding date (should not
+ *  occur in practice, since the picker's own min/max already bound it) would
+ *  surface as a negative day rather than being silently hidden. */
+export function gestationInfoForDate(breedingDate: string, date: string): DateGestationInfo {
+  const gestationDay = daysBetween(breedingDate, date)
+  return { gestationDay, gestationWeek: Math.ceil(gestationDay / 7) }
+}
+
 export interface PigletAgeInfo {
   ageInDays: number
   ageInWeeks: number
@@ -184,4 +273,45 @@ export function mostRecentFarrowingOf<T extends FarrowedBreeding>(breedings: T[]
   return farrowed.reduce((latest, b) =>
     (b.farrowingDate as string) > (latest.farrowingDate as string) ? b : latest,
   )
+}
+
+// ── Timeline-aware date picker (Scheduled Date constraint) ─────────────────
+// A cycle-linked sow record's scheduled date must fall within 4 weeks before
+// to 4 weeks after the cycle's farrowing date — the anchor is the expected
+// farrowing date for an active/current cycle, or the actual farrowing date
+// for a completed/historical one (the caller resolves which, same as
+// `VaxTimeline`'s own `refDate`). Not applied to piglet records (no
+// Before/Farrowing/After concept) or to a sow with no breeding cycle at all
+// (no anchor to constrain against).
+const SCHEDULABLE_WINDOW_DAYS = 28
+
+export interface SchedulableWindow {
+  farrowingDate: string
+  minDate: string
+  maxDate: string
+}
+
+export function schedulableWindowOf(farrowingDate: string): SchedulableWindow {
+  return {
+    farrowingDate,
+    minDate: addDaysToDate(farrowingDate, -SCHEDULABLE_WINDOW_DAYS),
+    maxDate: addDaysToDate(farrowingDate, SCHEDULABLE_WINDOW_DAYS),
+  }
+}
+
+export type DatePhase = 'before' | 'farrowing' | 'after'
+
+export interface DateTimelinePosition {
+  phase: DatePhase
+  /** Absolute days from the farrowing date (0 on farrowing day). */
+  days: number
+}
+
+/** Where `dateStr` sits relative to `farrowingDate` — the "automatically
+ *  determine the appropriate timeline position" read-out shown once a date
+ *  is picked (display-only: never changes a record's own `timingKey`). */
+export function timelinePositionOf(dateStr: string, farrowingDate: string): DateTimelinePosition {
+  const offset = daysBetween(farrowingDate, dateStr)
+  if (offset === 0) return { phase: 'farrowing', days: 0 }
+  return { phase: offset < 0 ? 'before' : 'after', days: Math.abs(offset) }
 }

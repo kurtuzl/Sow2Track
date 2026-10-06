@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useLanguage } from '../../../hooks/useLanguage'
 import { formatDate, getTodayString } from '../../../lib/dates'
 import {
@@ -7,27 +7,13 @@ import {
   daysBetween,
   findTodayColKey,
   groupColsByPhase,
+  PHASE_LABEL_KEYS,
   type TimelineCol,
 } from '../../../lib/vaccinationTimeline'
-import type { TranslationKey } from '../../../lib/i18n/translations'
 import type { VaccinationRecord } from '../../../lib/types'
-import { CATEGORY_STYLES } from './categoryStyles'
 import { VaxRecordCard } from './VaxRecordCard'
 
 const COL_W = 184
-
-// Phase band labels — the same keys used for the sow/piglet view's section
-// headers before this restore; reused here as the timeline's own spanning
-// header band, matching the Figma prototype's PHASE_CFG exactly.
-const PHASE_LABEL_KEYS: Record<string, TranslationKey> = {
-  before: 'beforeFarrowingPhase',
-  farrowing: 'farrowingPhase',
-  after: 'afterFarrowingPhase',
-  birth: 'pigletBirthPhase',
-  early: 'pigletEarlyPhase',
-  mid: 'pigletMidPhase',
-  late: 'pigletLaterPhase',
-}
 
 // Pale, restrained phase-band tints — structural section dividers, not
 // "category" colors (Sow2Track's "no blue/purple category colors" rule is
@@ -51,9 +37,9 @@ interface Props {
   refDate: string
   records: VaccinationRecord[]
   busyId: string | null
-  /** True while viewing a completed (history) cycle — hides every "+ Add"
-   *  affordance (including Add Custom) but keeps Mark Done/Undo/Edit/Delete
-   *  available on existing records, matching the Figma prototype exactly. */
+  /** True while viewing a completed (history) cycle — hides every per-column
+   *  "+ Add" affordance but keeps Mark Done/Undo/Edit/Delete available on
+   *  existing records, matching the Figma prototype exactly. */
   readOnly?: boolean
   onAddToCol: (timingKey: string, scheduledDate: string, timingLabel: string) => void
   onComplete: (record: VaccinationRecord) => void
@@ -65,9 +51,13 @@ interface Props {
 /** The actual Before/Farrowing/After (or Birth/Early/Mid/Late) horizontal
  *  timeline grid — ported from the Figma prototype's `VaxTimeline` (fixed
  *  date columns, phase header band, Today indicator + auto-scroll, legend,
- *  per-column "+ Add", an "Other Records" strip for untimed records, and an
- *  "Add Custom" footer) instead of the simplified vertical phase buckets
- *  used in the previous pass. */
+ *  per-column "+ Add") instead of the simplified vertical phase buckets
+ *  used in the previous pass. Every record here is timeline-linked — a
+ *  cycle-linked sow/piglet has no "Other Records"/"Add Custom" affordance.
+ *  Shows ONLY actual saved records — Recommended Schedule suggestions live
+ *  entirely in their own section above this component (VaccinationTab's
+ *  banner + RecommendedScheduleModal), never inside the timeline grid, so
+ *  the two never visually blend together. */
 export function VaxTimeline({
   cols,
   refDate,
@@ -104,7 +94,6 @@ export function VaxTimeline({
   }, [cols, todayKey])
 
   const totalW = cols.length * COL_W
-  const otherRecords = recordsByKey['__none__'] ?? []
 
   return (
     <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
@@ -261,57 +250,6 @@ export function VaxTimeline({
           </div>
         </div>
       </div>
-
-      {/* Other Records — untimed (no timingKey) records, as compact chips. */}
-      {otherRecords.length > 0 && (
-        <div className="border-t border-neutral-100 px-5 py-4">
-          <p className="mb-3 text-xs font-bold uppercase tracking-wider text-neutral-400">
-            {t('vaxOtherRecordsLabel')}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {otherRecords.map((r) => {
-              const cat = CATEGORY_STYLES[r.category]
-              return (
-                <div
-                  key={r.id}
-                  className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm ${
-                    r.completed ? 'border-emerald-200 bg-emerald-50' : 'border-neutral-200 bg-white'
-                  }`}
-                >
-                  <cat.Icon className={`size-4 ${r.completed ? 'text-emerald-500' : 'text-neutral-400'}`} />
-                  <span className="font-semibold text-neutral-800">{r.name}</span>
-                  {r.completed && r.completedDate && (
-                    <span className="text-xs text-neutral-400">{formatDate(r.completedDate)}</span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onDelete(r.id)}
-                    aria-label={t('delete')}
-                    className="ml-1 text-neutral-300 hover:text-red-400"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Add custom practice outside the timeline. */}
-      {!readOnly && (
-        <div className="flex items-center justify-between border-t border-neutral-100 bg-neutral-50/60 px-5 py-3.5">
-          <span className="text-sm text-neutral-500">{t('vaxCustomPracticeHint')}</span>
-          <button
-            type="button"
-            onClick={() => onAddToCol('__none__', getTodayString(), 'Custom')}
-            className="flex items-center gap-2 rounded-xl border border-neutral-200 px-4 py-2 text-sm font-semibold text-neutral-600 transition-colors hover:border-neutral-300 hover:bg-white"
-          >
-            <Plus className="size-4" />
-            {t('vaxAddCustomButton')}
-          </button>
-        </div>
-      )}
     </div>
   )
 }

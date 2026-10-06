@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Calendar as CalendarIcon } from 'lucide-react'
 import { Calendar } from './Calendar'
 import { parseISODate, toISODate } from '../../lib/dates'
@@ -20,6 +21,17 @@ interface DateFieldProps {
   className?: string
   /** Validation message — shows the field in the same error state as `TextField`. */
   error?: string
+  /** Earliest pickable date (`YYYY-MM-DD`, inclusive). Dates before it are
+   *  disabled in the calendar popover and rejected from typed entry. Pass
+   *  alongside `maxDate` to constrain the field to a range; omit for no
+   *  lower bound. */
+  minDate?: string
+  /** Latest pickable date (`YYYY-MM-DD`, inclusive). See `minDate`. */
+  maxDate?: string
+  /** A single date (`YYYY-MM-DD`) to ring-highlight in the calendar popover,
+   *  distinct from the normal selected/today styling — e.g. a meaningful
+   *  reference date the field is being chosen relative to. */
+  highlightDate?: string
 }
 
 // Masked MM/DD/YYYY text entry + calendar popover — mirrors the Figma Make
@@ -32,12 +44,40 @@ export function DateField({
   required,
   className = '',
   error,
+  minDate,
+  maxDate,
+  highlightDate,
 }: DateFieldProps) {
   const generatedId = useId()
   const inputId = id ?? generatedId
   const containerRef = useRef<HTMLDivElement>(null)
+  const anchorRef = useRef<HTMLDivElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
   const [showPicker, setShowPicker] = useState(false)
+  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number } | null>(null)
   const [text, setText] = useState(() => isoToMask(value))
+
+  // Anchored to the input's own live position via a portal to <body>,
+  // rather than a normal `position: absolute` sibling — so the popover (a)
+  // is never clipped by the modal's own `overflow-y-auto` box, (b) never
+  // visually overlaps the fields right after it in the form, and (c) can't
+  // grow the modal's scrollable content height and shift its scroll
+  // position when it opens/closes.
+  useLayoutEffect(() => {
+    if (!showPicker) return
+    function updatePosition() {
+      const rect = anchorRef.current?.getBoundingClientRect()
+      if (!rect) return
+      setPopoverPos({ top: rect.bottom + 8, left: rect.left })
+    }
+    updatePosition()
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
+    return () => {
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
+    }
+  }, [showPicker])
 
   // Reconcile the visible MM/DD/YYYY text when the YYYY-MM-DD prop changes from
   // the outside (calendar pick, parent reset). Adjusting state during render is
@@ -50,9 +90,14 @@ export function DateField({
 
   useEffect(() => {
     function onClickOutside(event: MouseEvent) {
+      const target = event.target as Node
+      // The popover now portals to <body>, outside containerRef's own DOM
+      // subtree — a click inside it must not count as "outside" too, or
+      // the popover would close itself before a date could ever be picked.
       if (
         containerRef.current &&
-        !containerRef.current.contains(event.target as Node)
+        !containerRef.current.contains(target) &&
+        !popoverRef.current?.contains(target)
       ) {
         setShowPicker(false)
       }
@@ -76,7 +121,13 @@ export function DateField({
       if (m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 1900 && y <= 2100) {
         const parsed = new Date(y, m - 1, d)
         if (parsed.getMonth() === m - 1 && parsed.getDate() === d) {
-          onChange(toISODate(parsed))
+          const iso = toISODate(parsed)
+          // A typed date outside [minDate, maxDate] is silently rejected —
+          // same "don't commit an invalid value" behavior as a malformed
+          // date above, rather than a separate error path.
+          if ((!minDate || iso >= minDate) && (!maxDate || iso <= maxDate)) {
+            onChange(iso)
+          }
         }
       }
     }
@@ -84,6 +135,9 @@ export function DateField({
 
   const selectedDate =
     value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? parseISODate(value) : undefined
+  const minDateObj = minDate ? parseISODate(minDate) : undefined
+  const maxDateObj = maxDate ? parseISODate(maxDate) : undefined
+  const highlightDateObj = highlightDate ? parseISODate(highlightDate) : undefined
 
   return (
     <div ref={containerRef} className={className}>
@@ -95,7 +149,7 @@ export function DateField({
           {label}
         </label>
       )}
-      <div className="relative">
+      <div ref={anchorRef} className="relative">
         <input
           id={inputId}
           type="text"
@@ -119,12 +173,29 @@ export function DateField({
         >
           <CalendarIcon className="size-5" />
         </button>
-        {showPicker && (
-          <div className="absolute left-0 top-full z-50 mt-2 rounded-xl border border-neutral-200 bg-white p-3 shadow-lg">
+      </div>
+      {showPicker &&
+        popoverPos &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            className="fixed z-50 rounded-xl border border-neutral-200 bg-white p-3 shadow-lg"
+            style={{ top: popoverPos.top, left: popoverPos.left }}
+          >
             <Calendar
               mode="single"
               selected={selectedDate}
-              defaultMonth={selectedDate}
+              defaultMonth={selectedDate ?? highlightDateObj}
+              disabled={[
+                ...(minDateObj ? [{ before: minDateObj }] : []),
+                ...(maxDateObj ? [{ after: maxDateObj }] : []),
+              ]}
+              modifiers={highlightDateObj ? { highlight: highlightDateObj } : undefined}
+              modifiersClassNames={
+                highlightDateObj
+                  ? { highlight: '[&_button]:ring-2 [&_button]:ring-inset [&_button]:ring-amber-400' }
+                  : undefined
+              }
               onSelect={(date) => {
                 if (date) {
                   onChange(toISODate(date))
@@ -132,9 +203,9 @@ export function DateField({
                 }
               }}
             />
-          </div>
+          </div>,
+          document.body,
         )}
-      </div>
       {error && <p className="mt-1.5 text-sm text-red-600">{error}</p>}
     </div>
   )

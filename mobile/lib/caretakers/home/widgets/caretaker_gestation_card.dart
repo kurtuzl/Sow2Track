@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/app_colors.dart';
 import '../../../core/date_utils.dart';
+import '../../../core/gestation.dart';
 import '../../../i18n/t.dart';
 import '../../../models/breeding.dart';
 import '../../../models/health_assessment.dart';
@@ -156,9 +157,35 @@ class CaretakerGestationCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              Text(
-                context.t('dayOfTotalDays', {'day': gestationDay, 'total': breeding.gestationDays}),
-                style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    context.t(
+                        'dayOfTotalDays', {'day': gestationDay, 'total': breeding.gestationDays}),
+                    style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.emerald50,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      context.t('weekOfTotalWeeks', {
+                        'week': gestationWeek(gestationDay),
+                        'total': totalGestationWeeks(breeding.gestationDays),
+                      }),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.emerald700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

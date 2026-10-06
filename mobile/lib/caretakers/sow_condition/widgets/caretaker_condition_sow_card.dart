@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/app_colors.dart';
 import '../../../core/assessment.dart';
 import '../../../core/date_utils.dart';
+import '../../../core/gestation.dart';
 import '../../../i18n/t.dart';
 import '../../../models/health_assessment.dart';
 import '../../../state/my_sow_condition_controller.dart';
@@ -132,13 +133,39 @@ class CaretakerConditionSowCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  context.t('dayOfTotalDays',
-                      {'day': gestationDay, 'total': b.gestationDays}),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.neutral400,
-                  ),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      context.t('dayOfTotalDays',
+                          {'day': gestationDay, 'total': b.gestationDays}),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.neutral400,
+                      ),
+                    ),
+                    Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.emerald50,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        context.t('weekOfTotalWeeks', {
+                          'week': gestationWeek(gestationDay),
+                          'total': totalGestationWeeks(b.gestationDays),
+                        }),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.emerald700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 if (latest != null) ...[
                   const SizedBox(height: 8),

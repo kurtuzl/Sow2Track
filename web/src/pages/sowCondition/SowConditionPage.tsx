@@ -18,7 +18,12 @@ import { breedingApi } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate, getTodayString } from '../../lib/dates'
-import { gestationDay as gestationDayOf, gestationProgress } from '../../lib/gestation'
+import {
+  gestationDay as gestationDayOf,
+  gestationProgress,
+  gestationWeek,
+  totalGestationWeeks,
+} from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, HealthAssessment, RiskLevel, Sow } from '../../lib/types'
@@ -385,8 +390,14 @@ export function SowConditionPage() {
                               style={{ width: `${progress}%` }}
                             />
                           </div>
-                          <div className="mt-1 text-xs text-neutral-400">
-                            {t('dayOfTotalDays', { day, total: breeding.gestationDays })}
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-400">
+                            <span>{t('dayOfTotalDays', { day, total: breeding.gestationDays })}</span>
+                            <span className="flex-shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 font-medium leading-normal text-emerald-700">
+                              {t('weekOfTotalWeeks', {
+                                week: gestationWeek(day),
+                                total: totalGestationWeeks(breeding.gestationDays),
+                              })}
+                            </span>
                           </div>
                         </div>
 

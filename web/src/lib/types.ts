@@ -268,6 +268,13 @@ export interface Task {
    *  for one created via `POST /api/tasks/mine`. `null` for tasks created
    *  before this field existed. */
   createdBy?: string | null
+  /** Who created the task, resolved server-side from `createdBy` alone —
+   *  NEVER a proxy via `assignedTo` (the Owner may reassign a Caretaker's own
+   *  task). `'owner'` also covers a legacy null `createdBy`. */
+  createdByRole?: 'owner' | 'caretaker' | null
+  /** The Caretaker creator's display name; `null` for an Owner-created task
+   *  or when the account can't be resolved. */
+  createdByName?: string | null
 }
 
 /** Fields captured by the "Create Task" form. */

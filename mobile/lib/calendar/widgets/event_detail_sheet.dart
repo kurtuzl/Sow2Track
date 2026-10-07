@@ -8,20 +8,19 @@ import '../../models/sow.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 
-/// "Task Details" sheet — Figma `Calendar.tsx` task-detail modal. Bold title,
-/// category + sow chips, a Due/Status box row, an "Assigned To" box (only
-/// when the task belongs to a Caretaker — never shown for the Owner's own
-/// unassigned tasks, so the Owner is never confused into thinking a
-/// caretaker-assigned task is their own), then a Notes section — the
-/// Caretaker's submitted [Task.completionNotes] when present (so the Owner
-/// can see what the Caretaker actually wrote when completing it), falling
-/// back to the task's own [Task.description] otherwise, hidden entirely when
-/// neither exists. The Owner never sees a "No notes added" placeholder here —
-/// that empty-state message is the Caretaker's own workflow (see
-/// caretaker_task_detail_sheet.dart), not the Owner's. Finally
-/// `[Edit] [Mark as Done]`. [onMarkDone] is omitted entirely (button hidden)
-/// when the task is assigned to a Caretaker — Requirement: prevent the Owner
-/// from thinking they personally need to complete it. For an already-
+/// "Task Details" sheet — Figma `Calendar.tsx` task-detail modal, top to
+/// bottom: the bold title (the focus); a Due/Status row; Category with the
+/// related sow beside it (Category full-width when there's none); the task's
+/// own Description; then the people — "Created By" (Caretaker-created only),
+/// "Assigned To" (skipped when it's that same Caretaker), "Completed By" —
+/// three separate facts, each with its own icon, never inferred from one
+/// another; then the Completion Notes the completer wrote. Every section is
+/// hidden when its field is empty — the Owner never sees a "No notes added"
+/// placeholder here (that's the Caretaker's own workflow, see
+/// caretaker_task_detail_sheet.dart). Finally `[Edit] [Mark as Done]`. The
+/// Owner may complete a Caretaker-assigned task
+/// too (same as Caretaker → View Details): the assignment is kept server-side
+/// and the Owner is recorded separately as the completer. For an already-
 /// completed task, [onUndo] replaces it with an "Undo"/reopen button — but
 /// only when the caller passes one; the caller (calendar_screen.dart) only
 /// ever does so when `task.completedByRole == 'owner'`, mirroring the
@@ -73,8 +72,12 @@ class _TaskDetail extends StatelessWidget {
     final cfg = categoryConfig(task.category);
     final completionNotes = (task.completionNotes ?? '').trim();
     final description = task.description.trim();
-    final notes = completionNotes.isNotEmpty ? completionNotes : description;
     final dueTime = task.dueTime.trim();
+    // A Caretaker's own task that is still assigned to them shows only
+    // "Created By" — "Assigned To" would just repeat the same person (same
+    // name comparison as the Tasks screen and Web).
+    final showAssignedTo = assignedCaretakerName != null &&
+        !(task.createdByCaretaker && task.createdByName == assignedCaretakerName);
     // Shared with TaskController/MyTaskController's own isOverdue() (see
     // core/date_utils.dart) — not a separate calculation.
     final status = taskStatus(completed: task.completed, dueDate: task.dueDate);
@@ -138,6 +141,8 @@ class _TaskDetail extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
+        // Category, plus the related sow beside it when there is one —
+        // Category takes the full width otherwise (no empty slot).
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -154,57 +159,74 @@ class _TaskDetail extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: relatedSow != null
-                  ? _InfoBox(
-                      label: context.t('relatedSow'),
-                      child: Text(
-                        '${relatedSow!.tagId} · ${relatedSow!.breed}',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.neutral900,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
+            if (relatedSow != null) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: _InfoBox(
+                  label: context.t('relatedSow'),
+                  child: Text(
+                    '${relatedSow!.tagId} · ${relatedSow!.breed}',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.neutral900,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
-        if (assignedCaretakerName != null) ...[
+        if (description.isNotEmpty) ...[
           const SizedBox(height: 12),
           _InfoBox(
-            label: context.t('assignedToHeading'),
-            trailing: Text(
-              context.t('caretakerRoleWord'),
-              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-            ),
-            child: Text(
-              assignedCaretakerName!,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppColors.neutral900,
-              ),
-            ),
+            label: context.t('descriptionLabel'),
+            child: _NotesText(description),
           ),
         ],
-        if (notes.isNotEmpty) ...[
+        // People — who created, who owns, who completed it — three separate
+        // facts, each from its own field, never inferred from one another.
+        // "Created By" only appears for a Caretaker-created task.
+        if (task.createdByCaretaker) ...[
+          const SizedBox(height: 12),
+          _PersonBox(
+            label: context.t('createdByHeading'),
+            icon: Icons.person_add_alt_1_rounded,
+            iconColor: AppColors.blue600,
+            name: task.createdByName ?? context.t('caretakerRoleWord'),
+            caretaker: true,
+          ),
+        ],
+        if (showAssignedTo) ...[
+          const SizedBox(height: 12),
+          _PersonBox(
+            label: context.t('assignedToHeading'),
+            icon: Icons.assignment_ind_rounded,
+            iconColor: AppColors.purple600,
+            name: assignedCaretakerName!,
+            caretaker: true,
+          ),
+        ],
+        if (task.completed && task.completedByRole != null) ...[
+          const SizedBox(height: 12),
+          _PersonBox(
+            label: context.t('completedByHeading'),
+            icon: Icons.check_circle_rounded,
+            iconColor: AppColors.emerald600,
+            name: task.completedByRole == 'owner'
+                ? context.t('youLabel')
+                : (task.completedByName ?? context.t('caretakerRoleWord')),
+            caretaker: task.completedByRole == 'caretaker',
+          ),
+        ],
+        // What the completer wrote — after "Completed By", separate from the
+        // task's own description.
+        if (task.completed && completionNotes.isNotEmpty) ...[
           const SizedBox(height: 12),
           _InfoBox(
-            label: context.t(
-              completionNotes.isNotEmpty ? 'completionNotesLabel' : 'taskNotesLabel',
-            ),
-            child: Text(
-              notes,
-              style: const TextStyle(
-                fontSize: 14,
-                height: 1.4,
-                color: AppColors.neutral700,
-              ),
-            ),
+            label: context.t('completionNotesLabel'),
+            child: _NotesText(completionNotes),
           ),
         ],
         const SizedBox(height: 16),
@@ -297,37 +319,116 @@ class _StatusValue extends StatelessWidget {
   }
 }
 
+/// Body text of the Description / Completion Notes boxes.
+class _NotesText extends StatelessWidget {
+  const _NotesText(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text,
+        style: const TextStyle(
+          fontSize: 14,
+          height: 1.4,
+          color: AppColors.neutral700,
+        ),
+      );
+}
+
+/// Created By / Assigned To / Completed By box: a role icon beside the label
+/// (so the three read as distinct at a glance), the person's name, plus the
+/// "Caretaker" role word under it when [caretaker]. White with a border,
+/// setting the people apart from the grey task-fact boxes above.
+class _PersonBox extends StatelessWidget {
+  const _PersonBox({
+    required this.label,
+    required this.icon,
+    required this.iconColor,
+    required this.name,
+    required this.caretaker,
+  });
+
+  final String label;
+  final IconData icon;
+  final Color iconColor;
+  final String name;
+  final bool caretaker;
+
+  @override
+  Widget build(BuildContext context) {
+    return _InfoBox(
+      label: label,
+      labelIcon: Icon(icon, size: 14, color: iconColor),
+      outlined: true,
+      trailing: caretaker
+          ? Text(
+              context.t('caretakerRoleWord'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+            )
+          : null,
+      child: Text(
+        name,
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: AppColors.neutral900,
+        ),
+      ),
+    );
+  }
+}
+
 /// The Due / Status / Assigned To / Notes boxes — Figma `Calendar.tsx`
 /// task-detail modal (`bg-neutral-50 rounded-xl px-4 py-3`). [trailing] adds
 /// a second, smaller line under [child] (used for the "Caretaker" role word
 /// under the Assigned To name).
 class _InfoBox extends StatelessWidget {
-  const _InfoBox({required this.label, required this.child, this.trailing});
+  const _InfoBox({
+    required this.label,
+    required this.child,
+    this.trailing,
+    this.labelIcon,
+    this.outlined = false,
+  });
 
   final String label;
   final Widget child;
   final Widget? trailing;
 
+  /// Optional small icon before [label] (the people boxes).
+  final Widget? labelIcon;
+
+  /// White with a border instead of the grey fill (the people boxes).
+  final bool outlined;
+
   @override
   Widget build(BuildContext context) {
+    final labelText = Text(
+      label,
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: AppColors.neutral500,
+      ),
+    );
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: AppColors.neutral50,
+        color: outlined ? AppColors.white : AppColors.neutral50,
         borderRadius: BorderRadius.circular(12),
+        border: outlined ? Border.all(color: AppColors.neutral100) : null,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: AppColors.neutral500,
-            ),
-          ),
+          if (labelIcon != null)
+            Row(
+              children: [labelIcon!, const SizedBox(width: 6), labelText],
+            )
+          else
+            labelText,
           const SizedBox(height: 2),
           child,
           if (trailing != null) ...[

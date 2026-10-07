@@ -229,7 +229,8 @@ class CaretakerDetailScreen extends StatelessWidget {
       if (!context.mounted) return;
       showSnack(
         context,
-        updated.completed ? context.tRead('markDone') : context.tRead('taskMarkedIncomplete'),
+        // Same confirmation copy as the Calendar's own Mark Done / Undo.
+        context.tRead(updated.completed ? 'taskMarkedDone' : 'taskMarkedIncomplete'),
       );
     } catch (error) {
       if (!context.mounted) return;
@@ -657,6 +658,23 @@ class _ActiveTaskTile extends StatelessWidget {
                             child: Text(
                               relatedSow.tagId,
                               style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.pink700),
+                            ),
+                          ),
+                        // Every task here is assigned to this caretaker; one
+                        // they created themselves (createdByRole, from
+                        // createdBy — never from assignedTo) says so.
+                        if (task.createdByCaretaker)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.blue50,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              context.t('createdByLabel', {
+                                'name': task.createdByName ?? context.t('caretakerRoleWord'),
+                              }),
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.blue700),
                             ),
                           ),
                         Text(

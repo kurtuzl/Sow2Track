@@ -73,6 +73,27 @@ void main() {
       expect(task.completed, isTrue);
       expect(task.completedAt, '2026-09-05');
     });
+
+    test('reads the creator separately from the assignee and the completer', () {
+      final task = Task.fromJson(_base({
+        'assignedTo': 'c2', // reassigned by the Owner
+        'createdBy': 'uid-c1',
+        'createdByRole': 'caretaker',
+        'createdByName': 'Juan',
+        'completed': true,
+        'completedByRole': 'owner',
+        'completedByName': 'Kurt',
+      }));
+      expect(task.createdByCaretaker, isTrue);
+      expect(task.createdByName, 'Juan');
+      expect(task.assignedTo, 'c2');
+      expect(task.completedByRole, 'owner');
+    });
+
+    test('an Owner-created / legacy task is not caretaker-created', () {
+      expect(Task.fromJson(_base({'createdByRole': 'owner'})).createdByCaretaker, isFalse);
+      expect(Task.fromJson(_base({})).createdByCaretaker, isFalse);
+    });
   });
 }
 

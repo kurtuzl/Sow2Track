@@ -16,7 +16,6 @@ import {
   taskStatus,
 } from '../../lib/taskCategories'
 import { formatDate, formatTimeString12h } from '../../lib/dates'
-import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
@@ -39,7 +38,6 @@ function sortByDeadline(tasks: Task[]): Task[] {
 
 export function TasksPage() {
   const { t } = useLanguage()
-  const { user } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const [tasks, setTasks] = useState<Task[]>([])
@@ -376,23 +374,25 @@ export function TasksPage() {
                               {sow.tagId}
                             </span>
                           )}
-                          {assignee && (
+                          {/* "Created by" and "Assigned to" are separate facts:
+                              the creator comes from createdByRole/createdByName
+                              (resolved server-side from createdBy), never from
+                              the assignee — an Owner may reassign a Caretaker's
+                              own task. A Caretaker's self-created, still
+                              self-assigned task shows only "Created by" (the
+                              Owner never assigned it), as before. Legacy tasks
+                              with no createdBy were Owner-created. */}
+                          {task.createdByRole === 'caretaker' && (
                             <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-1 text-xs text-blue-600">
-                              {/* A task the Caretaker created for themselves
-                                  (createdBy is their own uid, not the Owner's)
-                                  says "Created by" rather than the misleading
-                                  "Assigned to" — the Owner never assigned it.
-                                  Legacy tasks with createdBy === null predate
-                                  this field and were all Owner-created, so
-                                  they safely fall into "Assigned to" too. */}
-                              {t(
-                                task.createdBy && task.createdBy !== user?.uid
-                                  ? 'createdByBadge'
-                                  : 'assignedToBadge',
-                                { name: assignee.name },
-                              )}
+                              {t('createdByBadge', { name: task.createdByName ?? t('caretakerRoleWord') })}
                             </span>
                           )}
+                          {assignee &&
+                            !(task.createdByRole === 'caretaker' && task.createdByName === assignee.name) && (
+                              <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-1 text-xs text-blue-600">
+                                {t('assignedToBadge', { name: assignee.name })}
+                              </span>
+                            )}
                           <span
                             className={`text-xs ${overdue ? 'font-medium text-red-600' : 'text-neutral-500'}`}
                           >

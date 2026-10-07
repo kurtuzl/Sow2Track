@@ -47,6 +47,18 @@ const resolveCompletedByIdentity = (row) => {
   return { uid: row.owner_id, role: "owner" };
 };
 
+// Pure: decides WHO created the task — never inferred from `assignedTo` (an
+// Owner may reassign a Caretaker's own task, so the assignee is not proof of
+// authorship). `created_by` is always a verified uid set once at creation:
+// the Owner's own uid via createTask, or the Caretaker's own uid via
+// createMyTask. A null `created_by` predates the column — every such task was
+// Owner-created. Exported for unit testing.
+const resolveCreatedByIdentity = (row) => {
+  if (!row) return null;
+  if (!row.created_by || row.created_by === row.owner_id) return { uid: row.owner_id, role: "owner" };
+  return { uid: row.created_by, role: "caretaker" };
+};
+
 // Pure: whether `callerUid` is allowed to reopen this task — only the actual
 // completer (resolveCompletedByIdentity, never a proxy via assignedTo/role)
 // may reopen it. A not-yet-completed task has no completer to check against
@@ -77,6 +89,11 @@ const serializeTask = async (row, nameCache = new Map()) => {
   const completed = Boolean(row.completed);
   const identity = resolveCompletedByIdentity(row);
   const completedByName = identity ? await resolveUserName(identity.uid, nameCache) : null;
+  // Derived (not stored) like completedByName — only a Caretaker creator's
+  // name is looked up; an Owner-created task needs no extra users read.
+  const creator = resolveCreatedByIdentity(row);
+  const createdByName =
+    creator?.role === "caretaker" ? await resolveUserName(creator.uid, nameCache) : null;
 
   return {
     id: row.id,
@@ -93,6 +110,8 @@ const serializeTask = async (row, nameCache = new Map()) => {
     completedByName,
     completedByRole: identity?.role ?? null,
     createdBy: row.created_by ?? null,
+    createdByName,
+    createdByRole: creator?.role ?? null,
     farmId: row.farm_id ?? null,
     ownerId: row.owner_id,
     assignedTo: row.assigned_to ?? null,
@@ -1120,6 +1139,7 @@ module.exports = {
   buildCaretakerNotification,
   shouldNotifyAssignment,
   resolveCompletedByIdentity,
+  resolveCreatedByIdentity,
   canReopenTask,
   isTaskOwnedByCreator,
 };

@@ -13,7 +13,6 @@ import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/filter_dropdown.dart';
 import '../shared/widgets/snack.dart';
-import '../state/auth_controller.dart';
 import '../state/caretaker_controller.dart';
 import '../state/task_controller.dart';
 import 'sheets/create_task_sheet.dart';
@@ -253,7 +252,6 @@ class _TasksScreenState extends State<TasksScreen> {
     if (tasks.isEmpty) return _EmptyState(filter: _filter);
 
     final caretakers = context.read<CaretakerController>();
-    final ownerUid = context.watch<AuthController>().user?.uid;
 
     // Never infers the completer from `assignedTo` — `completedByName`/
     // `completedByRole` are resolved server-side from the task's actual
@@ -280,18 +278,25 @@ class _TasksScreenState extends State<TasksScreen> {
       return '';
     }
 
-    // A task the Caretaker created for themselves (`createdBy` is their own
-    // uid, not this Owner's) reads "Created by {name}" rather than the
-    // misleading "Assigned to {name}" — the Owner never assigned it. Legacy
-    // tasks with `createdBy == null` predate this field and were all
-    // Owner-created, so they safely fall into "Assigned to" too.
+    // "Created by" and "Assigned to" are separate facts: the creator comes
+    // from `createdByRole`/`createdByName` (resolved server-side from
+    // `createdBy`), never from the assignee — the Owner may reassign a
+    // Caretaker's own task. A Caretaker's self-created, still self-assigned
+    // task reads only "Created by {name}" (the Owner never assigned it), as
+    // before. Legacy tasks with no `createdBy` were Owner-created.
     String? assignmentLine(Task task) {
       final assignee = caretakers.byId(task.assignedTo);
-      if (assignee == null) return null;
-      final key = task.createdBy != null && task.createdBy != ownerUid
-          ? 'createdByLabel'
-          : 'assignedToLabel';
-      return context.t(key, {'name': assignee.name});
+      final parts = <String>[];
+      if (task.createdByCaretaker) {
+        parts.add(context.t('createdByLabel', {
+          'name': task.createdByName ?? context.t('caretakerRoleWord'),
+        }));
+      }
+      if (assignee != null &&
+          !(task.createdByCaretaker && task.createdByName == assignee.name)) {
+        parts.add(context.t('assignedToLabel', {'name': assignee.name}));
+      }
+      return parts.isEmpty ? null : parts.join(' · ');
     }
 
     return Padding(

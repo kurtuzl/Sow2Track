@@ -45,6 +45,8 @@ class Task {
     this.completedByName,
     this.completedByRole,
     this.createdBy,
+    this.createdByRole,
+    this.createdByName,
   });
 
   final String id;
@@ -101,6 +103,18 @@ class Task {
   /// existed.
   final String? createdBy;
 
+  /// `"owner"` | `"caretaker"` | null — who created the task, resolved
+  /// server-side from [createdBy] alone, NEVER a proxy via [assignedTo] (the
+  /// Owner may reassign a Caretaker's own task). `"owner"` also covers a
+  /// legacy null [createdBy].
+  final String? createdByRole;
+
+  /// The Caretaker creator's display name; null for an Owner-created task or
+  /// when the account can't be resolved.
+  final String? createdByName;
+
+  bool get createdByCaretaker => createdByRole == 'caretaker';
+
   factory Task.fromJson(Map<String, dynamic> json) => Task(
         id: json['id'] as String? ?? '',
         title: json['title'] as String? ?? '',
@@ -128,5 +142,7 @@ class Task {
         completedByName: json['completedByName'] as String?,
         completedByRole: json['completedByRole'] as String?,
         createdBy: json['createdBy'] as String?,
+        createdByRole: json['createdByRole'] as String?,
+        createdByName: json['createdByName'] as String?,
       );
 }

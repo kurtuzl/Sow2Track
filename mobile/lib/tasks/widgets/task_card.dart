@@ -27,11 +27,10 @@ class TaskCard extends StatelessWidget {
   final Task task;
   final Sow? sow;
 
-  /// Already-composed "Assigned to {name}" (Owner-assigned, or a legacy task
-  /// predating `createdBy`) or "Created by {name}" (the Caretaker created it
-  /// for themselves) line, or null when unassigned or the `assignedTo` id no
-  /// longer resolves to a known caretaker. Composed by the screen — this
-  /// card never inspects `createdBy` itself, kept entirely independent of
+  /// Already-composed "Created by {name}" (a Caretaker-created task) and/or
+  /// "Assigned to {name}" line, or null when neither applies. Composed by the
+  /// screen from `createdByRole`/`createdByName` and `assignedTo` — this card
+  /// never inspects `createdBy` itself, kept entirely independent of
   /// [completionSummary].
   final String? assignmentSummary;
 

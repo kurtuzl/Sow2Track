@@ -30,7 +30,7 @@ import * as caretakersApi from '../../lib/api/caretakers'
 import * as vaxApi from '../../lib/api/vaccinationRecords'
 import { getManilaNow, toISODate, formatDate } from '../../lib/dates'
 import { addDaysToDate, daysBetween, timingLabelOf, SOW_COLS } from '../../lib/vaccinationTimeline'
-import type { Breeding, Sow, Task, VaccinationRecord } from '../../lib/types'
+import type { Breeding, Caretaker, Sow, Task, VaccinationRecord } from '../../lib/types'
 
 vi.mock('../../lib/api/sows', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/sows')>()
@@ -411,6 +411,165 @@ describe('CalendarPage — filtering', () => {
     expect(screen.getAllByText('Transfer to Farrowing Pen').length).toBeGreaterThan(0)
     expect(screen.queryByText('E. coli Vaccine')).not.toBeTruthy()
     expect(screen.queryByText('Deworming')).not.toBeTruthy()
+  })
+})
+
+describe('CalendarPage — caretaker-created / caretaker-assigned task details', () => {
+  const CARETAKER: Caretaker = {
+    id: 'c1',
+    farmId: 'farm-1',
+    ownerId: 'owner-1',
+    email: 'juan@farm.com',
+    name: 'Juan',
+    status: 'active',
+    leaveRequest: null,
+    invitedAt: null,
+    joinedAt: null,
+    createdAt: null,
+    canRecordFarrowing: false,
+  }
+
+  async function openTask(t: Task) {
+    vi.mocked(tasksApi.taskApi.listCaretakerManagement).mockResolvedValue([t])
+    vi.mocked(caretakersApi.caretakerApi.list).mockResolvedValue([CARETAKER])
+    renderPage()
+    fireEvent.click((await screen.findAllByText(t.title))[0])
+    return findEventModal()
+  }
+
+  it('a caretaker-created task still assigned to that caretaker shows only "Created By"', async () => {
+    const modal = await openTask(
+      task({ id: 't9', title: 'Check water', assignedTo: 'c1', createdBy: 'uid-juan', createdByRole: 'caretaker', createdByName: 'Juan' }),
+    )
+
+    const createdBox = within(modal).getByText(translations.en.createdByHeading).parentElement as HTMLElement
+    expect(within(createdBox).getByText('Juan')).toBeTruthy()
+    // Same person — "Assigned To" would only repeat it.
+    expect(within(modal).queryByText(translations.en.assignedToHeading)).not.toBeTruthy()
+    // Consistent with Caretaker → View Details: the Owner may complete it.
+    expect(within(modal).getByRole('button', { name: translations.en.markDone })).toBeTruthy()
+  })
+
+  it('shows title + status, task facts, description, and completion notes as separate sections — no empty fields', async () => {
+    const modal = await openTask(
+      task({
+        id: 't15',
+        title: 'Deworm litter',
+        description: 'Use the 5 ml dose.',
+        sowId: 's1',
+        assignedTo: 'c1',
+        createdByRole: 'owner',
+        completed: true,
+        completedAt: `${TODAY}T08:00:00.000Z`,
+        completedBy: 'uid-juan',
+        completedByRole: 'caretaker',
+        completedByName: 'Juan',
+        completionNotes: 'All piglets done.',
+      }),
+    )
+
+    expect(within(modal).getByText('Deworm litter')).toBeTruthy()
+    expect(within(modal).getByLabelText(translations.en.statusLabel).textContent).toContain(
+      translations.en.filterCompleted,
+    )
+    expect(within(modal).getByText(translations.en.relatedSow)).toBeTruthy()
+    // Description and completion notes are both shown, each under its own label.
+    const descBox = within(modal).getByText(translations.en.descriptionLabel).parentElement as HTMLElement
+    expect(within(descBox).getByText('Use the 5 ml dose.')).toBeTruthy()
+    const notesBox = within(modal).getByText(translations.en.completionNotesLabel).parentElement as HTMLElement
+    expect(within(notesBox).getByText('All piglets done.')).toBeTruthy()
+  })
+
+  it('omits Description and Related Sow when the task has neither', async () => {
+    const modal = await openTask(task({ id: 't16', title: 'Quick check', assignedTo: 'c1', createdByRole: 'owner' }))
+
+    expect(within(modal).queryByText(translations.en.descriptionLabel)).not.toBeTruthy()
+    expect(within(modal).queryByText(translations.en.relatedSow)).not.toBeTruthy()
+    expect(within(modal).queryByText(translations.en.completionNotesLabel)).not.toBeTruthy()
+    expect(within(modal).queryByText(translations.en.createdByHeading)).not.toBeTruthy()
+  })
+
+  it('a caretaker-created task reassigned to a different caretaker shows both "Created By" and "Assigned To"', async () => {
+    const modal = await openTask(
+      task({ id: 't13', title: 'Fix gate', assignedTo: 'c1', createdBy: 'uid-ana', createdByRole: 'caretaker', createdByName: 'Ana' }),
+    )
+
+    const createdBox = within(modal).getByText(translations.en.createdByHeading).parentElement as HTMLElement
+    expect(within(createdBox).getByText('Ana')).toBeTruthy()
+    const assignedBox = within(modal).getByText(translations.en.assignedToHeading).parentElement as HTMLElement
+    expect(within(assignedBox).getByText('Juan')).toBeTruthy()
+  })
+
+  it('a completed caretaker-created task shows "Created By" and "Completed By", without repeating the assignee', async () => {
+    const modal = await openTask(
+      task({
+        id: 't14',
+        title: 'Sweep aisle',
+        assignedTo: 'c1',
+        createdBy: 'uid-juan',
+        createdByRole: 'caretaker',
+        createdByName: 'Juan',
+        completed: true,
+        completedAt: `${TODAY}T08:00:00.000Z`,
+        completedBy: 'uid-juan',
+        completedByRole: 'caretaker',
+        completedByName: 'Juan',
+      }),
+    )
+
+    expect(within(modal).getByText(translations.en.createdByHeading)).toBeTruthy()
+    expect(within(modal).queryByText(translations.en.assignedToHeading)).not.toBeTruthy()
+    const completedBox = within(modal).getByText(translations.en.completedByHeading).parentElement as HTMLElement
+    expect(within(completedBox).getByText('Juan')).toBeTruthy()
+  })
+
+  it('an Owner-created task assigned to a caretaker has no "Created By" box', async () => {
+    const modal = await openTask(
+      task({ id: 't10', title: 'Weigh piglets', assignedTo: 'c1', createdBy: 'owner-1', createdByRole: 'owner' }),
+    )
+
+    expect(within(modal).queryByText(translations.en.createdByHeading)).not.toBeTruthy()
+    expect(within(modal).getByText(translations.en.assignedToHeading)).toBeTruthy()
+  })
+
+  it('Owner completing a caretaker-assigned task keeps "Assigned To" and records the Owner as completer', async () => {
+    const open = task({ id: 't11', title: 'Clean feeders', assignedTo: 'c1', createdByRole: 'owner' })
+    const done: Task = { ...open, completed: true, completedAt: `${TODAY}T08:00:00.000Z`, completedByRole: 'owner', completedByName: 'Kurt' }
+    vi.mocked(tasksApi.taskApi.complete).mockReset().mockResolvedValue(done)
+    const modal = await openTask(open)
+
+    fireEvent.click(within(modal).getByRole('button', { name: translations.en.markDone }))
+    await waitFor(() => expect(tasksApi.taskApi.complete).toHaveBeenCalledWith('t11'))
+
+    // Re-open it: still assigned to Juan, completed by "You", and the Owner
+    // (the actual completer) can Undo.
+    fireEvent.click((await screen.findAllByText('Clean feeders'))[0])
+    const reopened = findEventModal()
+    const assignedBox = within(reopened).getByText(translations.en.assignedToHeading).parentElement as HTMLElement
+    expect(within(assignedBox).getByText('Juan')).toBeTruthy()
+    const completedBox = within(reopened).getByText(translations.en.completedByHeading).parentElement as HTMLElement
+    expect(within(completedBox).getByText(translations.en.youLabel)).toBeTruthy()
+    expect(within(reopened).getByRole('button', { name: translations.en.reopenTaskButton })).toBeTruthy()
+  })
+
+  it('a caretaker-completed task shows the caretaker as completer and offers no Undo', async () => {
+    const modal = await openTask(
+      task({
+        id: 't12',
+        title: 'Spray pens',
+        assignedTo: 'c1',
+        completed: true,
+        completedAt: `${TODAY}T08:00:00.000Z`,
+        completedBy: 'uid-juan',
+        completedByRole: 'caretaker',
+        completedByName: 'Juan',
+      }),
+    )
+
+    const completedBox = within(modal).getByText(translations.en.completedByHeading).parentElement as HTMLElement
+    expect(within(completedBox).getByText('Juan')).toBeTruthy()
+    expect(within(modal).queryByRole('button', { name: translations.en.reopenTaskButton })).not.toBeTruthy()
+    expect(within(modal).queryByRole('button', { name: translations.en.markDone })).not.toBeTruthy()
   })
 })
 

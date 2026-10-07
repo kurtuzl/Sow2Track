@@ -263,6 +263,12 @@ export function CaretakerDetailModal({
     const relatedSow = task.sowId ? sows.find((s) => s.id === task.sowId) : null
     const bits = [task.category.replace(/-/g, ' ')]
     if (relatedSow) bits.push(relatedSow.tagId)
+    // Every task here is assigned to this caretaker; one they created
+    // themselves (createdByRole, from createdBy — never from assignedTo)
+    // says so, so it isn't mistaken for an Owner-assigned task.
+    if (task.createdByRole === 'caretaker') {
+      bits.push(t('createdByBadge', { name: task.createdByName ?? t('caretakerRoleWord') }))
+    }
     return bits.join(' · ')
   }
 

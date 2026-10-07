@@ -12,6 +12,8 @@ import {
   PiggyBank,
   RotateCcw,
   Trash2,
+  UserCheck,
+  UserPlus,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -405,12 +407,21 @@ export function CalendarPage() {
     : null
   const editingCalTask = editingCalTaskId ? (tasks.find((t) => t.id === editingCalTaskId) ?? null) : null
   // Resolved for the Task Details modal — when set, the Owner is viewing a
-  // task assigned to a Caretaker, so "Mark Done" is hidden (that's the
-  // Caretaker's action, not the Owner's) and an "Assigned To" block is shown
-  // instead, so the Owner never mistakes it for their own task.
+  // task assigned to a Caretaker, so an "Assigned To" block is shown and the
+  // Owner never mistakes it for their own task. The Owner can still Mark Done
+  // (same as Caretaker → View Details): the assignment is kept server-side
+  // and the Owner is recorded separately as the completer ("Completed By"),
+  // and the Caretaker is notified (taskCompletedByOwner).
   const selAssignedCaretakerName = selTask?.assignedTo
     ? (caretakers.find((c) => c.id === selTask.assignedTo)?.name ?? null)
     : null
+  // A Caretaker's own task that is still assigned to them shows only
+  // "Created By" — "Assigned To" would just repeat the same person. Shown
+  // again once the assignee differs (e.g. the Owner reassigned it). Same
+  // name comparison TasksPage uses for its badges.
+  const selShowAssignedTo =
+    Boolean(selAssignedCaretakerName) &&
+    !(selTask?.createdByRole === 'caretaker' && selTask.createdByName === selAssignedCaretakerName)
 
   async function handleMarkTaskDone() {
     if (!selTask) return
@@ -1119,81 +1130,155 @@ export function CalendarPage() {
                       </>
                     )}
 
-                    {selectedEvent.type === 'task' && selTask && (
-                      <>
-                        <div className={`rounded-xl p-4 ${cfg.bgClass}`}>
-                          <p className="text-base font-bold text-neutral-900">{selTask.title}</p>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">{t('dueDate')}</p>
-                            <p
-                              className={`text-sm font-semibold ${taskOverdue ? 'text-red-600' : 'text-neutral-900'}`}
-                            >
-                              {taskOverdue ? t('overduePrefix') : ''}
-                              {formatDate(selTask.dueDate)}
-                              {selTask.dueTime ? ` · ${formatTimeString12h(selTask.dueTime)}` : ''}
-                            </p>
-                          </div>
-                          <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">{t('statusLabel')}</p>
-                            <div
-                              className={`flex items-center gap-1.5 text-sm font-semibold ${
-                                selTaskStatus === 'completed'
-                                  ? 'text-emerald-600'
-                                  : selTaskStatus === 'overdue'
-                                    ? 'text-red-600'
-                                    : 'text-blue-600'
-                              }`}
+                    {selectedEvent.type === 'task' && selTask && (() => {
+                      // Information hierarchy: the title (+ its status) is the
+                      // focus; then the task's own facts; then its description;
+                      // then the people — who created, who owns, who completed
+                      // it, each from its own field and never inferred from
+                      // one another; then the completion notes. Nothing is
+                      // rendered for a field the task doesn't have.
+                      const description = selTask.description.trim()
+                      const completionNotes = (selTask.completionNotes ?? '').trim()
+                      const people: Array<{
+                        key: string
+                        heading: TranslationKey
+                        name: string
+                        caretaker: boolean
+                        Icon: typeof UserPlus
+                        iconClass: string
+                      }> = []
+                      if (selTask.createdByRole === 'caretaker') {
+                        people.push({
+                          key: 'created',
+                          heading: 'createdByHeading',
+                          name: selTask.createdByName ?? t('caretakerRoleWord'),
+                          caretaker: true,
+                          Icon: UserPlus,
+                          iconClass: 'text-blue-600',
+                        })
+                      }
+                      // Skipped when it's the same Caretaker who created it.
+                      if (selShowAssignedTo && selAssignedCaretakerName) {
+                        people.push({
+                          key: 'assigned',
+                          heading: 'assignedToHeading',
+                          name: selAssignedCaretakerName,
+                          caretaker: true,
+                          Icon: UserCheck,
+                          iconClass: 'text-purple-600',
+                        })
+                      }
+                      if (selTask.completed && selTask.completedByRole) {
+                        people.push({
+                          key: 'completed',
+                          heading: 'completedByHeading',
+                          name:
+                            selTask.completedByRole === 'owner'
+                              ? t('youLabel')
+                              : (selTask.completedByName ?? t('caretakerRoleWord')),
+                          caretaker: selTask.completedByRole === 'caretaker',
+                          Icon: CheckCircle2,
+                          iconClass: 'text-emerald-600',
+                        })
+                      }
+                      const statusTone =
+                        selTaskStatus === 'completed'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : selTaskStatus === 'overdue'
+                            ? 'bg-red-50 text-red-700'
+                            : 'bg-blue-50 text-blue-700'
+                      return (
+                        <>
+                          {/* 1. Title — the main focus — with its status. */}
+                          <div className={`rounded-xl p-4 ${cfg.bgClass}`}>
+                            <p className="text-base font-bold text-neutral-900">{selTask.title}</p>
+                            <span
+                              aria-label={t('statusLabel')}
+                              className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${statusTone}`}
                             >
                               {selTaskStatus === 'completed' ? (
-                                <CheckCircle2 className="size-4 flex-shrink-0" />
+                                <CheckCircle2 className="size-3.5 flex-shrink-0" />
                               ) : selTaskStatus === 'overdue' ? (
-                                <AlertCircle className="size-4 flex-shrink-0" />
+                                <AlertCircle className="size-3.5 flex-shrink-0" />
                               ) : (
-                                <Clock className="size-4 flex-shrink-0" />
+                                <Clock className="size-3.5 flex-shrink-0" />
                               )}
                               {selTaskStatus === 'completed'
                                 ? t('filterCompleted')
                                 : selTaskStatus === 'overdue'
                                   ? t('overdueLabel')
                                   : t('taskStatusUpcoming')}
-                            </div>
+                            </span>
                           </div>
-                          <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">{t('categoryLabel')}</p>
-                            <p className={`text-sm font-semibold capitalize ${cfg.textClass}`}>{t(cfg.labelKey)}</p>
-                          </div>
-                          {selSow && (
+
+                          {/* 2. Task facts. */}
+                          <div className="grid grid-cols-2 gap-3">
                             <div className="rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">{t('relatedSow')}</p>
-                              <p className="text-sm font-semibold text-neutral-900">
-                                {selSow.tagId} · {selSow.breed}
+                              <p className="mb-1 text-xs text-neutral-500">{t('dueDate')}</p>
+                              <p
+                                className={`text-sm font-semibold ${taskOverdue ? 'text-red-600' : 'text-neutral-900'}`}
+                              >
+                                {formatDate(selTask.dueDate)}
+                                {selTask.dueTime ? ` · ${formatTimeString12h(selTask.dueTime)}` : ''}
                               </p>
                             </div>
-                          )}
-                          {selAssignedCaretakerName && (
-                            <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">{t('assignedToHeading')}</p>
-                              <p className="text-sm font-semibold text-neutral-900">
-                                {selAssignedCaretakerName}
-                              </p>
-                              <p className="text-xs text-neutral-500">{t('caretakerRoleWord')}</p>
-                            </div>
-                          )}
-                          {(selTask.completionNotes || selTask.description) && (
-                            <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">
-                                {selTask.completionNotes ? t('completionNotesLabel') : t('taskNotesLabel')}
-                              </p>
-                              <p className="text-sm text-neutral-700">
-                                {selTask.completionNotes || selTask.description}
+                            <div className="rounded-xl bg-neutral-50 p-3.5">
+                              <p className="mb-1 text-xs text-neutral-500">{t('categoryLabel')}</p>
+                              <p className={`text-sm font-semibold capitalize ${cfg.textClass}`}>
+                                {t(cfg.labelKey)}
                               </p>
                             </div>
+                            {selSow && (
+                              <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
+                                <p className="mb-1 text-xs text-neutral-500">{t('relatedSow')}</p>
+                                <p className="text-sm font-semibold text-neutral-900">
+                                  {selSow.tagId} · {selSow.breed}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* 3. Description. */}
+                          {description && (
+                            <div className="rounded-xl bg-neutral-50 p-3.5">
+                              <p className="mb-1 text-xs text-neutral-500">{t('descriptionLabel')}</p>
+                              <p className="whitespace-pre-line text-sm text-neutral-700">{description}</p>
+                            </div>
                           )}
-                        </div>
-                      </>
-                    )}
+
+                          {/* 4. People — Created By → Assigned To → Completed By. */}
+                          {people.length > 0 && (
+                            <div className="grid grid-cols-2 gap-3">
+                              {people.map((person, i) => (
+                                <div
+                                  key={person.key}
+                                  className={`rounded-xl border border-neutral-100 bg-white p-3.5 ${
+                                    people.length % 2 === 1 && i === people.length - 1 ? 'col-span-2' : ''
+                                  }`}
+                                >
+                                  <p className="mb-1 flex items-center gap-1.5 text-xs text-neutral-500">
+                                    <person.Icon className={`size-3.5 flex-shrink-0 ${person.iconClass}`} />
+                                    {t(person.heading)}
+                                  </p>
+                                  <p className="text-sm font-semibold text-neutral-900">{person.name}</p>
+                                  {person.caretaker && (
+                                    <p className="text-xs text-neutral-500">{t('caretakerRoleWord')}</p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* 5. Completion notes — what the completer wrote. */}
+                          {selTask.completed && completionNotes && (
+                            <div className="rounded-xl bg-neutral-50 p-3.5">
+                              <p className="mb-1 text-xs text-neutral-500">{t('completionNotesLabel')}</p>
+                              <p className="whitespace-pre-line text-sm text-neutral-700">{completionNotes}</p>
+                            </div>
+                          )}
+                        </>
+                      )
+                    })()}
 
                     {selectedEvent.type === 'vaccination' && selVaxRecord && (
                       <>
@@ -1426,7 +1511,7 @@ export function CalendarPage() {
                       >
                         <Edit className="size-4" /> {t('edit')}
                       </button>
-                      {!selTask.completed && !selAssignedCaretakerName && (
+                      {!selTask.completed && (
                         <button
                           type="button"
                           onClick={handleMarkTaskDone}

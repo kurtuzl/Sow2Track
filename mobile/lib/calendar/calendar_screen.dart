@@ -280,11 +280,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
         Navigator.of(context).pop();
         openEditTaskSheet(context, t);
       },
-      // Hidden when assigned to a Caretaker — that's their task to complete,
-      // not the Owner's (see `event_detail_sheet.dart`'s doc comment).
-      onMarkDone: !t.completed && assignedCaretakerName == null
-          ? () => _toggleTaskCompletion(taskC, t)
-          : null,
+      // Also offered for a Caretaker-assigned task — same as Caretaker → View
+      // Details. The backend keeps the assignment, records the Owner as the
+      // completer, and notifies the Caretaker (taskCompletedByOwner).
+      onMarkDone: !t.completed ? () => _toggleTaskCompletion(taskC, t) : null,
       // Only when the Owner themselves completed it — mirrors the backend's
       // canReopenTask and CaretakerDetailModal.tsx's `byOwner` gate (see
       // event_detail_sheet.dart's doc comment). A task the Caretaker

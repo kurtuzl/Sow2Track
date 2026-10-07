@@ -30,6 +30,7 @@ const {
   buildCaretakerNotification,
   shouldNotifyAssignment,
   resolveCompletedByIdentity,
+  resolveCreatedByIdentity,
   canReopenTask,
   isTaskOwnedByCreator,
 } = require("../src/controllers/taskController");
@@ -109,6 +110,24 @@ test("resolveCompletedByIdentity — caretaker identity when completed_by is set
 
 test("resolveCompletedByIdentity — owner identity when completed_by is null", () => {
   assert.deepEqual(resolveCompletedByIdentity({ completed: true, completed_by: null, owner_id: "o1" }), {
+    uid: "o1",
+    role: "owner",
+  });
+});
+
+test("resolveCreatedByIdentity — owner for the owner's own uid or a legacy null created_by", () => {
+  assert.deepEqual(resolveCreatedByIdentity({ created_by: "o1", owner_id: "o1" }), { uid: "o1", role: "owner" });
+  assert.deepEqual(resolveCreatedByIdentity({ created_by: null, owner_id: "o1" }), { uid: "o1", role: "owner" });
+});
+
+test("resolveCreatedByIdentity — caretaker for any other uid, never inferred from assigned_to", () => {
+  // Reassigned by the Owner to a different caretaker: still created by c1.
+  assert.deepEqual(resolveCreatedByIdentity({ created_by: "uid-c1", owner_id: "o1", assigned_to: "c2" }), {
+    uid: "uid-c1",
+    role: "caretaker",
+  });
+  // Owner-created and assigned to a caretaker: still created by the Owner.
+  assert.deepEqual(resolveCreatedByIdentity({ created_by: "o1", owner_id: "o1", assigned_to: "c2" }), {
     uid: "o1",
     role: "owner",
   });
@@ -217,6 +236,35 @@ test("listTasks — resolves completedByName via PostgreSQL users for a complete
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.tasks[0].completedByName, "Kurt");
   assert.equal(res.body.tasks[0].completedByRole, "owner");
+});
+
+test("listCaretakerManagementTasks — resolves createdByName for a caretaker-created task, separate from assignee and completer", async () => {
+  queuePool([
+    {
+      rows: [
+        // Caretaker-created (uid-c1), Owner-completed, still assigned to c1.
+        { ...TASK_ROW, id: "t3", assigned_to: "c1", created_by: "uid-c1", completed: true, completed_by: null },
+        // Owner-created, assigned to c1, not completed — no creator lookup.
+        { ...TASK_ROW, id: "t4", assigned_to: "c1", created_by: "owner-1" },
+      ],
+    },
+    { rows: [{ display_name: "Kurt", email: "kurt@farm.com" }] }, // completer: owner-1
+    { rows: [{ display_name: "Juan", email: "juan@farm.com" }] }, // creator: uid-c1
+  ]);
+  const res = makeRes();
+
+  await listCaretakerManagementTasks({ farmId: "farm-1" }, res);
+
+  assert.equal(res.statusCode, 200);
+  const t3 = res.body.tasks.find((t) => t.id === "t3");
+  assert.equal(t3.createdByRole, "caretaker");
+  assert.equal(t3.createdByName, "Juan");
+  assert.equal(t3.assignedTo, "c1");
+  assert.equal(t3.completedByRole, "owner");
+  assert.equal(t3.completedByName, "Kurt");
+  const t4 = res.body.tasks.find((t) => t.id === "t4");
+  assert.equal(t4.createdByRole, "owner");
+  assert.equal(t4.createdByName, null);
 });
 
 test("listCaretakerManagementTasks — only caretaker-assigned tasks", async () => {
@@ -741,6 +789,7 @@ test("createMyTask — 201 self-assigns and notifies the Owner", async () => {
     { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
     { rows: [{ ...TASK_ROW, assigned_to: "c1", created_by: "caretaker-uid" }] },
     {}, // notifyOwner's INSERT INTO notifications
+    { rows: [{ display_name: "Ana", email: "ana@farm.com" }] }, // serializeTask: createdByName
   ]);
   const res = makeRes();
 
@@ -751,6 +800,8 @@ test("createMyTask — 201 self-assigns and notifies the Owner", async () => {
 
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.task.assignedTo, "c1");
+  assert.equal(res.body.task.createdByRole, "caretaker");
+  assert.equal(res.body.task.createdByName, "Ana");
   const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
   assert.ok(notifyCall, "expected a notification INSERT");
   assert.equal(notifyCall.params[0], "taskCreated"); // type
@@ -772,6 +823,7 @@ test("updateMyTask — 200 on a valid edit and notifies the Owner", async () => 
     { rows: [{ ...TASK_ROW, created_by: "caretaker-uid", assigned_to: "c1" }] },
     { rows: [{ ...TASK_ROW, created_by: "caretaker-uid", assigned_to: "c1", title: "Updated" }] },
     {}, // notifyOwner's INSERT INTO notifications
+    { rows: [{ display_name: "Ana", email: "ana@farm.com" }] }, // serializeTask: createdByName
   ]);
   const res = makeRes();
 

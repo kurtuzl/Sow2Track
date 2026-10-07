@@ -13,7 +13,6 @@ const {
   declineInvitationById,
   requestLeaveFarm,
   cancelLeaveRequest,
-  setFarrowingPermission,
 } = require("../controllers/caretakerController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
@@ -48,9 +47,8 @@ router.post("/:id/resend", resendInvitation);
 router.delete("/:id", removeCaretaker);
 // Phase 9 — decline a pending leave request (approve reuses DELETE /:id above).
 router.post("/:id/leave/decline", declineLeaveRequest);
-// Phase 1 (Caretaker Access redesign) — grant/revoke Farrowing permission,
-// independent of sow assignment. Owner-only, via this router's own
-// requireRole(["Owner"]) gate above.
-router.patch("/:id/farrowing-permission", setFarrowingPermission);
+// (The former PATCH /:id/farrowing-permission route was removed — assigning a
+// sow now makes its caretaker responsible for its farrowing; see
+// utils/caretakerAccess.js.)
 
 module.exports = router;

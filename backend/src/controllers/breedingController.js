@@ -6,7 +6,7 @@ const {
   computeEFD,
   withLastAttempt,
 } = require("../utils/gestation");
-const { findMyActiveCaretaker, isAssignedSow, canRecordFarrowing } = require("../utils/caretakerAccess");
+const { findMyActiveCaretaker, canRecordFarrowing } = require("../utils/caretakerAccess");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -154,9 +154,8 @@ const filterMyBreedings = (breedings, mySowIds) =>
 
 // Pure: true when `caretaker` may record a farrowing for `breedingRow` whose
 // sow is `sowRow` — same farm as the breeding, AND the shared
-// caretakerAccess.canRecordFarrowing rule (currently assigned to this sow
-// AND caretaker.can_record_farrowing === true — Phase 1 of the Caretaker
-// Access redesign: farrowing is no longer gated by assignment alone).
+// caretakerAccess.canRecordFarrowing rule (the sow is currently assigned to
+// this caretaker — assignment alone; there is no separate permission).
 // Exported for unit tests.
 const isFarrowableByCaretaker = (breedingRow, sowRow, caretaker) =>
   Boolean(breedingRow) &&
@@ -171,9 +170,6 @@ const isFarrowableByCaretaker = (breedingRow, sowRow, caretaker) =>
 //     doesn't exist, or the sow isn't currently assigned to this caretaker.
 //     Deliberately the SAME response for all of these — never reveals
 //     whether a breeding/sow exists outside the caller's own access.
-//   { status: "forbidden" } — the sow IS assigned to this caretaker, but
-//     caretaker.can_record_farrowing is false. A real, actionable 403 rather
-//     than looking like a visibility problem.
 //   { status: "ok", caretaker, breedingRow } — allowed.
 const resolveMyFarrowableBreeding = async (req, breedingId) => {
   const caretaker = await findMyActiveCaretaker(req.user.uid);
@@ -190,8 +186,7 @@ const resolveMyFarrowableBreeding = async (req, breedingId) => {
   ]);
   const sowRow = sowRows[0] || null;
 
-  if (!isAssignedSow(sowRow, caretaker)) return { status: "not_found" };
-  if (!canRecordFarrowing(sowRow, caretaker)) return { status: "forbidden" };
+  if (!canRecordFarrowing(sowRow, caretaker)) return { status: "not_found" };
 
   return { status: "ok", caretaker, breedingRow };
 };
@@ -1177,12 +1172,6 @@ const farrowMyBreeding = async (req, res) => {
     const resolved = await resolveMyFarrowableBreeding(req, req.params.id);
     if (resolved.status === "not_found") {
       return res.status(404).json({ success: false, message: "Breeding not found." });
-    }
-    if (resolved.status === "forbidden") {
-      return res.status(403).json({
-        success: false,
-        message: "You don't have permission to record farrowing for this sow. Ask the Owner to grant it.",
-      });
     }
     const { caretaker, breedingRow } = resolved;
     if (breedingRow.completed) {

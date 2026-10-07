@@ -115,19 +115,17 @@ const BREEDING_ROW = {
 
 // ── Pure helpers ─────────────────────────────────────────────────────────
 
-test("isFarrowableByCaretaker — true only when same farm, sow assigned to the caretaker, AND can_record_farrowing is true", () => {
+test("isFarrowableByCaretaker — true when same farm and the sow is assigned to the caretaker (assignment alone)", () => {
   const breeding = { farm_id: "farm-1" };
   const sow = { assigned_to: "c1" };
-  const caretaker = { id: "c1", farm_id: "farm-1", can_record_farrowing: true };
+  const caretaker = { id: "c1", farm_id: "farm-1" };
   assert.equal(isFarrowableByCaretaker(breeding, sow, caretaker), true);
   assert.equal(isFarrowableByCaretaker({ farm_id: "farm-2" }, sow, caretaker), false);
   assert.equal(isFarrowableByCaretaker(breeding, { assigned_to: "someone-else" }, caretaker), false);
+  assert.equal(isFarrowableByCaretaker(breeding, { assigned_to: null }, caretaker), false);
   assert.equal(isFarrowableByCaretaker(null, sow, caretaker), false);
-  // Phase 1 — assigned but NOT granted the Farrowing permission.
-  assert.equal(
-    isFarrowableByCaretaker(breeding, sow, { id: "c1", farm_id: "farm-1", can_record_farrowing: false }),
-    false
-  );
+  // The retired Farrowing Permission flag no longer matters either way.
+  assert.equal(isFarrowableByCaretaker(breeding, sow, { ...caretaker, can_record_farrowing: false }), true);
 });
 
 test("filterMyBreedings — only breedings for a sow in mySowIds", () => {
@@ -1147,20 +1145,31 @@ test("farrowMyBreeding — 404 for a breeding in a different farm (no informatio
   assert.equal(res.statusCode, 404);
 });
 
-test("farrowMyBreeding — 403 when assigned but can_record_farrowing is false", async () => {
+test("farrowMyBreeding — 404 when the sow is assigned to a DIFFERENT caretaker", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [BREEDING_ROW] },
-    { rows: [{ assigned_to: "c1" }] },
+    { rows: [{ assigned_to: "c2" }] },
   ]);
   const res = makeRes();
   await farrowMyBreeding({ params: { id: "b1" }, user: { uid: "caretaker-uid" }, body: {} }, res);
-  assert.equal(res.statusCode, 403);
+  assert.equal(res.statusCode, 404);
 });
 
-test("farrowMyBreeding — 200 and notifies the Owner", async () => {
+test("farrowMyBreeding — 404 when the sow is unassigned", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [BREEDING_ROW] },
+    { rows: [{ assigned_to: null }] },
+  ]);
+  const res = makeRes();
+  await farrowMyBreeding({ params: { id: "b1" }, user: { uid: "caretaker-uid" }, body: {} }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("farrowMyBreeding — 200 and notifies the Owner (sow assignment alone, no separate permission)", async () => {
   const calls = queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: true }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [BREEDING_ROW] },
     { rows: [{ assigned_to: "c1" }] },
     {}, // notifyOwner's INSERT INTO notifications
@@ -1192,4 +1201,8 @@ test("farrowMyBreeding — 200 and notifies the Owner", async () => {
   assert.ok(notifyCall, "expected a notification INSERT");
   assert.equal(notifyCall.params[0], "farrowingRecorded"); // type
   assert.equal(notifyCall.params[2], "owner-1"); // owner_id
+  // One farrowing event → exactly one Owner notification (no duplicate
+  // "task completed" alongside it — recording a farrowing never touches tasks).
+  assert.equal(calls.filter((c) => /INSERT INTO notifications/.test(c.sql)).length, 1);
+  assert.equal(calls.some((c) => /\btasks\b/.test(c.sql)), false);
 });

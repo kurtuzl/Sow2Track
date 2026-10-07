@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
@@ -79,6 +79,12 @@ export function AssignSowsModal({ caretaker, sows, caretakers, onClose, onAssign
     <Modal open onClose={onClose} title={t('assignSows')} description={caretaker.email}>
       <div className="space-y-4 p-6">
         <p className="text-sm text-neutral-500">{t('selectSowsToAssignHint')}</p>
+        {/* What assignment means — Sow Assignment is the single
+            responsibility rule (no separate Farrowing Permission). */}
+        <div className="flex items-start gap-2 rounded-xl border border-emerald-100 bg-emerald-50/60 px-3.5 py-2.5">
+          <ShieldCheck className="mt-0.5 size-4 flex-shrink-0 text-emerald-600" />
+          <p className="text-xs leading-relaxed text-emerald-800">{t('assignSowsResponsibilityNote')}</p>
+        </div>
 
         {assignable.length === 0 ? (
           <p className="rounded-xl bg-neutral-50 py-8 text-center text-sm text-neutral-400">

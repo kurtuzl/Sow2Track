@@ -136,7 +136,7 @@ class CaretakerDetailScreen extends StatelessWidget {
           // MANAGEMENT stay separate concepts: sow assignment (above) never
           // implies Farrowing permission, and this section never
           // assigns/unassigns a sow.
-          _PermissionsSection(caretaker: caretaker),
+          const _ResponsibilitiesSection(),
 
           const SizedBox(height: 20),
           Row(
@@ -432,71 +432,55 @@ class _SowTile extends StatelessWidget {
   }
 }
 
-/// Phase 3 (Caretaker Access redesign) — Health Assessment (static "Allowed"
-/// badge, never editable — assignment-gated by current product requirements,
-/// unchanged by this redesign) + Farrowing (an Owner-granted, independently
-/// toggleable permission). A StatefulWidget (unlike the rest of this
-/// otherwise-Provider-driven, stateless screen) purely to track an optimistic
-/// local value and a saving flag for the one in-flight PATCH — on success it
-/// falls back to [CaretakerController]'s own reloaded, canonical value (same
-/// "mutate, then silently reload" pattern every other mutation here uses); on
-/// failure it reverts to [caretaker]'s unchanged pre-toggle value, since a
-/// failed call never reaches the controller's reload step.
-class _PermissionsSection extends StatefulWidget {
-  const _PermissionsSection({required this.caretaker});
-
-  final Caretaker caretaker;
-
-  @override
-  State<_PermissionsSection> createState() => _PermissionsSectionState();
-}
-
-class _PermissionsSectionState extends State<_PermissionsSection> {
-  bool? _optimisticCanRecordFarrowing;
-  bool _saving = false;
-
-  bool get _canRecordFarrowing =>
-      _optimisticCanRecordFarrowing ?? widget.caretaker.canRecordFarrowing;
-
-  Future<void> _toggleFarrowing() async {
-    if (_saving) return;
-    final next = !_canRecordFarrowing;
-    setState(() {
-      _optimisticCanRecordFarrowing = next;
-      _saving = true;
-    });
-    try {
-      await context
-          .read<CaretakerController>()
-          .setFarrowingPermission(widget.caretaker.id, next);
-      if (!mounted) return;
-      setState(() {
-        _optimisticCanRecordFarrowing = null;
-        _saving = false;
-      });
-      showSnack(
-        context,
-        next
-            ? context.tRead('farrowingPermissionGrantedMessage')
-            : context.tRead('farrowingPermissionRevokedMessage'),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _optimisticCanRecordFarrowing = null;
-        _saving = false;
-      });
-      showSnack(context, describeError(error), isError: true);
-    }
-  }
+/// Responsibilities — read-only. Sow Assignment is the single rule:
+/// assigning a sow makes this caretaker responsible for monitoring its
+/// gestation and recording its farrowing (there is no separate Farrowing
+/// Permission toggle anymore). Tasks are assigned independently. Same
+/// content as Web's CaretakerDetailModal panel.
+class _ResponsibilitiesSection extends StatelessWidget {
+  const _ResponsibilitiesSection();
 
   @override
   Widget build(BuildContext context) {
+    Widget row(String labelKey, String helpKey) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.t(labelKey),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    context.t(helpKey),
+                    style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.emerald50,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                context.t('assignedSowsScopeLabel'),
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+              ),
+            ),
+          ],
+        );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          context.t('permissionsLabel'),
+          context.t('responsibilitiesLabel'),
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.neutral700),
         ),
         const SizedBox(height: 8),
@@ -508,56 +492,26 @@ class _PermissionsSectionState extends State<_PermissionsSection> {
             border: Border.all(color: AppColors.neutral100),
           ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      context.t('healthAssessmentPermissionLabel'),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.emerald50,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      context.t('permissionAllowedLabel'),
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.emerald700),
-                    ),
-                  ),
-                ],
+              Text(
+                context.t('responsibilitiesIntro'),
+                style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
               ),
+              const SizedBox(height: 10),
+              row('gestationResponsibilityLabel', 'gestationResponsibilityHelpText'),
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Divider(height: 1, color: AppColors.neutral100),
               ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          context.t('farrowingPermissionLabel'),
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          context.t('farrowingPermissionHelpText'),
-                          style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Switch(
-                    value: _canRecordFarrowing,
-                    onChanged: _saving ? null : (_) => _toggleFarrowing(),
-                    activeThumbColor: AppColors.emerald600,
-                  ),
-                ],
+              row('farrowingResponsibilityLabel', 'farrowingResponsibilityHelpText'),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Divider(height: 1, color: AppColors.neutral100),
+              ),
+              Text(
+                context.t('tasksIndependentNote'),
+                style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
               ),
             ],
           ),

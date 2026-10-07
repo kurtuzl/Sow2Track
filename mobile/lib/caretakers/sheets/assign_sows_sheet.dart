@@ -201,6 +201,30 @@ class _AssignSowsFormState extends State<_AssignSowsForm> {
           context.t('selectSowsToAssignHint'),
           style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
         ),
+        const SizedBox(height: 10),
+        // What assignment means — Sow Assignment is the single responsibility
+        // rule (no separate Farrowing Permission). Same note as Web.
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.emerald50,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.emerald100),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.verified_user_rounded, size: 16, color: AppColors.emerald600),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  context.t('assignSowsResponsibilityNote'),
+                  style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.emerald700),
+                ),
+              ),
+            ],
+          ),
+        ),
         if (inGestation.isNotEmpty) ...[
           sectionHeader(context.t('inGestationSectionTitle'), AppColors.emerald500, inGestation.length),
           for (final sow in inGestation) sowTile(sow),

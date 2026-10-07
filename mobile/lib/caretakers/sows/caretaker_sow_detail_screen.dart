@@ -29,21 +29,16 @@ import '../sow_condition/sheets/caretaker_assessment_history_sheet.dart';
 /// anywhere else: basic details, gestation snapshot, and reproductive
 /// history.
 ///
-/// Data availability is honest about what the backend actually supports for
-/// a Caretaker: SOW INFORMATION comes from the farm-wide
-/// `GET /api/sows/farm-visible/:id` for ANY visible sow. GESTATION /
-/// REPRODUCTIVE HISTORY are only ever populated for the caretaker's OWN
-/// assigned sow — there is no farm-wide breeding read endpoint for
-/// Caretakers, so those sections honestly say so (or, for Reproductive
-/// History, simply render empty via the same [ReproductiveHistory] widget
-/// Owner uses) rather than inventing data for an unassigned or another
-/// caretaker's sow.
+/// Data: SOW INFORMATION comes from `GET /api/sows/farm-visible/:id`, which
+/// (Sow Assignment responsibility flow) only ever returns a sow ASSIGNED to
+/// this caretaker — an unassigned or another caretaker's sow is a 404,
+/// shown as the same neutral "not available" state as a missing/archived
+/// one. GESTATION / REPRODUCTIVE HISTORY come from the caretaker's own
+/// `/mine` breedings.
 ///
 /// Reached from Caretaker Sow Management (always the caretaker's own
-/// assigned sow — there is no farm-wide browse) or a sow-related
-/// notification's deep link, which may in principle carry any sow id the
-/// backend's VIEW rule allows — this screen's unassigned/other handling
-/// above exists for that latter case, not for any in-app browse.
+/// assigned sow) or a sow-related notification's deep link — e.g. a stale
+/// notification for a sow since unassigned, which lands on that 404 state.
 class CaretakerSowDetailScreen extends StatefulWidget {
   const CaretakerSowDetailScreen({super.key, required this.sowId});
 

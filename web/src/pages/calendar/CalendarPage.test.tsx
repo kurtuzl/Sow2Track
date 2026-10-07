@@ -426,7 +426,6 @@ describe('CalendarPage — caretaker-created / caretaker-assigned task details',
     invitedAt: null,
     joinedAt: null,
     createdAt: null,
-    canRecordFarrowing: false,
   }
 
   async function openTask(t: Task) {

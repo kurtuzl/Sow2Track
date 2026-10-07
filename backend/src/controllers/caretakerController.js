@@ -90,11 +90,10 @@ const serializeCaretaker = async (row, assignedSows) => {
     email: row.email,
     name,
     status: row.status || "pending",
-    // Phase 1 — Caretaker Access redesign: Farrowing is now a separate,
-    // Owner-granted permission, independent of sow assignment. Defaults to
-    // false for a brand-new caretaker row (schema default); see this
-    // migration's backfill for existing rows.
-    canRecordFarrowing: Boolean(row.can_record_farrowing),
+    // No farrowing-permission flag anymore: assigning a sow makes this
+    // caretaker responsible for its gestation and farrowing (see
+    // utils/caretakerAccess.js). caretakers.can_record_farrowing is left in
+    // the schema, unread.
     ...(assignedSows !== undefined ? { assignedSows } : {}),
     leaveRequest: row.leave_request_status
       ? { status: row.leave_request_status, requestedAt: toISO(row.leave_request_at) }
@@ -133,37 +132,6 @@ const listCaretakers = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to load caretakers." });
-  }
-};
-
-// PATCH /api/caretakers/:id/farrowing-permission — Owner-only (enforced by
-// this router's own requireRole(["Owner"]) gate above — a Caretaker can never
-// reach this route to grant/revoke their own permission). Grants or revokes
-// this caretaker's ability to record farrowing for whichever sow(s) are
-// currently assigned to them — independent of sow assignment itself, which
-// is unaffected by this endpoint.
-const setFarrowingPermission = async (req, res) => {
-  try {
-    const body = req.body || {};
-    if (typeof body.canRecordFarrowing !== "boolean") {
-      return res.status(400).json({ success: false, message: "canRecordFarrowing must be a boolean." });
-    }
-
-    const { rows } = await pool.query(`SELECT * FROM caretakers WHERE id = $1`, [req.params.id]);
-    const current = rows[0];
-    if (!current || !inFarm(current, req)) {
-      return res.status(404).json({ success: false, message: "Caretaker not found." });
-    }
-
-    const { rows: updatedRows } = await pool.query(
-      `UPDATE caretakers SET can_record_farrowing = $1, updated_at = now() WHERE id = $2 RETURNING *`,
-      [body.canRecordFarrowing, req.params.id]
-    );
-
-    res.json({ success: true, caretaker: await serializeCaretaker(updatedRows[0]) });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ success: false, message: "Failed to update farrowing permission." });
   }
 };
 
@@ -904,7 +872,6 @@ module.exports = {
   declineInvitationById,
   requestLeaveFarm,
   cancelLeaveRequest,
-  setFarrowingPermission,
   // exported for unit tests (pure functions — no database call)
   normalizeEmail,
   isValidEmail,

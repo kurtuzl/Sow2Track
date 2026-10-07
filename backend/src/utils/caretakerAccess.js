@@ -9,60 +9,60 @@ const { pool } = require("../config/postgres");
 // authoritative definition of each, imported everywhere instead of
 // re-implemented. See the audit/design report for the full rationale.
 //
-// Core model (deliberately kept as four separate concepts, never conflated):
-//   VIEW             -> canViewSow        : farm membership alone, no assignment needed.
-//   ASSIGNED         -> isAssignedSow     : "responsible for" this specific sow.
-//   ACTION PERMISSION -> canRecordFarrowing: an Owner-granted capability, checked
-//                        IN ADDITION to assignment, never instead of it.
-//   MANAGEMENT       -> (unchanged) Owner-only routes elsewhere; nothing here
-//                        grants any mutation capability to a Caretaker.
+// Core model — Sow Assignment is the single responsibility rule:
+//   ASSIGNED   -> isAssignedSow: the Owner assigned this sow to this
+//                 Caretaker, making them responsible for monitoring its
+//                 gestation and handling its farrowing. It gates EVERY
+//                 sow-specific Caretaker capability below — viewing the sow,
+//                 Health Assessment, Vaccination/Medication/Practice records,
+//                 and recording farrowing. There is no second, separate
+//                 permission (the old Owner-granted "Farrowing Permission"
+//                 flag was removed — the caretakers.can_record_farrowing
+//                 column is no longer read anywhere).
+//   TASKS      -> isTaskVisibleToCaretaker: independent of sow assignment for
+//                 any task explicitly assigned to the Caretaker.
+//   MANAGEMENT -> (unchanged) Owner-only routes elsewhere; the Owner can
+//                 always view/manage every sow and record any farrowing.
 //
 // Every predicate here is pure and operates on already-fetched rows/objects —
 // no function in this module decides on its own which farm/caretaker to
 // check; callers must always resolve `caretaker` from the verified Firebase
 // uid via findMyActiveCaretaker below, never from a client-supplied id, and
 // must always re-fetch `sow`/`task` fresh rather than trusting a cached or
-// client-provided permission flag (stale state must never bypass assignment
-// or Farrowing permission — see the audit's Security Risks section).
+// client-provided flag (stale state must never bypass assignment).
 
 // Resolves the CALLER's own ACTIVE caretaker relationship from their verified
 // Firebase uid — never from a client-supplied id. Returns null if there is no
 // caretaker relationship at all, or it isn't currently "active" (pending or
-// declined). Includes can_record_farrowing so every call site already has the
-// permission flag without a second query.
+// declined).
 const findMyActiveCaretaker = async (uid) => {
   const { rows } = await pool.query(
-    `SELECT id, farm_id, owner_id, status, can_record_farrowing FROM caretakers WHERE caretaker_uid = $1`,
+    `SELECT id, farm_id, owner_id, status FROM caretakers WHERE caretaker_uid = $1`,
     [uid]
   );
   const row = rows[0];
   return row && row.status === "active" ? row : null;
 };
 
-// VIEW — Pure: a sow is visible to `caretaker` when it belongs to the same
-// farm and is not archived. Deliberately does NOT require sow.assigned_to to
-// equal caretaker.id — farm membership alone grants VIEW. This is the one
-// rule this whole module exists to introduce: sow assignment must never be
-// the gate for visibility.
-const canViewSow = (sow, caretaker) =>
-  Boolean(sow) && Boolean(caretaker) && sow.farm_id === caretaker.farm_id && !sow.archived;
-
 // ASSIGNED — Pure: whether `caretaker` is specifically responsible for `sow`.
 const isAssignedSow = (sow, caretaker) =>
   Boolean(sow) && Boolean(caretaker) && sow.assigned_to === caretaker.id;
 
-// ASSIGNED only — Pure: Health Assessment authorization. Assignment alone is
-// sufficient (matches the existing, already-correct behavior from before this
-// redesign) — explicitly NOT gated by any additional permission, unlike
-// farrowing below.
+// VIEW — Pure: a Caretaker may open a sow (and its sow-specific workflow)
+// only when it is in their own farm, not archived, AND assigned to them. An
+// unassigned sow — or one assigned to a different Caretaker — is not
+// viewable; callers answer with the same 404 as a nonexistent id.
+const canViewSow = (sow, caretaker) =>
+  isAssignedSow(sow, caretaker) && sow.farm_id === caretaker.farm_id && !sow.archived;
+
+// Pure: Health Assessment (and, reused by vaccinationRecordController,
+// Vaccination/Medication/Practice) authorization — sow assignment.
 const canSubmitHealthAssessment = (sow, caretaker) => isAssignedSow(sow, caretaker);
 
-// ASSIGNED + ACTION PERMISSION — Pure: Farrowing authorization. Requires BOTH
-// current assignment AND the Owner-granted can_record_farrowing flag. Always
-// re-derive `sow`/`caretaker` from a fresh server-side read before calling
-// this — never trust a client-supplied permission flag.
-const canRecordFarrowing = (sow, caretaker) =>
-  isAssignedSow(sow, caretaker) && Boolean(caretaker) && caretaker.can_record_farrowing === true;
+// Pure: Farrowing authorization — sow assignment alone, exactly like Health
+// Assessment. Always re-derive `sow`/`caretaker` from a fresh server-side
+// read before calling this.
+const canRecordFarrowing = (sow, caretaker) => isAssignedSow(sow, caretaker);
 
 // TASK VISIBILITY — Pure: a task is visible to `caretaker` when it is
 // explicitly assigned to them, OR it has NO explicit assignee at all AND its

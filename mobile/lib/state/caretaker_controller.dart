@@ -110,14 +110,4 @@ class CaretakerController extends ChangeNotifier {
     await caretakerApi.declineLeaveRequest(id);
     await load(silent: true);
   }
-
-  /// Phase 3 (Caretaker Access redesign) — grants/revokes Farrowing
-  /// permission. Same shape as every mutation above: call the API, then
-  /// silently reload so `byId(id).canRecordFarrowing` reflects the server's
-  /// canonical value — the caller does not need to apply the PATCH response
-  /// itself. Never touches sow assignment.
-  Future<void> setFarrowingPermission(String id, bool canRecordFarrowing) async {
-    await caretakerApi.setFarrowingPermission(id, canRecordFarrowing);
-    await load(silent: true);
-  }
 }

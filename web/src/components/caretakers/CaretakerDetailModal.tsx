@@ -22,7 +22,6 @@ import { EditTaskModal } from '../tasks/EditTaskModal'
 import { CaretakerMetricsRow } from './CaretakerMetricsRow'
 import { AssignedSowMiniCard } from './AssignedSowMiniCard'
 import { taskApi } from '../../lib/api/tasks'
-import { caretakerApi } from '../../lib/api/caretakers'
 import { formatDate, formatLongDate, formatTime12h, formatTimeString12h, getManilaToday, toISODate } from '../../lib/dates'
 import { sortByCompletedDesc } from '../../lib/taskCategories'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -39,11 +38,6 @@ interface Props {
   onAssignTask: () => void
   onCreateTask: () => void
   onRemove: () => void
-  /** Phase 2 — fired after a successful Farrowing-permission change, so the
-   *  page's own `caretakers` list stays in sync (e.g. for the next time this
-   *  modal is reopened). The toggle's own on-screen state is managed locally
-   *  below and does not depend on this prop updating `caretaker` itself. */
-  onPermissionChanged: (updated: Caretaker) => void
   /** When true, the modal scrolls straight to the Overdue Tasks section on
    *  open — set by the Team Member card's own Overdue Tasks statistic, which
    *  reuses this same scroll behavior rather than adding a second one. */
@@ -77,7 +71,7 @@ function SectionHeader({
 /** Figma `Caretaker.tsx`'s "Caretaker Details" view — a modal here (Figma
  *  Web itself uses a modal for this, matching this app's existing modal
  *  convention). Section order: Profile → Statistics → Assigned Sows →
- *  Permissions → Overdue Tasks → Active Tasks → Task History — the order an
+ *  Responsibilities → Overdue Tasks → Active Tasks → Task History — the order an
  *  Owner reviewing a caretaker would want. The 4-metric row and Assigned Sow cards
  *  are shared components also used by `TeamMemberCard`, so the two always
  *  look like one system. Built entirely from the `sows`/`tasks` the page
@@ -95,21 +89,12 @@ export function CaretakerDetailModal({
   onAssignTask,
   onCreateTask,
   onRemove,
-  onPermissionChanged,
   initialScrollToOverdue = false,
 }: Props) {
   const { t } = useLanguage()
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null)
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null)
-  // Local, optimistic copy of the Farrowing permission — independent of the
-  // `caretaker` prop staying fresh (nothing else in this page re-derives
-  // `detailFor` from the `caretakers` list either; see onPermissionChanged's
-  // own comment above). Seeded once per distinct caretaker, since this modal
-  // is always fully unmounted/remounted between different caretakers (it's
-  // conditionally rendered from a single `detailFor` state in the parent).
-  const [canRecordFarrowing, setCanRecordFarrowing] = useState(caretaker.canRecordFarrowing)
-  const [permissionSaving, setPermissionSaving] = useState(false)
   const overdueSectionRef = useRef<HTMLDivElement>(null)
 
   // Same In Gestation / Open split used by Sow Management → Sows, filtered
@@ -177,36 +162,6 @@ export function CaretakerDetailModal({
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateTask'))
     } finally {
       setBusyTaskId(null)
-    }
-  }
-
-  // Immediate-save (not draft+Save) to match this modal's existing per-click
-  // action pattern (handleMarkDone/handleReopenTask/handleDeleteTask above).
-  // Optimistic: flips the switch right away, reverts it if the request
-  // fails. The `permissionSaving` guard (checked AND reflected via
-  // `disabled` on the button) prevents a second click from firing a
-  // duplicate request while one is already in flight. Sow assignment is
-  // never touched here — this only ever calls the dedicated permission
-  // endpoint, never sowApi.update.
-  async function handleToggleFarrowing() {
-    if (permissionSaving) return
-    const next = !canRecordFarrowing
-    setCanRecordFarrowing(next)
-    setPermissionSaving(true)
-    try {
-      const updated = await caretakerApi.setFarrowingPermission(caretaker.id, next)
-      setCanRecordFarrowing(updated.canRecordFarrowing)
-      onPermissionChanged(updated)
-      toast.success(
-        updated.canRecordFarrowing
-          ? t('farrowingPermissionGrantedMessage')
-          : t('farrowingPermissionRevokedMessage'),
-      )
-    } catch (error) {
-      setCanRecordFarrowing(!next)
-      toast.error(error instanceof Error ? error.message : t('couldNotUpdateFarrowingPermission'))
-    } finally {
-      setPermissionSaving(false)
     }
   }
 
@@ -502,51 +457,34 @@ export function CaretakerDetailModal({
               )}
             </div>
 
-            {/* Permissions — a quiet settings panel, deliberately lower-key
-                than the Task sections (Phase 2 — VIEW/ASSIGNED/PERMISSION/
-                MANAGEMENT stay separate concepts: sow assignment never
-                implies Farrowing permission, and this toggle never
-                assigns/unassigns a sow). Rows sit directly in the panel —
-                no extra nested card layer around them. */}
+            {/* Responsibilities — read-only. Sow Assignment is the single
+                rule: assigning a sow makes this caretaker responsible for its
+                gestation monitoring and farrowing (there is no separate
+                Farrowing Permission toggle anymore). Tasks are independent. */}
             <div className="rounded-2xl border border-neutral-100 bg-neutral-50 p-4">
-              <SectionHeader label={t('permissionsLabel')} icon={Shield} />
+              <SectionHeader label={t('responsibilitiesLabel')} icon={Shield} />
+              <p className="text-[11px] text-neutral-500">{t('responsibilitiesIntro')}</p>
               <div className="divide-y divide-neutral-200/70">
-                <div className="flex items-center justify-between gap-4 py-3">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-neutral-700">
-                      {t('healthAssessmentPermissionLabel')}
+                {(
+                  [
+                    ['gestationResponsibilityLabel', 'gestationResponsibilityHelpText'],
+                    ['farrowingResponsibilityLabel', 'farrowingResponsibilityHelpText'],
+                  ] as const
+                ).map(([label, help]) => (
+                  <div key={label} className="flex items-center justify-between gap-4 py-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-neutral-700">{t(label)}</div>
+                      <div className="mt-0.5 text-[11px] text-neutral-400">{t(help)}</div>
                     </div>
-                    <div className="mt-0.5 text-[11px] text-neutral-400">
-                      {t('healthAssessmentPermissionHelpText')}
-                    </div>
+                    <span className="flex-shrink-0 text-[11px] font-semibold text-emerald-600">
+                      {t('assignedSowsScopeLabel')}
+                    </span>
                   </div>
-                  <span className="flex-shrink-0 text-[11px] font-semibold text-emerald-600">
-                    {t('permissionAllowedLabel')}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-4 py-3">
-                  <div className="min-w-0 pr-2">
-                    <div className="text-xs font-semibold text-neutral-700">{t('farrowingPermissionLabel')}</div>
-                    <div className="mt-0.5 text-[11px] text-neutral-400">{t('farrowingPermissionHelpText')}</div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={canRecordFarrowing}
-                    disabled={permissionSaving}
-                    onClick={() => void handleToggleFarrowing()}
-                    className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${
-                      canRecordFarrowing ? 'bg-emerald-600' : 'bg-neutral-300'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block size-3.5 transform rounded-full bg-white shadow transition-transform duration-200 ${
-                        canRecordFarrowing ? 'translate-x-[18px]' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
+                ))}
               </div>
+              <p className="border-t border-neutral-200/70 pt-3 text-[11px] text-neutral-400">
+                {t('tasksIndependentNote')}
+              </p>
             </div>
           </div>
 

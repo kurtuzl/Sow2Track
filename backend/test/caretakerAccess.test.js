@@ -17,22 +17,25 @@ const {
   isTaskVisibleToCaretaker,
 } = require("../src/utils/caretakerAccess");
 
-const CARETAKER = { id: "c1", farm_id: "farm-1", can_record_farrowing: true };
+const CARETAKER = { id: "c1", farm_id: "farm-1" };
 
 // ── canViewSow (VIEW) ────────────────────────────────────────────────────
 
-test("canViewSow — true for any non-archived sow in the caretaker's own farm, regardless of assignment", () => {
-  assert.equal(canViewSow({ farm_id: "farm-1", archived: false, assigned_to: null }, CARETAKER), true);
-  assert.equal(canViewSow({ farm_id: "farm-1", archived: false, assigned_to: "someone-else" }, CARETAKER), true);
+test("canViewSow — true only for a non-archived sow in the caretaker's own farm that is ASSIGNED to them", () => {
   assert.equal(canViewSow({ farm_id: "farm-1", archived: false, assigned_to: "c1" }, CARETAKER), true);
 });
 
+test("canViewSow — false for an unassigned sow, or one assigned to another caretaker", () => {
+  assert.equal(canViewSow({ farm_id: "farm-1", archived: false, assigned_to: null }, CARETAKER), false);
+  assert.equal(canViewSow({ farm_id: "farm-1", archived: false, assigned_to: "someone-else" }, CARETAKER), false);
+});
+
 test("canViewSow — false for another farm's sow", () => {
-  assert.equal(canViewSow({ farm_id: "farm-2", archived: false }, CARETAKER), false);
+  assert.equal(canViewSow({ farm_id: "farm-2", archived: false, assigned_to: "c1" }, CARETAKER), false);
 });
 
 test("canViewSow — false for an archived sow", () => {
-  assert.equal(canViewSow({ farm_id: "farm-1", archived: true }, CARETAKER), false);
+  assert.equal(canViewSow({ farm_id: "farm-1", archived: true, assigned_to: "c1" }, CARETAKER), false);
 });
 
 test("canViewSow — false for a missing sow or caretaker", () => {
@@ -62,18 +65,18 @@ test("canSubmitHealthAssessment — assignment alone is sufficient, no permissio
 
 // ── canRecordFarrowing (ASSIGNED + ACTION PERMISSION) ───────────────────
 
-test("canRecordFarrowing — true only when assigned AND can_record_farrowing is true", () => {
+test("canRecordFarrowing — true when the sow is assigned to this caretaker (assignment alone)", () => {
   assert.equal(canRecordFarrowing({ assigned_to: "c1" }, CARETAKER), true);
 });
 
-test("canRecordFarrowing — false when assigned but can_record_farrowing is false", () => {
+test("canRecordFarrowing — the retired can_record_farrowing flag no longer matters", () => {
   assert.equal(
     canRecordFarrowing({ assigned_to: "c1" }, { id: "c1", farm_id: "farm-1", can_record_farrowing: false }),
-    false
+    true
   );
 });
 
-test("canRecordFarrowing — false when permission is true but the sow is NOT assigned to this caretaker", () => {
+test("canRecordFarrowing — false when the sow is NOT assigned to this caretaker", () => {
   assert.equal(canRecordFarrowing({ assigned_to: "someone-else" }, CARETAKER), false);
   assert.equal(canRecordFarrowing({ assigned_to: null }, CARETAKER), false);
 });

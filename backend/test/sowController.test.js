@@ -286,14 +286,15 @@ test("getFarmVisibleSows — 404 when the caller has no active caretaker relatio
   assert.equal(res.statusCode, 404);
 });
 
-test("getFarmVisibleSows — 200 returns every non-archived farm sow, regardless of assignment", async () => {
+test("getFarmVisibleSows — 200 returns only the caller's ASSIGNED, non-archived farm sows", async () => {
   const calls = queueResponses([
     { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     {
       rows: [
-        { ...SAMPLE_ROW, id: "s1", assigned_to: "c1", assignment_status: "mine", assigned_to_name: null },
-        { ...SAMPLE_ROW, id: "s2", assigned_to: "c2", assignment_status: "other", assigned_to_name: "Maria" },
-        { ...SAMPLE_ROW, id: "s3", assigned_to: null, assignment_status: "unassigned", assigned_to_name: null },
+        { ...SAMPLE_ROW, id: "s1", farm_id: "farm-1", archived: false, assigned_to: "c1", assignment_status: "mine", assigned_to_name: null },
+        // Defense in depth: even if the query ever returned these, they're dropped.
+        { ...SAMPLE_ROW, id: "s2", farm_id: "farm-1", archived: false, assigned_to: "c2", assignment_status: "other", assigned_to_name: "Maria" },
+        { ...SAMPLE_ROW, id: "s3", farm_id: "farm-1", archived: false, assigned_to: null, assignment_status: "unassigned", assigned_to_name: null },
       ],
     },
   ]);
@@ -302,17 +303,14 @@ test("getFarmVisibleSows — 200 returns every non-archived farm sow, regardless
   await getFarmVisibleSows({ user: { uid: "caretaker-uid" } }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.sows.length, 3);
-  assert.deepEqual(
-    res.body.sows.map((s) => s.assignmentStatus),
-    ["mine", "other", "unassigned"]
-  );
-  assert.equal(res.body.sows[1].assignedToName, "Maria");
-  // The query itself must scope to this caretaker's own farm and exclude
-  // archived sows — never accept farm_id from the client.
+  assert.deepEqual(res.body.sows.map((s) => s.id), ["s1"]);
+  assert.equal(res.body.sows[0].assignmentStatus, "mine");
+  // The query itself scopes to this caretaker's own farm, non-archived, and
+  // assigned to them — never accepts farm_id from the client.
   const sowQuery = calls.find((c) => /FROM sows/.test(c.sql));
   assert.match(sowQuery.sql, /s\.farm_id = \$1/);
   assert.match(sowQuery.sql, /NOT s\.archived/);
+  assert.match(sowQuery.sql, /s\.assigned_to = \$2/);
   assert.deepEqual(sowQuery.params, ["farm-1", "c1"]);
 });
 
@@ -345,27 +343,35 @@ test("getFarmVisibleSowById — 404 for an archived sow", async () => {
   assert.equal(res.statusCode, 404);
 });
 
-test("getFarmVisibleSowById — 200 for an UNASSIGNED sow in the caller's own farm (assignment not required to view)", async () => {
+test("getFarmVisibleSowById — 404 for an UNASSIGNED sow in the caller's own farm", async () => {
   queueResponses([
     { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
-    { rows: [{ ...SAMPLE_ROW, assigned_to: null, assignment_status: "unassigned", assigned_to_name: null }] },
+    { rows: [{ ...SAMPLE_ROW, farm_id: "farm-1", archived: false, assigned_to: null, assignment_status: "unassigned", assigned_to_name: null }] },
   ]);
   const res = makeRes();
   await getFarmVisibleSowById({ user: { uid: "caretaker-uid" }, params: { id: "s1" } }, res);
-  assert.equal(res.statusCode, 200);
-  assert.equal(res.body.sow.assignmentStatus, "unassigned");
+  assert.equal(res.statusCode, 404);
 });
 
-test("getFarmVisibleSowById — 200 for another caretaker's assigned sow, with their display name", async () => {
+test("getFarmVisibleSowById — 404 for another caretaker's assigned sow", async () => {
   queueResponses([
     { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
-    { rows: [{ ...SAMPLE_ROW, assigned_to: "c2", assignment_status: "other", assigned_to_name: "Maria" }] },
+    { rows: [{ ...SAMPLE_ROW, farm_id: "farm-1", archived: false, assigned_to: "c2", assignment_status: "other", assigned_to_name: "Maria" }] },
+  ]);
+  const res = makeRes();
+  await getFarmVisibleSowById({ user: { uid: "caretaker-uid" }, params: { id: "s1" } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("getFarmVisibleSowById — 200 for the caller's own assigned sow", async () => {
+  queueResponses([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [{ ...SAMPLE_ROW, farm_id: "farm-1", archived: false, assigned_to: "c1", assignment_status: "mine", assigned_to_name: null }] },
   ]);
   const res = makeRes();
   await getFarmVisibleSowById({ user: { uid: "caretaker-uid" }, params: { id: "s1" } }, res);
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.sow.assignmentStatus, "other");
-  assert.equal(res.body.sow.assignedToName, "Maria");
+  assert.equal(res.body.sow.assignmentStatus, "mine");
 });
 
 // ── createSow ────────────────────────────────────────────────────────────

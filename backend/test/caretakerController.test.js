@@ -33,8 +33,8 @@ const {
   acceptInvitationById,
   requestLeaveFarm,
   cancelLeaveRequest,
-  setFarrowingPermission,
 } = require("../src/controllers/caretakerController");
+const caretakerControllerModule = require("../src/controllers/caretakerController");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
 
@@ -654,7 +654,7 @@ test("listCaretakers — 500 on a PostgreSQL error", async () => {
   assert.equal(res.statusCode, 500);
 });
 
-test("listCaretakers — 200 includes canRecordFarrowing and assignedSows per caretaker", async () => {
+test("listCaretakers — 200 includes assignedSows per caretaker, and no farrowing-permission flag", async () => {
   queuePool([
     { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: true }] },
     { rows: [{ id: "s1", tag_id: "S-001", assigned_to: "c1" }] },
@@ -664,75 +664,24 @@ test("listCaretakers — 200 includes canRecordFarrowing and assignedSows per ca
   await listCaretakers(REQ, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.caretakers[0].canRecordFarrowing, true);
   assert.deepEqual(res.body.caretakers[0].assignedSows, [{ id: "s1", tagId: "S-001" }]);
+  // Retired: assigning a sow is what makes the caretaker responsible for it.
+  assert.equal("canRecordFarrowing" in res.body.caretakers[0], false);
 });
 
-test("listCaretakers — a caretaker with no assigned sows gets an empty assignedSows array and canRecordFarrowing: false by default", async () => {
-  queuePool([
-    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: false }] },
-    { rows: [] },
-  ]);
+test("listCaretakers — a caretaker with no assigned sows gets an empty assignedSows array", async () => {
+  queuePool([{ rows: [{ ...CARETAKER_ROW, status: "active" }] }, { rows: [] }]);
   const res = makeRes();
 
   await listCaretakers(REQ, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.caretakers[0].canRecordFarrowing, false);
   assert.deepEqual(res.body.caretakers[0].assignedSows, []);
 });
 
-// ── setFarrowingPermission ───────────────────────────────────────────────
-// Caretaker-role access to this Owner-only route is already blocked by this
-// router's own requireRole(["Owner"]) gate (caretakerRoutes.js) — a Caretaker
-// account can never reach this controller function at all, so there is no
-// "Caretaker grants their own permission" code path to unit-test here; that
-// guarantee is the same role-middleware mechanism every other Owner-only
-// route in this app already relies on.
-
-test("setFarrowingPermission — 400 when canRecordFarrowing is not a boolean", async () => {
-  const res = makeRes();
-  await setFarrowingPermission({ ...REQ, params: { id: "c1" }, body: {} }, res);
-  assert.equal(res.statusCode, 400);
-});
-
-test("setFarrowingPermission — 404 when the caretaker doesn't belong to this farm", async () => {
-  queuePool([{ rows: [{ ...CARETAKER_ROW, farm_id: "farm-2" }] }]);
-  const res = makeRes();
-  await setFarrowingPermission({ ...REQ, params: { id: "c1" }, body: { canRecordFarrowing: true } }, res);
-  assert.equal(res.statusCode, 404);
-});
-
-test("setFarrowingPermission — 200 grants the permission", async () => {
-  queuePool([
-    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: false }] },
-    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: true }] },
-  ]);
-  const res = makeRes();
-  await setFarrowingPermission({ ...REQ, params: { id: "c1" }, body: { canRecordFarrowing: true } }, res);
-  assert.equal(res.statusCode, 200);
-  assert.equal(res.body.caretaker.canRecordFarrowing, true);
-});
-
-test("setFarrowingPermission — 200 revokes the permission", async () => {
-  queuePool([
-    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: true }] },
-    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: false }] },
-  ]);
-  const res = makeRes();
-  await setFarrowingPermission({ ...REQ, params: { id: "c1" }, body: { canRecordFarrowing: false } }, res);
-  assert.equal(res.statusCode, 200);
-  assert.equal(res.body.caretaker.canRecordFarrowing, false);
-});
-
-test("setFarrowingPermission — the permission is read fresh from the UPDATE's own RETURNING row, not an input echo", async () => {
-  const calls = queuePool([
-    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: false }] },
-    { rows: [{ ...CARETAKER_ROW, status: "active", can_record_farrowing: true }] },
-  ]);
-  const res = makeRes();
-  await setFarrowingPermission({ ...REQ, params: { id: "c1" }, body: { canRecordFarrowing: true } }, res);
-  const updateCall = calls.find((c) => /UPDATE caretakers SET can_record_farrowing/.test(c.sql));
-  assert.ok(updateCall, "expected an UPDATE caretakers SET can_record_farrowing query");
-  assert.deepEqual(updateCall.params, [true, "c1"]);
+test("the separate Farrowing Permission endpoint is gone (no setFarrowingPermission handler or route)", () => {
+  assert.equal("setFarrowingPermission" in caretakerControllerModule, false);
+  const router = require("../src/routes/caretakerRoutes");
+  const paths = router.stack.filter((layer) => layer.route).map((layer) => layer.route.path);
+  assert.equal(paths.some((p) => p.includes("farrowing-permission")), false);
 });

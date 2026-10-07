@@ -199,13 +199,13 @@ const FARM_VISIBLE_SOW_JOIN = `FROM sows s
   LEFT JOIN caretakers c ON c.id = s.assigned_to
   LEFT JOIN users u ON u.uid = c.caretaker_uid`;
 
-// GET /api/sows/farm-visible — Caretaker-only. Every non-archived sow in the
-// CALLER's own farm. VIEW is granted by farm membership alone (canViewSow) —
-// never by sow assignment, which is the whole point of this endpoint: it
-// exists alongside (not instead of) /sows/mine, which keeps its existing
-// "my assigned sows only" meaning unchanged. The caretaker's farm is always
-// resolved server-side from their verified uid, never from a client-supplied
-// farm id.
+// GET /api/sows/farm-visible — Caretaker-only. The non-archived sows in the
+// CALLER's own farm that are ASSIGNED to them (canViewSow: Sow Assignment is
+// the single rule for a Caretaker opening a sow — an unassigned sow, or one
+// assigned to another Caretaker, is never returned). Same rows as
+// /sows/mine, kept for its annotated response shape. The caretaker's farm is
+// always resolved server-side from their verified uid, never from a
+// client-supplied farm id.
 const getFarmVisibleSows = async (req, res) => {
   try {
     const caretaker = await findMyActiveCaretaker(req.user.uid);
@@ -219,25 +219,28 @@ const getFarmVisibleSows = async (req, res) => {
     const { rows } = await pool.query(
       `SELECT ${FARM_VISIBLE_SOW_COLUMNS}
        ${FARM_VISIBLE_SOW_JOIN}
-       WHERE s.farm_id = $1 AND NOT s.archived
+       WHERE s.farm_id = $1 AND NOT s.archived AND s.assigned_to = $2
        ORDER BY s.created_at DESC`,
       [caretaker.farm_id, caretaker.id]
     );
 
-    res.json({ success: true, sows: rows.map(serializeFarmVisibleSow) });
+    res.json({
+      success: true,
+      sows: rows.filter((row) => canViewSow(row, caretaker)).map(serializeFarmVisibleSow),
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to load sows." });
   }
 };
 
-// GET /api/sows/farm-visible/:id — Caretaker-only. One sow, read-only, as
-// long as it belongs to the caller's own farm and is not archived —
-// assignment is NOT required to view it (same VIEW rule as above). Exposes
-// no mutation capability; this is a read path only. Queries by id across all
-// farms and then checks canViewSow on the result (rather than filtering by
-// farm_id in the WHERE clause) so a wrong-farm id and a nonexistent id both
-// produce the identical 404, never leaking whether the id exists elsewhere.
+// GET /api/sows/farm-visible/:id — Caretaker-only. One sow, read-only, only
+// when it is in the caller's own farm, not archived, AND assigned to them
+// (same canViewSow rule as above). Exposes no mutation capability; this is a
+// read path only. Queries by id across all farms and then checks canViewSow
+// on the result (rather than filtering in the WHERE clause) so a wrong-farm,
+// unassigned, assigned-to-someone-else, or nonexistent id all produce the
+// identical 404, never leaking whether the sow exists.
 const getFarmVisibleSowById = async (req, res) => {
   try {
     const caretaker = await findMyActiveCaretaker(req.user.uid);

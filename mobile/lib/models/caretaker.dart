@@ -59,7 +59,6 @@ class Caretaker {
     this.ownerName,
     this.leaveRequest,
     this.createdAt,
-    this.canRecordFarrowing = false,
   });
 
   final String id;
@@ -95,14 +94,9 @@ class Caretaker {
 
   final DateTime? createdAt;
 
-  /// Phase 3 (Caretaker Access redesign) — Owner-granted permission to
-  /// record farrowing, independent of sow assignment: a Caretaker can be
-  /// assigned a sow without this, or have this without currently being
-  /// assigned any sow (farrowing still isn't allowed in that case —
-  /// assignment is checked separately, server-side, at the moment of the
-  /// action; see backend/src/utils/caretakerAccess.js's canRecordFarrowing).
-  /// Exact backend field name, no renaming.
-  final bool canRecordFarrowing;
+  // No farrowing-permission flag: assigning a sow (Sow.assignedTo) is what
+  // makes a caretaker responsible for its gestation monitoring and farrowing
+  // (backend/src/utils/caretakerAccess.js).
 
   factory Caretaker.fromJson(Map<String, dynamic> json) => Caretaker(
         id: json['id'] as String? ?? '',
@@ -125,6 +119,5 @@ class Caretaker {
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)
             : null,
-        canRecordFarrowing: json['canRecordFarrowing'] as bool? ?? false,
       );
 }

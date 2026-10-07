@@ -1,26 +1,15 @@
-// Phase 2 (Caretaker Access redesign) — Farrowing permission toggle tests.
-// Same conventions as NotificationSettingsModal.test.tsx: vitest +
-// @testing-library/react, the real LanguageContext `t` function (reading the
-// actual EN translations), and caretakerApi mocked at the module boundary.
+// CaretakerDetailModal tests — Responsibilities panel (Sow Assignment is the
+// single responsibility rule; the separate Farrowing Permission toggle was
+// removed) and the Task History ordering. Same conventions as
+// NotificationSettingsModal.test.tsx: vitest + @testing-library/react and the
+// real LanguageContext `t` function (reading the actual EN translations).
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { render, screen, cleanup } from '@testing-library/react'
 import { CaretakerDetailModal } from './CaretakerDetailModal'
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
-import * as caretakersApi from '../../lib/api/caretakers'
 import type { Caretaker, Sow, Task } from '../../lib/types'
-
-vi.mock('../../lib/api/caretakers', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../lib/api/caretakers')>()
-  return {
-    ...actual,
-    caretakerApi: {
-      ...actual.caretakerApi,
-      setFarrowingPermission: vi.fn(),
-    },
-  }
-})
 
 const CARETAKER: Caretaker = {
   id: 'c1',
@@ -33,7 +22,6 @@ const CARETAKER: Caretaker = {
   invitedAt: null,
   joinedAt: '2026-01-01T00:00:00.000Z',
   createdAt: '2026-01-01T00:00:00.000Z',
-  canRecordFarrowing: false,
 }
 
 const ASSIGNED_SOW: Sow = {
@@ -59,7 +47,6 @@ function renderModal(overrides: Partial<Caretaker> = {}, sows: Sow[] = [], tasks
       return values ? formatTranslation(template, values) : template
     },
   }
-  const onPermissionChanged = vi.fn()
   const onAssignSows = vi.fn()
   const utils = render(
     <LanguageContext.Provider value={value}>
@@ -74,154 +61,45 @@ function renderModal(overrides: Partial<Caretaker> = {}, sows: Sow[] = [], tasks
         onAssignTask={vi.fn()}
         onCreateTask={vi.fn()}
         onRemove={vi.fn()}
-        onPermissionChanged={onPermissionChanged}
       />
     </LanguageContext.Provider>,
   )
-  return { ...utils, onPermissionChanged, onAssignSows }
+  return { ...utils, onAssignSows }
 }
-
-function farrowingSwitch() {
-  // The Farrowing switch is the only `role="switch"` this modal renders
-  // (Health Assessment is a static "Allowed" badge, never a toggle).
-  return screen.getByRole('switch')
-}
-
-beforeEach(() => {
-  vi.mocked(caretakersApi.caretakerApi.setFarrowingPermission).mockReset()
-})
 
 afterEach(() => {
   cleanup()
 })
 
-describe('CaretakerDetailModal — Farrowing permission', () => {
-  it('renders Farrowing as enabled when canRecordFarrowing is true', () => {
-    renderModal({ canRecordFarrowing: true })
-    expect(farrowingSwitch().getAttribute('aria-checked')).toBe('true')
+describe('CaretakerDetailModal — Responsibilities (Sow Assignment, no Farrowing Permission)', () => {
+  it('explains that assigning a sow makes the caretaker responsible for gestation monitoring and farrowing', () => {
+    renderModal({}, [ASSIGNED_SOW])
+
+    expect(screen.getByText(translations.en.responsibilitiesLabel)).toBeTruthy()
+    expect(screen.getByText(translations.en.responsibilitiesIntro)).toBeTruthy()
+    expect(screen.getByText(translations.en.gestationResponsibilityLabel)).toBeTruthy()
+    expect(screen.getByText(translations.en.farrowingResponsibilityLabel)).toBeTruthy()
+    expect(screen.getAllByText(translations.en.assignedSowsScopeLabel)).toHaveLength(2)
   })
 
-  it('renders Farrowing as disabled when canRecordFarrowing is false', () => {
-    renderModal({ canRecordFarrowing: false })
-    expect(farrowingSwitch().getAttribute('aria-checked')).toBe('false')
+  it('has no Farrowing Permission toggle anymore', () => {
+    renderModal({}, [ASSIGNED_SOW])
+
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByText(/permission/i)).toBeNull()
   })
 
-  it('turning Farrowing ON sends PATCH .../farrowing-permission with canRecordFarrowing: true', async () => {
-    vi.mocked(caretakersApi.caretakerApi.setFarrowingPermission).mockResolvedValue({
-      ...CARETAKER,
-      canRecordFarrowing: true,
-    })
-    renderModal({ canRecordFarrowing: false })
-
-    fireEvent.click(farrowingSwitch())
-
-    await waitFor(() =>
-      expect(caretakersApi.caretakerApi.setFarrowingPermission).toHaveBeenCalledWith('c1', true),
-    )
+  it('states that Task Assignment is independent from Sow Assignment', () => {
+    renderModal()
+    expect(screen.getByText(translations.en.tasksIndependentNote)).toBeTruthy()
   })
 
-  it('turning Farrowing OFF sends PATCH .../farrowing-permission with canRecordFarrowing: false', async () => {
-    vi.mocked(caretakersApi.caretakerApi.setFarrowingPermission).mockResolvedValue({
-      ...CARETAKER,
-      canRecordFarrowing: false,
-    })
-    renderModal({ canRecordFarrowing: true })
-
-    fireEvent.click(farrowingSwitch())
-
-    await waitFor(() =>
-      expect(caretakersApi.caretakerApi.setFarrowingPermission).toHaveBeenCalledWith('c1', false),
-    )
-  })
-
-  it('a successful API response updates the displayed state', async () => {
-    vi.mocked(caretakersApi.caretakerApi.setFarrowingPermission).mockResolvedValue({
-      ...CARETAKER,
-      canRecordFarrowing: true,
-    })
-    renderModal({ canRecordFarrowing: false })
-
-    fireEvent.click(farrowingSwitch())
-
-    await waitFor(() => expect(farrowingSwitch().getAttribute('aria-checked')).toBe('true'))
-  })
-
-  it('a failed API request restores the previous toggle state', async () => {
-    vi.mocked(caretakersApi.caretakerApi.setFarrowingPermission).mockRejectedValue(
-      new Error('network error'),
-    )
-    renderModal({ canRecordFarrowing: false })
-
-    fireEvent.click(farrowingSwitch())
-    // Optimistically flips immediately...
-    expect(farrowingSwitch().getAttribute('aria-checked')).toBe('true')
-
-    // ...then reverts once the rejection resolves.
-    await waitFor(() => expect(farrowingSwitch().getAttribute('aria-checked')).toBe('false'))
-  })
-
-  it('does not send a duplicate request while one is already pending', async () => {
-    let resolvePromise: (value: Caretaker) => void = () => {}
-    vi.mocked(caretakersApi.caretakerApi.setFarrowingPermission).mockReturnValue(
-      new Promise((resolve) => {
-        resolvePromise = resolve
-      }),
-    )
-    renderModal({ canRecordFarrowing: false })
-
-    const toggle = farrowingSwitch()
-    fireEvent.click(toggle);
-    fireEvent.click(toggle);
-    fireEvent.click(toggle);
-
-    expect(caretakersApi.caretakerApi.setFarrowingPermission).toHaveBeenCalledTimes(1)
-    expect(toggle.hasAttribute('disabled')).toBe(true)
-
-    resolvePromise({ ...CARETAKER, canRecordFarrowing: true })
-    await waitFor(() => expect(toggle.hasAttribute('disabled')).toBe(false))
-  })
-
-  it('the assigned sow list is unchanged after a Farrowing permission change', async () => {
-    vi.mocked(caretakersApi.caretakerApi.setFarrowingPermission).mockResolvedValue({
-      ...CARETAKER,
-      canRecordFarrowing: true,
-    })
-    renderModal({ canRecordFarrowing: false }, [ASSIGNED_SOW])
-
-    expect(screen.getByText('S-001')).toBeTruthy()
-    fireEvent.click(farrowingSwitch())
-    await waitFor(() => expect(farrowingSwitch().getAttribute('aria-checked')).toBe('true'))
+  it('still lists the caretaker\'s assigned sows', () => {
+    renderModal({}, [ASSIGNED_SOW])
     expect(screen.getByText('S-001')).toBeTruthy()
   })
 
-  it('turning Farrowing OFF never calls onAssignSows (no sow is unassigned)', async () => {
-    vi.mocked(caretakersApi.caretakerApi.setFarrowingPermission).mockResolvedValue({
-      ...CARETAKER,
-      canRecordFarrowing: false,
-    })
-    const { onAssignSows } = renderModal({ canRecordFarrowing: true }, [ASSIGNED_SOW])
-
-    fireEvent.click(farrowingSwitch())
-    await waitFor(() => expect(farrowingSwitch().getAttribute('aria-checked')).toBe('false'))
-
-    expect(onAssignSows).not.toHaveBeenCalled()
-    expect(screen.getByText('S-001')).toBeTruthy()
-  })
-
-  it('turning Farrowing ON never calls onAssignSows (no sow is assigned)', async () => {
-    vi.mocked(caretakersApi.caretakerApi.setFarrowingPermission).mockResolvedValue({
-      ...CARETAKER,
-      canRecordFarrowing: true,
-    })
-    const { onAssignSows } = renderModal({ canRecordFarrowing: false }, [])
-
-    fireEvent.click(farrowingSwitch())
-    await waitFor(() => expect(farrowingSwitch().getAttribute('aria-checked')).toBe('true'))
-
-    expect(onAssignSows).not.toHaveBeenCalled()
-  })
-
-  it('does not display Assisted Farrowing as a permission', () => {
+  it('does not display Assisted Farrowing anywhere', () => {
     renderModal()
     expect(screen.queryByText(/assisted farrowing/i)).toBeNull()
   })

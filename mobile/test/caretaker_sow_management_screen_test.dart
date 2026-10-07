@@ -32,7 +32,7 @@ import 'test_helpers/fake_auth.dart';
 
 Future<String?> _noToken() async => null;
 
-Caretaker _caretaker({bool canRecordFarrowing = false}) => Caretaker.fromJson({
+Caretaker _caretaker() => Caretaker.fromJson({
       'id': 'c1',
       'ownerId': 'owner-1',
       'email': 'me@farm.com',
@@ -41,7 +41,6 @@ Caretaker _caretaker({bool canRecordFarrowing = false}) => Caretaker.fromJson({
       'invitedAt': '2026-01-01T00:00:00.000Z',
       'joinedAt': '2026-01-02T00:00:00.000Z',
       'farmId': 'farm-1',
-      'canRecordFarrowing': canRecordFarrowing,
       'createdAt': '2026-01-01T00:00:00.000Z',
     });
 
@@ -60,11 +59,10 @@ Sow _sow({required String id, required String tagId, String status = 'In Gestati
     });
 
 class _FakeMyCaretakerApi extends MyCaretakerApi {
-  _FakeMyCaretakerApi({this.canRecordFarrowing = false}) : super(ApiClient(tokenProvider: _noToken));
-  final bool canRecordFarrowing;
+  _FakeMyCaretakerApi() : super(ApiClient(tokenProvider: _noToken));
 
   @override
-  Future<Caretaker> fetchMine() async => _caretaker(canRecordFarrowing: canRecordFarrowing);
+  Future<Caretaker> fetchMine() async => _caretaker();
 }
 
 class _FakeMyNotificationApi extends MyNotificationApi {
@@ -110,10 +108,9 @@ Future<_FakeSowManagementApi> _pump(
   WidgetTester tester, {
   List<Sow> mine = const [],
   List<Breeding> breedings = const [],
-  bool canRecordFarrowing = false,
 }) async {
   final api = _FakeSowManagementApi(mine: mine, breedings: breedings);
-  final myCaretakerController = MyCaretakerController(api: _FakeMyCaretakerApi(canRecordFarrowing: canRecordFarrowing));
+  final myCaretakerController = MyCaretakerController(api: _FakeMyCaretakerApi());
   await myCaretakerController.load();
   final homeController = MyHomeController(api: api);
   final sowsController = CaretakerSowsController(api: api);

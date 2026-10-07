@@ -8,7 +8,7 @@ import '../../../state/auth_controller.dart';
 import '../../../state/my_caretaker_controller.dart';
 import '../../calendar/caretaker_calendar_screen.dart';
 import '../../settings/caretaker_settings_screen.dart';
-import '../../sow_condition/caretaker_sow_condition_screen.dart';
+import '../../sow_condition/caretaker_health_screen.dart';
 import '../../sows/caretaker_sow_management_screen.dart';
 import '../../tasks/caretaker_tasks_screen.dart';
 
@@ -19,7 +19,7 @@ import '../../tasks/caretaker_tasks_screen.dart';
 /// own `CaretakerAppBar`/drawer, per Figma's persistent `Layout` shell —
 /// there is no single shared parent widget in this app's Navigator-based,
 /// GoRouter-less Caretaker shell).
-enum CaretakerDestination { home, sowManagement, calendar, tasks, sowCondition, settings }
+enum CaretakerDestination { home, sowManagement, calendar, tasks, health, settings }
 
 /// Caretaker's own nav drawer — visually matches the Figma `Layout.tsx`
 /// Caretaker branch (and, by extension, Owner's `_AppDrawer` in
@@ -213,13 +213,14 @@ class CaretakerDrawer extends StatelessWidget {
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
                     icon: Icons.monitor_heart_rounded,
-                    labelKey: 'navSowCondition',
+                    // "Health" — same label as the Owner nav item and the
+                    // page's own title; subtitle "Health monitoring".
+                    labelKey: 'healthPageTitle',
                     subtitleKey: 'sowConditionSubtitle',
                   ),
                   enabled: true,
-                  active: current == CaretakerDestination.sowCondition,
-                  onTap: () =>
-                      _goTo(context, const CaretakerSowConditionScreen()),
+                  active: current == CaretakerDestination.health,
+                  onTap: () => _goTo(context, const CaretakerHealthScreen()),
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(

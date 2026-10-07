@@ -1,17 +1,24 @@
 import '../core/api_client.dart';
 import '../models/vaccination_record.dart';
 
-/// Wraps the Owner `/api/vaccination-records` endpoints — the same ones the
-/// Web `web/src/lib/api/vaccinationRecords.ts` client uses. (The Caretaker
-/// `/mine` routes are deliberately not used here.)
+/// Wraps the `/api/vaccination-records` endpoints — the same ones the Web
+/// `web/src/lib/api/vaccinationRecords.ts` client uses. The default
+/// constructor targets the Owner routes; [VaccinationRecordApi.mine] targets
+/// the Caretaker `/mine` twins (same request/response shapes), which the
+/// backend scopes to sows assigned to the caller on every call.
 class VaccinationRecordApi {
-  VaccinationRecordApi(this._client);
+  VaccinationRecordApi(this._client) : _base = '/api/vaccination-records';
+
+  /// Caretaker self-service: `/api/vaccination-records/mine[/:id[/…]]`.
+  VaccinationRecordApi.mine(this._client)
+      : _base = '/api/vaccination-records/mine';
 
   final ApiClient _client;
+  final String _base;
 
   Future<List<VaccinationRecord>> list() async {
     final data =
-        await _client.get('/api/vaccination-records') as Map<String, dynamic>;
+        await _client.get(_base) as Map<String, dynamic>;
     final items = data['records'] as List<dynamic>? ?? const [];
     return items
         .whereType<Map<String, dynamic>>()
@@ -36,7 +43,7 @@ class VaccinationRecordApi {
     String? completedBy,
     String? completionNotes,
   }) =>
-      _one(_client.post('/api/vaccination-records', body: {
+      _one(_client.post(_base, body: {
         'sowId': ?sowId,
         'breedingId': ?breedingId,
         'type': type,
@@ -64,7 +71,7 @@ class VaccinationRecordApi {
     String? completedBy,
     String? completionNotes,
   }) =>
-      _one(_client.patch('/api/vaccination-records/$id', body: {
+      _one(_client.patch('$_base/$id', body: {
         'name': ?name,
         'category': ?category,
         'notes': ?notes,
@@ -75,13 +82,13 @@ class VaccinationRecordApi {
       }));
 
   Future<VaccinationRecord> complete(String id) =>
-      _one(_client.post('/api/vaccination-records/$id/complete'));
+      _one(_client.post('$_base/$id/complete'));
 
   Future<VaccinationRecord> undo(String id) =>
-      _one(_client.post('/api/vaccination-records/$id/undo'));
+      _one(_client.post('$_base/$id/undo'));
 
   Future<void> delete(String id) =>
-      _client.delete('/api/vaccination-records/$id');
+      _client.delete('$_base/$id');
 
   Future<VaccinationRecord> _one(Future<dynamic> request) async {
     final data = await request as Map<String, dynamic>;

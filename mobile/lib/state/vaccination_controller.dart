@@ -121,3 +121,13 @@ class VaccinationController extends ChangeNotifier {
     return (created: created, failed: results.length - created);
   }
 }
+
+/// The Caretaker's own vaccination/medication/practice records for the
+/// Caretaker Health page — the exact same controller behaviour as Owner's,
+/// over [VaccinationRecordApi.mine] (sows assigned to the caller only). A
+/// distinct type so both can live in the root MultiProvider; the Caretaker
+/// Health screen re-provides it as a [VaccinationController] so Owner's
+/// `VaccinationTab` and its sheets are reused unchanged.
+class MyVaccinationController extends VaccinationController {
+  MyVaccinationController({required super.api});
+}

@@ -82,6 +82,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final FarmController _farmController;
   late final NotificationController _notificationController;
   late final VaccinationController _vaccinationController;
+  late final MyVaccinationController _myVaccinationController;
   GoRouter? _router;
 
   /// UID of the account the data controllers currently hold data for. Tracked so
@@ -147,6 +148,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _notificationController =
         NotificationController(notificationApi: _notificationApi);
     _vaccinationController = VaccinationController(api: _vaccinationRecordApi);
+    _myVaccinationController =
+        MyVaccinationController(api: VaccinationRecordApi.mine(_apiClient));
 
     // When the authenticated Firebase account changes (or signs out), drop the
     // herd / breeding data cached for the previous account so Mobile can never
@@ -176,6 +179,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _healthAssessmentController.reset();
     _notificationController.reset();
     _vaccinationController.reset();
+    _myVaccinationController.reset();
     if (uid != null) {
       _farmController.load();
     }
@@ -225,6 +229,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _healthAssessmentController.dispose();
     _notificationController.dispose();
     _vaccinationController.dispose();
+    _myVaccinationController.dispose();
     _authController.dispose();
     _apiClient.close();
     super.dispose();
@@ -273,6 +278,9 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ),
         ChangeNotifierProvider<VaccinationController>.value(
           value: _vaccinationController,
+        ),
+        ChangeNotifierProvider<MyVaccinationController>.value(
+          value: _myVaccinationController,
         ),
         Provider<AuthService>.value(value: _authService),
         Provider<UserApi>.value(value: _userApi),

@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:mobile/caretakers/notifications/caretaker_notification_center_sheet.dart';
-import 'package:mobile/caretakers/sow_condition/caretaker_sow_condition_screen.dart';
+import 'package:mobile/caretakers/sow_condition/caretaker_health_screen.dart';
 import 'package:mobile/caretakers/sows/caretaker_sow_detail_screen.dart';
 import 'package:mobile/core/api_client.dart';
 import 'package:mobile/models/breeding.dart';
@@ -164,7 +164,7 @@ void main() {
     final detailScreens = tester.widgetList<CaretakerSowDetailScreen>(find.byType(CaretakerSowDetailScreen));
     expect(detailScreens, hasLength(1));
     expect(detailScreens.first.sowId, 's1');
-    expect(find.byType(CaretakerSowConditionScreen), findsNothing);
+    expect(find.byType(CaretakerHealthScreen), findsNothing);
   });
 
   testWidgets('a notification whose sowId is now inaccessible (deleted/archived/wrong farm) still routes to the sow screen, which shows its own "not available" state rather than leaking anything', (tester) async {

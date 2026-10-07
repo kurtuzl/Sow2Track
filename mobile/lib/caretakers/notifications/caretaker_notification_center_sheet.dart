@@ -9,7 +9,7 @@ import '../../state/my_notification_controller.dart';
 import '../farm_invitation_screen.dart';
 import '../home/caretaker_home_screen.dart';
 import '../settings/caretaker_settings_screen.dart';
-import '../sow_condition/caretaker_sow_condition_screen.dart';
+import '../sow_condition/caretaker_health_screen.dart';
 import '../sows/caretaker_sow_detail_screen.dart';
 import '../tasks/caretaker_tasks_screen.dart';
 
@@ -22,7 +22,7 @@ import '../tasks/caretaker_tasks_screen.dart';
 /// via GoRouter (`context.push`/`context.go` to `/tasks`, `/sow-condition`,
 /// `/sow/:id`), none of which exist in the Caretaker's plain-`Navigator`
 /// shell — this version pushes `CaretakerTasksScreen`/
-/// `CaretakerSowConditionScreen`/`CaretakerSowDetailScreen` directly instead,
+/// `CaretakerHealthScreen`/`CaretakerSowDetailScreen` directly instead,
 /// matching `caretaker_drawer.dart`'s own navigation pattern.
 ///
 /// Phase 4 (Caretaker Access redesign) closed the long-standing "no per-sow
@@ -73,7 +73,7 @@ class _CaretakerNotificationCenterSheetState
   /// sow, the same 404-handling the backend already enforces.
   Widget _sowScreenFor(AppNotification notification) {
     final sowId = notification.sowId;
-    if (sowId == null) return const CaretakerSowConditionScreen();
+    if (sowId == null) return const CaretakerHealthScreen();
     return CaretakerSowDetailScreen(sowId: sowId);
   }
 

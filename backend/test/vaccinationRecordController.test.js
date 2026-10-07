@@ -213,7 +213,7 @@ test("getMyRecords — 404 when no active caretaker relationship", async () => {
 
 test("getMyRecords — 200 with records for the caller's assigned sows", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [RECORD_ROW] },
   ]);
   const res = makeRes();
@@ -394,7 +394,7 @@ test("createRecord — 404 when the sow for a breedingId-less record is not foun
 
 test("createMyRecord — 404 when the sow isn't currently assigned to the caller", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [BREEDING_ROW] },
     { rows: [{ id: "s1", assigned_to: "someone-else" }] },
   ]);
@@ -408,7 +408,7 @@ test("createMyRecord — 404 when the sow isn't currently assigned to the caller
 
 test("createMyRecord — 201 inherits ownerId/farmId from the breeding", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [BREEDING_ROW] },
     { rows: [{ id: "s1", assigned_to: "c1" }] },
     { rows: [RECORD_ROW] },
@@ -427,7 +427,7 @@ test("createMyRecord — 201 inherits ownerId/farmId from the breeding", async (
 
 test("createMyRecord — sow-type, no breedingId, sow assigned to caller — 201, breeding_id inserted as NULL", async () => {
   const calls = queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1", assigned_to: "c1" }] }, // resolveMySow's sow lookup
     { rows: [{ ...RECORD_ROW, breeding_id: null }] },
   ]);
@@ -448,7 +448,7 @@ test("createMyRecord — sow-type, no breedingId, sow assigned to caller — 201
 
 test("createMyRecord — sow-type, no breedingId, sow NOT assigned to caller — 404", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1", assigned_to: "someone-else" }] },
   ]);
   const res = makeRes();
@@ -461,7 +461,7 @@ test("createMyRecord — sow-type, no breedingId, sow NOT assigned to caller —
 
 test("createMyRecord — piglet-type with no breedingId is rejected (400)", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1", assigned_to: "c1" }] },
   ]);
   const res = makeRes();
@@ -533,6 +533,44 @@ test("updateRecord — completion fields ARE editable on an already-completed re
 
 // ── completeRecord / undoRecord ──────────────────────────────────────────
 
+// updateMyRecord — Caretaker edits go through the same assignment rule as
+// every other /mine route (Caretaker Health page → Vaccination tab → Edit).
+
+test("updateMyRecord — 404 when the sow isn't assigned to the caller (no UPDATE issued)", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [RECORD_ROW] },
+    { rows: [{ assigned_to: "someone-else" }] },
+  ]);
+  const res = makeRes();
+  await updateMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" }, body: { name: "Hacked" } }, res);
+  assert.equal(res.statusCode, 404);
+  assert.ok(!calls.some((c) => /UPDATE vaccination_records/.test(c.sql)));
+});
+
+test("updateMyRecord — 404 when the record belongs to another farm", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [{ ...RECORD_ROW, farm_id: "farm-2" }] },
+  ]);
+  const res = makeRes();
+  await updateMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" }, body: { name: "X" } }, res);
+  assert.equal(res.statusCode, 404);
+});
+
+test("updateMyRecord — 200 when the caller is assigned the sow", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [RECORD_ROW] },
+    { rows: [{ assigned_to: "c1" }] },
+    { rows: [{ ...RECORD_ROW, name: "PRRS Booster" }] },
+  ]);
+  const res = makeRes();
+  await updateMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" }, body: { name: "PRRS Booster" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.record.name, "PRRS Booster");
+});
+
 test("completeRecord — 404 when not found / wrong farm", async () => {
   queuePool([{ rows: [] }]);
   const res = makeRes();
@@ -593,7 +631,7 @@ test("undoRecord — 200 clears all three completion fields", async () => {
 
 test("completeMyRecord — 404 when the sow is no longer assigned to the caller", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [RECORD_ROW] },
     { rows: [{ assigned_to: "someone-else" }] },
   ]);
@@ -605,7 +643,7 @@ test("completeMyRecord — 404 when the sow is no longer assigned to the caller"
 test("undoMyRecord — 200 when the caller is assigned the sow", async () => {
   const completedRow = { ...RECORD_ROW, completed: true, completed_date: "2026-03-20" };
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [completedRow] },
     { rows: [{ assigned_to: "c1" }] },
     { rows: [RECORD_ROW] },
@@ -634,7 +672,7 @@ test("deleteRecord — 200 on success, scoped by farm_id + owner_id", async () =
 
 test("deleteMyRecord — 404 when the sow isn't assigned to the caller", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [RECORD_ROW] },
     { rows: [{ assigned_to: "someone-else" }] },
   ]);
@@ -645,7 +683,7 @@ test("deleteMyRecord — 404 when the sow isn't assigned to the caller", async (
 
 test("deleteMyRecord — 200 on success when assigned", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_record_farrowing: false }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [RECORD_ROW] },
     { rows: [{ assigned_to: "c1" }] },
     { rowCount: 1 },

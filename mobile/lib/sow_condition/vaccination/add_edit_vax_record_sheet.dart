@@ -72,6 +72,10 @@ Future<void> _showVaxSheet(
   required String title,
   required Widget child,
 }) {
+  // The sheet lives on the root navigator, outside any screen-level
+  // provider — carry the caller's VaccinationController in, so the Caretaker
+  // Health screen's own (`/mine`) controller is used there, Owner's here.
+  final vax = context.read<VaccinationController>();
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -126,7 +130,12 @@ Future<void> _showVaxSheet(
                 ),
               ),
               const Divider(height: 1, color: AppColors.neutral100),
-              Flexible(child: child),
+              Flexible(
+                child: ChangeNotifierProvider<VaccinationController>.value(
+                  value: vax,
+                  child: child,
+                ),
+              ),
             ],
           ),
         ),

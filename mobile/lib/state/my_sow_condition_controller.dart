@@ -236,13 +236,33 @@ class MySowConditionController extends ChangeNotifier {
     return saved;
   }
 
-  /// Action Taken — the always-editable block in the View/History sheets.
-  /// Only `actionTaken` is ever sent from the Caretaker's own sheets.
+  /// Same shape as Owner's `HealthAssessmentController.updateAssessment`:
+  /// updates the checklist answers/notes (Edit Assessment in the History
+  /// sheet), or just [actionTaken] alone (the always-editable Action Taken
+  /// block). `PATCH /api/health-assessments/mine/:id` re-verifies the sow is
+  /// assigned to this caretaker and recomputes the risk band server-side.
   Future<HealthAssessment> updateAssessment(
     String id, {
+    String? appetite,
+    String? activityLevel,
+    String? movement,
+    String? physicalCondition,
+    String? behavior,
+    String? otherSigns,
+    String? notes,
     String? actionTaken,
   }) async {
-    final saved = await api.updateMyAssessment(id, actionTaken: actionTaken?.trim());
+    final saved = await api.updateMyAssessment(
+      id,
+      appetite: appetite,
+      activityLevel: activityLevel,
+      movement: movement,
+      physicalCondition: physicalCondition,
+      behavior: behavior,
+      otherSigns: otherSigns,
+      notes: notes?.trim(),
+      actionTaken: actionTaken?.trim(),
+    );
     await load(silent: true);
     return saved;
   }

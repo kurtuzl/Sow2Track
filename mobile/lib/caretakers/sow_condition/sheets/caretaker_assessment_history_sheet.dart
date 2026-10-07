@@ -8,18 +8,17 @@ import '../../../core/errors.dart';
 import '../../../i18n/t.dart';
 import '../../../models/health_assessment.dart';
 import '../../../shared/widgets/snack.dart';
-import '../../../sow_condition/widgets/assessment_common.dart';
 import '../../../state/my_sow_condition_controller.dart';
+import '../../../sow_condition/widgets/assessment_common.dart';
 
-/// Caretaker's own gestation-cycle history list — visually matches Owner's
-/// `_AssessmentHistorySheet`
-/// (`sow_condition/sheets/assessment_history_sheet.dart`), with the
-/// always-editable Action Taken block kept (per your instruction to preserve
-/// existing Action Taken behavior). Unlike Owner's version, this sheet does
-/// NOT offer "Edit Assessment" (full checklist edit) or "Delete" — those were
-/// not part of the approved Caretaker scope ("submit a new assessment" /
-/// "reassess" / view), and the backend has no Caretaker-facing delete route.
-/// Persists Action Taken through `PATCH /api/health-assessments/mine/:id`.
+/// Caretaker Health — the current gestation cycle's assessment history.
+/// Generated from Owner's `openAssessmentHistorySheet`
+/// (`sow_condition/sheets/assessment_history_sheet.dart`) so both stay
+/// identical: same expandable cards, same inline Edit Assessment (checklist +
+/// notes, risk band recomputed server-side) and always-editable Action Taken.
+/// The one difference: no Delete — deleting an assessment is Owner-only on
+/// the backend. Persists through `PATCH /api/health-assessments/mine/:id`,
+/// which re-verifies the sow is assigned to this caretaker.
 Future<void> openCaretakerAssessmentHistorySheet(
   BuildContext context, {
   required String breedingId,
@@ -54,17 +53,73 @@ class _CaretakerAssessmentHistorySheet extends StatefulWidget {
       _CaretakerAssessmentHistorySheetState();
 }
 
-class _CaretakerAssessmentHistorySheetState
-    extends State<_CaretakerAssessmentHistorySheet> {
+class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHistorySheet> {
   String? _expandedId;
+  String? _editingId;
+  AssessmentForm? _editForm;
+  final TextEditingController _editNotes = TextEditingController();
   String? _actionEditId;
   final TextEditingController _actionDraft = TextEditingController();
   bool _busy = false;
 
   @override
   void dispose() {
+    _editNotes.dispose();
     _actionDraft.dispose();
     super.dispose();
+  }
+
+  void _startEdit(HealthAssessment a) {
+    setState(() {
+      _editingId = a.id;
+      _expandedId = a.id;
+      _editForm = AssessmentForm(
+        appetite: a.appetite,
+        activityLevel: a.activityLevel,
+        movement: a.movement,
+        physicalCondition: a.physicalCondition,
+        behavior: a.behavior,
+        otherSigns: a.otherSigns,
+        notes: a.notes,
+      );
+      _editNotes.text = a.notes;
+    });
+  }
+
+  void _cancelEdit() {
+    setState(() {
+      _editingId = null;
+      _editForm = null;
+    });
+  }
+
+  Future<void> _saveEdit(HealthAssessment a) async {
+    final form = _editForm;
+    if (form == null || !form.isComplete || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await context.read<MySowConditionController>().updateAssessment(
+            a.id,
+            appetite: form.appetite,
+            activityLevel: form.activityLevel,
+            movement: form.movement,
+            physicalCondition: form.physicalCondition,
+            behavior: form.behavior,
+            otherSigns: form.otherSigns,
+            notes: _editNotes.text,
+          );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _editingId = null;
+        _editForm = null;
+      });
+      showSnack(context, context.tRead('assessmentUpdated'));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showSnack(context, describeError(error), isError: true);
+    }
   }
 
   void _startEditAction(HealthAssessment a) {
@@ -161,11 +216,18 @@ class _CaretakerAssessmentHistorySheetState
                     itemBuilder: (context, i) => _HistoryCard(
                       assessment: rows[i],
                       expanded: _expandedId == rows[i].id,
+                      editing: _editingId == rows[i].id,
+                      editForm: _editingId == rows[i].id ? _editForm : null,
+                      editNotes: _editNotes,
                       busy: _busy,
                       onToggle: () => setState(() {
                         _expandedId =
                             _expandedId == rows[i].id ? null : rows[i].id;
                       }),
+                      onStartEdit: () => _startEdit(rows[i]),
+                      onCancelEdit: _cancelEdit,
+                      onSaveEdit: () => _saveEdit(rows[i]),
+                      onEditChanged: () => setState(() {}),
                       actionEditing: _actionEditId == rows[i].id,
                       actionDraft: _actionDraft,
                       onStartEditAction: () => _startEditAction(rows[i]),
@@ -216,8 +278,15 @@ class _HistoryCard extends StatelessWidget {
   const _HistoryCard({
     required this.assessment,
     required this.expanded,
+    required this.editing,
+    required this.editForm,
+    required this.editNotes,
     required this.busy,
     required this.onToggle,
+    required this.onStartEdit,
+    required this.onCancelEdit,
+    required this.onSaveEdit,
+    required this.onEditChanged,
     required this.actionEditing,
     required this.actionDraft,
     required this.onStartEditAction,
@@ -227,9 +296,18 @@ class _HistoryCard extends StatelessWidget {
 
   final HealthAssessment assessment;
   final bool expanded;
+  final bool editing;
+  final AssessmentForm? editForm;
+  final TextEditingController editNotes;
   final bool busy;
   final VoidCallback onToggle;
+  final VoidCallback onStartEdit;
+  final VoidCallback onCancelEdit;
+  final VoidCallback onSaveEdit;
+  final VoidCallback onEditChanged;
 
+  // Action Taken — a separate always-editable block, independent of `editing`
+  // (the checklist edit mode above).
   final bool actionEditing;
   final TextEditingController actionDraft;
   final VoidCallback onStartEditAction;
@@ -258,7 +336,7 @@ class _HistoryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
-            onTap: onToggle,
+            onTap: editing ? null : onToggle,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Row(
@@ -312,7 +390,8 @@ class _HistoryCard extends StatelessWidget {
               ),
             ),
           ),
-          if (expanded) _details(context),
+          if (expanded && !editing) _details(context),
+          if (expanded && editing && editForm != null) _editor(context),
         ],
       ),
     );
@@ -366,15 +445,29 @@ class _HistoryCard extends StatelessWidget {
           ],
           const SizedBox(height: 12),
           _actionTakenBlock(context),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: busy ? null : onStartEdit,
+            icon: const Icon(Icons.edit_rounded, size: 14),
+            label: Text(context.t('editAssessmentButton')),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.neutral700,
+              side: const BorderSide(color: AppColors.neutral300),
+              minimumSize: const Size.fromHeight(40),
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  // Action Taken — always editable, independent of any checklist edit mode
-  // (this Caretaker sheet has none). Persists through
-  // `PATCH /api/health-assessments/mine/:id` (actionTaken only), server-
-  // stamping actionTakenBy to whoever saves it.
+  // Action Taken — always editable, independent of the checklist Edit mode
+  // above. Persists through `PATCH /api/health-assessments/mine/:id` (actionTaken
+  // only), server-stamping actionTakenBy to whoever saves it.
   Widget _actionTakenBlock(BuildContext context) {
     final a = assessment;
     return Container(
@@ -516,6 +609,185 @@ class _HistoryCard extends StatelessWidget {
               style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _editor(BuildContext context) {
+    final form = editForm!;
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.neutral100)),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            context.t('editAssessmentDash',
+                {'date': formatDate(assessment.assessmentDate)}),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral700,
+            ),
+          ),
+          for (final q in assessmentQuestions) ...[
+            const SizedBox(height: 16),
+            Text(
+              context.t(q.labelKey),
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: AppColors.neutral700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final opt in q.options)
+                  _EditOption(
+                    label: context.t(opt.labelKey),
+                    selected: form.valueOf(q.key) == opt.value,
+                    onTap: () {
+                      form.setValue(q.key, opt.value);
+                      onEditChanged();
+                    },
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 16),
+          Text(
+            '${context.t('notes')} (${context.t('optional')})',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppColors.neutral700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            controller: editNotes,
+            enabled: !busy,
+            maxLines: 2,
+            style: const TextStyle(fontSize: 13),
+            decoration: InputDecoration(
+              hintText: context.t('additionalObservationsPlaceholder'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed:
+                      form.isComplete && !busy ? onSaveEdit : null,
+                  icon: const Icon(Icons.save_rounded, size: 14),
+                  label: Text(context.t('saveChanges')),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.emerald600,
+                    foregroundColor: AppColors.white,
+                    disabledBackgroundColor: AppColors.neutral300,
+                    disabledForegroundColor: AppColors.white,
+                    elevation: 0,
+                    minimumSize: const Size.fromHeight(42),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: busy ? null : onCancelEdit,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.neutral700,
+                    side: const BorderSide(color: AppColors.neutral300),
+                    minimumSize: const Size.fromHeight(42),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  child: Text(context.t('cancel')),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditOption extends StatelessWidget {
+  const _EditOption({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.emerald50 : AppColors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? AppColors.emerald600 : AppColors.neutral200,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 16,
+              height: 16,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected ? AppColors.emerald600 : AppColors.white,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color:
+                      selected ? AppColors.emerald600 : AppColors.neutral300,
+                  width: 2,
+                ),
+              ),
+              child: selected
+                  ? const DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppColors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: SizedBox(width: 6, height: 6),
+                    )
+                  : null,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color:
+                    selected ? AppColors.emerald700 : AppColors.neutral600,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

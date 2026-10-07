@@ -176,7 +176,9 @@ class _AppDrawerState extends State<_AppDrawer> {
     ),
     _NavDestination(
       icon: Icons.monitor_heart_rounded,
-      labelKey: 'navSowCondition',
+      // Owner nav label matches the page's own title ("Health"); the
+      // Caretaker drawer keeps its own 'navSowCondition' entry.
+      labelKey: 'healthPageTitle',
       route: '/sow-condition',
       subtitleKey: 'sowConditionSubtitle',
       enabled: true,

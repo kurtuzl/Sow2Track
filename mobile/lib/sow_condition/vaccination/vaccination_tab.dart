@@ -56,6 +56,15 @@ class _VaccinationTabState extends State<VaccinationTab> {
     return list;
   }
 
+  /// Sows "In Gestation" — an unfinished breeding with a confirmed pregnancy,
+  /// the same rule as Web (and Web's Sow Details badge). Only these sows can
+  /// get NEW sow-type records; existing records stay fully actionable, and
+  /// the Piglets view (a farrowed litter) is never restricted by this.
+  Set<String> get _inGestationSowIds => {
+        for (final b in widget.breedings)
+          if (!b.completed && b.isConfirmed) b.sowId,
+      };
+
   @override
   void initState() {
     super.initState();
@@ -280,7 +289,10 @@ class _VaccinationTabState extends State<VaccinationTab> {
                 r,
           ];
 
-    final pendingSow = !hasAnyCycle || isHistory
+    final inGestationIds = _inGestationSowIds;
+    final sowInGestation = inGestationIds.contains(_selectedSowId);
+
+    final pendingSow = !hasAnyCycle || isHistory || !sowInGestation
         ? <RecommendedVaxItem>[]
         : pendingRecommendations(recommendedSowSchedule, sowRecords);
     final pendingPiglet = !pigletAvailable
@@ -298,6 +310,8 @@ class _VaccinationTabState extends State<VaccinationTab> {
       String? initialCategory,
     }) {
       final isPiglet = type == VaccinationRecord.typePiglet;
+      // Defensive: no entry point offers a sow add here, but never open one.
+      if (!isPiglet && !sowInGestation) return;
       openAddVaxRecordSheet(
         context,
         sowId: _selectedSowId,
@@ -389,6 +403,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
     final children = <Widget>[
       _SowPickerCard(
         sows: activeSows,
+        inGestationSowIds: inGestationIds,
         selectedSowId: _selectedSowId,
         pigletView: pigletView,
         pigletAvailable: pigletAvailable,
@@ -415,6 +430,13 @@ class _VaccinationTabState extends State<VaccinationTab> {
     ];
 
     if (!pigletView) {
+      if (!sowInGestation) {
+        children.add(_Notice(
+          text: context.t('vaxAddRequiresGestationNote'),
+          icon: Icons.info_outline_rounded,
+          tone: _NoticeTone.info,
+        ));
+      }
       if (hasAnyCycle) {
         children.add(_CycleCard(
           currentBreeding: currentBreeding,
@@ -434,7 +456,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
             refDate: anchor!,
             records: sowRecords,
             busyId: vax.busyId,
-            readOnly: isHistory,
+            readOnly: isHistory || !sowInGestation,
             onAddToCol: (col, date) => addFromSlot(
               type: VaccinationRecord.typeSow,
               col: col,
@@ -470,23 +492,24 @@ class _VaccinationTabState extends State<VaccinationTab> {
                   ),
                 ),
               ),
-              OutlinedButton.icon(
-                onPressed: () => openAddVaxRecordSheet(
-                  context,
-                  sowId: _selectedSowId,
-                  breedingId: null,
-                  type: VaccinationRecord.typeSow,
-                  sowLabel: selectedSow?.tagId ?? '',
+              if (sowInGestation)
+                OutlinedButton.icon(
+                  onPressed: () => openAddVaxRecordSheet(
+                    context,
+                    sowId: _selectedSowId,
+                    breedingId: null,
+                    type: VaccinationRecord.typeSow,
+                    sowLabel: selectedSow?.tagId ?? '',
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(context.t('vaxAddRecordButton')),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.emerald700,
+                    backgroundColor: AppColors.emerald50,
+                    side: const BorderSide(color: AppColors.emerald200),
+                    minimumSize: const Size(0, 40),
+                  ),
                 ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(context.t('vaxAddRecordButton')),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.emerald700,
-                  backgroundColor: AppColors.emerald50,
-                  side: const BorderSide(color: AppColors.emerald200),
-                  minimumSize: const Size(0, 40),
-                ),
-              ),
             ],
           ),
           if (sorted.isEmpty)
@@ -550,12 +573,14 @@ BoxDecoration _cardDecoration() => BoxDecoration(
       border: Border.all(color: AppColors.neutral100),
     );
 
-/// Sow dropdown + a slim Sows/Piglets segmented control in one compact card.
+/// In Gestation / Not in Gestation filter chips, the (filtered) sow dropdown,
+/// and a slim Sows/Piglets segmented control in one compact card.
 /// The "piglets unavailable" explanation is shown on tapping the disabled
 /// segment instead of taking a permanent line.
 class _SowPickerCard extends StatelessWidget {
   const _SowPickerCard({
     required this.sows,
+    required this.inGestationSowIds,
     required this.selectedSowId,
     required this.pigletView,
     required this.pigletAvailable,
@@ -565,6 +590,7 @@ class _SowPickerCard extends StatelessWidget {
   });
 
   final List<Sow> sows;
+  final Set<String> inGestationSowIds;
   final String selectedSowId;
   final bool pigletView;
   final bool pigletAvailable;
@@ -572,18 +598,66 @@ class _SowPickerCard extends StatelessWidget {
   final ValueChanged<bool> onView;
   final VoidCallback onPigletUnavailable;
 
+  static String _sowLabel(Sow s) =>
+      '${s.tagId} · ${s.breed.isEmpty ? '—' : s.breed}';
+
   @override
   Widget build(BuildContext context) {
+    final inGestation = [
+      for (final s in sows)
+        if (inGestationSowIds.contains(s.id)) s,
+    ];
+    final notInGestation = [
+      for (final s in sows)
+        if (!inGestationSowIds.contains(s.id)) s,
+    ];
+    // The filter always matches the selected sow's own status (so it
+    // follows a breedings reload); choosing the other one jumps to that
+    // group's first sow. Same behaviour as Web.
+    final selectedInGestation = inGestationSowIds.contains(selectedSowId);
+    final filtered = selectedInGestation ? inGestation : notInGestation;
+
+    void pickFilter(bool wantInGestation) {
+      if (wantInGestation == selectedInGestation) return;
+      final group = wantInGestation ? inGestation : notInGestation;
+      if (group.isNotEmpty) onSow(group.first.id);
+    }
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: _cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Row(
+            children: [
+              Expanded(
+                child: _StatusFilterChip(
+                  label: context.t('inGestationSectionTitle'),
+                  count: inGestation.length,
+                  dot: AppColors.emerald500,
+                  selected: selectedInGestation,
+                  onTap: () => pickFilter(true),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _StatusFilterChip(
+                  label: context.t('notInGestationSectionTitle'),
+                  count: notInGestation.length,
+                  dot: AppColors.blue500,
+                  selected: !selectedInGestation,
+                  onTap: () => pickFilter(false),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             key: ValueKey('vax-sow-$selectedSowId'),
             initialValue: selectedSowId.isEmpty ? null : selectedSowId,
             isExpanded: true,
+            menuMaxHeight: MediaQuery.sizeOf(context).height * 0.6,
             decoration: InputDecoration(
               labelText: context.t('vaxSelectSowLabel'),
               isDense: true,
@@ -591,11 +665,11 @@ class _SowPickerCard extends StatelessWidget {
                   size: 20, color: AppColors.emerald600),
             ),
             items: [
-              for (final s in sows)
+              for (final s in filtered)
                 DropdownMenuItem(
                   value: s.id,
                   child: Text(
-                    '${s.tagId} · ${s.breed.isEmpty ? '—' : s.breed}',
+                    _sowLabel(s),
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
@@ -640,6 +714,80 @@ class _SowPickerCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// In Gestation / Not in Gestation filter chip — the same chip style as the
+/// Health Risk Assessment filter row on this screen (emerald fill when
+/// selected, white with a neutral border otherwise), plus a status dot and
+/// a count. An empty group is disabled.
+class _StatusFilterChip extends StatelessWidget {
+  const _StatusFilterChip({
+    required this.label,
+    required this.count,
+    required this.dot,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final Color dot;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = count > 0 || selected;
+    final fg = selected ? AppColors.white : AppColors.neutral600;
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: enabled,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.45,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: enabled ? onTap : null,
+          child: Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.emerald600 : AppColors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: selected ? AppColors.emerald600 : AppColors.neutral200,
+              ),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: selected ? AppColors.white : dot,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '$label ($count)',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: fg,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1413,31 +1561,45 @@ class _LitterInfoCard extends StatelessWidget {
   }
 }
 
+enum _NoticeTone { neutral, info }
+
 class _Notice extends StatelessWidget {
-  const _Notice({required this.text});
+  const _Notice({
+    required this.text,
+    this.icon = Icons.savings_rounded,
+    this.tone = _NoticeTone.neutral,
+  });
 
   final String text;
+  final IconData icon;
+  final _NoticeTone tone;
 
   @override
   Widget build(BuildContext context) {
+    final info = tone == _NoticeTone.info;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.neutral50,
+        color: info ? AppColors.blue50 : AppColors.neutral50,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.neutral200),
+        border: Border.all(
+            color: info ? AppColors.blue200 : AppColors.neutral200),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.savings_rounded,
-              size: 18, color: AppColors.neutral400),
+          Icon(icon,
+              size: 18,
+              color: info ? AppColors.blue600 : AppColors.neutral400),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(
-                  fontSize: 13, height: 1.4, color: AppColors.neutral600),
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: info ? AppColors.blue700 : AppColors.neutral600,
+              ),
             ),
           ),
         ],

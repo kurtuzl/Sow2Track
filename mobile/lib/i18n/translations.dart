@@ -1117,7 +1117,8 @@ const Map<String, Map<String, String>> kTranslations = {
     "vaxDetailsSection": "Details",
     "vaxScheduleSection": "Schedule",
     "vaxTimelineTitle": "Health Timeline",
-    "vaxGoToToday": "Go to Today"
+    "vaxGoToToday": "Go to Today",
+    "vaxAddRequiresGestationNote": "New sow records can only be added while this sow is in gestation."
   },
   "tl": {
     "sow": "Inahin",
@@ -2232,7 +2233,8 @@ const Map<String, Map<String, String>> kTranslations = {
     "vaxDetailsSection": "Detalye",
     "vaxScheduleSection": "Iskedyul",
     "vaxTimelineTitle": "Timeline ng Kalusugan",
-    "vaxGoToToday": "Pumunta sa Ngayon"
+    "vaxGoToToday": "Pumunta sa Ngayon",
+    "vaxAddRequiresGestationNote": "Makakapagdagdag lang ng bagong rekord ng inahin habang nagbubuntis ang inahing ito."
   }
 };
 

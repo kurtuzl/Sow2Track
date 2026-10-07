@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, History, PiggyBank, Plus, Sparkles, Syringe } from 'lucide-react'
+import { Activity, History, Info, PiggyBank, Plus, Sparkles, Syringe } from 'lucide-react'
 import { toast } from 'sonner'
 import { vaccinationRecordApi } from '../../../lib/api/vaccinationRecords'
 import { formatDate, getTodayString } from '../../../lib/dates'
@@ -72,6 +72,27 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
   const activeSows = useMemo(
     () => [...sows].filter((s) => !s.archived).sort((a, b) => a.tagId.localeCompare(b.tagId)),
     [sows],
+  )
+
+  // "In Gestation" = an unfinished breeding with a confirmed pregnancy — the
+  // same rule Sow Details uses for its own status badge. Only a sow in
+  // gestation can get NEW sow-type records (timeline "+ Add", Recommended
+  // Schedule, no-cycle "Add Record"); existing records stay fully actionable,
+  // and the Piglet view (a farrowed litter) is unaffected.
+  const inGestationSowIds = useMemo(
+    () =>
+      new Set(
+        breedings.filter((b) => !b.completed && b.pregnancyStatus === 'confirmed').map((b) => b.sowId),
+      ),
+    [breedings],
+  )
+  const sowsInGestation = useMemo(
+    () => activeSows.filter((s) => inGestationSowIds.has(s.id)),
+    [activeSows, inGestationSowIds],
+  )
+  const sowsNotInGestation = useMemo(
+    () => activeSows.filter((s) => !inGestationSowIds.has(s.id)),
+    [activeSows, inGestationSowIds],
   )
 
   // Initial selection only (never re-runs after mount, so it never overrides
@@ -170,6 +191,16 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     : null
 
   const selectedSow = activeSows.find((s) => s.id === selectedSowId) ?? null
+  const selectedSowInGestation = inGestationSowIds.has(selectedSowId)
+  // The In Gestation / Not in Gestation filter always matches the selected
+  // sow's own status (so it follows a breedings reload automatically);
+  // choosing the other filter jumps to that group's first sow.
+  const filteredSows = selectedSowInGestation ? sowsInGestation : sowsNotInGestation
+  function selectStatusFilter(inGestation: boolean) {
+    if (inGestation === selectedSowInGestation) return
+    const first = (inGestation ? sowsInGestation : sowsNotInGestation)[0]
+    if (first) setSelectedSowId(first.id)
+  }
 
   const sowRecords = useMemo(() => {
     if (!hasAnyCycle) {
@@ -189,9 +220,9 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
   // Never offered on a read-only history cycle, matching the per-column
   // "+ Add" button's own gating.
   const pendingSowRecommendations = useMemo(() => {
-    if (!hasAnyCycle || isViewingHistory) return []
+    if (!hasAnyCycle || isViewingHistory || !selectedSowInGestation) return []
     return pendingRecommendations(RECOMMENDED_SOW_SCHEDULE, sowRecords)
-  }, [hasAnyCycle, isViewingHistory, sowRecords])
+  }, [hasAnyCycle, isViewingHistory, selectedSowInGestation, sowRecords])
   const pendingPigletRecommendations = useMemo(() => {
     if (!pigletViewAvailable) return []
     return pendingRecommendations(RECOMMENDED_PIGLET_SCHEDULE, pigletRecords)
@@ -377,6 +408,34 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     <div className="space-y-4">
       {/* Sow selector + Sow/Piglet toggle */}
       <div className="rounded-2xl border border-neutral-100 bg-white px-5 py-4 shadow-sm">
+        {/* In Gestation / Not in Gestation filter — the same pill switch as
+            Sow Management → Sows (neutral-100 track, active tab white with a
+            soft shadow, status dot + count). It narrows Select Sow below;
+            an empty group can't be chosen. */}
+        <div className="mb-3 inline-flex gap-0 rounded-xl bg-neutral-100 p-1">
+          {([
+            { inGestation: true, labelKey: 'inGestationSectionTitle', dot: 'bg-emerald-600', count: sowsInGestation.length },
+            { inGestation: false, labelKey: 'notInGestationSectionTitle', dot: 'bg-blue-600', count: sowsNotInGestation.length },
+          ] as const).map((chip) => {
+            const active = chip.inGestation === selectedSowInGestation
+            return (
+              <button
+                key={chip.labelKey}
+                type="button"
+                aria-pressed={active}
+                disabled={chip.count === 0}
+                onClick={() => selectStatusFilter(chip.inGestation)}
+                className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  active ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-700'
+                }`}
+              >
+                <span className={`size-2 rounded-full ${chip.dot}`} />
+                {t(chip.labelKey)} ({chip.count})
+              </button>
+            )
+          })}
+        </div>
+
         <div className="flex flex-wrap items-center gap-4">
           <label
             htmlFor="vax-sow-select"
@@ -390,7 +449,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
             onChange={(e) => setSelectedSowId(e.target.value)}
             className="min-w-[200px] flex-1 rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-sm font-semibold text-neutral-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
-            {activeSows.map((sow) => (
+            {filteredSows.map((sow) => (
               <option key={sow.id} value={sow.id}>
                 {sow.tagId} · {sow.breed || '—'}
               </option>
@@ -472,6 +531,12 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
 
       {view === 'sow' ? (
         <>
+          {!selectedSowInGestation && (
+            <div className="flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3">
+              <Info className="mt-0.5 size-4 flex-shrink-0 text-blue-500" />
+              <p className="text-xs leading-relaxed text-blue-800">{t('vaxAddRequiresGestationNote')}</p>
+            </div>
+          )}
           {hasAnyCycle ? (
             <>
               {/* Gestation History — pill row of every cycle. */}
@@ -641,7 +706,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
                   refDate={viewingBreedingAnchor!}
                   records={sowRecords}
                   busyId={busyId}
-                  readOnly={isViewingHistory}
+                  readOnly={isViewingHistory || !selectedSowInGestation}
                   onAddToCol={(key, date, label) =>
                     setAddingContext({ type: 'sow', timingKey: key, timingLabel: label, scheduledDate: date })
                   }
@@ -671,14 +736,16 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
                 <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-400">
                   {t('vaxScheduledRecordsSectionLabel')}
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => setAddingContext({ type: 'sow' })}
-                  className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-100"
-                >
-                  <Plus className="size-3.5" />
-                  {t('vaxAddRecordButton')}
-                </button>
+                {selectedSowInGestation && (
+                  <button
+                    type="button"
+                    onClick={() => setAddingContext({ type: 'sow' })}
+                    className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-100"
+                  >
+                    <Plus className="size-3.5" />
+                    {t('vaxAddRecordButton')}
+                  </button>
+                )}
               </div>
 
               {sowRecords.length === 0 ? (
@@ -760,7 +827,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
         </>
       )}
 
-      {addingContext && selectedSowId && (
+      {addingContext && selectedSowId && (addingContext.type === 'piglet' || selectedSowInGestation) && (
         <AddEditVaxRecordModal
           mode="create"
           sowId={selectedSowId}

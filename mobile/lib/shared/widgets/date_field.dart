@@ -12,6 +12,8 @@ class DateField extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.enabled = true,
+    this.minDate,
+    this.maxDate,
   });
 
   final String label;
@@ -21,13 +23,23 @@ class DateField extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final bool enabled;
 
+  /// Optional inclusive bounds (`yyyy-MM-dd`) for the picker. Omitted →
+  /// the default ±3-year window.
+  final String? minDate;
+  final String? maxDate;
+
   Future<void> _pick(BuildContext context) async {
-    final current = parseDate(value) ?? nowInManila();
+    final now = nowInManila();
+    final first = parseDate(minDate) ?? DateTime(now.year - 3);
+    final last = parseDate(maxDate) ?? DateTime(now.year + 3);
+    var current = parseDate(value) ?? DateTime(now.year, now.month, now.day);
+    if (current.isBefore(first)) current = first;
+    if (current.isAfter(last)) current = last;
     final picked = await showDatePicker(
       context: context,
       initialDate: current,
-      firstDate: DateTime(nowInManila().year - 3),
-      lastDate: DateTime(nowInManila().year + 3),
+      firstDate: first,
+      lastDate: last,
     );
     if (picked != null) onChanged(dateString(picked));
   }

@@ -1,0 +1,790 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/date_utils.dart';
+import '../../core/errors.dart';
+import '../../core/vaccination_timeline.dart';
+import '../../i18n/t.dart';
+import '../../models/vaccination_record.dart';
+import '../../shared/widgets/date_field.dart';
+import '../../shared/widgets/primary_button.dart';
+import '../../shared/widgets/snack.dart';
+import '../../state/auth_controller.dart';
+import '../../state/vaccination_controller.dart';
+import 'vax_record_card.dart';
+
+/// Opens the "Add Record" sheet — Mobile port of Web's
+/// `AddEditVaxRecordModal` in create mode. [timingKey] set = opened from a
+/// timeline slot (its date is tied to that slot); omitted = a true custom
+/// record (a no-cycle sow), with a freely editable date. [cycleAnchor] is
+/// the cycle's farrowing date — only for a cycle-linked sow record, which
+/// narrows the date picker to the slot's own sub-range.
+Future<void> openAddVaxRecordSheet(
+  BuildContext context, {
+  required String sowId,
+  required String? breedingId,
+  required String type,
+  required String sowLabel,
+  String? timingKey,
+  String? timingLabel,
+  String? scheduledDate,
+  String? cycleAnchor,
+  String? initialName,
+  String? initialCategory,
+}) {
+  return _showVaxSheet(
+    context,
+    title: context.tRead('addVaxRecordTitle'),
+    child: _VaxRecordForm(
+      record: null,
+      sowId: sowId,
+      breedingId: breedingId,
+      type: type,
+      sowLabel: sowLabel,
+      timingKey: timingKey,
+      timingLabel: timingLabel,
+      scheduledDate: scheduledDate,
+      cycleAnchor: cycleAnchor,
+      initialName: initialName,
+      initialCategory: initialCategory,
+    ),
+  );
+}
+
+/// Opens the "Edit Record" sheet for an existing [record].
+Future<void> openEditVaxRecordSheet(
+  BuildContext context,
+  VaccinationRecord record,
+) {
+  return _showVaxSheet(
+    context,
+    title: context.tRead('editVaxRecordTitle'),
+    child: _VaxRecordForm(record: record),
+  );
+}
+
+/// Same look as the shared `showAppBottomSheet` (rounded top, sticky title
+/// + close), but the body is NOT wrapped in a scroll view: the form scrolls
+/// its own fields so its Save button can stay pinned above the keyboard.
+Future<void> _showVaxSheet(
+  BuildContext context, {
+  required String title,
+  required Widget child,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.white,
+    barrierColor: Colors.black.withValues(alpha: 0.5),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (sheetContext) {
+      final media = MediaQuery.of(sheetContext);
+      return Padding(
+        padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: media.size.height * 0.9),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 8),
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.neutral200,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 8, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.neutral900,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: MaterialLocalizations.of(sheetContext)
+                          .closeButtonTooltip,
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      icon: const Icon(Icons.close,
+                          size: 20, color: AppColors.neutral600),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: AppColors.neutral100),
+              Flexible(child: child),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _VaxRecordForm extends StatefulWidget {
+  const _VaxRecordForm({
+    required this.record,
+    this.sowId,
+    this.breedingId,
+    this.type,
+    this.sowLabel,
+    this.timingKey,
+    this.timingLabel,
+    this.scheduledDate,
+    this.cycleAnchor,
+    this.initialName,
+    this.initialCategory,
+  });
+
+  /// Null = create mode.
+  final VaccinationRecord? record;
+  final String? sowId;
+  final String? breedingId;
+  final String? type;
+  final String? sowLabel;
+  final String? timingKey;
+  final String? timingLabel;
+  final String? scheduledDate;
+  final String? cycleAnchor;
+  final String? initialName;
+  final String? initialCategory;
+
+  @override
+  State<_VaxRecordForm> createState() => _VaxRecordFormState();
+}
+
+class _VaxRecordFormState extends State<_VaxRecordForm> {
+  late final TextEditingController _name;
+  late final TextEditingController _notes;
+  late final TextEditingController _completionNotes;
+  late String _category;
+  late String _scheduledDate;
+  late String _completedDate;
+  bool _statusCompleted = false;
+  bool _saving = false;
+  String? _nameError;
+
+  VaccinationRecord? get _existing => widget.record;
+  bool get _isEdit => _existing != null;
+  bool get _isSlot => !_isEdit && (widget.timingKey ?? '').isNotEmpty;
+  bool get _isLinkedEdit => _isEdit && (_existing!.timingKey ?? '').isNotEmpty;
+  bool get _isLinked => _isSlot || _isLinkedEdit;
+
+  /// A sow-type slot creation on a cycle-linked sow — date pickable within
+  /// that slot's own sub-range (same rule as Web).
+  ({String minDate, String maxDate})? get _slotRange =>
+      _isSlot &&
+              widget.type == VaccinationRecord.typeSow &&
+              (widget.cycleAnchor ?? '').isNotEmpty
+          ? slotDateRangeOf(sowCols, widget.timingKey!, widget.cycleAnchor!)
+          : null;
+
+  @override
+  void initState() {
+    super.initState();
+    final r = _existing;
+    _name = TextEditingController(text: r?.name ?? widget.initialName ?? '');
+    _notes = TextEditingController(text: r?.notes ?? '');
+    _completionNotes = TextEditingController(text: r?.completionNotes ?? '');
+    _category = r?.category ??
+        widget.initialCategory ??
+        VaccinationRecord.categoryVaccine;
+    _scheduledDate = r?.scheduledDate ?? widget.scheduledDate ?? '';
+    _completedDate = r?.completedDate ?? todayString();
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _notes.dispose();
+    _completionNotes.dispose();
+    super.dispose();
+  }
+
+  bool get _validScheduled =>
+      RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(_scheduledDate);
+
+  /// Completed is only selectable once the scheduled date is today or
+  /// earlier; a future date forces Planned.
+  bool get _scheduledInFuture =>
+      _validScheduled && _scheduledDate.compareTo(todayString()) > 0;
+  bool get _isCompleted => !_scheduledInFuture && _statusCompleted;
+  bool get _showCompletion =>
+      _isEdit ? _existing!.completed : _isCompleted;
+
+  String _completedByValue() {
+    final auth = context.read<AuthController>();
+    final profileName = auth.profile?.displayName ?? '';
+    if (profileName.isNotEmpty) return profileName;
+    final user = auth.user;
+    return user?.displayName ?? user?.email ?? '';
+  }
+
+  Future<void> _submit() async {
+    if (_name.text.trim().isEmpty) {
+      setState(() => _nameError = context.tRead('recordNameRequired'));
+      return;
+    }
+    setState(() {
+      _nameError = null;
+      _saving = true;
+    });
+    final controller = context.read<VaccinationController>();
+    final completedBy = _completedByValue();
+    try {
+      final VaccinationRecord saved;
+      if (!_isEdit) {
+        final completed = _isCompleted;
+        saved = await controller.api.create(
+          sowId: widget.sowId,
+          breedingId: widget.breedingId,
+          type: widget.type!,
+          category: _category,
+          name: _name.text.trim(),
+          notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+          timingKey: _isSlot ? widget.timingKey : null,
+          isAdHoc: completed,
+          scheduledDate: completed || _scheduledDate.isEmpty
+              ? null
+              : _scheduledDate,
+          completedDate: completed ? _completedDate : null,
+          completedBy: completed && completedBy.isNotEmpty ? completedBy : null,
+          completionNotes: completed && _completionNotes.text.trim().isNotEmpty
+              ? _completionNotes.text.trim()
+              : null,
+        );
+      } else {
+        final r = _existing!;
+        saved = r.completed
+            ? await controller.api.update(
+                r.id,
+                name: _name.text.trim(),
+                category: _category,
+                notes: _notes.text.trim(),
+                completedDate: _completedDate,
+                completedBy: completedBy.isEmpty ? null : completedBy,
+                completionNotes: _completionNotes.text.trim().isEmpty
+                    ? null
+                    : _completionNotes.text.trim(),
+              )
+            : await controller.api.update(
+                r.id,
+                name: _name.text.trim(),
+                category: _category,
+                notes: _notes.text.trim(),
+                setScheduledDate: true,
+                scheduledDate: _scheduledDate.isEmpty ? null : _scheduledDate,
+              );
+      }
+      controller.upsertLocal(saved);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      showSnack(
+        context,
+        context.tRead(_isEdit ? 'recordUpdatedSuccess' : 'recordSavedSuccess'),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      final message = describeError(error);
+      showSnack(
+        context,
+        message.isEmpty ? context.tRead('couldNotSaveRecordGeneric') : message,
+        isError: true,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slotRange = _slotRange;
+    final r = _existing;
+
+    // Slot-context line (Web's modal description) — create-from-slot only.
+    String? slotContext;
+    if (_isSlot) {
+      final dateText = slotRange == null
+          ? formatDate(widget.scheduledDate)
+          : slotRange.minDate == slotRange.maxDate
+              ? formatDate(slotRange.minDate)
+              : '${formatDate(slotRange.minDate)} – ${formatDate(slotRange.maxDate)}';
+      slotContext = context.t('vaxModalSlotContext', {
+        'sow': widget.sowLabel ?? '',
+        'timing': widget.timingLabel ?? '',
+        'date': dateText,
+      });
+    }
+
+    final linkedLabel = _isSlot
+        ? widget.timingLabel
+        : _isLinkedEdit
+            ? timingLabelOf(
+                r!.type == VaccinationRecord.typePiglet ? pigletCols : sowCols,
+                r.timingKey!,
+              )
+            : null;
+    final linkedDate = _isSlot
+        ? widget.scheduledDate
+        : _isLinkedEdit
+            ? r!.scheduledDate
+            : null;
+
+    final showLockedDate = (!_isEdit && _isLinked && slotRange == null) ||
+        (_isEdit && !r!.completed && _isLinked);
+    final showSlotPicker = !_isEdit && _isSlot && slotRange != null;
+    final showFreePicker =
+        (!_isEdit && !_isLinked) || (_isEdit && !r!.completed && !_isLinked);
+
+    final fields = <Widget>[
+      if (slotContext != null) ...[
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.emerald50,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.emerald100),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(Icons.event_rounded,
+                    size: 16, color: AppColors.emerald600),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  slotContext,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 1.35,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.emerald700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+      ],
+
+      // ── Details: Name, Category ──
+      _SectionTitle(context.t('vaxDetailsSection')),
+      const SizedBox(height: 10),
+      _Label('${context.t('recordNameLabel')} *'),
+      const SizedBox(height: 6),
+      TextField(
+        controller: _name,
+        enabled: !_saving,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.next,
+        decoration: InputDecoration(
+          hintText: context.t('recordNamePlaceholder'),
+          errorText: _nameError,
+        ),
+        onChanged: (_) {
+          if (_nameError != null) setState(() => _nameError = null);
+        },
+      ),
+      const SizedBox(height: 14),
+      _Label(context.t('categoryLabel')),
+      const SizedBox(height: 6),
+      Row(
+        children: [
+          for (var i = 0; i < vaxCategoryOrder.length; i++) ...[
+            if (i != 0) const SizedBox(width: 8),
+            Expanded(
+              child: _ChoiceButton(
+                icon: vaxCategoryStyle(vaxCategoryOrder[i]).icon,
+                label:
+                    context.t(vaxCategoryStyle(vaxCategoryOrder[i]).labelKey),
+                selected: _category == vaxCategoryOrder[i],
+                onTap: _saving
+                    ? null
+                    : () => setState(() => _category = vaxCategoryOrder[i]),
+              ),
+            ),
+          ],
+        ],
+      ),
+      const SizedBox(height: 24),
+
+      // ── Schedule: date + status (a completed record has neither) ──
+      if (showLockedDate || showSlotPicker || showFreePicker || !_isEdit) ...[
+        _SectionTitle(context.t('vaxScheduleSection')),
+        const SizedBox(height: 10),
+      ],
+      if (showLockedDate) ...[
+        _Label(context.t('scheduledDateLabel')),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: AppColors.neutral50,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.neutral200),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.lock_rounded,
+                  size: 18, color: AppColors.neutral400),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      linkedLabel ?? '—',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.neutral700,
+                      ),
+                    ),
+                    Text(
+                      formatDate(linkedDate),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.neutral500),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        _Helper(context.t('vaxTimelineLinkedDateNote')),
+        const SizedBox(height: 14),
+      ],
+      if (showSlotPicker) ...[
+        DateField(
+          label: context.t('scheduledDateLabel'),
+          value: _scheduledDate,
+          enabled: !_saving,
+          minDate: slotRange.minDate,
+          maxDate: slotRange.maxDate,
+          onChanged: (v) => setState(() => _scheduledDate = v),
+        ),
+        const SizedBox(height: 6),
+        _Helper(context.t('vaxDateRangeHelper', {
+          'min': formatDate(slotRange.minDate),
+          'max': formatDate(slotRange.maxDate),
+        })),
+        const SizedBox(height: 14),
+      ],
+      if (showFreePicker) ...[
+        DateField(
+          label: context.t('scheduledDateLabel'),
+          value: _scheduledDate,
+          enabled: !_saving,
+          onChanged: (v) => setState(() => _scheduledDate = v),
+        ),
+        const SizedBox(height: 14),
+      ],
+      if (!_isEdit) ...[
+        _Label(context.t('vaxStatusLabel')),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: _ChoiceButton(
+                icon: Icons.schedule_rounded,
+                label: context.t('vaxStatusPlanned'),
+                selected: !_isCompleted,
+                onTap: _saving
+                    ? null
+                    : () => setState(() => _statusCompleted = false),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _ChoiceButton(
+                icon: Icons.check_circle_outline_rounded,
+                label: context.t('vaxStatusCompleted'),
+                selected: _isCompleted,
+                onTap: _saving || _scheduledInFuture
+                    ? null
+                    : () => setState(() => _statusCompleted = true),
+              ),
+            ),
+          ],
+        ),
+        if (_scheduledInFuture) ...[
+          const SizedBox(height: 6),
+          _Helper(context.t('vaxCannotCompleteBeforeScheduledNote'),
+              icon: Icons.info_outline_rounded),
+        ],
+        const SizedBox(height: 14),
+      ],
+
+      // ── Completion details (only when completed) ──
+      if (_showCompletion) ...[
+        const SizedBox(height: 4),
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+          decoration: BoxDecoration(
+            color: AppColors.emerald50,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.emerald100),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.check_circle_rounded,
+                      size: 16, color: AppColors.emerald600),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      context.t('completionDetailsLabel'),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.emerald700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              DateField(
+                label: context.t('vaxCompletedDateLabel'),
+                value: _completedDate,
+                enabled: !_saving,
+                minDate: _validScheduled ? _scheduledDate : null,
+                maxDate: todayString(),
+                onChanged: (v) => setState(() => _completedDate = v),
+              ),
+              if (_validScheduled) ...[
+                const SizedBox(height: 6),
+                _Helper(context.t('vaxDateRangeHelper', {
+                  'min': formatDate(_scheduledDate),
+                  'max': formatDate(todayString()),
+                })),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Text(
+                    context.t('vaxCompletedByLabel'),
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.neutral600),
+                  ),
+                  const Spacer(),
+                  Text(
+                    context.t('vaxCompletedByValue'),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.neutral800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _Label(context.t('vaxCompletionNotesLabel')),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _completionNotes,
+                enabled: !_saving,
+                minLines: 2,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  filled: true,
+                  fillColor: AppColors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+      ],
+
+      // ── Notes ──
+      _Label(context.t('notesLabel')),
+      const SizedBox(height: 6),
+      TextField(
+        controller: _notes,
+        enabled: !_saving,
+        minLines: 2,
+        maxLines: 4,
+        decoration:
+            InputDecoration(hintText: context.t('recordNotesPlaceholder')),
+      ),
+    ];
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: fields,
+            ),
+          ),
+        ),
+        // Pinned footer: Save is always reachable, even with the keyboard up.
+        Container(
+          decoration: const BoxDecoration(
+            color: AppColors.white,
+            border: Border(top: BorderSide(color: AppColors.neutral100)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+          child: SafeArea(
+            top: false,
+            child: PrimaryButton(
+              label: context.t('save'),
+              loading: _saving,
+              onPressed: _submit,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1,
+          color: AppColors.neutral400,
+        ),
+      );
+}
+
+class _Label extends StatelessWidget {
+  const _Label(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: AppColors.neutral700,
+        ),
+      );
+}
+
+class _Helper extends StatelessWidget {
+  const _Helper(this.text, {this.icon});
+  final String text;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(
+      text,
+      style: const TextStyle(
+          fontSize: 12, height: 1.35, color: AppColors.neutral500),
+    );
+    if (icon == null) return label;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(icon, size: 14, color: AppColors.neutral400),
+        ),
+        const SizedBox(width: 6),
+        Expanded(child: label),
+      ],
+    );
+  }
+}
+
+/// Segmented-choice button (category / status) — emerald when selected,
+/// dimmed when [onTap] is null.
+class _ChoiceButton extends StatelessWidget {
+  const _ChoiceButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = selected ? AppColors.emerald700 : AppColors.neutral600;
+    return Semantics(
+      selected: selected,
+      child: Opacity(
+        opacity: onTap == null && !selected ? 0.45 : 1,
+        child: Material(
+          color: selected ? AppColors.emerald50 : AppColors.white,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Container(
+              height: 46,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: selected ? AppColors.emerald600 : AppColors.neutral200,
+                  width: selected ? 1.5 : 1,
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (icon != null) ...[
+                    Icon(icon, size: 16, color: fg),
+                    const SizedBox(width: 5),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: fg,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

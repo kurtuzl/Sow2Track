@@ -7,15 +7,19 @@ import '../i18n/t.dart';
 import '../models/health_assessment.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../state/health_assessment_controller.dart';
+import '../state/vaccination_controller.dart';
 import 'sheets/assessment_history_sheet.dart';
 import 'sheets/assessment_view_sheet.dart';
 import 'sheets/health_assessment_sheet.dart';
+import 'vaccination/vaccination_tab.dart';
 import 'widgets/condition_sow_card.dart';
 
-/// Sow Condition — Figma Make `pages/SowCondition.tsx`. Daily health-risk
-/// monitoring for every active (confirmed, not completed) gestation. All data
-/// is real: `GET /api/health-assessments`, `GET /api/breedings`, `GET /api/sows`
-/// (Owner-only). No separate mobile store.
+/// Sow Condition ("Health") — Figma Make `pages/SowCondition.tsx`, with the
+/// same two tabs as Web's `SowConditionPage`: Health Risk Assessment (daily
+/// health-risk monitoring for every active, confirmed gestation) and
+/// Vaccination, Medication, & Practice. All data is real:
+/// `GET /api/health-assessments`, `GET /api/breedings`, `GET /api/sows`,
+/// `GET /api/vaccination-records` (Owner-only). No separate mobile store.
 class SowConditionScreen extends StatefulWidget {
   const SowConditionScreen({super.key});
 
@@ -26,8 +30,11 @@ class SowConditionScreen extends StatefulWidget {
 /// The risk filter driving both the stat cards and the chip row.
 enum _RiskFilter { all, high, medium, low, none }
 
+enum _HealthTab { assessment, vaccination }
+
 class _SowConditionScreenState extends State<SowConditionScreen> {
   _RiskFilter _filter = _RiskFilter.all;
+  _HealthTab _tab = _HealthTab.assessment;
 
   List<(_RiskFilter, String)> _chips(BuildContext context) => [
         (_RiskFilter.all, context.t('allSowsFilter')),
@@ -70,15 +77,23 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<HealthAssessmentController>();
+    final onVaccination = _tab == _HealthTab.vaccination;
 
     return AppScaffold(
       currentRoute: '/sow-condition',
       body: RefreshIndicator(
-        onRefresh: () => c.load(silent: true),
+        onRefresh: () => onVaccination
+            ? Future.wait([
+                c.load(silent: true),
+                context.read<VaccinationController>().load(silent: true),
+              ])
+            : c.load(silent: true),
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
             _Header(
+              tab: _tab,
+              onTab: (t) => setState(() => _tab = t),
               counts: c.counts,
               filter: _filter,
               onStatTap: (level) => setState(() {
@@ -87,11 +102,32 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
               onChip: (f) => setState(() => _filter = f),
               chips: _chips(context),
             ),
-            _body(c),
+            if (onVaccination) _vaccinationBody(c) else _body(c),
           ],
         ),
       ),
     );
+  }
+
+  /// Vaccination tab — needs the same sows/breedings this screen already
+  /// loads, so it waits on (and reuses) the Health Assessment load.
+  Widget _vaccinationBody(HealthAssessmentController c) {
+    if (!c.initialised && c.status == ConditionLoadStatus.error) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: _ErrorBox(
+          message: c.error ?? context.t('couldNotLoadHealthAssessmentData'),
+          onRetry: c.load,
+        ),
+      );
+    }
+    if (!c.initialised) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 64),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    return VaccinationTab(sows: c.sows, breedings: c.breedings);
   }
 
   Widget _body(HealthAssessmentController c) {
@@ -139,6 +175,8 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
 
 class _Header extends StatelessWidget {
   const _Header({
+    required this.tab,
+    required this.onTab,
     required this.counts,
     required this.filter,
     required this.onStatTap,
@@ -146,6 +184,8 @@ class _Header extends StatelessWidget {
     required this.chips,
   });
 
+  final _HealthTab tab;
+  final ValueChanged<_HealthTab> onTab;
   final ({int low, int medium, int high, int none}) counts;
   final _RiskFilter filter;
   final ValueChanged<_RiskFilter> onStatTap;
@@ -154,18 +194,19 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final onAssessment = tab == _HealthTab.assessment;
     return Container(
       width: double.infinity,
       decoration: const BoxDecoration(
         color: AppColors.white,
         border: Border(bottom: BorderSide(color: AppColors.neutral200)),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+      padding: EdgeInsets.fromLTRB(16, 16, 16, onAssessment ? 20 : 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            context.t('healthRiskAssessmentTitle'),
+            context.t('healthPageTitle'),
             style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w700,
@@ -174,9 +215,21 @@ class _Header extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            context.t('dailyConditionMonitoring'),
+            context.t(onAssessment
+                ? 'dailyConditionMonitoring'
+                : 'vaccinationMedicationSubtitle'),
             style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
           ),
+          const SizedBox(height: 12),
+          _TabBar(tab: tab, onTab: onTab),
+          if (onAssessment) ..._assessmentControls(context),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _assessmentControls(BuildContext context) {
+    return [
           const SizedBox(height: 20),
           Row(
             children: [
@@ -247,6 +300,64 @@ class _Header extends StatelessWidget {
               },
             ),
           ),
+    ];
+  }
+}
+
+/// Health Risk Assessment | Vaccination, Medication, & Practice — Web's
+/// underline tab bar, with two equal-width tabs whose long labels may wrap
+/// onto a second line on narrow phones.
+class _TabBar extends StatelessWidget {
+  const _TabBar({required this.tab, required this.onTab});
+
+  final _HealthTab tab;
+  final ValueChanged<_HealthTab> onTab;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item(_HealthTab value, String labelKey) {
+      final selected = tab == value;
+      return Expanded(
+        child: InkWell(
+          onTap: () => onTab(value),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: selected ? AppColors.emerald600 : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+            ),
+            child: Text(
+              context.t(labelKey),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.25,
+                fontWeight: FontWeight.w600,
+                color: selected ? AppColors.emerald700 : AppColors.neutral500,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // The header lives inside the page's scrolling ListView (unbounded
+    // height), so `stretch` needs IntrinsicHeight to give both tabs the
+    // same finite height when one label wraps to two lines.
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          item(_HealthTab.assessment, 'healthRiskAssessmentTitle'),
+          item(_HealthTab.vaccination, 'vaccinationMedicationTabLabel'),
         ],
       ),
     );

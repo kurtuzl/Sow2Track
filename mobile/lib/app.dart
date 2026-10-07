@@ -22,6 +22,7 @@ import 'services/notification_api.dart';
 import 'services/sow_api.dart';
 import 'services/task_api.dart';
 import 'services/user_api.dart';
+import 'services/vaccination_record_api.dart';
 import 'shared/widgets/loading_screen.dart';
 import 'state/auth_controller.dart';
 import 'state/boar_controller.dart';
@@ -38,6 +39,7 @@ import 'state/my_task_controller.dart';
 import 'state/notification_controller.dart';
 import 'state/sow_controller.dart';
 import 'state/task_controller.dart';
+import 'state/vaccination_controller.dart';
 
 /// Composition root: wires services + state once, then renders the router.
 class Sow2TrackApp extends StatefulWidget {
@@ -64,6 +66,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final FarmApi _farmApi;
   late final NotificationApi _notificationApi;
   late final MyNotificationApi _myNotificationApi;
+  late final VaccinationRecordApi _vaccinationRecordApi;
   late final BreedingController _breedingController;
   late final SowController _sowController;
   late final BoarController _boarController;
@@ -78,6 +81,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final HealthAssessmentController _healthAssessmentController;
   late final FarmController _farmController;
   late final NotificationController _notificationController;
+  late final VaccinationController _vaccinationController;
   GoRouter? _router;
 
   /// UID of the account the data controllers currently hold data for. Tracked so
@@ -112,6 +116,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _farmApi = FarmApi(_apiClient);
     _notificationApi = NotificationApi(_apiClient);
     _myNotificationApi = MyNotificationApi(_apiClient);
+    _vaccinationRecordApi = VaccinationRecordApi(_apiClient);
     _sowController =
         SowController(sowApi: _sowApi, breedingApi: _breedingApi);
     _breedingController = BreedingController(
@@ -141,6 +146,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         FarmController(farmApi: _farmApi, onFarmChanged: _handleFarmChanged);
     _notificationController =
         NotificationController(notificationApi: _notificationApi);
+    _vaccinationController = VaccinationController(api: _vaccinationRecordApi);
 
     // When the authenticated Firebase account changes (or signs out), drop the
     // herd / breeding data cached for the previous account so Mobile can never
@@ -169,6 +175,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _myNotificationController.reset();
     _healthAssessmentController.reset();
     _notificationController.reset();
+    _vaccinationController.reset();
     if (uid != null) {
       _farmController.load();
     }
@@ -188,6 +195,9 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _caretakerController.reset();
     _healthAssessmentController.reset();
     _notificationController.reset();
+    // Not eagerly reloaded: the Vaccination tab reloads itself whenever it
+    // builds against an idle (just-reset) controller.
+    _vaccinationController.reset();
 
     _sowController.load();
     _boarController.load();
@@ -214,6 +224,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _myNotificationController.dispose();
     _healthAssessmentController.dispose();
     _notificationController.dispose();
+    _vaccinationController.dispose();
     _authController.dispose();
     _apiClient.close();
     super.dispose();
@@ -259,6 +270,9 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ChangeNotifierProvider<FarmController>.value(value: _farmController),
         ChangeNotifierProvider<NotificationController>.value(
           value: _notificationController,
+        ),
+        ChangeNotifierProvider<VaccinationController>.value(
+          value: _vaccinationController,
         ),
         Provider<AuthService>.value(value: _authService),
         Provider<UserApi>.value(value: _userApi),

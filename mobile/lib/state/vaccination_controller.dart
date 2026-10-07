@@ -1,0 +1,123 @@
+import 'package:flutter/foundation.dart';
+
+import '../core/errors.dart';
+import '../models/vaccination_record.dart';
+import '../services/vaccination_record_api.dart';
+
+enum VaxLoadStatus { idle, loading, ready, error }
+
+/// Owns the Owner's vaccination/medication/practice records for the Sow
+/// Condition screen's "Vaccination, Medication, & Practice" tab — the same
+/// `/api/vaccination-records` data the Web `VaccinationTab` uses. Sows and
+/// breedings come from [HealthAssessmentController], which the Sow Condition
+/// screen already loads. Every mutation patches the local list with the
+/// server's returned record, mirroring Web's `upsertLocal`/`removeLocal`.
+class VaccinationController extends ChangeNotifier {
+  VaccinationController({required this.api});
+
+  final VaccinationRecordApi api;
+
+  VaxLoadStatus _status = VaxLoadStatus.idle;
+  VaxLoadStatus get status => _status;
+
+  bool _initialised = false;
+  bool get initialised => _initialised;
+
+  String? _error;
+  String? get error => _error;
+
+  List<VaccinationRecord> _records = const [];
+  List<VaccinationRecord> get records => _records;
+
+  /// Id of the record whose Mark Done / Undo / Delete is in flight.
+  String? _busyId;
+  String? get busyId => _busyId;
+
+  Future<void> load({bool silent = false}) async {
+    if (!silent) {
+      _status = VaxLoadStatus.loading;
+      _error = null;
+      notifyListeners();
+    }
+    try {
+      _records = await api.list();
+      _initialised = true;
+      _status = VaxLoadStatus.ready;
+      _error = null;
+    } catch (error) {
+      _error = describeError(error);
+      _status = VaxLoadStatus.error;
+    }
+    notifyListeners();
+  }
+
+  Future<void> ensureLoaded() async {
+    if (_initialised) return;
+    await load();
+  }
+
+  /// Drops every cached record — called on account or farm change.
+  void reset() {
+    if (!_initialised && _records.isEmpty && _status == VaxLoadStatus.idle) {
+      return;
+    }
+    _records = const [];
+    _initialised = false;
+    _status = VaxLoadStatus.idle;
+    _error = null;
+    _busyId = null;
+    notifyListeners();
+  }
+
+  void upsertLocal(VaccinationRecord record) {
+    final exists = _records.any((r) => r.id == record.id);
+    _records = exists
+        ? [for (final r in _records) r.id == record.id ? record : r]
+        : [record, ..._records];
+    notifyListeners();
+  }
+
+  Future<void> complete(VaccinationRecord record) =>
+      _busy(record.id, () async => upsertLocal(await api.complete(record.id)));
+
+  Future<void> undo(VaccinationRecord record) =>
+      _busy(record.id, () async => upsertLocal(await api.undo(record.id)));
+
+  Future<void> delete(String id) => _busy(id, () async {
+        await api.delete(id);
+        _records = [for (final r in _records) if (r.id != id) r];
+      });
+
+  /// Runs [action] with [id] marked busy; rethrows so the caller can show
+  /// its own error snack.
+  Future<void> _busy(String id, Future<void> Function() action) async {
+    _busyId = id;
+    notifyListeners();
+    try {
+      await action();
+    } finally {
+      _busyId = null;
+      notifyListeners();
+    }
+  }
+
+  /// Creates every request in [creates] concurrently, keeping whichever
+  /// succeed — mirrors Web's `Promise.allSettled` bulk "Apply All". Returns
+  /// how many were created vs failed.
+  Future<({int created, int failed})> createMany(
+    List<Future<VaccinationRecord> Function()> creates,
+  ) async {
+    final results = await Future.wait([
+      for (final create in creates)
+        create().then<VaccinationRecord?>((r) => r).catchError((_) => null),
+    ]);
+    var created = 0;
+    for (final r in results) {
+      if (r != null) {
+        upsertLocal(r);
+        created++;
+      }
+    }
+    return (created: created, failed: results.length - created);
+  }
+}

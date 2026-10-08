@@ -4,6 +4,8 @@ import { toast } from 'sonner'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate, formatRecentDateTime } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
+import { useViewerUid } from '../../hooks/useViewerUid'
+import { assessedByText } from '../../lib/assessedBy'
 import type { HealthAssessment, HealthAssessmentHistoryEntry } from '../../lib/types'
 import { AssessmentTaskContext } from './AssessmentAuditInfo'
 import { RISK_STYLES } from './riskStyles'
@@ -23,6 +25,7 @@ interface Props {
 // never touches the assessment's completion or its task.
 export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
   const { t } = useLanguage()
+  const viewerUid = useViewerUid()
   const cfg = RISK_STYLES[assessment.riskLevel]
   const [editingAction, setEditingAction] = useState(false)
   // The latest saved Action Taken (callers needn't re-pass the assessment).
@@ -123,15 +126,11 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
             </span>
             <span>·</span>
             <span>{t('gestationDayLabel')} {assessment.gestationDay}</span>
-            {assessment.submittedByName && (
-              <>
-                <span>·</span>
-                <span className="flex items-center gap-1">
-                  <User className="size-3" />
-                  {assessment.submittedByName}
-                </span>
-              </>
-            )}
+            <span>·</span>
+            <span className="flex items-center gap-1" data-testid="assessed-by">
+              <User className="size-3" />
+              {t('assessedByLabel')}: {assessedByText(assessment, viewerUid, t)}
+            </span>
           </div>
         </div>
 

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
-import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
 import '../../models/health_assessment.dart';
@@ -12,6 +11,7 @@ import '../../sow_condition/vaccination/vaccination_tab.dart';
 import '../../sow_condition/widgets/health_page_header.dart';
 import '../../state/my_caretaker_controller.dart';
 import '../../state/my_sow_condition_controller.dart';
+import '../../state/my_task_controller.dart';
 import '../../state/vaccination_controller.dart';
 import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
@@ -79,6 +79,10 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       final isActive =
           context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
       if (!isActive) return;
+      // The caretaker's own tasks — each sow card shows its pending Health
+      // Assessment task, however Health was opened.
+      final tasks = context.read<MyTaskController?>();
+      if (tasks != null && !tasks.initialised) tasks.load();
       final c = context.read<MySowConditionController>();
       if (_pendingTask != null) {
         // Fresh gestation data for the task's sow, then open its assessment.
@@ -123,20 +127,46 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
   }
 
   void _openHistory(MyConditionRow row) => openCaretakerAssessmentHistorySheet(
-        context,
-        breedingId: row.breeding.id,
-        sowNumber: row.breeding.sowNumber,
-      );
+    context,
+    breedingId: row.breeding.id,
+    sowNumber: row.breeding.sowNumber,
+  );
 
-  void _openAssess(MyConditionRow row) => openCaretakerHealthAssessmentSheet(
+  /// The pending Health Assessment task for [row]'s sow, if any: the task
+  /// this screen was opened for, else the caretaker's own earliest-due
+  /// pending one from their task list. Assessing the sow completes it.
+  Task? _taskFor(MyConditionRow row, List<Task> tasks, String? caretakerId) {
+    final sowId = row.breeding.sowId;
+    final opened = _pendingTask;
+    if (opened != null && opened.sowId == sowId) return opened;
+    final pending =
+        [
+          for (final t in tasks)
+            if (t.isHealthAssessment &&
+                !t.completed &&
+                t.sowId == sowId &&
+                (t.assignedTo == null || t.assignedTo == caretakerId))
+              t,
+        ]..sort(
+          (a, b) => '${a.dueDate} ${a.dueTime}'.compareTo(
+            '${b.dueDate} ${b.dueTime}',
+          ),
+        );
+    return pending.isEmpty ? null : pending.first;
+  }
+
+  void _openAssess(MyConditionRow row, {Task? task}) =>
+      openCaretakerHealthAssessmentSheet(
         context,
         breeding: row.breeding,
         sow: row.sow,
         onViewHistory: () => _openHistory(row),
         // Assessing the task's own sow completes the task.
-        task: _pendingTask != null && _pendingTask!.sowId == row.breeding.sowId
-            ? _pendingTask
-            : null,
+        task:
+            task ??
+            (_pendingTask != null && _pendingTask!.sowId == row.breeding.sowId
+                ? _pendingTask
+                : null),
       );
 
   @override
@@ -264,7 +294,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
           ),
         ),
       if (task != null && focus == task.sowId) ...[
-        _TaskBanner(task: task),
+        HealthTaskStrip(task: task),
         const SizedBox(height: 12),
       ],
     ];
@@ -282,6 +312,9 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       );
     }
 
+    final myTasks = context.watch<MyTaskController?>()?.tasks ?? const <Task>[];
+    final caretakerId = context.read<MyCaretakerController>().record?.id;
+    final bannerShown = task != null && focus == task.sowId;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, header.isEmpty ? 16 : 8, 16, 24),
       child: Column(
@@ -290,68 +323,31 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
           ...header,
           for (var i = 0; i < rows.length; i++) ...[
             if (i != 0) const SizedBox(height: 16),
-            CaretakerConditionSowCard(
-              row: rows[i],
-              gestationDay: c.gestationDay(rows[i].breeding),
-              progressPercent: c.progressPercent(rows[i].breeding),
-              onView: (HealthAssessment a) =>
-                  openCaretakerAssessmentViewSheet(context, a),
-              onHistory: () => _openHistory(rows[i]),
-              onAssess: () => _openAssess(rows[i]),
+            Builder(
+              builder: (context) {
+                final row = rows[i];
+                final cardTask = _taskFor(row, myTasks, caretakerId);
+                // Not repeated on the card when the banner above already shows it.
+                final showStrip =
+                    cardTask != null &&
+                    !(bannerShown && cardTask.id == task.id);
+                return CaretakerConditionSowCard(
+                  key: Key('conditionCard-${row.breeding.sowId}'),
+                  pendingTask: showStrip ? cardTask : null,
+                  onOpenTask: cardTask == null
+                      ? null
+                      : () => _openAssess(row, task: cardTask),
+                  row: rows[i],
+                  gestationDay: c.gestationDay(rows[i].breeding),
+                  progressPercent: c.progressPercent(rows[i].breeding),
+                  onView: (HealthAssessment a) =>
+                      openCaretakerAssessmentViewSheet(context, a),
+                  onHistory: () => _openHistory(rows[i]),
+                  onAssess: () => _openAssess(row, task: cardTask),
+                );
+              },
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Small context strip above the focused sow when the screen was opened from
-/// a Health Assessment task — the existing Health page itself is unchanged.
-class _TaskBanner extends StatelessWidget {
-  const _TaskBanner({required this.task});
-
-  final Task task;
-
-  @override
-  Widget build(BuildContext context) {
-    final when = [
-      formatDate(task.dueDate),
-      if (task.dueTime.isNotEmpty) formatTimeString12h(task.dueTime),
-    ].join(' · ');
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.emerald50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.emerald100),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.assignment_turned_in_rounded, size: 18, color: AppColors.emerald700),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.t('healthTaskBannerTitle', {'title': task.title}),
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.emerald700),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  context.t('healthTaskBannerDue', {'when': when}),
-                  style: const TextStyle(fontSize: 12, color: AppColors.emerald700),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  context.t('healthTaskBannerHint'),
-                  style: const TextStyle(fontSize: 12, color: AppColors.emerald700),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

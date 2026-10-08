@@ -3,6 +3,8 @@ import { CheckCircle2, ClipboardCheck, ClipboardList, X } from 'lucide-react'
 import { ASSESSMENT_QUESTIONS } from '../../lib/assessment'
 import { formatDate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
+import { useViewerUid } from '../../hooks/useViewerUid'
+import { assessedByText } from '../../lib/assessedBy'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, HealthAssessment } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
@@ -79,6 +81,7 @@ export function GestationAssessmentsModal({
   onClose,
 }: Props) {
   const { t } = useLanguage()
+  const viewerUid = useViewerUid()
   const rows = useMemo(
     () =>
       assessments
@@ -201,9 +204,7 @@ export function GestationAssessmentsModal({
                         </div>
                         <div className="mt-0.5 text-xs text-neutral-500">
                           {t('gestationDayLabel')} {assessment.gestationDay}
-                          {assessment.submittedByName
-                            ? t('submittedByInline', { name: assessment.submittedByName })
-                            : ''}
+                          {t('assessedByInline', { who: assessedByText(assessment, viewerUid, t) })}
                         </div>
                       </div>
                     </div>

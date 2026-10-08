@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:mobile/caretakers/sow_condition/caretaker_health_screen.dart';
+import 'package:mobile/caretakers/sow_condition/widgets/caretaker_condition_sow_card.dart';
 import 'package:mobile/caretakers/tasks/caretaker_tasks_screen.dart';
 import 'package:mobile/core/api_client.dart';
 import 'package:mobile/core/date_utils.dart';
@@ -578,6 +579,21 @@ void main() {
     expect(find.textContaining('Health Assessment Completed · Maria Santos'), findsWidgets);
   });
 
+  testWidgets('View Assessment of an assessment the Owner submitted: "Assessed By: Owner · Kurt"', (tester) async {
+    final h = await _pump(tester, const CaretakerHealthScreen(), tasks: const []);
+    final byOwner = HealthAssessment.fromJson({
+      ..._assessmentJson('a5'),
+      'submittedBy': 'owner-1',
+      'submittedByName': 'Kurt',
+    });
+    h.home.assessments = [byOwner];
+    await context(tester).read<MySowConditionController>().load(silent: true);
+    await _settle(tester);
+    await tester.tap(find.text('View Assessment').first);
+    await _settle(tester);
+    expect(_inSheet(find.text('Assessed By: Owner · Kurt')), findsOneWidget);
+  });
+
   testWidgets('View Assessment shows the task + who completed it; editing Action Taken never reopens the task', (tester) async {
     final h = await _pump(tester, const CaretakerHealthScreen(), tasks: [_task(completed: true)]);
     final entry = AssessmentHistoryEntry.fromJson({
@@ -666,6 +682,87 @@ void main() {
     expect(h.tasks.reopened, isEmpty);
     expect(h.tasks.tasks.single.completed, isTrue);
     expect(h.tasks.tasks.single.completedAt, completedAt);
+  });
+
+  // ── Pending task on the sow card (Health opened normally) ───────────────
+
+  Finder card(String sowId) => find.byKey(Key('conditionCard-$sowId'));
+  Finder cardStrip(String sowId, String taskId) =>
+      find.descendant(of: card(sowId), matching: find.byKey(Key('healthTaskIndicator-$taskId')));
+  Finder anyIndicator(String sowId) => find.descendant(
+        of: card(sowId),
+        matching: find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('healthTaskIndicator-')),
+      );
+
+  testWidgets('Health opened normally (no task/deep link): the sow card shows a compact task indicator near its actions', (tester) async {
+    await _pump(tester, const CaretakerHealthScreen());
+    await _settle(tester);
+
+    expect(cardStrip('s1', 't1'), findsOneWidget);
+    Finder inStrip(String text) => find.descendant(of: cardStrip('s1', 't1'), matching: find.text(text));
+    expect(inStrip('Health Assessment Task'), findsOneWidget);
+    expect(inStrip('Due: ${formatDate(todayString())} · 2:00 PM'), findsOneWidget);
+    expect(inStrip('Pending'), findsOneWidget);
+    expect(find.descendant(of: cardStrip('s1', 't1'), matching: find.byIcon(Icons.assignment_rounded)), findsOneWidget);
+    // Just above the assessment actions.
+    final indicatorY = tester.getTopLeft(cardStrip('s1', 't1')).dy;
+    final assessY = tester.getTopLeft(find.descendant(of: card('s1'), matching: find.text('Start Assessment'))).dy;
+    final viewY = tester.getTopLeft(find.descendant(of: card('s1'), matching: find.text('View Assessment'))).dy;
+    expect(indicatorY < viewY && viewY < assessY, isTrue);
+    // Shown once per card (no second strip at the top).
+    expect(find.descendant(of: card('s1'), matching: find.byType(HealthTaskStrip)), findsNothing);
+    // BELLA has no pending task → nothing.
+    expect(anyIndicator('s2'), findsNothing);
+  });
+
+  testWidgets('tapping the card indicator opens the assessment for THAT task; submitting completes it and the strip goes away', (tester) async {
+    final h = await _pump(tester, const CaretakerHealthScreen());
+    await _settle(tester);
+    await tester.tap(cardStrip('s1', 't1'));
+    await _settle(tester);
+
+    expect(_inSheet(find.byKey(const Key('assessmentTaskContext'))), findsOneWidget);
+    expect(_inSheet(find.text('Task: Health Assessment - AYUN')), findsOneWidget);
+    expect(h.home.submittedTaskIds, isEmpty); // opening saves nothing
+
+    await _submitAllNormal(tester);
+    expect(h.home.submittedTaskIds, ['t1']); // one assessment, completing t1
+    expect(h.tasks.completed, isEmpty); // never ticked separately
+    await tester.tap(find.text('Done'));
+    await _settle(tester);
+    expect(cardStrip('s1', 't1'), findsNothing);
+  });
+
+  testWidgets("the card's own Assess button also completes the sow's pending task", (tester) async {
+    final h = await _pump(tester, const CaretakerHealthScreen());
+    await _settle(tester);
+    final assess = find.descendant(of: card('s1'), matching: find.text('Start Assessment'));
+    await tester.ensureVisible(assess);
+    await tester.tap(assess);
+    await _settle(tester);
+    expect(_inSheet(find.byKey(const Key('assessmentTaskContext'))), findsOneWidget);
+    await _submitAllNormal(tester);
+    expect(h.home.submittedTaskIds, ['t1']);
+  });
+
+  testWidgets('no indicator for a completed task, or for a non-assessment Health Monitoring task', (tester) async {
+    await _pump(tester, const CaretakerHealthScreen(), tasks: [
+      _task(completed: true),
+      _task(id: 't2', title: 'Check water', action: null),
+    ]);
+    await _settle(tester);
+    expect(anyIndicator('s1'), findsNothing);
+    expect(find.byType(HealthTaskStrip), findsNothing);
+  });
+
+  testWidgets('deep link (Tasks/Notifications) keeps its banner and auto-open; the card does not repeat it', (tester) async {
+    await _pump(tester, CaretakerHealthScreen(task: _task()));
+    await _settle(tester);
+    expect(_inSheet(find.byKey(const Key('assessmentTaskContext'))), findsOneWidget); // auto-opened as before
+    await tester.tap(find.byIcon(Icons.close).last);
+    await _settle(tester);
+    expect(find.byKey(const Key('healthTaskStrip-t1')), findsOneWidget); // the banner above the card
+    expect(cardStrip('s1', 't1'), findsNothing);
   });
 
   // ── Previous assessment vs. the NEW task-requested one ──────────────────

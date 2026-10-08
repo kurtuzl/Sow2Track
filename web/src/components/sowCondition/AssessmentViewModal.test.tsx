@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react'
 import { AssessmentViewModal } from './AssessmentViewModal'
 import { LanguageContext } from '../../context/language-context'
+import { AuthContext, type AuthContextValue } from '../../context/auth-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
 import * as healthAssessmentsApi from '../../lib/api/healthAssessments'
 import type { HealthAssessment, HealthAssessmentHistoryEntry } from '../../lib/types'
@@ -38,6 +39,7 @@ const ASSESSMENT: HealthAssessment = {
   actionTakenBy: 'Kurtaker • Caretaker',
   submittedBy: 'ct-uid',
   submittedByName: 'Kurtaker',
+  ownerId: 'owner-uid',
   createdAt: '2026-10-07T23:35:00.000Z',
   taskId: 't1',
 }
@@ -58,7 +60,7 @@ const ENTRY: HealthAssessmentHistoryEntry = {
   activities: [],
 }
 
-function renderModal(assessment: HealthAssessment, onChanged = vi.fn()) {
+function renderModal(assessment: HealthAssessment, onChanged = vi.fn(), viewerUid = 'owner-uid') {
   const lang = {
     language: 'en' as const,
     setLanguage: vi.fn(async () => {}),
@@ -68,9 +70,11 @@ function renderModal(assessment: HealthAssessment, onChanged = vi.fn()) {
     },
   }
   render(
-    <LanguageContext.Provider value={lang}>
-      <AssessmentViewModal assessment={assessment} onClose={vi.fn()} onChanged={onChanged} />
-    </LanguageContext.Provider>,
+    <AuthContext.Provider value={{ user: { uid: viewerUid } } as unknown as AuthContextValue}>
+      <LanguageContext.Provider value={lang}>
+        <AssessmentViewModal assessment={assessment} onClose={vi.fn()} onChanged={onChanged} />
+      </LanguageContext.Provider>
+    </AuthContext.Provider>,
   )
 }
 
@@ -162,5 +166,17 @@ describe('AssessmentViewModal — Action Taken is an optional follow-up', () => 
     expect(healthAssessmentsApi.healthAssessmentApi.update).toHaveBeenCalledWith('a1', {
       actionTaken: 'Checked temperature and informed the Owner.',
     })
+  })
+})
+
+describe('AssessmentViewModal — Assessed By', () => {
+  it('Owner viewing a caretaker assessment: "Assessed By: Caretaker · Kurtaker"', () => {
+    renderModal(ASSESSMENT)
+    expect(screen.getByTestId('assessed-by').textContent).toBe('Assessed By: Caretaker · Kurtaker')
+  })
+
+  it("Owner viewing their own assessment: \"Assessed By: You\"", () => {
+    renderModal({ ...ASSESSMENT, submittedBy: 'owner-uid', submittedByName: 'Kurt' })
+    expect(screen.getByTestId('assessed-by').textContent).toBe('Assessed By: You')
   })
 })

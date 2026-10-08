@@ -9,6 +9,7 @@ import '../../i18n/t.dart';
 import '../../models/health_assessment.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/health_assessment_controller.dart';
+import '../assessed_by.dart';
 import '../widgets/assessment_audit_info.dart';
 import '../widgets/assessment_common.dart';
 
@@ -195,10 +196,11 @@ class _AssessmentViewState extends State<_AssessmentView> {
                             _heroDot(),
                             _heroMeta(null,
                                 context.t('gestationDayInline', {'day': a.gestationDay})),
-                            if (a.submittedByName.isNotEmpty) ...[
-                              _heroDot(),
-                              _heroMeta(Icons.person_rounded, a.submittedByName),
-                            ],
+                            _heroDot(),
+                            _heroMeta(
+                              Icons.person_rounded,
+                              '${context.t('assessedByLabel')}: ${assessedByText(context, a)}',
+                            ),
                           ],
                         ),
                       ],

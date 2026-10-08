@@ -19,6 +19,8 @@ import {
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
+import { useViewerUid } from '../../hooks/useViewerUid'
+import { assessedByText } from '../../lib/assessedBy'
 import type { HealthAssessment, HealthAssessmentHistoryEntry } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
 import { AssessmentAuditInfo } from './AssessmentAuditInfo'
@@ -89,6 +91,7 @@ export function AssessmentHistoryModal({
   onDeleted,
 }: Props) {
   const { t } = useLanguage()
+  const viewerUid = useViewerUid()
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState<AssessmentForm | null>(null)
@@ -309,9 +312,7 @@ export function AssessmentHistoryModal({
                         {entry && <AssessmentAuditInfo entry={entry} />}
                         <div className="text-xs text-neutral-500">
                           {t('gestationDayLabel')} {assessment.gestationDay}
-                          {assessment.submittedByName
-                            ? t('submittedByInline', { name: assessment.submittedByName })
-                            : ''}
+                          {t('assessedByInline', { who: assessedByText(assessment, viewerUid, t) })}
                         </div>
 
                         {assessment.riskIndicators.length > 0 ? (

@@ -6,6 +6,7 @@ import '../../../core/date_utils.dart';
 import '../../../core/gestation.dart';
 import '../../../i18n/t.dart';
 import '../../../models/health_assessment.dart';
+import '../../../models/task.dart';
 import '../../../state/my_sow_condition_controller.dart';
 
 /// Caretaker's own sow card on the Sow Condition screen — visually matches
@@ -25,7 +26,15 @@ class CaretakerConditionSowCard extends StatelessWidget {
     required this.onView,
     required this.onHistory,
     required this.onAssess,
+    this.pendingTask,
+    this.onOpenTask,
   });
+
+  /// The caretaker's pending Health Assessment task for this sow — shown as a
+  /// compact green indicator just above the assessment actions; tapping it
+  /// ([onOpenTask]) opens the assessment that completes it.
+  final Task? pendingTask;
+  final VoidCallback? onOpenTask;
 
   final MyConditionRow row;
   final int gestationDay;
@@ -230,6 +239,10 @@ class CaretakerConditionSowCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (pendingTask != null) ...[
+                  _TaskIndicator(task: pendingTask!, onTap: onOpenTask),
+                  const SizedBox(height: 8),
+                ],
                 Row(
                   children: [
                     Expanded(
@@ -265,6 +278,76 @@ class CaretakerConditionSowCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Compact "this sow has an assigned Health Assessment task" indicator on the
+/// card: title, due date/time and a Pending chip, in the app's green task
+/// style. Tapping opens the assessment that completes the task.
+class _TaskIndicator extends StatelessWidget {
+  const _TaskIndicator({required this.task, this.onTap});
+
+  final Task task;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final when = [
+      formatDate(task.dueDate),
+      if (task.dueTime.isNotEmpty) formatTimeString12h(task.dueTime),
+    ].join(' · ');
+    return Material(
+      color: AppColors.emerald50,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: AppColors.emerald200),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: Key('healthTaskIndicator-${task.id}'),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(
+            children: [
+              const Icon(Icons.assignment_rounded, size: 18, color: AppColors.emerald700),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.t('healthAssessmentTaskIndicator'),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.emerald700),
+                    ),
+                    Text(
+                      context.t('taskDueValue', {'when': when}),
+                      style: const TextStyle(fontSize: 12, color: AppColors.emerald700),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: AppColors.emerald200),
+                ),
+                child: Text(
+                  context.t('taskStatusPending'),
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+                ),
+              ),
+              if (onTap != null) ...[
+                const SizedBox(width: 4),
+                const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.emerald700),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -393,6 +476,69 @@ class _PrimaryButton extends StatelessWidget {
                   color: AppColors.white,
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Green Health Assessment task strip: title, due date/time and "Submitting
+/// this assessment completes the task." — the banner above a Health page
+/// opened from a task (Tasks / Notifications).
+class HealthTaskStrip extends StatelessWidget {
+  const HealthTaskStrip({super.key, required this.task, this.onTap});
+
+  final Task task;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final when = [
+      formatDate(task.dueDate),
+      if (task.dueTime.isNotEmpty) formatTimeString12h(task.dueTime),
+    ].join(' · ');
+    return Material(
+      color: AppColors.emerald50,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppColors.emerald100),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: Key('healthTaskStrip-${task.id}'),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.assignment_turned_in_rounded, size: 18, color: AppColors.emerald700),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.t('healthTaskBannerTitle', {'title': task.title}),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.emerald700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      context.t('healthTaskBannerDue', {'when': when}),
+                      style: const TextStyle(fontSize: 12, color: AppColors.emerald700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      context.t('healthTaskBannerHint'),
+                      style: const TextStyle(fontSize: 12, color: AppColors.emerald700),
+                    ),
+                  ],
+                ),
+              ),
+              if (onTap != null)
+                const Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.emerald700),
             ],
           ),
         ),

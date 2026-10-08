@@ -516,6 +516,8 @@ void main() {
       expect(inStrip('Completed by'), findsOneWidget);
       expect(inStrip('Maria Santos'), findsNWidgets(2));
       expect(inStrip('Completed'), findsOneWidget);
+      // Submitted by the caretaker (not the owner-1 farm owner).
+      expect(find.text('Assessed By: Caretaker · Maria Santos'), findsOneWidget);
     });
 
     testWidgets('View Assessment: no Action Taken yet → "Not recorded yet" + Add Action Taken (not an error)', (tester) async {

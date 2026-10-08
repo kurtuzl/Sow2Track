@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/task_sow_eligibility.dart';
 import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
@@ -211,12 +212,25 @@ class SowMultiSelect extends StatelessWidget {
     required this.selectedIds,
     required this.onChanged,
     this.enabled = true,
+    this.category,
+    this.caretakerId,
+    this.caretakers = const [],
   });
 
   final List<Sow> sows;
   final List<String> selectedIds;
   final ValueChanged<List<String>> onChanged;
   final bool enabled;
+
+  /// The task's category + assignee: the picker lists sows as Assigned / Not
+  /// Assigned (Health Monitoring: Assigned split into In Gestation / Open) and,
+  /// for Health Monitoring, disables sows the rule in [taskSowIneligibility]
+  /// excludes — each with its reason.
+  final TaskCategory? category;
+  final String? caretakerId;
+
+  /// For each sow's "Assigned to {name}".
+  final List<Caretaker> caretakers;
 
   Future<void> _openPicker(BuildContext context) async {
     final result = await showModalBottomSheet<List<String>>(
@@ -228,7 +242,13 @@ class SowMultiSelect extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => _SowPickerSheet(sows: sows, initial: selectedIds),
+      builder: (_) => _SowPickerSheet(
+        sows: sows,
+        initial: selectedIds,
+        category: category,
+        caretakerId: caretakerId,
+        caretakers: caretakers,
+      ),
     );
     if (result != null) onChanged(result);
   }
@@ -326,10 +346,19 @@ class SowMultiSelect extends StatelessWidget {
 /// a scrollable sow list, and a pinned "Done" button. Selection is returned to
 /// the caller when the sheet is dismissed via the close button or Done.
 class _SowPickerSheet extends StatefulWidget {
-  const _SowPickerSheet({required this.sows, required this.initial});
+  const _SowPickerSheet({
+    required this.sows,
+    required this.initial,
+    this.category,
+    this.caretakerId,
+    this.caretakers = const [],
+  });
 
   final List<Sow> sows;
   final List<String> initial;
+  final TaskCategory? category;
+  final String? caretakerId;
+  final List<Caretaker> caretakers;
 
   @override
   State<_SowPickerSheet> createState() => _SowPickerSheetState();
@@ -358,14 +387,72 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
 
   void _close() => Navigator.of(context).pop(_selected.toList());
 
-  void _toggle(String id) => setState(() {
-        if (!_selected.remove(id)) _selected.add(id);
+  bool get _healthMonitoring => widget.category == TaskCategory.healthMonitoring;
+
+  String? _reason(Sow sow) => taskSowIneligibility(sow, widget.category, widget.caretakerId);
+
+  String _caretakerName(String? id) {
+    for (final c in widget.caretakers) {
+      if (c.id == id) return c.name;
+    }
+    return '';
+  }
+
+  void _toggle(Sow sow) => setState(() {
+        if (_selected.remove(sow.id)) return;
+        if (_reason(sow) == null) _selected.add(sow.id);
       });
+
+  /// Assigned / Not Assigned; for Health Monitoring the Assigned section is
+  /// split into In Gestation / Open.
+  List<(String, List<Sow>)> _sections(BuildContext context, List<Sow> sows) {
+    final assigned = [for (final s in sows) if (s.assignedTo != null) s];
+    final notAssigned = [for (final s in sows) if (s.assignedTo == null) s];
+    final assignedLabel = context.t('assignedSowsLabel');
+    return _healthMonitoring
+        ? [
+            ('$assignedLabel · ${context.t('inGestation')}', [for (final s in assigned) if (s.isInGestation) s]),
+            ('$assignedLabel · ${context.t('openStatus')}', [for (final s in assigned) if (!s.isInGestation) s]),
+            (context.t('notAssignedSowsLabel'), notAssigned),
+          ]
+        : [
+            (assignedLabel, assigned),
+            (context.t('notAssignedSowsLabel'), notAssigned),
+          ];
+  }
+
+  String _status(BuildContext context, Sow sow, String? reason) {
+    if (reason != null) return context.t(reason, {'name': _caretakerName(widget.caretakerId)});
+    if (sow.assignedTo != null) {
+      final name = _caretakerName(sow.assignedTo);
+      return context.t('assignedToBadge', {'name': name.isEmpty ? '—' : name});
+    }
+    return context.t('sowNotAssignedBadge');
+  }
 
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final filtered = _filtered;
+    final items = <Widget>[
+      for (final (heading, group) in _sections(context, filtered)) ...[
+        _SowSectionHeader(label: '$heading (${group.length})'),
+        for (var i = 0; i < group.length; i++)
+          Builder(builder: (context) {
+            final sow = group[i];
+            final reason = _reason(sow);
+            return _SowPickerRow(
+              key: Key('sowOption-${sow.id}'),
+              sow: sow,
+              checked: _selected.contains(sow.id),
+              isLast: i == group.length - 1,
+              enabled: reason == null,
+              subtitle: _status(context, sow, reason),
+              onTap: () => _toggle(sow),
+            );
+          }),
+      ],
+    ];
 
     return Padding(
       padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
@@ -377,19 +464,14 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
             _header(context),
             _searchField(context),
             _controlsRow(context),
+            if (_healthMonitoring) _restrictionNote(context),
             Flexible(
               child: filtered.isEmpty
                   ? const _PickerEmptyState()
-                  : ListView.builder(
+                  : ListView(
                       padding: EdgeInsets.zero,
                       shrinkWrap: true,
-                      itemCount: filtered.length,
-                      itemBuilder: (context, i) => _SowPickerRow(
-                        sow: filtered[i],
-                        checked: _selected.contains(filtered[i].id),
-                        isLast: i == filtered.length - 1,
-                        onTap: () => _toggle(filtered[i].id),
-                      ),
+                      children: items,
                     ),
             ),
             _doneBar(context, media),
@@ -509,8 +591,12 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
             _linkButton(
               context.t('selectAll'),
               AppColors.emerald600,
+              // Only sows that can be selected (Health Monitoring rule).
               () => setState(
-                () => _selected.addAll(_filtered.map((s) => s.id)),
+                () => _selected.addAll([
+                  for (final s in _filtered)
+                    if (_reason(s) == null) s.id,
+                ]),
               ),
             ),
             const Padding(
@@ -541,6 +627,31 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
           ),
         ),
       );
+
+  // Health Monitoring: why some sows are disabled.
+  Widget _restrictionNote(BuildContext context) {
+    final name = _caretakerName(widget.caretakerId);
+    return Container(
+      key: const Key('healthSowRestriction'),
+      width: double.infinity,
+      color: AppColors.amber50,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (name.isNotEmpty)
+            Text(
+              context.t('healthSowRestrictionNote', {'name': name}),
+              style: const TextStyle(fontSize: 12, color: AppColors.amber900),
+            ),
+          Text(
+            context.t('healthSowNotInGestation'),
+            style: const TextStyle(fontSize: 12, color: AppColors.amber900),
+          ),
+        ],
+      ),
+    );
+  }
 
   // Pinned "Done" button — stays visible while the sow list scrolls.
   Widget _doneBar(BuildContext context, MediaQueryData media) => Container(
@@ -578,18 +689,49 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
 
 /// One sow row in the picker: `size-5` checkbox, "TAG · breed" on one line,
 /// and a plain coloured status label (emerald / blue / neutral) on the right.
+class _SowSectionHeader extends StatelessWidget {
+  const _SowSectionHeader({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        color: AppColors.neutral50,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+        child: Text(
+          label.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.4,
+            color: AppColors.neutral500,
+          ),
+        ),
+      );
+}
+
 class _SowPickerRow extends StatelessWidget {
   const _SowPickerRow({
+    super.key,
     required this.sow,
     required this.checked,
     required this.isLast,
     required this.onTap,
+    this.enabled = true,
+    this.subtitle,
   });
 
   final Sow sow;
   final bool checked;
   final bool isLast;
   final VoidCallback onTap;
+
+  /// False → greyed out, not tappable; [subtitle] then says why.
+  final bool enabled;
+
+  /// Assignment status ("Assigned to Maria") or why it can't be selected.
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -599,8 +741,8 @@ class _SowPickerRow extends StatelessWidget {
       _ => AppColors.neutral400,
     };
 
-    return InkWell(
-      onTap: onTap,
+    final row = InkWell(
+      onTap: enabled || checked ? onTap : null,
       child: Container(
         decoration: BoxDecoration(
           color: checked ? AppColors.emerald50 : null,
@@ -616,7 +758,10 @@ class _SowPickerRow extends StatelessWidget {
             _PickerCheckbox(checked: checked),
             const SizedBox(width: 16),
             Expanded(
-              child: RichText(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RichText(
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 text: TextSpan(
@@ -640,6 +785,20 @@ class _SowPickerRow extends StatelessWidget {
                   ],
                 ),
               ),
+                  if (subtitle != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        subtitle!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: enabled ? FontWeight.w400 : FontWeight.w500,
+                          color: enabled ? AppColors.neutral500 : AppColors.amber700,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
             const SizedBox(width: 12),
             Text(
@@ -654,6 +813,7 @@ class _SowPickerRow extends StatelessWidget {
         ),
       ),
     );
+    return enabled ? row : Opacity(opacity: 0.5, child: row);
   }
 }
 

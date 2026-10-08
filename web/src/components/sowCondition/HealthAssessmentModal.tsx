@@ -21,6 +21,7 @@ import { formatDate, getTodayString } from '../../lib/dates'
 import { gestationDay as gestationDayOf } from '../../lib/gestation'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
+import { assessedByText } from '../../lib/assessedBy'
 import type { Breeding, HealthAssessment, Sow } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
 
@@ -513,13 +514,10 @@ export function HealthAssessmentModal({
               </div>
               <div>
                 <div className="mb-0.5 text-xs text-neutral-500">
-                  {t('submittedBy')}
+                  {t('assessedByLabel')}
                 </div>
                 <div className="font-semibold text-neutral-900">
-                  {saved.submittedByName ||
-                    user?.displayName ||
-                    user?.email ||
-                    '—'}
+                  {assessedByText(saved, user?.uid, t)}
                 </div>
               </div>
             </div>

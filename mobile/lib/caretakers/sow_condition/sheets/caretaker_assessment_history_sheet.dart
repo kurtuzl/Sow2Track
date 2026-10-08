@@ -11,6 +11,7 @@ import '../../../models/health_assessment.dart';
 import '../../../shared/widgets/snack.dart';
 import '../../../state/my_sow_condition_controller.dart';
 import '../../../sow_condition/widgets/assessment_common.dart';
+import '../../../sow_condition/assessed_by.dart';
 import '../../../sow_condition/widgets/assessment_audit_info.dart';
 
 /// Caretaker Health — the current gestation cycle's assessment history.
@@ -448,7 +449,7 @@ class _HistoryCard extends StatelessWidget {
           AssessmentAuditInfo(entry: entry, viewer: HistoryViewer.caretaker),
           Text(
             '${context.t('gestationDayInline', {'day': a.gestationDay})}'
-            '${a.submittedByName.isNotEmpty ? context.t('submittedByInline', {'name': a.submittedByName}) : ''}',
+            '${context.t('assessedByInline', {'who': assessedByText(context, a)})}',
             style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
           ),
           const SizedBox(height: 12),

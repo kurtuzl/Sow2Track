@@ -5,6 +5,8 @@ import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../i18n/t.dart';
+import '../../core/task_sow_eligibility.dart';
+import '../../models/sow.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
@@ -109,6 +111,15 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
     }
   }
 
+  /// Drops related sows the current category/assignee no longer allows
+  /// (Health Monitoring: the caretaker's own In Gestation sows only).
+  void _pruneSows(List<Sow> sows) {
+    _sowIds = [
+      for (final id in _sowIds)
+        if (sows.any((s) => s.id == id && taskSowIneligibility(s, _category, _assignedTo) == null)) id,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final sows = context.watch<TaskController>().activeSows;
@@ -138,7 +149,10 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
           TaskCategoryDropdown(
             value: _category,
             enabled: !_saving,
-            onChanged: (v) => setState(() => _category = v),
+            onChanged: (v) => setState(() {
+              _category = v;
+              _pruneSows(sows);
+            }),
           ),
           HealthAssessmentTaskToggle(
             category: _category,
@@ -156,7 +170,10 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             caretakers: caretakers,
             value: _assignedTo,
             enabled: !_saving,
-            onChanged: (v) => setState(() => _assignedTo = v),
+            onChanged: (v) => setState(() {
+              _assignedTo = v;
+              _pruneSows(sows);
+            }),
           ),
           const SizedBox(height: 16),
           TaskFormLabel(context.t('relatedSowsLabel'), optional: true),
@@ -166,6 +183,9 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             selectedIds: _sowIds,
             enabled: !_saving,
             onChanged: (ids) => setState(() => _sowIds = ids),
+            category: _category,
+            caretakerId: _assignedTo,
+            caretakers: caretakers,
           ),
           if (_healthTaskError != null) ...[
             const SizedBox(height: 6),

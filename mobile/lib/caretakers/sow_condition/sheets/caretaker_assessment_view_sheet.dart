@@ -8,6 +8,7 @@ import '../../../core/errors.dart';
 import '../../../i18n/t.dart';
 import '../../../models/health_assessment.dart';
 import '../../../shared/widgets/snack.dart';
+import '../../../sow_condition/assessed_by.dart';
 import '../../../sow_condition/widgets/assessment_audit_info.dart';
 import '../../../sow_condition/widgets/assessment_common.dart';
 import '../../../state/my_sow_condition_controller.dart';
@@ -198,10 +199,11 @@ class _CaretakerAssessmentViewState extends State<_CaretakerAssessmentView> {
                             _heroDot(),
                             _heroMeta(null,
                                 context.t('gestationDayInline', {'day': a.gestationDay})),
-                            if (a.submittedByName.isNotEmpty) ...[
-                              _heroDot(),
-                              _heroMeta(Icons.person_rounded, a.submittedByName),
-                            ],
+                            _heroDot(),
+                            _heroMeta(
+                              Icons.person_rounded,
+                              '${context.t('assessedByLabel')}: ${assessedByText(context, a)}',
+                            ),
                           ],
                         ),
                       ],

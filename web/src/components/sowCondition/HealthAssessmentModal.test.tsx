@@ -12,7 +12,7 @@ import * as healthAssessmentsApi from '../../lib/api/healthAssessments'
 import type { Breeding, HealthAssessment } from '../../lib/types'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
-vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { displayName: 'Kurt', email: 'kurt@farm.com' } }) }))
+vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { uid: 'owner-uid', displayName: 'Kurt', email: 'kurt@farm.com' } }) }))
 vi.mock('../../lib/api/healthAssessments', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/healthAssessments')>()
   return { ...actual, healthAssessmentApi: { ...actual.healthAssessmentApi, create: vi.fn() } }
@@ -58,6 +58,7 @@ const SAVED: HealthAssessment = {
   actionTakenBy: 'Kurt • Owner',
   submittedBy: 'owner-uid',
   submittedByName: 'Kurt',
+  ownerId: 'owner-uid',
   createdAt: '2026-10-08T01:35:00.000Z',
 }
 
@@ -117,5 +118,8 @@ describe('HealthAssessmentModal — no Action Taken in the new-assessment form',
     expect(body.breedingId).toBe('b1')
     expect(body.actionTaken).toBeUndefined()
     expect(await screen.findByText(en.actionTakenNotRecorded)).toBeTruthy()
+    // The Owner's own assessment: "Assessed By: You".
+    expect(screen.getByText(en.assessedByLabel)).toBeTruthy()
+    expect(screen.getByText(en.assessedByYou)).toBeTruthy()
   })
 })

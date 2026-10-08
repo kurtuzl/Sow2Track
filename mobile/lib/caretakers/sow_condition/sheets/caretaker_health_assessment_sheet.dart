@@ -14,6 +14,7 @@ import '../../../models/task.dart';
 import '../../../shared/widgets/snack.dart';
 import '../../../sow_condition/photo_capture.dart';
 import '../../../sow_condition/widgets/assessment_risk_preview.dart';
+import '../../../sow_condition/assessed_by.dart';
 import '../../../sow_condition/widgets/assessment_audit_info.dart';
 import '../../../sow_condition/widgets/assessment_common.dart';
 import '../../../sow_condition/widgets/assessment_photo_field.dart';
@@ -557,7 +558,7 @@ class _CaretakerHealthAssessmentSheetState
                       formatDate(saved.assessmentDate),
                     ),
                   ),
-                  Expanded(child: _kv(context.t('submittedBy'), submittedBy)),
+                  Expanded(child: _kv(context.t('assessedByLabel'), assessedByText(context, saved))),
                 ],
               ),
             ],

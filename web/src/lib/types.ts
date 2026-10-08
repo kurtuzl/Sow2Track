@@ -400,6 +400,8 @@ export interface HealthAssessment {
   actionTakenAt?: string | null
   submittedBy: string
   submittedByName: string
+  /** The farm owner's uid — `submittedBy === ownerId` means the Owner assessed it. */
+  ownerId?: string
   createdAt: string
   /** The farm this assessment belongs to (always equal to its breeding's farm). */
   farmId?: string

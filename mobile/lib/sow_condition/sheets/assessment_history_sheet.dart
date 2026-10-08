@@ -12,6 +12,7 @@ import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/health_assessment_controller.dart';
 import '../widgets/assessment_common.dart';
+import '../assessed_by.dart';
 import '../widgets/assessment_audit_info.dart';
 
 /// Figma Make `AssessmentHistoryModal`: an expandable list of the CURRENT
@@ -482,7 +483,7 @@ class _HistoryCard extends StatelessWidget {
           AssessmentAuditInfo(entry: entry, viewer: HistoryViewer.owner),
           Text(
             '${context.t('gestationDayInline', {'day': a.gestationDay})}'
-            '${a.submittedByName.isNotEmpty ? context.t('submittedByInline', {'name': a.submittedByName}) : ''}',
+            '${context.t('assessedByInline', {'who': assessedByText(context, a)})}',
             style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
           ),
           const SizedBox(height: 12),

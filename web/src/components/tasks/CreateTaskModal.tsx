@@ -9,6 +9,7 @@ import { DateField } from '../ui/DateField'
 import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { getTodayString } from '../../lib/dates'
+import { taskSowIneligibility } from '../../lib/taskSowEligibility'
 import { useLanguage } from '../../hooks/useLanguage'
 import { HealthAssessmentTaskToggle } from './HealthAssessmentTaskToggle'
 import {
@@ -59,6 +60,47 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
       s.tagId.toLowerCase().includes(sowSearch.toLowerCase()) ||
       s.breed.toLowerCase().includes(sowSearch.toLowerCase()),
   )
+  // Related Sows are listed in sections by caretaker assignment; for Health
+  // Monitoring the Assigned section is split into In Gestation / Open.
+  const assignedSows = filteredSows.filter((s) => s.assignedTo)
+  const notAssignedSows = filteredSows.filter((s) => !s.assignedTo)
+  const isHealthMonitoring = category === HEALTH_MONITORING_CATEGORY
+  const sowSections: { key: string; heading: string; sows: Sow[] }[] = isHealthMonitoring
+    ? [
+        {
+          key: 'assigned-in-gestation',
+          heading: `${t('assignedSowsLabel')} · ${t('inGestation')}`,
+          sows: assignedSows.filter((s) => s.status === 'In Gestation'),
+        },
+        {
+          key: 'assigned-open',
+          heading: `${t('assignedSowsLabel')} · ${t('openStatus')}`,
+          sows: assignedSows.filter((s) => s.status !== 'In Gestation'),
+        },
+        { key: 'not-assigned', heading: t('notAssignedSowsLabel'), sows: notAssignedSows },
+      ]
+    : [
+        { key: 'assigned', heading: t('assignedSowsLabel'), sows: assignedSows },
+        { key: 'not-assigned', heading: t('notAssignedSowsLabel'), sows: notAssignedSows },
+      ]
+  const selectedCaretaker = assignable.find((c) => c.id === assignedTo)
+  const caretakerName = (id: string | null | undefined) =>
+    caretakers.find((c) => c.id === id)?.name ?? ''
+
+  // Health Monitoring: only the selected caretaker's sows (caretakers can
+  // only assess their own assigned sows), and only In Gestation (Health
+  // Assessment needs an active gestation). Other categories: any sow.
+  const isSelectable = (sow: Sow) => taskSowIneligibility(sow, category, assignedTo) === null
+
+  /** Drops selections a new category/caretaker no longer allows. */
+  function pruneSelection(cat: TaskCategory, caretakerId: string) {
+    setSelectedSowIds((prev) =>
+      prev.filter((id) => {
+        const sow = activeSows.find((s) => s.id === id)
+        return sow ? taskSowIneligibility(sow, cat, caretakerId) === null : false
+      }),
+    )
+  }
 
   useEffect(() => {
     function handler(event: MouseEvent) {
@@ -72,12 +114,14 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
   }, [])
 
   function toggleSow(sowId: string) {
+    const sow = activeSows.find((s) => s.id === sowId)
+    if (sow && !isSelectable(sow) && !selectedSowIds.includes(sowId)) return
     setSelectedSowIds((prev) =>
       prev.includes(sowId) ? prev.filter((id) => id !== sowId) : [...prev, sowId],
     )
   }
 
-  const selectAll = () => setSelectedSowIds(filteredSows.map((s) => s.id))
+  const selectAll = () => setSelectedSowIds(filteredSows.filter((s) => isSelectable(s)).map((s) => s.id))
   const clearAll = () => setSelectedSowIds([])
 
   async function handleSubmit(event: FormEvent) {
@@ -169,7 +213,11 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
             <select
               id="task-category"
               value={category}
-              onChange={(e) => setCategory(e.target.value as TaskCategory)}
+              onChange={(e) => {
+                const next = e.target.value as TaskCategory
+                setCategory(next)
+                pruneSelection(next, assignedTo)
+              }}
               className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
               {TASK_CATEGORY_OPTIONS.map((option) => (
@@ -199,7 +247,10 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
             <select
               id="task-assigned-to"
               value={assignedTo}
-              onChange={(e) => setAssignedTo(e.target.value)}
+              onChange={(e) => {
+                setAssignedTo(e.target.value)
+                pruneSelection(category, e.target.value)
+              }}
               className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
               <option value="">{t('unassignedLabel')}</option>
@@ -299,43 +350,83 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
                   </div>
                 </div>
 
-                <ul className="max-h-48 overflow-y-auto">
+                {isHealthMonitoring && (
+                  <p
+                    data-testid="health-sow-restriction"
+                    className="space-y-0.5 border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800"
+                  >
+                    {selectedCaretaker && (
+                      <span className="block">{t('healthSowRestrictionNote', { name: selectedCaretaker.name })}</span>
+                    )}
+                    <span className="block">{t('healthSowNotInGestation')}</span>
+                  </p>
+                )}
+
+                <ul className="max-h-60 overflow-y-auto">
                   {filteredSows.length === 0 ? (
                     <li className="px-4 py-4 text-center text-xs text-neutral-400">{t('noSowsFoundShort')}</li>
                   ) : (
-                    filteredSows.map((sow) => {
-                      const selected = selectedSowIds.includes(sow.id)
-                      return (
-                        <li key={sow.id}>
-                          <button
-                            type="button"
-                            onClick={() => toggleSow(sow.id)}
-                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50"
-                          >
-                            <div
-                              className={`flex size-4 flex-shrink-0 items-center justify-center rounded border transition-colors ${
-                                selected ? 'border-emerald-600 bg-emerald-600' : 'border-neutral-300 bg-white'
+                    sowSections.flatMap(({ key, heading, sows: group }) => [
+                      <li
+                        key={`heading-${key}`}
+                        data-testid={`sow-section-${key}`}
+                        className="sticky top-0 z-10 bg-neutral-50 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-500"
+                      >
+                        {heading} ({group.length})
+                      </li>,
+                      ...group.map((sow) => {
+                        const selected = selectedSowIds.includes(sow.id)
+                        const reason = taskSowIneligibility(sow, category, assignedTo)
+                        const selectable = reason === null
+                        const owner = caretakerName(sow.assignedTo)
+                        const status = reason
+                          ? t(reason, { name: selectedCaretaker?.name ?? '' })
+                          : sow.assignedTo
+                            ? t('assignedToBadge', { name: owner || '—' })
+                            : t('sowNotAssignedBadge')
+                        return (
+                          <li key={sow.id}>
+                            <button
+                              type="button"
+                              onClick={() => toggleSow(sow.id)}
+                              disabled={!selectable}
+                              aria-disabled={!selectable}
+                              title={selectable ? undefined : status}
+                              data-testid={`sow-option-${sow.id}`}
+                              className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors ${
+                                selectable ? 'hover:bg-neutral-50' : 'cursor-not-allowed opacity-50'
                               }`}
                             >
-                              {selected && <Check className="size-2.5 text-white" />}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-sm font-medium text-neutral-900">{sow.tagId}</span>
-                              <span className="ml-1.5 text-xs text-neutral-400">· {sow.breed || '—'}</span>
-                            </div>
-                            <span
-                              className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                                sow.status === 'In Gestation'
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-blue-50 text-blue-700'
-                              }`}
-                            >
-                              {t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
-                            </span>
-                          </button>
-                        </li>
-                      )
-                    })
+                              <div
+                                className={`flex size-4 flex-shrink-0 items-center justify-center rounded border transition-colors ${
+                                  selected ? 'border-emerald-600 bg-emerald-600' : 'border-neutral-300 bg-white'
+                                }`}
+                              >
+                                {selected && <Check className="size-2.5 text-white" />}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <span className="text-sm font-medium text-neutral-900">{sow.tagId}</span>
+                                <span className="ml-1.5 text-xs text-neutral-400">· {sow.breed || '—'}</span>
+                                <div
+                                  className={`text-[11px] ${selectable ? 'text-neutral-500' : 'font-medium text-amber-700'}`}
+                                >
+                                  {status}
+                                </div>
+                              </div>
+                              <span
+                                className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                  sow.status === 'In Gestation'
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : 'bg-blue-50 text-blue-700'
+                                }`}
+                              >
+                                {t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      }),
+                    ])
                   )}
                 </ul>
               </div>

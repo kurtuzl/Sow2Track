@@ -11,10 +11,10 @@ import '../../models/breeding.dart';
 import '../../models/health_assessment.dart';
 import '../../models/sow.dart';
 import '../../shared/widgets/snack.dart';
-import '../../state/auth_controller.dart';
 import '../../state/health_assessment_controller.dart';
 import '../photo_capture.dart';
 import '../widgets/assessment_risk_preview.dart';
+import '../assessed_by.dart';
 import '../widgets/assessment_common.dart';
 import '../widgets/assessment_photo_field.dart';
 
@@ -421,14 +421,6 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
   Widget _result(MediaQueryData media) {
     final saved = _saved!;
     final cfg = riskStyle(saved.riskLevel);
-    final auth = context.read<AuthController>();
-    final submittedBy = saved.submittedByName.isNotEmpty
-        ? saved.submittedByName
-        : (auth.profile?.displayName.trim().isNotEmpty ?? false)
-            ? auth.profile!.displayName.trim()
-            : (auth.user?.displayName?.trim().isNotEmpty ?? false)
-                ? auth.user!.displayName!.trim()
-                : (auth.user?.email ?? '—');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -499,7 +491,7 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
                       formatDate(saved.assessmentDate),
                     ),
                   ),
-                  Expanded(child: _kv(context.t('submittedBy'), submittedBy)),
+                  Expanded(child: _kv(context.t('assessedByLabel'), assessedByText(context, saved))),
                 ],
               ),
             ],

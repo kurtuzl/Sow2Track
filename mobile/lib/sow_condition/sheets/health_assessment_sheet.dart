@@ -14,6 +14,7 @@ import '../../shared/widgets/snack.dart';
 import '../../state/auth_controller.dart';
 import '../../state/health_assessment_controller.dart';
 import '../photo_capture.dart';
+import '../widgets/assessment_risk_preview.dart';
 import '../widgets/assessment_common.dart';
 import '../widgets/assessment_photo_field.dart';
 
@@ -373,6 +374,13 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
           onAdd: _submitting ? () {} : _addPhoto,
           onRemove: _submitting ? (_) {} : _removePhoto,
         ),
+        // Questions → Risk Result → Smart Recommendation → Submit. Action
+        // Taken is added later from View Assessment.
+        if (_form.isComplete) ...[
+          const SizedBox(height: 24),
+          AssessmentRiskPreview(form: _form),
+        ],
+
         const SizedBox(height: 24),
         SizedBox(
           width: double.infinity,
@@ -508,6 +516,24 @@ class _HealthAssessmentSheetState extends State<_HealthAssessmentSheet> {
         AssessmentSectionLabel(context.t('smartRecommendation')),
         const SizedBox(height: 8),
         RecommendationCard(text: saved.recommendation),
+        if (saved.actionTaken.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          AssessmentSectionLabel(context.t('actionTaken')),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.neutral50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.neutral200),
+            ),
+            child: Text(
+              saved.actionTaken,
+              style: const TextStyle(fontSize: 14, color: AppColors.neutral800),
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
         OutlinedButton.icon(
           onPressed: () {

@@ -53,6 +53,7 @@ export function TasksPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null)
+  const mountedRef = useRef(true)
   const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const loadData = useCallback(async () => {
@@ -130,22 +131,59 @@ export function TasksPage() {
   // checked with `in` (not just truthiness) so a `null` openTaskId — arrived
   // from a notification whose task no longer exists — is distinguished from
   // navigation state that was never set at all.
+  //
+  // This page lists only the Owner's own tasks, so a notification about a
+  // task assigned to a caretaker (completed/created/reopened by them, or its
+  // reminder/overdue alert) is looked up in the existing caretaker-management
+  // list and forwarded to that caretaker's detail view on the Caretakers page
+  // (the same `?caretakerId=` destination the Dashboard uses), focused on the
+  // task. Only a task found in neither list is reported as unavailable.
   useEffect(() => {
     const state = location.state as { openTaskId?: string | null } | null
     if (!state || !('openTaskId' in state) || status !== 'ready') return
     const targetId = state.openTaskId
+    // Clear the nav state so this only ever runs once per notification tap.
+    navigate(location.pathname, { replace: true, state: null })
     const target = targetId ? tasks.find((t) => t.id === targetId) : undefined
     if (target) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setFilter(target.completed ? 'completed' : isOverdue(target) ? 'missing' : 'all')
       setCategoryFilter('all')
       setHighlightedTaskId(target.id)
-    } else {
-      toast.error(t('taskNoLongerAvailable'))
+      return
     }
-    // Clear the nav state so this only ever runs once per notification tap.
-    navigate(location.pathname, { replace: true, state: null })
+    if (!targetId) {
+      toast.error(t('taskNoLongerAvailable'))
+      return
+    }
+    // Clearing the nav state above re-runs this effect, so the lookup is
+    // only abandoned if the page itself goes away (see mountedRef).
+    taskApi
+      .listCaretakerManagement()
+      .then((caretakerTasks) => {
+        if (!mountedRef.current) return
+        const caretakerTask = caretakerTasks.find((t) => t.id === targetId)
+        if (caretakerTask?.assignedTo) {
+          const params = new URLSearchParams({
+            caretakerId: caretakerTask.assignedTo,
+            taskId: caretakerTask.id,
+          })
+          navigate(`/caretaker?${params.toString()}`, { replace: true })
+        } else {
+          toast.error(t('taskNoLongerAvailable'))
+        }
+      })
+      .catch(() => {
+        if (mountedRef.current) toast.error(t('taskNoLongerAvailable'))
+      })
   }, [location, navigate, tasks, status, t])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   // Scrolls the highlighted task card into view once it's actually rendered
   // (filter/categoryFilter have already been set to guarantee it's in

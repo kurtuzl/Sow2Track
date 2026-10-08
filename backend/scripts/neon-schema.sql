@@ -268,6 +268,14 @@ CREATE TABLE tasks (
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Added 2026-10-08 (migrations/2026-10-08-health-assessment-tasks.sql):
+-- explicit task subtype. 'health_assessment' = a Health Monitoring task whose
+-- completion IS a Health Risk Assessment of its related sow (the caretaker
+-- completes it by submitting the assessment, never by ticking it). NULL =
+-- an ordinary task.
+ALTER TABLE tasks ADD COLUMN action TEXT;
+ALTER TABLE tasks ADD CONSTRAINT chk_tasks_action CHECK (action IS NULL OR action = 'health_assessment');
+
 CREATE INDEX idx_tasks_farm ON tasks(farm_id);
 CREATE INDEX idx_tasks_sow ON tasks(sow_id);
 CREATE INDEX idx_tasks_assigned ON tasks(assigned_to);
@@ -298,8 +306,12 @@ CREATE TABLE health_assessments (
   behavior           TEXT NOT NULL CHECK (behavior IN ('normal', 'unusual')),
   other_signs        TEXT NOT NULL CHECK (other_signs IN ('none', 'unusual-discharge', 'other-concern')),
   notes              TEXT NOT NULL DEFAULT '',
+  -- Optional follow-up, added/edited from View Assessment; '' until then
+  -- (shown as "Not recorded yet").
   action_taken       TEXT NOT NULL DEFAULT '',
   action_taken_by    TEXT NOT NULL DEFAULT '',
+  -- When Action Taken was last saved; NULL if never (or before this column).
+  action_taken_at    TIMESTAMPTZ,
   -- TEXT[], not JSONB: photos is an array of plain base64 strings, the same
   -- shape as risk_indicators below — not an array of objects.
   photos             TEXT[] NOT NULL DEFAULT '{}',
@@ -307,9 +319,20 @@ CREATE TABLE health_assessments (
   risk_indicators    TEXT[] NOT NULL DEFAULT '{}',
   recommendation     TEXT NOT NULL,
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- Added 2026-10-08. Undo is CURRENT STATE only: an undone assessment is no
+  -- longer the sow's current assessment (current-state reads filter
+  -- undone_at IS NULL) but the row is kept for history.
+  undone_at          TIMESTAMPTZ,
+  undone_by          TEXT REFERENCES users(uid) ON DELETE RESTRICT,
+  undone_by_name     TEXT,
+  -- Added 2026-10-08. The Health Assessment task this assessment completed
+  -- (tasks.action = 'health_assessment'). SET NULL: deleting a task never
+  -- deletes health data.
+  task_id            TEXT REFERENCES tasks(id) ON DELETE SET NULL
 );
 
+CREATE INDEX idx_assessments_task ON health_assessments(task_id);
 CREATE INDEX idx_assessments_farm ON health_assessments(farm_id);
 CREATE INDEX idx_assessments_breeding ON health_assessments(breeding_id);
 CREATE INDEX idx_assessments_farm_risk ON health_assessments(farm_id, risk_level);
@@ -338,7 +361,11 @@ CREATE TABLE notifications (
                            'breedingRecordedByOwner', 'pregnancyConfirmedByOwner', 'gestationReopenedByOwner',
                            'breedingRemovedByOwner', 'healthAssessmentUpdatedByOwner', 'healthAssessmentUpdated',
                            'healthAssessmentDeletedByOwner', 'breedingUpdatedByOwner',
-                           'breedingUnsuccessfulByOwner', 'rebreedingRecordedByOwner'
+                           'breedingUnsuccessfulByOwner', 'rebreedingRecordedByOwner',
+                           -- Present on the live constraint from a superseded
+                           -- 2026-10-08 request-system migration; not emitted
+                           -- by the current app.
+                           'healthAssessmentRequested', 'healthAssessmentRequestCompleted', 'healthAssessmentUndone'
                          )),
   farm_id               TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   -- owner_id / caretaker_id: deliberately nullable, no CHECK requiring one of
@@ -442,3 +469,36 @@ CREATE INDEX idx_vax_records_sow ON vaccination_records(sow_id);
 -- Matches the Figma prototype's own primary read pattern exactly:
 -- vaxRecords.filter(r => r.breedingId === X && r.type === "sow" | "piglet").
 CREATE INDEX idx_vax_records_breeding_type ON vaccination_records(breeding_id, type);
+
+-- ============================================================================
+-- 11. health_assessment_activities
+-- ============================================================================
+-- Append-only audit trail of health assessment actions (completed / updated
+-- / undone), shown in the existing Condition History. task_id ties an entry
+-- to the Health Assessment task it belonged to. Nothing in the app updates or
+-- deletes these rows; Undo appends an 'undone' entry.
+--
+-- (The live database also still has a table health_assessment_requests and a
+-- request_id column here, from a superseded 2026-10-08 request-system
+-- migration. Both are unused by the app and intentionally not reproduced in
+-- this file.)
+CREATE TABLE health_assessment_activities (
+  id                   TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  farm_id              TEXT NOT NULL REFERENCES farms(id) ON DELETE RESTRICT,
+  owner_id             TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
+  sow_id               TEXT REFERENCES sows(id) ON DELETE CASCADE,
+  health_assessment_id TEXT REFERENCES health_assessments(id) ON DELETE SET NULL,
+  task_id              TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  caretaker_id         TEXT REFERENCES caretakers(id) ON DELETE SET NULL,
+  actor_uid            TEXT NOT NULL,
+  actor_name           TEXT NOT NULL DEFAULT '',
+  -- 'action_updated': an edit that changed only Action Taken.
+  action               TEXT NOT NULL CHECK (action IN ('completed', 'updated', 'action_updated', 'undone')),
+  sow_number           TEXT NOT NULL DEFAULT '',
+  risk_level           TEXT CHECK (risk_level IN ('low', 'medium', 'high')),
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_haa_farm_created ON health_assessment_activities(farm_id, created_at DESC);
+CREATE INDEX idx_haa_assessment ON health_assessment_activities(health_assessment_id);
+CREATE INDEX idx_haa_task ON health_assessment_activities(task_id);

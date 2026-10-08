@@ -1,4 +1,5 @@
 import '../core/api_client.dart';
+import '../models/assessment_history.dart';
 import '../models/health_assessment.dart';
 
 /// Wraps `/api/health-assessments` (Owner-only on the backend). Mirrors the Web
@@ -71,6 +72,18 @@ class HealthAssessmentApi {
         'photos': ?photos,
         'actionTaken': ?actionTaken,
       }));
+
+  /// Condition History for one gestation cycle — includes undone assessments
+  /// (flagged), each with the task it completed and its audit trail.
+  Future<List<AssessmentHistoryEntry>> history(String breedingId) async {
+    final data = await _client.get(
+      '/api/health-assessments/history?breedingId=${Uri.encodeQueryComponent(breedingId)}',
+    ) as Map<String, dynamic>;
+    return (data['history'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AssessmentHistoryEntry.fromJson)
+        .toList();
+  }
 
   Future<void> delete(String id) =>
       _client.delete('/api/health-assessments/$id');

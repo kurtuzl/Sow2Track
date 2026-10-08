@@ -698,3 +698,78 @@ class _PickerEmptyState extends StatelessWidget {
         ),
       );
 }
+
+/// Why the selection can't be a Health Assessment task (a translation key +
+/// sow tag), or null when it can: at least one related sow, an assignee, and
+/// every selected sow assigned to that caretaker (the backend enforces the
+/// same rule).
+({String key, String sow})? healthAssessmentTaskError(
+  List<Sow> sows,
+  List<String> sowIds,
+  String? caretakerId,
+) {
+  if (sowIds.isEmpty) return (key: 'healthTaskNeedsSow', sow: '');
+  if (caretakerId == null) return (key: 'healthTaskNeedsCaretaker', sow: '');
+  for (final id in sowIds) {
+    Sow? sow;
+    for (final s in sows) {
+      if (s.id == id) sow = s;
+    }
+    if (sow == null || sow.assignedTo != caretakerId) {
+      return (key: 'healthTaskWrongCaretaker', sow: sow?.tagId ?? '');
+    }
+  }
+  return null;
+}
+
+/// Opt-in "Health Risk Assessment task" switch for the existing Create Task
+/// sheets — only shown for Health Monitoring, so other Health Monitoring
+/// tasks stay ordinary unless the Owner turns it on. The caretaker then
+/// completes the task by submitting the sow's Health Risk Assessment.
+class HealthAssessmentTaskToggle extends StatelessWidget {
+  const HealthAssessmentTaskToggle({
+    super.key,
+    required this.category,
+    required this.value,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final TaskCategory category;
+  final bool value;
+  final bool enabled;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (category != TaskCategory.healthMonitoring) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      // Its own Material (not a coloured Container) so the ListTile ink and
+      // tint paint correctly.
+      child: Material(
+        color: AppColors.emerald50,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: AppColors.emerald100),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: CheckboxListTile(
+          value: value,
+          onChanged: enabled ? (v) => onChanged(v ?? false) : null,
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          activeColor: AppColors.emerald600,
+          title: Text(
+            context.t('healthTaskToggleLabel'),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+          ),
+          subtitle: Text(
+            context.t('healthTaskToggleHelp'),
+            style: const TextStyle(fontSize: 12, color: AppColors.emerald700),
+          ),
+        ),
+      ),
+    );
+  }
+}

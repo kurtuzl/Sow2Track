@@ -79,6 +79,7 @@ class _FakeTaskApi extends TaskApi {
     String? dueTime,
     String? sowId,
     String? assignedTo,
+    String? action,
   }) async {
     creates.add({
       'title': title,
@@ -88,6 +89,7 @@ class _FakeTaskApi extends TaskApi {
       'sowId': sowId,
       'description': description,
       'assignedTo': assignedTo,
+      'action': action,
     });
     final created = _task(
       id: 'new-${++_seq}',
@@ -189,6 +191,38 @@ class _FakeSowApi extends SowApi {
 }
 
 void main() {
+  test('createTasks: a Health Assessment task sends action=health_assessment and a per-sow default title', () async {
+    final api = _FakeTaskApi([]);
+    final c = TaskController(taskApi: api, sowApi: _FakeSowApi(const []));
+    await c.createTasks(
+      title: '',
+      dueDate: '2026-10-08',
+      dueTime: '14:00',
+      category: TaskCategory.healthMonitoring,
+      sowIds: const ['s1', 's2'],
+      assignedTo: 'c1',
+      action: Task.healthAssessmentAction,
+      titleForSow: (id) => 'Health Assessment - $id',
+    );
+    expect(api.creates.map((m) => m['action']), ['health_assessment', 'health_assessment']);
+    expect(api.creates.map((m) => m['title']), ['Health Assessment - s1', 'Health Assessment - s2']);
+    expect(api.creates.map((m) => m['category']).toSet(), {'health-monitoring'});
+  });
+
+  test('createTasks: a normal task sends no action and keeps its title', () async {
+    final api = _FakeTaskApi([]);
+    final c = TaskController(taskApi: api, sowApi: _FakeSowApi(const []));
+    await c.createTasks(
+      title: 'Check temperature',
+      dueDate: '2026-10-08',
+      dueTime: '14:00',
+      category: TaskCategory.healthMonitoring,
+      sowIds: const ['s1'],
+    );
+    expect(api.creates.single['action'], isNull);
+    expect(api.creates.single['title'], 'Check temperature');
+  });
+
   String daysFromNow(int offset) =>
       dateString(nowInManila().add(Duration(days: offset)));
 

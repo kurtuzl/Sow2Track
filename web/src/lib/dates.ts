@@ -93,3 +93,25 @@ export function toISODate(date: Date): string {
 export function parseISODate(value: string): Date {
   return new Date(`${value}T00:00:00`)
 }
+
+/** "10/08/2026 · 2:35 PM" — date + time of day from an ISO timestamp. */
+/** Like formatDateTime, but "Today · 9:30 AM" for today (label passed in,
+ *  already translated). */
+export function formatRecentDateTime(iso: string | null | undefined, todayLabel: string): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  const now = new Date()
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  return sameDay ? `${todayLabel} · ${formatTime12h(date)}` : formatDateTime(iso)
+}
+
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return `${formatDate(iso)} · ${formatTime12h(date)}`
+}

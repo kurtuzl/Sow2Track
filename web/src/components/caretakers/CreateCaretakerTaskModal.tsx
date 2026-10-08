@@ -9,6 +9,11 @@ import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { getTodayString } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
+import { HealthAssessmentTaskToggle } from '../tasks/HealthAssessmentTaskToggle'
+import {
+  HEALTH_MONITORING_CATEGORY,
+  healthAssessmentTaskError,
+} from '../../lib/healthAssessmentTasks'
 import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 
 interface Props {
@@ -33,13 +38,27 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
   const [dueDate, setDueDate] = useState(getTodayString())
   const [dueTime, setDueTime] = useState('09:00')
   const [submitting, setSubmitting] = useState(false)
-  const [errors, setErrors] = useState<{ title?: string; dueDate?: string }>({})
+  const [errors, setErrors] = useState<{ title?: string; dueDate?: string; sow?: string }>({})
+  // Health Assessment task — the caretaker completes it by submitting the
+  // sow's Health Risk Assessment (never by ticking it).
+  const [isHealthAssessment, setIsHealthAssessment] = useState(false)
+  const healthAssessment = isHealthAssessment && category === HEALTH_MONITORING_CATEGORY
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const nextErrors: { title?: string; dueDate?: string } = {}
-    if (!title.trim()) nextErrors.title = t('taskTitleRequired')
+    const nextErrors: { title?: string; dueDate?: string; sow?: string } = {}
+    const sow = activeSows.find((s) => s.id === sowId)
+    // A Health Assessment task may leave the title blank — it defaults to
+    // "Health Assessment - <sow tag>".
+    const finalTitle =
+      title.trim() ||
+      (healthAssessment && sow ? t('healthAssessmentTaskDefaultTitle', { sow: sow.tagId }) : '')
+    if (!finalTitle) nextErrors.title = t('taskTitleRequired')
     if (!dueDate) nextErrors.dueDate = t('dueDateRequired')
+    if (healthAssessment) {
+      const invalid = healthAssessmentTaskError(activeSows, sowId ? [sowId] : [], caretaker.id)
+      if (invalid) nextErrors.sow = t(invalid.key, { sow: invalid.sow ?? '' })
+    }
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
       return
@@ -49,13 +68,14 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
     setSubmitting(true)
     try {
       const task = await taskApi.create({
-        title: title.trim(),
+        title: finalTitle,
         description: description.trim(),
         category,
         sowId: sowId || null,
         dueDate,
         dueTime,
         assignedTo: caretaker.id,
+        ...(healthAssessment ? { action: 'health_assessment' as const } : {}),
       })
       toast.success(t('taskCreatedSuccess'))
       onCreated(task)
@@ -107,6 +127,15 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
           </select>
         </div>
 
+        <HealthAssessmentTaskToggle
+          category={category}
+          checked={isHealthAssessment}
+          onChange={(checked) => {
+            setIsHealthAssessment(checked)
+            setErrors((p) => ({ ...p, sow: undefined }))
+          }}
+        />
+
         <TextArea
           label={t('descriptionOptional')}
           rows={3}
@@ -154,7 +183,10 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
           <select
             id="caretaker-task-sow"
             value={sowId}
-            onChange={(e) => setSowId(e.target.value)}
+            onChange={(e) => {
+              setSowId(e.target.value)
+              setErrors((p) => ({ ...p, sow: undefined }))
+            }}
             className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
             <option value="">{t('noSpecificSow')}</option>
@@ -165,6 +197,7 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
               </option>
             ))}
           </select>
+          {errors.sow && <p role="alert" className="mt-1.5 text-xs text-red-600">{errors.sow}</p>}
         </div>
 
         <Button type="submit" fullWidth size="lg" loading={submitting}>

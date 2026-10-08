@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Activity,
@@ -8,6 +8,7 @@ import {
   History,
   RefreshCw,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { HealthAssessmentModal } from '../../components/sowCondition/HealthAssessmentModal'
 import { AssessmentHistoryModal } from '../../components/sowCondition/AssessmentHistoryModal'
@@ -51,7 +52,12 @@ export function SowConditionPage() {
   const { t } = useLanguage()
   const navigate = useNavigate()
   const location = useLocation()
-  const focusedSowId = (location.state as { sowId?: string } | null)?.sowId
+  const navState = location.state as { sowId?: string; assessmentId?: string | null } | null
+  const focusedSowId = navState?.sowId
+  // Set by a health notification (Health Assessment Created/Updated, Sow
+  // Attention): the assessment it's about opens once the data has loaded.
+  const focusedAssessmentId = navState?.assessmentId ?? null
+  const openedForKey = useRef<string | null>(null)
 
   const [sows, setSows] = useState<Sow[]>([])
   const [breedings, setBreedings] = useState<Breeding[]>([])
@@ -95,6 +101,22 @@ export function SowConditionPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Once per navigation: open the notification's assessment in the existing
+  // view dialog. Undone/deleted assessments aren't in the current list, so
+  // those get a message instead while the page stays focused on the sow.
+  useEffect(() => {
+    if (!focusedAssessmentId || status !== 'ready') return
+    if (openedForKey.current === location.key) return
+    openedForKey.current = location.key
+    const target = assessments.find((a) => a.id === focusedAssessmentId)
+    if (target) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setViewing(target)
+    } else {
+      toast.error(t('assessmentNoLongerAvailable'))
+    }
+  }, [focusedAssessmentId, status, assessments, location.key, t])
 
   const visibleBreedings = useMemo(
     () =>

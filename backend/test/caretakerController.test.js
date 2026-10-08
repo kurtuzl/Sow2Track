@@ -169,14 +169,14 @@ test("buildOwnerNotification — caretakerJoined", () => {
     breedingId: null,
     taskId: null,
     healthAssessmentId: null,
-    data: { caretakerName: "Maria Santos" },
+    data: { caretakerName: "Maria Santos", caretakerId: null },
   });
 });
 
 test("buildOwnerNotification — invitationDeclined", () => {
   const result = buildOwnerNotification("invitationDeclined", { caretakerName: "Maria Santos" });
   assert.equal(result.type, "invitationDeclined");
-  assert.deepEqual(result.data, { caretakerName: "Maria Santos" });
+  assert.deepEqual(result.data, { caretakerName: "Maria Santos", caretakerId: null });
 });
 
 test("buildOwnerNotification — caretakerLeaveRequested carries the sow/task counts", () => {
@@ -188,6 +188,7 @@ test("buildOwnerNotification — caretakerLeaveRequested carries the sow/task co
   assert.equal(result.type, "caretakerLeaveRequested");
   assert.deepEqual(result.data, {
     caretakerName: "Maria Santos",
+    caretakerId: null,
     assignedSowCount: 3,
     activeTaskCount: 2,
   });
@@ -195,12 +196,19 @@ test("buildOwnerNotification — caretakerLeaveRequested carries the sow/task co
 
 test("buildOwnerNotification — caretakerLeaveRequested defaults missing counts to 0", () => {
   const result = buildOwnerNotification("caretakerLeaveRequested", { caretakerName: "Maria" });
-  assert.deepEqual(result.data, { caretakerName: "Maria", assignedSowCount: 0, activeTaskCount: 0 });
+  assert.deepEqual(result.data, { caretakerName: "Maria", caretakerId: null, assignedSowCount: 0, activeTaskCount: 0 });
+});
+
+test("buildOwnerNotification — caretaker events carry the caretakerId so the Owner can open that caretaker", () => {
+  for (const type of ["caretakerJoined", "invitationDeclined", "caretakerLeaveRequested"]) {
+    const result = buildOwnerNotification(type, { caretakerName: "Maria", caretakerId: "c9" });
+    assert.equal(result.data.caretakerId, "c9", type);
+  }
 });
 
 test("buildOwnerNotification — missing caretakerName falls back to an empty string, never throws", () => {
   const result = buildOwnerNotification("caretakerJoined", {});
-  assert.deepEqual(result.data, { caretakerName: "" });
+  assert.deepEqual(result.data, { caretakerName: "", caretakerId: null });
 });
 
 test("buildOwnerNotification — unknown type returns null (this controller only builds its own 3 types)", () => {
@@ -622,6 +630,7 @@ test("requestLeaveFarm — 200 sets the pending request and notifies the Owner w
   assert.ok(notifyCall, "expected a notification INSERT");
   assert.deepEqual(JSON.parse(notifyCall.params[7]), {
     caretakerName: "Maria",
+    caretakerId: "c1",
     assignedSowCount: 3,
     activeTaskCount: 2,
   });

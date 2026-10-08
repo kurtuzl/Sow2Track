@@ -204,6 +204,7 @@ Future<_Harness> _pump(
   List<Sow> sows = const [],
   List<Breeding> breedings = const [],
   List<HealthAssessment> assessments = const [],
+  Widget screen = const CaretakerHealthScreen(),
 }) async {
   // The test font is wider than real glyphs — give the cards phone-tablet
   // width (as other sheet tests do) and a tall page.
@@ -233,7 +234,7 @@ Future<_Harness> _pump(
         ChangeNotifierProvider<MyVaccinationController>.value(
             value: MyVaccinationController(api: VaccinationRecordApi.mine(mineHttp.client()))),
       ],
-      child: const MaterialApp(home: CaretakerHealthScreen()),
+      child: MaterialApp(home: screen),
     ),
   );
   await tester.pumpAndSettle();
@@ -380,6 +381,32 @@ void main() {
         'GET /api/vaccination-records',
         'POST /api/vaccination-records/r1/complete',
       ]);
+    });
+  });
+
+  group('opened from a health notification', () {
+    testWidgets('focuses the sow and opens the notification assessment', (tester) async {
+      await _pump(tester,
+          sows: [_sow('s1', 'S-001'), _sow('s2', 'S-002')],
+          breedings: [_breeding('b1', 's1', 'S-001'), _breeding('b2', 's2', 'S-002')],
+          assessments: [_assessment('a1', 'b1', 's1', 'S-001')],
+          screen: const CaretakerHealthScreen(focusSowId: 's1', viewAssessmentId: 'a1'));
+
+      expect(find.text('View All Sows'), findsOneWidget);
+      expect(find.text('S-002'), findsNothing);
+      // The existing view sheet is open on that assessment.
+      expect(find.textContaining('Continue routine care.'), findsWidgets);
+      expect(find.byType(BottomSheet), findsOneWidget);
+    });
+
+    testWidgets('an assessment that is gone gets a message instead', (tester) async {
+      await _pump(tester,
+          sows: [_sow('s1', 'S-001')],
+          breedings: [_breeding('b1', 's1', 'S-001')],
+          screen: const CaretakerHealthScreen(focusSowId: 's1', viewAssessmentId: 'gone'));
+
+      expect(find.textContaining('This assessment is no longer available'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
     });
   });
 }

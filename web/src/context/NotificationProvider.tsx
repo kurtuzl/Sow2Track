@@ -3,6 +3,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useFarm } from '../hooks/useFarm'
 import { ApiError } from '../lib/api/client'
 import { notificationApi } from '../lib/api/notifications'
+import { normalizeNotifications } from '../lib/notifications'
 import type { AppNotification } from '../lib/types'
 import { NotificationContext, type NotificationContextValue } from './notification-context'
 
@@ -29,9 +30,12 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     if (!uid || !currentFarmId) return
     setStatus((s) => (s === 'ready' ? s : 'loading'))
     try {
-      const { notifications: list, unreadCount: count } = await notificationApi.list()
+      const { notifications: raw } = await notificationApi.list()
+      // Legacy/unknown types are mapped or dropped before they reach the
+      // panel, and the badge counts exactly what the panel can show.
+      const list = normalizeNotifications(raw)
       setNotifications(list)
-      setUnreadCount(count)
+      setUnreadCount(list.filter((n) => !n.read).length)
       setError(null)
       setStatus('ready')
     } catch (err) {

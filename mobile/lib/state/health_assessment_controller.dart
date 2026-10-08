@@ -144,7 +144,7 @@ class HealthAssessmentController extends ChangeNotifier {
   List<HealthAssessment> assessmentsForBreeding(String breedingId) {
     final rows =
         _assessments.where((a) => a.breedingId == breedingId).toList();
-    rows.sort((a, b) => b.assessmentDate.compareTo(a.assessmentDate));
+    rows.sort(HealthAssessment.newestFirst);
     return rows;
   }
 
@@ -152,7 +152,7 @@ class HealthAssessmentController extends ChangeNotifier {
   /// Condition History sheet's list.
   List<HealthAssessment> assessmentsForSow(String sowId) {
     final rows = _assessments.where((a) => a.sowId == sowId).toList();
-    rows.sort((a, b) => b.assessmentDate.compareTo(a.assessmentDate));
+    rows.sort(HealthAssessment.newestFirst);
     return rows;
   }
 

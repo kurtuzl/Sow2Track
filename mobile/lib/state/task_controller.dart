@@ -202,6 +202,10 @@ class TaskController extends ChangeNotifier {
     String? description,
     List<String> sowIds = const [],
     String? assignedTo,
+    // 'health_assessment' → one Health Assessment task per sow, titled by
+    // [titleForSow] when the Owner left the title blank.
+    String? action,
+    String Function(String sowId)? titleForSow,
   }) async {
     final desc = (description ?? '').trim();
     final descOrNull = desc.isEmpty ? null : desc;
@@ -214,18 +218,20 @@ class TaskController extends ChangeNotifier {
         category: category.wire,
         description: descOrNull,
         assignedTo: assignedTo,
+        action: action,
       );
     } else {
       await Future.wait(
         sowIds
             .map((sowId) => taskApi.create(
-                  title: title,
+                  title: title.isEmpty && titleForSow != null ? titleForSow(sowId) : title,
                   dueDate: dueDate,
                   dueTime: dueTime,
                   category: category.wire,
                   description: descOrNull,
                   sowId: sowId,
                   assignedTo: assignedTo,
+                  action: action,
                 ))
             .toList(),
       );

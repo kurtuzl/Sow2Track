@@ -64,6 +64,9 @@ export function CaretakersPage() {
   // false, same as the existing `?caretakerId=` deep link from the
   // Dashboard.
   const [scrollToOverdueOnOpen, setScrollToOverdueOnOpen] = useState(false)
+  // Set only by a task notification forwarded here (`?taskId=`) — the modal
+  // scrolls to and highlights that task.
+  const [focusTaskIdOnOpen, setFocusTaskIdOnOpen] = useState<string | null>(null)
 
   const loadData = useCallback(async () => {
     try {
@@ -102,23 +105,44 @@ export function CaretakersPage() {
   // the destination survives a refresh/back-forward. No new endpoint — just
   // finds the caretaker in data this page already loads, then clears the
   // param so it only fires once.
+  //
+  // Notifications reuse the same param: `&taskId=` (a caretaker's task,
+  // forwarded by TasksPage) focuses that task inside the detail view, and
+  // `&review=leave` (a leave-request notification) opens the existing leave
+  // review dialog while the request is still pending.
   useEffect(() => {
     const caretakerId = searchParams.get('caretakerId')
     if (!caretakerId || status !== 'ready') return
-    const target = caretakers.find((c) => c.id === caretakerId)
-    if (target) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+    const taskId = searchParams.get('taskId')
+    const review = searchParams.get('review')
+    const target = caretakers.find((c) => c.id === caretakerId && c.status === 'active')
+    if (!target) {
+      // Arrived from a notification about someone who has since left.
+      if (taskId || review) toast.error(t('caretakerNoLongerAvailable'))
+    } else if (review === 'leave') {
+      if (target.leaveRequest?.status === 'pending') {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setReviewingLeaveFor(target)
+      } else {
+        toast.info(t('leaveRequestNoLongerPending'))
+        setDetailFor(target)
+      }
+    } else {
+      setScrollToOverdueOnOpen(false)
+      setFocusTaskIdOnOpen(taskId)
       setDetailFor(target)
     }
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev)
         next.delete('caretakerId')
+        next.delete('taskId')
+        next.delete('review')
         return next
       },
       { replace: true },
     )
-  }, [searchParams, setSearchParams, caretakers, status])
+  }, [searchParams, setSearchParams, caretakers, status, t])
 
   // Scrolls to the Team Members section when arriving via a `#team-members`
   // link (the Dashboard's "View All" for Caretaker Tasks) — client-side route
@@ -398,7 +422,10 @@ export function CaretakersPage() {
           caretaker={detailFor}
           sows={sows}
           tasks={tasks}
-          onClose={() => setDetailFor(null)}
+          onClose={() => {
+            setDetailFor(null)
+            setFocusTaskIdOnOpen(null)
+          }}
           onTaskChanged={handleTaskChanged}
           onTaskDeleted={handleTaskDeleted}
           onAssignSows={() => setAssignSowsModalFor(detailFor)}
@@ -406,6 +433,7 @@ export function CaretakersPage() {
           onCreateTask={() => setTaskModalFor(detailFor)}
           onRemove={() => setRemovingId(detailFor.id)}
           initialScrollToOverdue={scrollToOverdueOnOpen}
+          initialFocusTaskId={focusTaskIdOnOpen}
         />
       )}
 

@@ -42,6 +42,10 @@ interface Props {
    *  open — set by the Team Member card's own Overdue Tasks statistic, which
    *  reuses this same scroll behavior rather than adding a second one. */
   initialScrollToOverdue?: boolean
+  /** When set (a task notification forwarded from the Tasks page), the modal
+   *  scrolls to that task — wherever it is (Overdue, Active or History) —
+   *  and briefly highlights it, the same way the Tasks page does. */
+  initialFocusTaskId?: string | null
 }
 
 /** Small uppercase section label, shared by every section below for a
@@ -90,12 +94,14 @@ export function CaretakerDetailModal({
   onCreateTask,
   onRemove,
   initialScrollToOverdue = false,
+  initialFocusTaskId = null,
 }: Props) {
   const { t } = useLanguage()
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null)
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null)
   const overdueSectionRef = useRef<HTMLDivElement>(null)
+  const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null)
 
   // Same In Gestation / Open split used by Sow Management → Sows, filtered
   // client-side over this caretaker's own assigned sows (no new data, no
@@ -138,6 +144,34 @@ export function CaretakerDetailModal({
     return () => cancelAnimationFrame(frame)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Runs once on open, like the overdue scroll above. A task that isn't
+  // (or is no longer) this caretaker's — e.g. deleted since the notification
+  // was sent — gets the same message the Tasks page shows.
+  useEffect(() => {
+    if (!initialFocusTaskId) return
+    if (!caretakerTasks.some((t2) => t2.id === initialFocusTaskId)) {
+      toast.error(t('taskNoLongerAvailable'))
+      return
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHighlightedTaskId(initialFocusTaskId)
+    const frame = requestAnimationFrame(() => {
+      document
+        .getElementById(`caretaker-task-${initialFocusTaskId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+    const timeout = setTimeout(() => setHighlightedTaskId(null), 2500)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timeout)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function highlightClass(taskId: string): string {
+    return highlightedTaskId === taskId ? 'ring-2 ring-emerald-400 ring-offset-2 bg-emerald-50/60' : ''
+  }
 
   async function handleMarkDone(taskId: string) {
     setBusyTaskId(taskId)
@@ -234,7 +268,11 @@ export function CaretakerDetailModal({
   function renderActiveRow(task: Task) {
     const due = dueMeta(task, false)
     return (
-      <li key={task.id} className="rounded-xl border border-neutral-100 bg-white p-3.5">
+      <li
+        key={task.id}
+        id={`caretaker-task-${task.id}`}
+        className={`rounded-xl border border-neutral-100 bg-white p-3.5 transition-all duration-700 ${highlightClass(task.id)}`}
+      >
         <div className="flex items-start gap-3">
           <Circle className="mt-0.5 size-4 flex-shrink-0 text-neutral-300" />
           <div className="min-w-0 flex-1">
@@ -282,7 +320,8 @@ export function CaretakerDetailModal({
     return (
       <li
         key={task.id}
-        className="rounded-xl border border-neutral-100 border-l-2 border-l-red-400 bg-white p-3.5"
+        id={`caretaker-task-${task.id}`}
+        className={`rounded-xl border border-neutral-100 border-l-2 border-l-red-400 bg-white p-3.5 transition-all duration-700 ${highlightClass(task.id)}`}
       >
         <div className="flex items-start gap-2.5">
           <AlertTriangle className="mt-0.5 size-4 flex-shrink-0 text-red-500" />
@@ -548,7 +587,11 @@ export function CaretakerDetailModal({
                   const byOwner = task.completedByRole === 'owner'
                   const completedAt = completedAtDisplay(task)
                   return (
-                    <li key={task.id} className="flex items-start gap-2.5 px-3.5 py-3 transition-colors hover:bg-neutral-50/70">
+                    <li
+                      key={task.id}
+                      id={`caretaker-task-${task.id}`}
+                      className={`flex items-start gap-2.5 px-3.5 py-3 transition-all duration-700 hover:bg-neutral-50/70 ${highlightClass(task.id)}`}
+                    >
                       <CheckCircle2 className="mt-0.5 size-4 flex-shrink-0 text-emerald-400" />
                       <div className="min-w-0 flex-1">
                         {/* Primary: the task itself. */}

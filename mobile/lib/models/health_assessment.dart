@@ -33,6 +33,8 @@ class HealthAssessment {
     required this.ownerId,
     this.farmId = '',
     this.createdAt,
+    this.taskId,
+    this.actionTakenAt,
   });
 
   final String id;
@@ -67,12 +69,17 @@ class HealthAssessment {
   final List<String> riskIndicators;
   final String recommendation;
 
-  /// Optional freeform note on what was done for the sow — unrelated to
-  /// [riskLevel]/[riskIndicators]/[recommendation].
+  /// What was done for the sow after the assessment — an optional follow-up,
+  /// added/edited from View Assessment ("Not recorded yet" until then).
+  /// Unrelated to [riskLevel]/[riskIndicators]/[recommendation].
   final String actionTaken;
 
   /// "Name • Role" credit line, server-stamped whenever [actionTaken] is saved.
   final String actionTakenBy;
+
+  /// When [actionTaken] was last saved — null when never recorded (or saved
+  /// before this was tracked).
+  final DateTime? actionTakenAt;
 
   final String submittedBy;
   final String submittedByName;
@@ -81,6 +88,21 @@ class HealthAssessment {
   /// The farm this record belongs to (Multiple Farms).
   final String farmId;
   final DateTime? createdAt;
+
+  /// The Health Assessment task this assessment was submitted for (and
+  /// completed), when it was one.
+  final String? taskId;
+
+  /// Newest first — by assessment day, then by submission time, so two
+  /// assessments on the same day (e.g. a routine one and a later task's)
+  /// always resolve to the one submitted last, as the backend orders them.
+  static int newestFirst(HealthAssessment a, HealthAssessment b) {
+    final byDay = b.assessmentDate.compareTo(a.assessmentDate);
+    if (byDay != 0) return byDay;
+    final at = a.createdAt, bt = b.createdAt;
+    if (at == null || bt == null) return 0;
+    return bt.compareTo(at);
+  }
 
   static const String riskLow = 'low';
   static const String riskMedium = 'medium';
@@ -117,6 +139,10 @@ class HealthAssessment {
         farmId: json['farmId'] as String? ?? '',
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)
+            : null,
+        taskId: json['taskId'] as String?,
+        actionTakenAt: json['actionTakenAt'] is String
+            ? DateTime.tryParse(json['actionTakenAt'] as String)
             : null,
       );
 }

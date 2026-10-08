@@ -45,8 +45,10 @@ class MyNotificationController extends ChangeNotifier {
     }
     try {
       final result = await api.list();
-      _notifications = result.notifications;
-      _unreadCount = result.unreadCount;
+      // Unknown types are dropped, and the badge counts exactly what the
+      // list can show.
+      _notifications = knownNotifications(result.notifications);
+      _unreadCount = _notifications.where((n) => !n.read).length;
       _initialised = true;
       _status = MyNotificationLoadStatus.ready;
       _error = null;

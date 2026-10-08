@@ -1,4 +1,5 @@
 import type {
+  HealthAssessmentHistoryEntry,
   HealthAssessment,
   HealthAssessmentInput,
   HealthAssessmentUpdateInput,
@@ -21,6 +22,9 @@ export interface HealthAssessmentApi {
     patch: HealthAssessmentUpdateInput,
   ): Promise<HealthAssessment>
   remove(id: string): Promise<void>
+  /** Condition History for one gestation cycle — includes undone
+   *  assessments (flagged), each with its task and audit trail. */
+  history(breedingId: string): Promise<HealthAssessmentHistoryEntry[]>
 }
 
 export const healthAssessmentApi: HealthAssessmentApi = {
@@ -46,5 +50,11 @@ export const healthAssessmentApi: HealthAssessmentApi = {
   },
   async remove(id) {
     await apiRequest<null>(`/api/health-assessments/${id}`, { method: 'DELETE' })
+  },
+  async history(breedingId) {
+    const res = await apiRequest<{ history: HealthAssessmentHistoryEntry[] }>(
+      `/api/health-assessments/history?breedingId=${encodeURIComponent(breedingId)}`,
+    )
+    return res.history
   },
 }

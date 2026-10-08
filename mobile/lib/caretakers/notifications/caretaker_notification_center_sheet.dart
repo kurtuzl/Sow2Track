@@ -80,8 +80,19 @@ class _CaretakerNotificationCenterSheetState
   Widget? _screenFor(AppNotification notification) {
     switch (notification.type) {
       case AppNotificationType.farrowingReminder:
-      case AppNotificationType.sowAttention:
         return _sowScreenFor(notification);
+      // Health events open the caretaker's Health page focused on the sow,
+      // with the assessment itself open when it still exists.
+      case AppNotificationType.sowAttention:
+      case AppNotificationType.healthAssessmentCreatedByOwner:
+      case AppNotificationType.healthAssessmentUpdatedByOwner:
+        return CaretakerHealthScreen(
+          focusSowId: notification.sowId,
+          viewAssessmentId: notification.healthAssessmentId,
+        );
+      // The assessment is gone — the sow's current Health state.
+      case AppNotificationType.healthAssessmentDeletedByOwner:
+        return CaretakerHealthScreen(focusSowId: notification.sowId);
       case AppNotificationType.taskReminder:
       case AppNotificationType.taskOverdue:
       case AppNotificationType.taskAssigned:
@@ -118,16 +129,12 @@ class _CaretakerNotificationCenterSheetState
       // The Owner recorded a farrowing / created a health assessment for a
       // sow assigned to this Caretaker.
       case AppNotificationType.farrowingRecordedByOwner:
-      case AppNotificationType.healthAssessmentCreatedByOwner:
       // Batch 2 — breeding/gestation lifecycle events.
       case AppNotificationType.breedingRecordedByOwner:
       case AppNotificationType.pregnancyConfirmedByOwner:
       case AppNotificationType.gestationReopenedByOwner:
       case AppNotificationType.breedingRemovedByOwner:
-      // Batch 3 — health-assessment edit/delete and the remaining breeding/
-      // farrowing correction events.
-      case AppNotificationType.healthAssessmentUpdatedByOwner:
-      case AppNotificationType.healthAssessmentDeletedByOwner:
+      // Batch 3 — the remaining breeding/farrowing correction events.
       case AppNotificationType.breedingUpdatedByOwner:
       case AppNotificationType.breedingUnsuccessfulByOwner:
       case AppNotificationType.rebreedingRecordedByOwner:

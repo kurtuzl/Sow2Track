@@ -126,6 +126,7 @@ class _FakeMyHomeApi extends MyHomeApi {
     String? notes,
     List<String>? photos,
     String? actionTaken,
+    String? taskId,
   }) async {
     if (failWith != null) throw failWith!;
     lastCreateArgs = {

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/app_colors.dart';
 import '../i18n/t.dart';
 import '../models/health_assessment.dart';
 import '../shared/widgets/app_scaffold.dart';
+import '../shared/widgets/snack.dart';
 import '../state/health_assessment_controller.dart';
 import '../state/vaccination_controller.dart';
 import 'sheets/assessment_history_sheet.dart';
@@ -20,7 +22,16 @@ import 'widgets/health_page_header.dart';
 /// `GET /api/health-assessments`, `GET /api/breedings`, `GET /api/sows`,
 /// `GET /api/vaccination-records` (Owner-only). No separate mobile store.
 class SowConditionScreen extends StatefulWidget {
-  const SowConditionScreen({super.key});
+  const SowConditionScreen({super.key, this.focusSowId, this.viewAssessmentId});
+
+  /// Set from a health notification (via `HealthNotificationLaunch`): shows
+  /// only this sow's card, with "View All Sows" to clear the focus — the same
+  /// focus the Caretaker Health page uses.
+  final String? focusSowId;
+
+  /// The assessment that notification is about — opened in the existing view
+  /// sheet once the data has loaded (or a message if it was undone/deleted).
+  final String? viewAssessmentId;
 
   @override
   State<SowConditionScreen> createState() => _SowConditionScreenState();
@@ -29,14 +40,33 @@ class SowConditionScreen extends StatefulWidget {
 class _SowConditionScreenState extends State<SowConditionScreen> {
   HealthRiskFilter _filter = HealthRiskFilter.all;
   HealthTab _tab = HealthTab.assessment;
+  late String? _focusSowId = widget.focusSowId;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       final c = context.read<HealthAssessmentController>();
-      if (!c.initialised) c.load();
+      if (widget.viewAssessmentId != null) {
+        // Fresh data, so an assessment submitted moments ago is included.
+        await c.load(silent: c.initialised);
+        if (mounted) _openNotificationAssessment(c);
+      } else if (!c.initialised) {
+        c.load();
+      }
     });
+  }
+
+  void _openNotificationAssessment(HealthAssessmentController c) {
+    final id = widget.viewAssessmentId;
+    if (id == null || !c.initialised) return;
+    for (final a in c.assessments) {
+      if (a.id == id) {
+        openAssessmentViewSheet(context, a);
+        return;
+      }
+    }
+    showSnack(context, context.tRead('assessmentNoLongerAvailable'), isError: true);
   }
 
   bool _matches(ConditionRow row) =>
@@ -77,6 +107,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
               onTab: (t) => setState(() => _tab = t),
               counts: c.counts,
               filter: _filter,
+              showAssessmentControls: _focusSowId == null,
               onStatTap: (level) => setState(() {
                 _filter = _filter == level ? HealthRiskFilter.all : level;
               }),
@@ -127,19 +158,43 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
       );
     }
 
-    final rows = [for (final row in c.rows) if (_matches(row)) row];
+    final focus = _focusSowId;
+    final rows = [
+      for (final row in c.rows)
+        if (focus != null ? row.breeding.sowId == focus : _matches(row)) row,
+    ];
+    final header = <Widget>[
+      if (focus != null)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => setState(() => _focusSowId = null),
+            icon: const Icon(Icons.arrow_back_rounded, size: 18),
+            label: Text(context.t('viewAllSows')),
+            style: TextButton.styleFrom(foregroundColor: AppColors.emerald700),
+          ),
+        ),
+    ];
     if (rows.isEmpty) {
-      return const HealthEmptyState(
-        titleKey: 'noSowsFoundTitle',
-        messageKey: 'noSowsMatchFilter',
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (header.isNotEmpty)
+            Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: Column(children: header)),
+          const HealthEmptyState(
+            titleKey: 'noSowsFoundTitle',
+            messageKey: 'noSowsMatchFilter',
+          ),
+        ],
       );
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, header.isEmpty ? 16 : 8, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          ...header,
           for (var i = 0; i < rows.length; i++) ...[
             if (i != 0) const SizedBox(height: 16),
             ConditionSowCard(

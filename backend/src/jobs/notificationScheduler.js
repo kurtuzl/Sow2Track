@@ -89,7 +89,7 @@ const runCaretakerGeneration = async (today, now) => {
     );
     const { rows: healthAssessmentRows } = await pool.query(
       `SELECT id, sow_id, breeding_id, sow_number, risk_level
-       FROM health_assessments WHERE farm_id = $1 AND risk_level IN ('high', 'medium')`,
+       FROM health_assessments WHERE farm_id = $1 AND risk_level IN ('high', 'medium') AND undone_at IS NULL`,
       [farmId]
     );
 

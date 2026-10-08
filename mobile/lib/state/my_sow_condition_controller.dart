@@ -125,7 +125,7 @@ class MySowConditionController extends ChangeNotifier {
   List<HealthAssessment> assessmentsForBreeding(String breedingId) {
     final rows =
         _assessments.where((a) => a.breedingId == breedingId).toList();
-    rows.sort((a, b) => b.assessmentDate.compareTo(a.assessmentDate));
+    rows.sort(HealthAssessment.newestFirst);
     return rows;
   }
 
@@ -217,6 +217,7 @@ class MySowConditionController extends ChangeNotifier {
     String? notes,
     List<String>? photos,
     String? actionTaken,
+    String? taskId,
   }) async {
     final trimmed = (notes ?? '').trim();
     final trimmedAction = (actionTaken ?? '').trim();
@@ -231,6 +232,7 @@ class MySowConditionController extends ChangeNotifier {
       notes: trimmed.isEmpty ? null : trimmed,
       photos: (photos != null && photos.isNotEmpty) ? photos : null,
       actionTaken: trimmedAction.isEmpty ? null : trimmedAction,
+      taskId: taskId,
     );
     await load(silent: true);
     return saved;

@@ -34,6 +34,21 @@ function queuePool(responses) {
     if (next instanceof Error) throw next;
     return next;
   };
+  // Saves/edits now run in a transaction (assessment + history entry, and a
+  // task completion when there is one). The transaction client shares this
+  // same ordered queue; BEGIN/COMMIT/ROLLBACK and the append-only history
+  // INSERT are recorded but consume nothing, so these tests' queues stay
+  // about the assessment/notification statements they were written for.
+  pool.connect = async () => ({
+    query: async (sql, params) => {
+      if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) || /INSERT INTO health_assessment_activities/.test(sql)) {
+        calls.push({ sql, params });
+        return {};
+      }
+      return (await pool.query(sql, params)) ?? {};
+    },
+    release: () => {},
+  });
   return calls;
 }
 
@@ -295,6 +310,17 @@ test("getMyHealthAssessments — 200 with assessments for the caller's assigned 
 });
 
 // ── createAssessment (Owner) ─────────────────────────────────────────────
+
+for (const [label, actionTaken] of [["missing", undefined], ["null", null], ["empty", ""], ["whitespace-only", "   "]]) {
+  test(`createAssessment (Owner) — ${label} Action Taken is fine: 201, saved as not recorded yet`, async () => {
+    const calls = queuePool([{ rows: [BREEDING_ROW] }, { rows: [{ ...ASSESSMENT_ROW, action_taken: "" }] }, { rows: [{ assigned_to: null }] }]);
+    const res = makeRes();
+    await createAssessment({ ...REQ, body: { breedingId: "b1", ...VALID_FORM, actionTaken } }, res);
+    assert.equal(res.statusCode, 201);
+    const insert = calls.find((c) => /INSERT INTO health_assessments/.test(c.sql));
+    assert.equal(insert.params[16], "");
+  });
+}
 
 test("createAssessment — 400 when breedingId is missing", async () => {
   const res = makeRes();

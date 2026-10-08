@@ -187,6 +187,34 @@ class CaretakerTaskCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                // Health Assessment task — same card, plus a subtle cue that
+                // the circle opens the sow's assessment instead of ticking it.
+                if (task.isHealthAssessment && !completed) ...[
+                  const SizedBox(height: 8),
+                  InkWell(
+                    onTap: busy ? null : onToggle,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.health_and_safety_rounded, size: 16, color: AppColors.emerald700),
+                          const SizedBox(width: 4),
+                          Text(
+                            context.t('openAssessmentLabel'),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.emerald700,
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right_rounded, size: 16, color: AppColors.emerald700),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 if (completed) ...[
                   const SizedBox(height: 8),
                   if ((task.completionNotes ?? '').trim().isNotEmpty)

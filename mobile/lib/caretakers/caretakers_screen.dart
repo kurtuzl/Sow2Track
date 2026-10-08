@@ -5,6 +5,7 @@ import '../core/app_colors.dart';
 import '../core/errors.dart';
 import '../i18n/t.dart';
 import '../models/caretaker.dart';
+import '../models/notification.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
@@ -34,7 +35,12 @@ import 'widgets/recent_activity_card.dart';
 /// `RecentActivityCard` for exactly which fields and why no new backend
 /// endpoint was needed.
 class CaretakersScreen extends StatefulWidget {
-  const CaretakersScreen({super.key});
+  const CaretakersScreen({super.key, this.launch});
+
+  /// Set when opened from a notification about one caretaker (see
+  /// [CaretakerNotificationLaunch]) — opens their details, focused on a task
+  /// when given, or their pending leave request review.
+  final CaretakerNotificationLaunch? launch;
 
   @override
   State<CaretakersScreen> createState() => _CaretakersScreenState();
@@ -42,6 +48,7 @@ class CaretakersScreen extends StatefulWidget {
 
 class _CaretakersScreenState extends State<CaretakersScreen> {
   final Set<String> _busy = {};
+  bool _launchApplied = false;
 
   @override
   void initState() {
@@ -126,10 +133,40 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
     }
   }
 
-  void _openDetail(Caretaker caretaker) {
+  void _openDetail(Caretaker caretaker, {String? focusTaskId}) {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => CaretakerDetailScreen(caretakerId: caretaker.id)),
+      MaterialPageRoute(
+        builder: (_) => CaretakerDetailScreen(caretakerId: caretaker.id, focusTaskId: focusTaskId),
+      ),
     );
+  }
+
+  /// Applies [CaretakersScreen.launch] once everything it needs has loaded.
+  void _maybeApplyLaunch(CaretakerController c, SowController sows, TaskController tasks) {
+    final launch = widget.launch;
+    if (launch == null || _launchApplied) return;
+    if (!c.initialised || !sows.initialised || !tasks.caretakerManagementInitialised) return;
+    _launchApplied = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Caretaker? target;
+      for (final caretaker in c.active) {
+        if (caretaker.id == launch.caretakerId) target = caretaker;
+      }
+      if (target == null) {
+        showSnack(context, context.tRead('caretakerNoLongerAvailable'), isError: true);
+      } else if (launch.reviewLeave && (target.leaveRequest?.isPending ?? false)) {
+        openLeaveRequestReviewSheet(
+          context,
+          caretaker: target,
+          assignedSowCount: _assignedSowCount(sows, target),
+          activeTaskCount: _activeTaskCount(tasks, target),
+        );
+      } else {
+        if (launch.reviewLeave) showSnack(context, context.tRead('leaveRequestNoLongerPending'));
+        _openDetail(target, focusTaskId: launch.taskId);
+      }
+    });
   }
 
   @override
@@ -138,6 +175,7 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
     final sows = context.watch<SowController>();
     final tasks = context.watch<TaskController>();
     final notifications = context.watch<NotificationController>();
+    _maybeApplyLaunch(c, sows, tasks);
     final assessments = context.watch<HealthAssessmentController>();
     final ownerUid = context.watch<AuthController>().user?.uid;
 

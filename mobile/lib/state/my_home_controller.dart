@@ -115,7 +115,7 @@ class MyHomeController extends ChangeNotifier {
   HealthAssessment? latestAssessment(String breedingId) {
     final forBreeding =
         _assessments.where((a) => a.breedingId == breedingId).toList()
-          ..sort((a, b) => b.assessmentDate.compareTo(a.assessmentDate));
+          ..sort(HealthAssessment.newestFirst);
     return forBreeding.isEmpty ? null : forBreeding.first;
   }
 

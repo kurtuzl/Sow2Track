@@ -153,11 +153,18 @@ enum AppNotificationType {
 
   final String wire;
 
+  /// Rows written by the superseded Health Assessment Request system still
+  /// exist; its "request completed" event is exactly "a caretaker submitted a
+  /// Health Risk Assessment" (same sow/assessment ids), so it's read as that.
+  static const Map<String, AppNotificationType> _legacyAliases = {
+    'healthAssessmentRequestCompleted': AppNotificationType.healthAssessmentCreated,
+  };
+
   static AppNotificationType? fromWire(String? value) {
     for (final type in AppNotificationType.values) {
       if (type.wire == value) return type;
     }
-    return null;
+    return _legacyAliases[value];
   }
 }
 
@@ -229,6 +236,12 @@ class AppNotification {
   int get bornAlive => (data['bornAlive'] as num?)?.toInt() ?? 0;
   int get totalBorn => (data['totalBorn'] as num?)?.toInt() ?? 0;
 
+  /// The caretaker an Owner-facing caretaker event is about
+  /// (caretakerJoined / invitationDeclined / caretakerLeaveRequested carry it
+  /// in `data`, not in the [caretakerId] column, which marks a Caretaker
+  /// recipient). Null on rows created before it was added.
+  String? get subjectCaretakerId => data['caretakerId'] as String?;
+
   /// Requirement 17 — set on `sowAssigned` notifications.
   String? get tagId => data['tagId'] as String?;
 
@@ -283,4 +296,35 @@ class TaskNotificationLaunch {
   const TaskNotificationLaunch(this.taskId);
 
   final String? taskId;
+}
+
+/// Only the notifications this client can render: unknown types (null
+/// [AppNotification.type]) are dropped rather than shown as something else.
+List<AppNotification> knownNotifications(List<AppNotification> list) =>
+    [for (final n in list) if (n.type != null) n];
+
+/// `GoRoute.extra` for a `/sow-condition` navigation from a health
+/// notification (Health Assessment Created/Updated, Sow Attention): the
+/// Health page focuses on [sowId] and opens assessment [assessmentId].
+class HealthNotificationLaunch {
+  const HealthNotificationLaunch({required this.sowId, this.assessmentId});
+
+  final String sowId;
+  final String? assessmentId;
+}
+
+/// `GoRoute.extra` for a `/caretaker` navigation from a notification about
+/// one caretaker: opens that caretaker's details (focused on [taskId] when a
+/// task notification was forwarded here from Tasks), or — for a leave
+/// request ([reviewLeave]) — the existing leave review while still pending.
+class CaretakerNotificationLaunch {
+  const CaretakerNotificationLaunch({
+    required this.caretakerId,
+    this.taskId,
+    this.reviewLeave = false,
+  });
+
+  final String caretakerId;
+  final String? taskId;
+  final bool reviewLeave;
 }

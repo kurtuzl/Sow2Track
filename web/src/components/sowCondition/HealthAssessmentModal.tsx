@@ -6,7 +6,6 @@ import {
   ClipboardList,
   History,
   ImagePlus,
-  Save,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -153,13 +152,11 @@ export function HealthAssessmentModal({
   const [photos, setPhotos] = useState<string[]>([])
   const [photoLoading, setPhotoLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [actionTaken, setActionTaken] = useState('')
-  const [actionTakenSaved, setActionTakenSaved] = useState(false)
-  const [savingAction, setSavingAction] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const day = gestationDayOf(breeding.breedingDate)
   const preview = calculateAssessmentRisk(form)
+  const previewStyle = RISK_STYLES[preview.riskLevel]
   const complete = isAssessmentComplete(form)
 
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -219,25 +216,6 @@ export function HealthAssessmentModal({
     }
   }
 
-  async function handleSaveAction() {
-    if (!saved || !actionTaken.trim() || savingAction) return
-    setSavingAction(true)
-    try {
-      const updated = await healthAssessmentApi.update(saved.id, {
-        actionTaken: actionTaken.trim(),
-      })
-      setSaved(updated)
-      setActionTakenSaved(true)
-      onSaved(updated)
-      toast.success(t('actionRecorded'))
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t('couldNotSaveAction'),
-      )
-    } finally {
-      setSavingAction(false)
-    }
-  }
 
   const cfg = saved ? RISK_STYLES[saved.riskLevel] : null
   const previousCfg = previousAssessment
@@ -453,6 +431,24 @@ export function HealthAssessmentModal({
               )}
             </div>
 
+            {/* Questions → Risk Result → Smart Recommendation → Submit (Action
+                Taken is added later from View Assessment) */}
+            {complete && (
+              <div data-testid="assessment-risk-preview" className="space-y-3">
+                <div className="text-sm font-semibold text-neutral-800">{t('riskResultLabel')}</div>
+                <div
+                  className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${previewStyle.bg} ${previewStyle.border}`}
+                >
+                  <previewStyle.Icon className={`size-5 ${previewStyle.text}`} />
+                  <span className={`font-bold ${previewStyle.text}`}>{t(previewStyle.labelKey)}</span>
+                </div>
+                <div className="text-sm font-semibold text-neutral-800">{t('smartRecommendation')}</div>
+                <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                  <p className="text-sm italic leading-relaxed text-blue-900">&ldquo;{preview.recommendation}&rdquo;</p>
+                </div>
+              </div>
+            )}
+
             <button
               type="button"
               disabled={!complete || submitting}
@@ -565,58 +561,15 @@ export function HealthAssessmentModal({
               </div>
             </div>
 
-            {/* Action Taken — captured once, then locked after saving */}
-            <div className="space-y-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
+            {/* Action Taken — an optional follow-up, added/edited from View
+                Assessment */}
+            <div className="space-y-1 rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
               <div className="text-sm font-semibold text-neutral-800">
                 {t('actionTaken')}
               </div>
-              <div>
-                <label
-                  htmlFor="assessment-action-taken"
-                  className="mb-1.5 block text-xs font-medium text-neutral-500"
-                >
-                  {t('whatWasDone')}{' '}
-                  <span className="font-normal text-neutral-400">
-                    ({t('optional')})
-                  </span>
-                </label>
-                <textarea
-                  id="assessment-action-taken"
-                  rows={3}
-                  value={actionTaken}
-                  onChange={(e) => {
-                    setActionTaken(e.target.value)
-                    setActionTakenSaved(false)
-                  }}
-                  disabled={actionTakenSaved}
-                  className="w-full resize-none rounded-xl border border-neutral-300 px-3 py-2.5 text-sm transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-neutral-100 disabled:text-neutral-500"
-                  placeholder={t('describeActionPlaceholder')}
-                />
-              </div>
-              <div className="flex items-center justify-between">
-                <div className="text-xs text-neutral-500">
-                  <span className="font-medium text-neutral-700">
-                    {t('actionByLabel')}
-                  </span>
-                  {saved.submittedByName || user?.displayName || user?.email || '—'}
-                </div>
-                {!actionTakenSaved ? (
-                  <button
-                    type="button"
-                    onClick={handleSaveAction}
-                    disabled={!actionTaken.trim() || savingAction}
-                    className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
-                  >
-                    <Save className="size-3.5" />
-                    {savingAction ? t('savingEllipsis') : t('save')}
-                  </button>
-                ) : (
-                  <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                    <CheckCircle2 className="size-3.5" />
-                    {t('savedLabel')}
-                  </span>
-                )}
-              </div>
+              <p className="text-sm text-neutral-500">
+                {saved.actionTaken || t('actionTakenNotRecorded')}
+              </p>
             </div>
 
             <div className="space-y-2 pt-2">

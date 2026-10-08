@@ -499,13 +499,21 @@ const buildOwnerNotification = (type, fields) => {
   switch (type) {
     case "caretakerJoined":
     case "invitationDeclined":
-      return { type, ...base, data: { caretakerName: fields.caretakerName || "" } };
+      return {
+        type,
+        ...base,
+        // caretakerId lives in data (NOT the caretaker_id column, which would
+        // make this Owner notification appear in the Caretaker's own /mine
+        // list) so a tap can open that caretaker's details.
+        data: { caretakerName: fields.caretakerName || "", caretakerId: fields.caretakerId || null },
+      };
     case "caretakerLeaveRequested":
       return {
         type,
         ...base,
         data: {
           caretakerName: fields.caretakerName || "",
+          caretakerId: fields.caretakerId || null,
           assignedSowCount: fields.assignedSowCount ?? 0,
           activeTaskCount: fields.activeTaskCount ?? 0,
         },
@@ -657,6 +665,7 @@ const performAccept = async (req, doc) => {
   try {
     await notifyOwner(saved.owner_id, saved.farm_id, "caretakerJoined", {
       caretakerName: actingCaretakerName(req),
+      caretakerId: saved.id,
     });
   } catch (notifyError) {
     console.error(notifyError);
@@ -681,6 +690,7 @@ const performDecline = async (req, doc) => {
   try {
     await notifyOwner(saved.owner_id, saved.farm_id, "invitationDeclined", {
       caretakerName: actingCaretakerName(req),
+      caretakerId: saved.id,
     });
   } catch (notifyError) {
     console.error(notifyError);
@@ -817,6 +827,7 @@ const requestLeaveFarm = async (req, res) => {
 
       await notifyOwner(doc.owner_id, doc.farm_id, "caretakerLeaveRequested", {
         caretakerName: actingCaretakerName(req),
+        caretakerId: doc.id,
         assignedSowCount: sowCountRows[0].count,
         activeTaskCount: taskCountRows[0].count,
       });

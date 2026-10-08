@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:mobile/caretakers/notifications/caretaker_notification_center_sheet.dart';
 import 'package:mobile/caretakers/sow_condition/caretaker_health_screen.dart';
 import 'package:mobile/caretakers/sows/caretaker_sow_detail_screen.dart';
+import 'package:mobile/caretakers/tasks/caretaker_tasks_screen.dart';
 import 'package:mobile/core/api_client.dart';
 import 'package:mobile/models/breeding.dart';
 import 'package:mobile/models/caretaker.dart';
@@ -21,12 +22,15 @@ import 'package:mobile/services/my_caretaker_api.dart';
 import 'package:mobile/services/my_home_api.dart';
 import 'package:mobile/services/my_notification_api.dart';
 import 'package:mobile/services/my_task_api.dart';
+import 'package:mobile/services/vaccination_record_api.dart';
 import 'package:mobile/state/auth_controller.dart';
 import 'package:mobile/state/caretaker_sows_controller.dart';
 import 'package:mobile/state/my_caretaker_controller.dart';
 import 'package:mobile/state/my_home_controller.dart';
 import 'package:mobile/state/my_notification_controller.dart';
+import 'package:mobile/state/my_sow_condition_controller.dart';
 import 'package:mobile/state/my_task_controller.dart';
+import 'package:mobile/state/vaccination_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
 
@@ -95,13 +99,19 @@ class _FakeMyNotificationApi extends MyNotificationApi {
       items.firstWhere((n) => n.id == id).copyWith(read: true);
 }
 
-AppNotification _notification({required String type, String? sowId}) => AppNotification.fromJson({
+AppNotification _notification({
+  required String type,
+  String? sowId,
+  String? taskId,
+  String? healthAssessmentId,
+}) =>
+    AppNotification.fromJson({
       'id': 'n1',
       'type': type,
       'sowId': sowId,
       'breedingId': null,
-      'taskId': null,
-      'healthAssessmentId': null,
+      'taskId': taskId,
+      'healthAssessmentId': healthAssessmentId,
       'caretakerId': null,
       'data': <String, dynamic>{},
       'read': false,
@@ -129,6 +139,12 @@ Future<void> _pump(WidgetTester tester, AppNotification notification) async {
         ChangeNotifierProvider<MyHomeController>.value(value: homeController),
         ChangeNotifierProvider<MyTaskController>.value(value: taskController),
         ChangeNotifierProvider<MyNotificationController>.value(value: notificationController),
+        // The Caretaker Health page's own controllers (health notifications).
+        ChangeNotifierProvider<MySowConditionController>.value(value: MySowConditionController(api: homeApi)),
+        ChangeNotifierProvider<VaccinationController>.value(
+            value: VaccinationController(api: VaccinationRecordApi(ApiClient(tokenProvider: _noToken)))),
+        ChangeNotifierProvider<MyVaccinationController>.value(
+            value: MyVaccinationController(api: VaccinationRecordApi.mine(ApiClient(tokenProvider: _noToken)))),
       ],
       child: MaterialApp(
         home: Builder(
@@ -168,9 +184,9 @@ void main() {
   });
 
   testWidgets('a notification whose sowId is now inaccessible (deleted/archived/wrong farm) still routes to the sow screen, which shows its own "not available" state rather than leaking anything', (tester) async {
-    await _pump(tester, _notification(type: 'sowAttention', sowId: 's1'));
+    await _pump(tester, _notification(type: 'sowAssigned', sowId: 's1'));
 
-    await tester.tap(find.text('Sow Attention'));
+    await tester.tap(find.text('Sow Assigned'));
     await tester.pumpAndSettle();
 
     // CaretakerSowDetailScreen's own load failure handling (separately
@@ -179,5 +195,38 @@ void main() {
     // needs to confirm it still lands on that same safe screen, not a
     // bespoke/bypassing destination.
     expect(find.byType(CaretakerSowDetailScreen), findsOneWidget);
+  });
+
+  // Health notifications open the caretaker's Health page focused on the
+  // sow, with the notification's assessment (it opens once loaded).
+  for (final (type, title) in [
+    ('sowAttention', 'Sow Attention'),
+    ('healthAssessmentCreatedByOwner', 'Health Assessment Submitted'),
+  ]) {
+    testWidgets('$type → Caretaker Health focused on the sow + assessment, marked read', (tester) async {
+      await _pump(tester, _notification(type: type, sowId: 's1', healthAssessmentId: 'a1'));
+
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+
+      final health = tester.widget<CaretakerHealthScreen>(find.byType(CaretakerHealthScreen));
+      expect(health.focusSowId, 's1');
+      expect(health.viewAssessmentId, 'a1');
+      expect(find.byType(CaretakerSowDetailScreen), findsNothing);
+      final notifications = tester
+          .element(find.byType(CaretakerHealthScreen))
+          .read<MyNotificationController>()
+          .notifications;
+      expect(notifications.single.read, isTrue);
+    });
+  }
+
+  testWidgets('a task notification still opens Caretaker Tasks on that task', (tester) async {
+    await _pump(tester, _notification(type: 'taskCompletedByOwner', taskId: 't1'));
+    await tester.tap(find.text('Task Completed'));
+    await tester.pumpAndSettle();
+    final screen = tester.widget<CaretakerTasksScreen>(find.byType(CaretakerTasksScreen));
+    expect(screen.initialOpenTaskId, 't1');
+    expect(screen.openedFromNotification, isTrue);
   });
 }

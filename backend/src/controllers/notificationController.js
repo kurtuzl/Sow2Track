@@ -253,7 +253,7 @@ const generateTaskNotifications = async (req, settings, today, now = Date.now())
 const generateSowAttentionAlerts = async (req, settings) => {
   const { rows } = await pool.query(
     `SELECT id, sow_id, breeding_id, sow_number, risk_level
-     FROM health_assessments WHERE farm_id = $1 AND owner_id = $2 AND risk_level IN ('high', 'medium')`,
+     FROM health_assessments WHERE farm_id = $1 AND owner_id = $2 AND risk_level IN ('high', 'medium') AND undone_at IS NULL`,
     [req.farmId, req.user.uid]
   );
   for (const row of rows) {
@@ -587,7 +587,7 @@ const generateMySowAttentionAlerts = async (caretaker, settings, assignedSowIds,
     (
       await pool.query(
         `SELECT id, sow_id, breeding_id, sow_number, risk_level
-         FROM health_assessments WHERE farm_id = $1 AND risk_level IN ('high', 'medium')`,
+         FROM health_assessments WHERE farm_id = $1 AND risk_level IN ('high', 'medium') AND undone_at IS NULL`,
         [caretaker.farmId]
       )
     ).rows;

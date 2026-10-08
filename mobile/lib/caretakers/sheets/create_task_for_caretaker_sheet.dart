@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../i18n/t.dart';
@@ -50,6 +51,10 @@ class _CreateTaskForCaretakerFormState
   String _dueDate = todayString();
   String _dueTime = '09:00';
   bool _saving = false;
+  // Health Assessment task (Health Monitoring only, opt-in).
+  bool _isHealthAssessment = false;
+  String? _healthTaskError;
+  bool get _healthAssessment => _isHealthAssessment && _category == TaskCategory.healthMonitoring;
 
   @override
   void dispose() {
@@ -60,10 +65,27 @@ class _CreateTaskForCaretakerFormState
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _saving = true);
+    if (_healthAssessment) {
+      final sows = context.read<TaskController>().activeSows;
+      final invalid = healthAssessmentTaskError(sows, _sowId == null ? const <String>[] : [_sowId!], widget.caretaker.id);
+      if (invalid != null) {
+        setState(() => _healthTaskError = context.tRead(invalid.key, {'sow': invalid.sow}));
+        return;
+      }
+    }
+    setState(() {
+      _healthTaskError = null;
+      _saving = true;
+    });
     try {
       await context.read<TaskController>().createTasks(
             title: _title.text.trim(),
+            action: _healthAssessment ? Task.healthAssessmentAction : null,
+            titleForSow: (sowId) {
+              final sows = context.read<TaskController>().activeSows;
+              final tag = sows.where((s) => s.id == sowId).map((s) => s.tagId).firstOrNull ?? '';
+              return context.tRead('healthTaskDefaultTitle', {'sow': tag});
+            },
             dueDate: _dueDate,
             dueTime: _dueTime,
             category: _category,
@@ -97,7 +119,9 @@ class _CreateTaskForCaretakerFormState
             enabled: !_saving,
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(hintText: context.t('taskTitlePlaceholder')),
-            validator: (v) => (v == null || v.trim().isEmpty)
+            // A Health Assessment task may leave the title blank — it then
+            // defaults to "Health Assessment - <sow tag>".
+            validator: (v) => (v == null || v.trim().isEmpty) && !_healthAssessment
                 ? context.t('taskTitleRequired')
                 : null,
           ),
@@ -109,6 +133,15 @@ class _CreateTaskForCaretakerFormState
             enabled: !_saving,
             onChanged: (v) => setState(() => _category = v),
           ),
+          HealthAssessmentTaskToggle(
+            category: _category,
+            value: _isHealthAssessment,
+            enabled: !_saving,
+            onChanged: (v) => setState(() {
+              _isHealthAssessment = v;
+              _healthTaskError = null;
+            }),
+          ),
           const SizedBox(height: 16),
           TaskFormLabel(context.t('relatedSowLabel'), optional: true),
           const SizedBox(height: 6),
@@ -118,6 +151,10 @@ class _CreateTaskForCaretakerFormState
             enabled: !_saving,
             onChanged: (v) => setState(() => _sowId = v),
           ),
+          if (_healthTaskError != null) ...[
+            const SizedBox(height: 6),
+            Text(_healthTaskError!, style: const TextStyle(fontSize: 12, color: AppColors.red600)),
+          ],
           const SizedBox(height: 16),
           TaskFormLabel(context.t('descriptionLabel'), optional: true),
           const SizedBox(height: 6),

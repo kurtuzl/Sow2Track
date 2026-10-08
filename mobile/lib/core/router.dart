@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../auth/forgot_password_screen.dart';
@@ -68,6 +69,9 @@ GoRouter createRouter(AuthController auth) {
         builder: (context, state) {
           final extra = state.extra;
           return TasksScreen(
+            // A fresh screen per notification tap, so tapping one while
+            // already on Tasks still focuses its task.
+            key: extra is TaskNotificationLaunch ? ObjectKey(extra) : null,
             initialOpenTaskId: extra is TaskNotificationLaunch ? extra.taskId : null,
             openedFromNotification: extra is TaskNotificationLaunch,
           );
@@ -75,11 +79,25 @@ GoRouter createRouter(AuthController auth) {
       ),
       GoRoute(
         path: '/sow-condition',
-        builder: (_, _) => const SowConditionScreen(),
+        builder: (context, state) {
+          final extra = state.extra;
+          return extra is HealthNotificationLaunch
+              ? SowConditionScreen(
+                  key: ObjectKey(extra),
+                  focusSowId: extra.sowId,
+                  viewAssessmentId: extra.assessmentId,
+                )
+              : const SowConditionScreen();
+        },
       ),
       GoRoute(
         path: '/caretaker',
-        builder: (_, _) => const CaretakersScreen(),
+        builder: (context, state) {
+          final extra = state.extra;
+          return extra is CaretakerNotificationLaunch
+              ? CaretakersScreen(key: ObjectKey(extra), launch: extra)
+              : const CaretakersScreen();
+        },
       ),
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
     ],

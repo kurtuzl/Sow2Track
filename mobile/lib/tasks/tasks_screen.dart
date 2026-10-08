@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
@@ -8,6 +9,7 @@ import '../core/date_utils.dart';
 import '../core/errors.dart';
 import '../core/task_categories.dart';
 import '../i18n/t.dart';
+import '../models/notification.dart';
 import '../models/task.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
@@ -148,13 +150,12 @@ class _TasksScreenState extends State<TasksScreen> {
     }
 
     if (target == null) {
-      // Either the notification never had a taskId (the two "deleted" types)
-      // or the task is gone/inaccessible for some other reason — same
-      // message either way, shown once the sheet/snackbar surface is ready.
+      // This screen lists only the Owner's own tasks — a caretaker's task
+      // (completed/created/reopened by them, or its reminder/overdue alert)
+      // is looked up in the existing caretaker-management list and opened in
+      // that caretaker's details instead.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          showSnack(context, context.tRead('taskNoLongerAvailable'), isError: true);
-        }
+        if (mounted) _openCaretakerTaskOrReportGone(c, targetId);
       });
       return;
     }
@@ -187,6 +188,27 @@ class _TasksScreenState extends State<TasksScreen> {
         if (mounted) setState(() => _highlightedTaskId = null);
       });
     });
+  }
+
+  Future<void> _openCaretakerTaskOrReportGone(TaskController c, String? taskId) async {
+    if (taskId != null) {
+      // Fresh list — the notification may be about a task created moments ago.
+      await c.loadCaretakerManagement(silent: c.caretakerManagementInitialised);
+      if (!mounted) return;
+      for (final t in c.caretakerManagementTasks) {
+        final caretakerId = t.assignedTo;
+        if (t.id == taskId && caretakerId != null) {
+          context.go(
+            '/caretaker',
+            extra: CaretakerNotificationLaunch(caretakerId: caretakerId, taskId: t.id),
+          );
+          return;
+        }
+      }
+    }
+    // Either the notification never had a taskId (the two "deleted" types)
+    // or the task is gone/inaccessible for some other reason — same message.
+    showSnack(context, context.tRead('taskNoLongerAvailable'), isError: true);
   }
 
   List<Task> _visible(TaskController c) {

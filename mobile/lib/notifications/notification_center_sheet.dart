@@ -49,9 +49,7 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.farrowingRecorded:
         return notification.sowId != null ? '/sow/${notification.sowId}' : '/';
       case AppNotificationType.sowAttention:
-        return notification.sowId != null
-            ? '/sow/${notification.sowId}'
-            : '/sow-condition';
+        return '/sow-condition';
       case AppNotificationType.taskReminder:
       case AppNotificationType.taskOverdue:
       case AppNotificationType.taskCompleted:
@@ -64,9 +62,7 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       // Batch 3 — the Caretaker made a meaningful edit to a health
       // assessment. Same destination as healthAssessmentCreated above.
       case AppNotificationType.healthAssessmentUpdated:
-        return notification.sowId != null
-            ? '/sow/${notification.sowId}'
-            : '/sow-condition';
+        return '/sow-condition';
       case AppNotificationType.caretakerJoined:
       case AppNotificationType.invitationDeclined:
       case AppNotificationType.caretakerLeaveRequested:
@@ -120,13 +116,41 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
     }
   }
 
+  /// Mark read (existing optimistic mechanism), close the sheet, then open
+  /// the notification's own record:
+  /// - tasks → Tasks with [TaskNotificationLaunch] (a caretaker's task is
+  ///   forwarded from there to that caretaker's details);
+  /// - health → Health focused on the sow, opening the assessment;
+  /// - caretakerJoined / caretakerLeaveRequested → that caretaker (or the
+  ///   pending leave review);
+  /// - farrowing → that sow's details.
   void _onSelect(AppNotification notification) {
     context.read<NotificationController>().markRead(notification.id);
     final route = _routeFor(notification);
     Navigator.of(context).pop();
     if (route == null) return;
+    final sowId = notification.sowId;
+    final caretakerId = notification.subjectCaretakerId;
     if (route.startsWith('/sow/')) {
       context.push(route);
+    } else if (route == '/sow-condition' && sowId != null) {
+      context.go(
+        route,
+        extra: HealthNotificationLaunch(
+          sowId: sowId,
+          assessmentId: notification.healthAssessmentId,
+        ),
+      );
+    } else if (route == '/caretaker' &&
+        caretakerId != null &&
+        notification.type != AppNotificationType.invitationDeclined) {
+      context.go(
+        route,
+        extra: CaretakerNotificationLaunch(
+          caretakerId: caretakerId,
+          reviewLeave: notification.type == AppNotificationType.caretakerLeaveRequested,
+        ),
+      );
     } else if (route == '/tasks' && _isTaskNotification(notification)) {
       // Carries a TaskNotificationLaunch even when taskId is null (the two
       // "deleted" types never have one) — TasksScreen re-resolves the task's

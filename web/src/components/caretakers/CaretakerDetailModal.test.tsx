@@ -175,3 +175,44 @@ describe('CaretakerDetailModal — Task History ordering', () => {
     expect(titles).toEqual(['RETURN', 'POSTCORE', 'Ligo'])
   })
 })
+
+describe('CaretakerDetailModal — focus from a task notification', () => {
+  function renderFocused(tasks: Task[], focusTaskId: string) {
+    const value = {
+      language: 'en' as const,
+      setLanguage: vi.fn(async () => {}),
+      t: (key: TranslationKey, values?: Record<string, string | number>) => {
+        const template = translations.en[key] ?? key
+        return values ? formatTranslation(template, values) : template
+      },
+    }
+    Element.prototype.scrollIntoView = vi.fn()
+    return render(
+      <LanguageContext.Provider value={value}>
+        <CaretakerDetailModal
+          caretaker={CARETAKER}
+          sows={[]}
+          tasks={tasks}
+          onClose={vi.fn()}
+          onTaskChanged={vi.fn()}
+          onTaskDeleted={vi.fn()}
+          onAssignSows={vi.fn()}
+          onAssignTask={vi.fn()}
+          onCreateTask={vi.fn()}
+          onRemove={vi.fn()}
+          initialFocusTaskId={focusTaskId}
+        />
+      </LanguageContext.Provider>,
+    )
+  }
+
+  it('highlights the completed task in Task History', () => {
+    renderFocused([completedTask({ id: 'tA', title: 'Health Assessment - AYUN', completedByRole: 'caretaker' })], 'tA')
+    expect(document.getElementById('caretaker-task-tA')?.className).toContain('ring-emerald-400')
+  })
+
+  it('highlights an active task', () => {
+    renderFocused([completedTask({ id: 'tB', completed: false, completedAt: null, dueDate: '2099-01-01' })], 'tB')
+    expect(document.getElementById('caretaker-task-tB')?.className).toContain('ring-emerald-400')
+  })
+})

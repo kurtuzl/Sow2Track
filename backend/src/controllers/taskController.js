@@ -3,6 +3,13 @@ const {
   findMyActiveCaretaker,
   isTaskVisibleToCaretaker: sharedIsTaskVisibleToCaretaker,
 } = require("../utils/caretakerAccess");
+const {
+  HEALTH_ASSESSMENT_ACTION,
+  HEALTH_MONITORING_CATEGORY,
+  isHealthAssessmentTask,
+  validateHealthAssessmentTask,
+} = require("../utils/healthAssessmentTasks");
+const { recordHealthActivity } = require("../utils/healthActivity");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -28,7 +35,33 @@ const toISO = (value) => (value instanceof Date ? value.toISOString() : value ??
 // completed-task/history list sorts by.
 const SELECT_COLUMNS = `id, farm_id, owner_id, sow_id, assigned_to, created_by, completed_by,
   title, description, category, due_date::text AS due_date, due_time, completed,
-  completed_at, completion_notes, created_at, updated_at`;
+  completed_at, completion_notes, created_at, updated_at, action`;
+
+// Runs `fn(client)` inside BEGIN/COMMIT, rolling back and rethrowing on any
+// failure — same helper as breedingController.js. Used where a task change
+// and a health-assessment change must land together (Health Assessment task
+// Undo), so they can never be left half-applied.
+const withTransaction = async (fn) => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+/** The sow's current caretaker assignment (sows.assigned_to), or null. */
+const sowAssignedTo = async (sowId) => {
+  if (!sowId) return null;
+  const { rows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [sowId]);
+  return rows[0]?.assigned_to ?? null;
+};
 
 // A row belongs to the request's active farm.
 const inFarm = (row, req) =>
@@ -116,6 +149,9 @@ const serializeTask = async (row, nameCache = new Map()) => {
     ownerId: row.owner_id,
     assignedTo: row.assigned_to ?? null,
     createdAt: toISO(row.created_at),
+    // 'health_assessment' for a Health Assessment task (completed by
+    // submitting the sow's Health Risk Assessment), null for every other task.
+    action: row.action ?? null,
   };
 };
 
@@ -385,11 +421,28 @@ const createTask = async (req, res) => {
       assignedTo = body.assignedTo;
     }
 
+    // Health Assessment task — an explicit subtype, never inferred from the
+    // title or category alone.
+    let action = null;
+    if (body.action !== undefined && body.action !== null) {
+      if (body.action !== HEALTH_ASSESSMENT_ACTION) {
+        return res.status(400).json({ success: false, message: "Invalid task action." });
+      }
+      const invalid = validateHealthAssessmentTask({
+        category,
+        sowId,
+        assignedTo,
+        sowAssignedTo: await sowAssignedTo(sowId),
+      });
+      if (invalid) return res.status(400).json({ success: false, message: invalid });
+      action = HEALTH_ASSESSMENT_ACTION;
+    }
+
     const { rows } = await pool.query(
       `INSERT INTO tasks (
          farm_id, owner_id, sow_id, assigned_to, created_by, title, description, category,
-         due_date, due_time, completed
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false)
+         due_date, due_time, completed, action
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,$11)
        RETURNING ${SELECT_COLUMNS}`,
       [
         req.farmId,
@@ -402,6 +455,7 @@ const createTask = async (req, res) => {
         category,
         dueDate,
         dueTime,
+        action,
       ]
     );
     const saved = rows[0];
@@ -512,6 +566,38 @@ const updateTask = async (req, res) => {
       values.push(nextAssignedTo);
       setClauses.push(`assigned_to = $${values.length}`);
       changedKeys.push("assignedTo");
+    }
+
+    // Health Assessment task subtype. Explicit body.action sets/clears it; an
+    // edit that takes the task out of shape (category no longer Health
+    // Monitoring, or no related sow) turns it back into an ordinary task.
+    {
+      const finalCategory = body.category !== undefined ? body.category : current.category;
+      const finalSowId = nextSowId !== undefined ? nextSowId : current.sow_id ?? null;
+      const finalAssignedTo = nextAssignedTo !== undefined ? nextAssignedTo : current.assigned_to ?? null;
+      let nextAction = current.action ?? null;
+      if (body.action !== undefined) {
+        if (body.action !== null && body.action !== HEALTH_ASSESSMENT_ACTION) {
+          return res.status(400).json({ success: false, message: "Invalid task action." });
+        }
+        nextAction = body.action;
+        if (nextAction) {
+          const invalid = validateHealthAssessmentTask({
+            category: finalCategory,
+            sowId: finalSowId,
+            assignedTo: finalAssignedTo,
+            sowAssignedTo: await sowAssignedTo(finalSowId),
+          });
+          if (invalid) return res.status(400).json({ success: false, message: invalid });
+        }
+      } else if (nextAction && (finalCategory !== HEALTH_MONITORING_CATEGORY || !finalSowId)) {
+        nextAction = null;
+      }
+      if (nextAction !== (current.action ?? null)) {
+        values.push(nextAction);
+        setClauses.push(`action = $${values.length}`);
+        changedKeys.push("action");
+      }
     }
 
     const previousAssignedTo = current.assigned_to ?? null;
@@ -803,6 +889,16 @@ const completeMyTask = async (req, res) => {
       return res.status(404).json({ success: false, message: "Task not found." });
     }
     const { caretaker, row } = resolved;
+    // A Health Assessment task is completed by submitting the sow's Health
+    // Risk Assessment (POST /api/health-assessments/mine with taskId) — never
+    // by ticking it, so it can't be marked done without the assessment.
+    if (isHealthAssessmentTask(row)) {
+      return res.status(409).json({
+        success: false,
+        reason: "HEALTH_ASSESSMENT_TASK",
+        message: "Complete this task by submitting the Health Assessment for its sow.",
+      });
+    }
     const body = req.body || {};
     const notes = typeof body.completionNotes === "string" ? body.completionNotes.trim() : "";
 
@@ -851,12 +947,65 @@ const reopenMyTask = async (req, res) => {
       });
     }
 
-    const { rows } = await pool.query(
-      `UPDATE tasks SET completed = false, completed_at = NULL, completion_notes = NULL, completed_by = NULL,
-         updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
-      [req.params.id]
-    );
-    const saved = rows[0];
+    let saved;
+    if (isHealthAssessmentTask(row)) {
+      // Health Assessment task Undo — ONE transaction:
+      //   task: Completed → Pending (createdAt / due date untouched);
+      //   the assessment that completed it: flagged undone (current state
+      //   only — the row and its history stay, never deleted);
+      //   history: an 'undone' entry is appended.
+      // Only while the sow is still assigned to this caretaker.
+      if ((await sowAssignedTo(row.sow_id)) !== caretaker.id) {
+        return res.status(403).json({
+          success: false,
+          message: "This sow is no longer assigned to you.",
+        });
+      }
+      const actorName = actingCaretakerName(req);
+      saved = await withTransaction(async (client) => {
+        const { rows: linked } = await client.query(
+          `SELECT id, farm_id, owner_id, sow_id, sow_number, risk_level FROM health_assessments
+           WHERE task_id = $1 AND undone_at IS NULL
+           ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+          [req.params.id]
+        );
+        const assessment = linked[0];
+        if (assessment) {
+          await client.query(
+            `UPDATE health_assessments
+             SET undone_at = now(), undone_by = $2, undone_by_name = $3, updated_at = now()
+             WHERE id = $1`,
+            [assessment.id, req.user.uid, actorName]
+          );
+          await recordHealthActivity(client, {
+            farmId: assessment.farm_id,
+            ownerId: assessment.owner_id,
+            sowId: assessment.sow_id,
+            assessmentId: assessment.id,
+            taskId: req.params.id,
+            caretakerId: caretaker.id,
+            actorUid: req.user.uid,
+            actorName,
+            action: "undone",
+            sowNumber: assessment.sow_number,
+            riskLevel: assessment.risk_level,
+          });
+        }
+        const { rows: reopened } = await client.query(
+          `UPDATE tasks SET completed = false, completed_at = NULL, completion_notes = NULL, completed_by = NULL,
+             updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+          [req.params.id]
+        );
+        return reopened[0];
+      });
+    } else {
+      const { rows } = await pool.query(
+        `UPDATE tasks SET completed = false, completed_at = NULL, completion_notes = NULL, completed_by = NULL,
+           updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+        [req.params.id]
+      );
+      saved = rows[0];
+    }
 
     try {
       await notifyOwner(caretaker.owner_id, caretaker.farm_id, "taskReopened", {

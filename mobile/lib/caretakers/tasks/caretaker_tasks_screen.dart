@@ -17,6 +17,7 @@ import '../../state/my_caretaker_controller.dart';
 import '../../state/my_task_controller.dart';
 import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
+import '../sow_condition/caretaker_health_screen.dart';
 import '../widgets/not_joined_farm_view.dart';
 import 'sheets/complete_task_sheet.dart';
 import 'sheets/create_my_task_sheet.dart';
@@ -191,6 +192,41 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
   /// already-completed task is a direct toggle, matching Figma's own
   /// fall-through behavior for un-completing.
   Future<void> _toggle(MyTaskController c, Task task) async {
+    // Health Assessment task: the circle never ticks it. Pending → open the
+    // existing Health Risk Assessment for its sow (submitting completes the
+    // task). Completed → Undo, which also marks that assessment Undone
+    // (server-side, one transaction; History keeps everything).
+    if (task.isHealthAssessment) {
+      if (!task.completed) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => CaretakerHealthScreen(task: task)),
+        );
+        if (mounted) await c.load(silent: true);
+        return;
+      }
+      final ok = await showConfirmDialog(
+        context,
+        icon: Icons.replay_rounded,
+        iconColor: AppColors.amber600,
+        iconBackground: AppColors.amber50,
+        title: context.tRead('undoHealthTaskTitle'),
+        message: context.tRead('undoHealthTaskMessage'),
+        confirmLabel: context.tRead('undoTaskButton'),
+        confirmColor: AppColors.amber600,
+      );
+      if (!ok || !mounted) return;
+      setState(() => _busy.add(task.id));
+      try {
+        await c.reopen(task.id);
+        if (mounted) showSnack(context, context.tRead('healthTaskReopenedMessage'));
+      } catch (error) {
+        if (mounted) showSnack(context, describeError(error), isError: true);
+      } finally {
+        if (mounted) setState(() => _busy.remove(task.id));
+      }
+      return;
+    }
+
     if (task.completed) {
       setState(() => _busy.add(task.id));
       try {

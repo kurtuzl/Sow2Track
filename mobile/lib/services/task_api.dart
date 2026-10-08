@@ -40,6 +40,7 @@ class TaskApi {
     String? dueTime,
     String? sowId,
     String? assignedTo,
+    String? action,
   }) =>
       _one(_client.post('/api/tasks', body: {
         'title': title,
@@ -49,6 +50,8 @@ class TaskApi {
         'dueTime': ?dueTime,
         'sowId': ?sowId,
         'assignedTo': ?assignedTo,
+        // 'health_assessment' for a Health Assessment task.
+        'action': ?action,
       }));
 
   Future<Task> update(

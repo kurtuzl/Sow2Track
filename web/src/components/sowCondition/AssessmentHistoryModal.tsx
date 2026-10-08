@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   CheckCircle2,
   ChevronDown,
@@ -19,8 +19,9 @@ import {
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { HealthAssessment } from '../../lib/types'
+import type { HealthAssessment, HealthAssessmentHistoryEntry } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
+import { AssessmentAuditInfo } from './AssessmentAuditInfo'
 
 interface Props {
   breedingId: string
@@ -96,12 +97,28 @@ export function AssessmentHistoryModal({
   const [actionEditId, setActionEditId] = useState<string | null>(null)
   const [actionDraft, setActionDraft] = useState('')
 
+  // The cycle's full history (incl. undone assessments, each with its task +
+  // audit trail) — loaded on open and after every change. Until it arrives
+  // the current assessments passed in are shown, so nothing flashes empty.
+  const [history, setHistory] = useState<HealthAssessmentHistoryEntry[] | null>(null)
+  const loadHistory = useCallback(async () => {
+    try {
+      setHistory(await healthAssessmentApi.history(breedingId))
+    } catch {
+      // Keep showing the current assessments; history detail is additive.
+    }
+  }, [breedingId])
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadHistory()
+  }, [loadHistory])
+
   const rows = useMemo(
     () =>
-      assessments
+      ((history ?? assessments) as (HealthAssessment | HealthAssessmentHistoryEntry)[])
         .filter((a) => a.breedingId === breedingId)
         .sort((a, b) => b.assessmentDate.localeCompare(a.assessmentDate)),
-    [assessments, breedingId],
+    [history, assessments, breedingId],
   )
 
   function startEdit(assessment: HealthAssessment) {
@@ -130,6 +147,7 @@ export function AssessmentHistoryModal({
         notes: editForm.notes.trim(),
       })
       onChanged(updated)
+      void loadHistory()
       toast.success(t('assessmentUpdated'))
       setEditingId(null)
       setEditForm(null)
@@ -160,6 +178,7 @@ export function AssessmentHistoryModal({
         actionTaken: actionDraft.trim(),
       })
       onChanged(updated)
+      void loadHistory()
       toast.success(t('actionRecorded'))
       setActionEditId(null)
       setActionDraft('')
@@ -178,6 +197,7 @@ export function AssessmentHistoryModal({
     try {
       await healthAssessmentApi.remove(id)
       onDeleted(id)
+      void loadHistory()
       toast.success(t('assessmentDeleted'))
       setDeletingId(null)
       if (expandedId === id) setExpandedId(null)
@@ -229,6 +249,10 @@ export function AssessmentHistoryModal({
                 const cfg = RISK_STYLES[assessment.riskLevel]
                 const isExpanded = expandedId === assessment.id
                 const isEditing = editingId === assessment.id
+                // An undone assessment stays in History (never erased) but
+                // is read-only and no longer the current assessment.
+                const isUndone = Boolean(assessment.undone)
+                const entry = 'activities' in assessment ? assessment : null
                 const mainConcern =
                   assessment.riskIndicators.length > 0
                     ? assessment.riskIndicators[0]
@@ -255,10 +279,17 @@ export function AssessmentHistoryModal({
                           <span className="text-sm font-semibold text-neutral-900">
                             {formatDate(assessment.assessmentDate)}
                           </span>
-                          <span
-                            className={`flex-shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium ${cfg.bg} ${cfg.text} ${cfg.border}`}
-                          >
-                            {t(cfg.labelKey)}
+                          <span className="flex flex-shrink-0 items-center gap-1.5">
+                            {isUndone && (
+                              <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                                {t('historyUndoneBadge')}
+                              </span>
+                            )}
+                            <span
+                              className={`rounded-full border px-2.5 py-1 text-xs font-medium ${cfg.bg} ${cfg.text} ${cfg.border} ${isUndone ? 'opacity-60' : ''}`}
+                            >
+                              {t(cfg.labelKey)}
+                            </span>
                           </span>
                         </div>
                         <div className="mt-0.5 truncate text-xs text-neutral-500">
@@ -275,6 +306,7 @@ export function AssessmentHistoryModal({
                     {/* Expanded — details */}
                     {isExpanded && !isEditing && (
                       <div className="space-y-3 border-t border-neutral-100 px-4 pb-4 pt-3">
+                        {entry && <AssessmentAuditInfo entry={entry} />}
                         <div className="text-xs text-neutral-500">
                           {t('gestationDayLabel')} {assessment.gestationDay}
                           {assessment.submittedByName
@@ -354,7 +386,7 @@ export function AssessmentHistoryModal({
                             <div className="text-xs font-semibold text-neutral-700">
                               {t('actionTaken')}
                             </div>
-                            {actionEditId !== assessment.id && (
+                            {actionEditId !== assessment.id && !isUndone && (
                               <button
                                 type="button"
                                 onClick={() => startEditAction(assessment)}
@@ -422,6 +454,7 @@ export function AssessmentHistoryModal({
                           )}
                         </div>
 
+                        {!isUndone && (
                         <div className="flex gap-2 pt-1">
                           <button
                             type="button"
@@ -440,6 +473,7 @@ export function AssessmentHistoryModal({
                             {t('delete')}
                           </button>
                         </div>
+                        )}
                       </div>
                     )}
 

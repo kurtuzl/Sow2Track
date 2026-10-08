@@ -1,4 +1,5 @@
 import '../core/api_client.dart';
+import '../models/assessment_history.dart';
 import '../models/breeding.dart';
 import '../models/health_assessment.dart';
 import '../models/sow.dart';
@@ -91,6 +92,7 @@ class MyHomeApi {
     String? notes,
     List<String>? photos,
     String? actionTaken,
+    String? taskId,
   }) async {
     final data = await _client.post('/api/health-assessments/mine', body: {
       'breedingId': breedingId,
@@ -103,8 +105,23 @@ class MyHomeApi {
       'notes': ?notes,
       'photos': ?photos,
       'actionTaken': ?actionTaken,
+      // Opened from a Health Assessment task: this submission completes it
+      // (same transaction, server-side).
+      'taskId': ?taskId,
     }) as Map<String, dynamic>;
     return HealthAssessment.fromJson(data['assessment'] as Map<String, dynamic>);
+  }
+
+  /// Condition History for one gestation cycle of an assigned sow — includes
+  /// undone assessments (flagged), each with its task + audit trail.
+  Future<List<AssessmentHistoryEntry>> myAssessmentHistory(String breedingId) async {
+    final data = await _client.get(
+      '/api/health-assessments/mine/history?breedingId=${Uri.encodeQueryComponent(breedingId)}',
+    ) as Map<String, dynamic>;
+    return (data['history'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AssessmentHistoryEntry.fromJson)
+        .toList();
   }
 
   /// Phase 8 — edits an existing health assessment for one of the caretaker's

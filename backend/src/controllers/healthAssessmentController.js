@@ -4,6 +4,8 @@ const {
   calculateAssessmentRisk,
 } = require("../utils/assessment");
 const { findMyActiveCaretaker, canSubmitHealthAssessment } = require("../utils/caretakerAccess");
+const { recordHealthActivity } = require("../utils/healthActivity");
+const { isHealthAssessmentTask } = require("../utils/healthAssessmentTasks");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FIELD_KEYS = Object.keys(ASSESSMENT_FIELDS);
@@ -31,7 +33,27 @@ const toISO = (value) => (value instanceof Date ? value.toISOString() : value ??
 const SELECT_COLUMNS = `id, farm_id, owner_id, breeding_id, sow_id, submitted_by, sow_number,
   submitted_by_name, assessment_date::text AS assessment_date, gestation_day, appetite,
   activity_level, movement, physical_condition, behavior, other_signs, notes, action_taken,
-  action_taken_by, photos, risk_level, risk_indicators, recommendation, created_at, updated_at`;
+  action_taken_by, action_taken_at, photos, risk_level, risk_indicators, recommendation, created_at,
+  updated_at, task_id, undone_at, undone_by_name`;
+
+// Runs `fn(client)` inside BEGIN/COMMIT, rolling back and rethrowing on any
+// failure — same helper as breedingController.js/caretakerController.js. An
+// assessment save + its task completion + its history entry commit together,
+// or not at all.
+const withTransaction = async (fn) => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
 
 // A row belongs to the request's active farm.
 const inFarm = (row, req) =>
@@ -128,12 +150,16 @@ const buildOwnerNotification = (type, fields) => {
     type,
     sowId: fields.sowId ?? null,
     breedingId: fields.breedingId ?? null,
-    taskId: null,
     healthAssessmentId: fields.healthAssessmentId ?? null,
+    // Set when the assessment completed a Health Assessment task — the ONE
+    // Owner notification for that integrated completion (no separate
+    // taskCompleted is sent).
+    taskId: fields.taskId ?? null,
     data: {
       caretakerName: fields.caretakerName || "",
       sowNumber: fields.sowNumber || "",
       riskLevel: fields.riskLevel || "",
+      ...(fields.taskTitle ? { taskTitle: fields.taskTitle } : {}),
     },
   };
 };
@@ -273,11 +299,20 @@ const serializeAssessment = (row) => ({
   recommendation: row.recommendation || "",
   actionTaken: row.action_taken || "",
   actionTakenBy: row.action_taken_by || "",
+  // When Action Taken was last saved (null: never, or before this was kept).
+  actionTakenAt: toISO(row.action_taken_at),
   submittedBy: row.submitted_by,
   submittedByName: row.submitted_by_name || "",
   farmId: row.farm_id ?? null,
   ownerId: row.owner_id,
   createdAt: toISO(row.created_at),
+  // The Health Assessment task this assessment completed, if any.
+  taskId: row.task_id ?? null,
+  // Current state: an undone assessment is no longer the sow's current one
+  // (current-state lists never include it; History shows it, flagged).
+  undone: Boolean(row.undone_at),
+  undoneAt: toISO(row.undone_at),
+  undoneByName: row.undone_by_name ?? null,
 });
 
 // Validate one checklist answer against its allowed set.
@@ -311,7 +346,7 @@ const parsePhotos = (raw) => {
 const listAssessments = async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT ${SELECT_COLUMNS} FROM health_assessments WHERE farm_id = $1
+      `SELECT ${SELECT_COLUMNS} FROM health_assessments WHERE farm_id = $1 AND undone_at IS NULL
        ORDER BY assessment_date DESC, created_at DESC`,
       [req.farmId]
     );
@@ -335,7 +370,8 @@ const getMyHealthAssessments = async (req, res) => {
 
     const { rows } = await pool.query(
       `SELECT ${SELECT_COLUMNS} FROM health_assessments
-       WHERE farm_id = $1 AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2)
+       WHERE farm_id = $1 AND undone_at IS NULL
+         AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2)
        ORDER BY assessment_date DESC, created_at DESC`,
       [caretaker.farm_id, caretaker.id]
     );
@@ -353,7 +389,7 @@ const getMyHealthAssessments = async (req, res) => {
 // Shared insert used by both createAssessment and createMyAssessment —
 // `breeding` is a PostgreSQL breedings row, `submittedByName`/`ownerId`/
 // `farmId` are resolved differently per caller (see each handler).
-const insertAssessment = async (req, body, breeding, { ownerId, farmId, submittedByName }) => {
+const insertAssessment = async (req, body, breeding, { ownerId, farmId, submittedByName, taskId = null }, db = pool) => {
   const form = {};
   for (const key of FIELD_KEYS) {
     if (!validField(key, body[key])) {
@@ -371,14 +407,15 @@ const insertAssessment = async (req, body, breeding, { ownerId, farmId, submitte
   const today = manilaToday();
   const risk = calculateAssessmentRisk(form);
 
-  const { rows } = await pool.query(
+  const { rows } = await db.query(
     `INSERT INTO health_assessments (
        farm_id, owner_id, breeding_id, sow_id, submitted_by, sow_number, submitted_by_name,
        assessment_date, gestation_day, appetite, activity_level, movement, physical_condition,
        behavior, other_signs, notes, action_taken, action_taken_by, photos, risk_level,
-       risk_indicators, recommendation
+       risk_indicators, recommendation, task_id, action_taken_at
      )
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,
+       CASE WHEN $17 <> '' THEN now() END)
      RETURNING ${SELECT_COLUMNS}`,
     [
       farmId,
@@ -403,11 +440,17 @@ const insertAssessment = async (req, body, breeding, { ownerId, farmId, submitte
       risk.riskLevel,
       risk.riskIndicators,
       risk.recommendation,
+      taskId,
     ]
   );
 
   return { row: rows[0], risk };
 };
+
+// Action Taken is optional on submission (an assessment — and its task —
+// completes without it); it's recorded/edited afterwards from View Assessment
+// through PATCH, which stamps action_taken_at and records "Action Taken
+// Updated". An Action Taken sent with the submission is still saved.
 
 // POST /api/health-assessments — record a new assessment against an active
 // (confirmed, not completed) breeding owned by the caller. sowId, sowNumber,
@@ -439,10 +482,28 @@ const createAssessment = async (req, res) => {
       });
     }
 
-    const { error, row, risk } = await insertAssessment(req, body, breeding, {
-      ownerId: req.user.uid,
-      farmId: breeding.farm_id ?? req.farmId,
-      submittedByName: req.userProfile?.displayName || req.userProfile?.email || "Owner",
+    const ownerName = req.userProfile?.displayName || req.userProfile?.email || "Owner";
+    const { error, row, risk } = await withTransaction(async (client) => {
+      const inserted = await insertAssessment(
+        req,
+        body,
+        breeding,
+        { ownerId: req.user.uid, farmId: breeding.farm_id ?? req.farmId, submittedByName: ownerName },
+        client
+      );
+      if (inserted.error) return inserted;
+      await recordHealthActivity(client, {
+        farmId: inserted.row.farm_id,
+        ownerId: inserted.row.owner_id,
+        sowId: inserted.row.sow_id,
+        assessmentId: inserted.row.id,
+        actorUid: req.user.uid,
+        actorName: ownerName,
+        action: "completed",
+        sowNumber: inserted.row.sow_number,
+        riskLevel: inserted.risk.riskLevel,
+      });
+      return inserted;
     });
     if (error) {
       return res.status(error.status).json({ success: false, message: error.message });
@@ -504,19 +565,86 @@ const createMyAssessment = async (req, res) => {
       });
     }
 
+    const { caretaker } = resolved;
     const submittedByName = req.userProfile?.displayName || req.userProfile?.email || "Caretaker";
-    const { error, row, risk } = await insertAssessment(req, body, breeding, {
-      ownerId: breeding.owner_id,
-      farmId: breeding.farm_id,
-      submittedByName,
-    });
-    if (error) {
-      return res.status(error.status).json({ success: false, message: error.message });
+
+    // Opened from a Health Assessment task: the submission IS that task's
+    // completion. Only the task's own assignee, for the task's own sow, while
+    // still pending (the sow-assignment check already passed above).
+    const taskId = typeof body.taskId === "string" && body.taskId ? body.taskId : null;
+    let task = null;
+    if (taskId) {
+      const { rows: taskRows } = await pool.query(
+        `SELECT id, farm_id, sow_id, assigned_to, title, completed, action FROM tasks WHERE id = $1`,
+        [taskId]
+      );
+      task = taskRows[0];
+      if (
+        !task ||
+        task.farm_id !== caretaker.farm_id ||
+        !isHealthAssessmentTask(task) ||
+        task.assigned_to !== caretaker.id
+      ) {
+        return res.status(404).json({ success: false, message: "Task not found." });
+      }
+      if (task.sow_id !== breeding.sow_id) {
+        return res.status(400).json({ success: false, message: "This task is for a different sow." });
+      }
+      if (task.completed) {
+        return res.status(409).json({ success: false, message: "This task is already completed." });
+      }
     }
 
-    // Notify the Owner. Never blocks the caretaker's own submit response if
-    // it fails.
-    // report.
+    // ONE transaction: save the assessment (linked to the task), complete
+    // the task (completed_by = this caretaker, completed_at = now — created_at
+    // and the due date are never touched), and append the history entry. If
+    // any step fails nothing is saved: no half-completed state.
+    const outcome = await withTransaction(async (client) => {
+      const inserted = await insertAssessment(
+        req,
+        body,
+        breeding,
+        { ownerId: breeding.owner_id, farmId: breeding.farm_id, submittedByName, taskId },
+        client
+      );
+      if (inserted.error) return inserted;
+
+      if (task) {
+        const { rowCount } = await client.query(
+          `UPDATE tasks SET completed = true, completed_at = now(), completed_by = $2, updated_at = now()
+           WHERE id = $1 AND NOT completed`,
+          [task.id, req.user.uid]
+        );
+        // Lost a race (completed meanwhile) — roll the assessment back too.
+        if (rowCount === 0) {
+          throw Object.assign(new Error("task already completed"), { status: 409 });
+        }
+      }
+
+      await recordHealthActivity(client, {
+        farmId: breeding.farm_id,
+        ownerId: breeding.owner_id,
+        sowId: breeding.sow_id,
+        assessmentId: inserted.row.id,
+        taskId,
+        caretakerId: caretaker.id,
+        actorUid: req.user.uid,
+        actorName: submittedByName,
+        action: "completed",
+        sowNumber: breeding.sow_number || "",
+        riskLevel: inserted.risk.riskLevel,
+      });
+      return inserted;
+    });
+    if (outcome.error) {
+      return res.status(outcome.error.status).json({ success: false, message: outcome.error.message });
+    }
+    const { row, risk } = outcome;
+
+    // Notify the Owner — exactly ONE notification per save. For a task's
+    // completion it carries the task (taskId/taskTitle) so it also stands in
+    // for the task-completed alert; no separate taskCompleted is sent.
+    // Never blocks the caretaker's own submit response if it fails.
     try {
       await notifyOwner(breeding.owner_id, breeding.farm_id, "healthAssessmentCreated", {
         caretakerName: submittedByName,
@@ -525,13 +653,22 @@ const createMyAssessment = async (req, res) => {
         healthAssessmentId: row.id,
         sowNumber: breeding.sow_number || "",
         riskLevel: risk.riskLevel,
+        taskId,
+        taskTitle: task?.title,
       });
     } catch (notifyError) {
       console.error(notifyError);
     }
 
-    res.status(201).json({ success: true, assessment: serializeAssessment(row) });
+    res.status(201).json({
+      success: true,
+      assessment: serializeAssessment(row),
+      completedTaskId: taskId,
+    });
   } catch (error) {
+    if (error && error.status === 409) {
+      return res.status(409).json({ success: false, message: "This task is already completed." });
+    }
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to save health assessment." });
   }
@@ -560,11 +697,59 @@ const isMeaningfulAssessmentChange = (body, current) => {
   return false;
 };
 
+// Pure: true when an edit actually changed something worth an "updated"
+// history entry — any meaningful change above, or a notes/photos edit.
+// Exported for tests.
+const isRecordableAssessmentEdit = (body, current) => {
+  if (isMeaningfulAssessmentChange(body, current)) return true;
+  if (body.notes !== undefined) {
+    const trimmed = typeof body.notes === "string" ? body.notes.trim() : "";
+    if (trimmed !== (current.notes || "")) return true;
+  }
+  return body.photos !== undefined;
+};
+
+// Pure: true when an edit changed Action Taken and nothing else — History
+// then says "Action Taken Updated" rather than "Health Assessment Updated".
+// Exported for tests.
+const isActionTakenOnlyEdit = (body, current) => {
+  if (body.actionTaken === undefined) return false;
+  const trimmed = typeof body.actionTaken === "string" ? body.actionTaken.trim() : "";
+  if (trimmed === (current.action_taken || "")) return false;
+  const fieldChanged = FIELD_KEYS.some((key) => body[key] !== undefined && body[key] !== current[FIELD_COLUMNS[key]]);
+  const notesChanged =
+    body.notes !== undefined && (typeof body.notes === "string" ? body.notes.trim() : "") !== (current.notes || "");
+  return !fieldChanged && !notesChanged && body.photos === undefined;
+};
+
+// Applies the update and, when it really changed something, appends the
+// "updated" history entry — in ONE transaction. Editing never touches the
+// linked task: a completed Health Assessment task stays completed.
+const updateWithHistory = async (req, body, current, actor) =>
+  withTransaction(async (client) => {
+    const updated = await applyAssessmentUpdate(req, body, current, client);
+    if (updated.error || !isRecordableAssessmentEdit(body, current)) return updated;
+    await recordHealthActivity(client, {
+      farmId: current.farm_id,
+      ownerId: current.owner_id,
+      sowId: current.sow_id,
+      assessmentId: current.id,
+      taskId: current.task_id ?? null,
+      caretakerId: actor.caretakerId ?? null,
+      actorUid: req.user.uid,
+      actorName: actor.name,
+      action: isActionTakenOnlyEdit(body, current) ? "action_updated" : "updated",
+      sowNumber: current.sow_number,
+      riskLevel: updated.row.risk_level,
+    });
+    return updated;
+  });
+
 // Shared dynamic-update builder for updateAssessment/updateMyAssessment —
 // `current` is the existing PostgreSQL row. Every SET column name comes
 // from a fixed whitelist (FIELD_COLUMNS plus the few literal names below),
 // never from user input; only values are parameterized.
-const applyAssessmentUpdate = async (req, body, current) => {
+const applyAssessmentUpdate = async (req, body, current, db = pool) => {
   const setClauses = ["updated_at = now()"];
   const values = [];
   const mergedForm = {};
@@ -604,6 +789,11 @@ const applyAssessmentUpdate = async (req, body, current) => {
     const trimmed = typeof body.actionTaken === "string" ? body.actionTaken.trim() : "";
     values.push(trimmed);
     setClauses.push(`action_taken = $${values.length}`);
+    // Stamped only when the text actually changes — the follow-up's own
+    // "Updated …" time (the assessment's / task's completion is untouched).
+    if (trimmed !== (current.action_taken || "")) {
+      setClauses.push(trimmed ? "action_taken_at = now()" : "action_taken_at = NULL");
+    }
     values.push(trimmed ? actionByLabel(req) : "");
     setClauses.push(`action_taken_by = $${values.length}`);
   }
@@ -617,7 +807,7 @@ const applyAssessmentUpdate = async (req, body, current) => {
   setClauses.push(`recommendation = $${values.length}`);
 
   values.push(current.id);
-  const { rows } = await pool.query(
+  const { rows } = await db.query(
     `UPDATE health_assessments SET ${setClauses.join(", ")} WHERE id = $${values.length} RETURNING ${SELECT_COLUMNS}`,
     values
   );
@@ -632,10 +822,16 @@ const updateAssessment = async (req, res) => {
       return res.status(404).json({ success: false, message: "Health assessment not found." });
     }
 
+    if (current.undone_at) {
+      return res.status(409).json({ success: false, message: "This assessment was undone and can no longer be edited." });
+    }
+
     const body = req.body || {};
     const meaningfulChange = isMeaningfulAssessmentChange(body, current);
 
-    const { error, row } = await applyAssessmentUpdate(req, body, current);
+    const { error, row } = await updateWithHistory(req, body, current, {
+      name: req.userProfile?.displayName || req.userProfile?.email || "Owner",
+    });
     if (error) {
       return res.status(error.status).json({ success: false, message: error.message });
     }
@@ -677,12 +873,18 @@ const updateMyAssessment = async (req, res) => {
     if (!resolved) {
       return res.status(404).json({ success: false, message: "Health assessment not found." });
     }
-    const { current } = resolved;
+    const { caretaker, current } = resolved;
+    if (current.undone_at) {
+      return res.status(409).json({ success: false, message: "This assessment was undone and can no longer be edited." });
+    }
 
     const body = req.body || {};
     const meaningfulChange = isMeaningfulAssessmentChange(body, current);
 
-    const { error, row } = await applyAssessmentUpdate(req, body, current);
+    const { error, row } = await updateWithHistory(req, body, current, {
+      name: req.userProfile?.displayName || req.userProfile?.email || "Caretaker",
+      caretakerId: caretaker.id,
+    });
     if (error) {
       return res.status(error.status).json({ success: false, message: error.message });
     }
@@ -735,7 +937,7 @@ const deleteAssessment = async (req, res) => {
     if (current.breeding_id) {
       const { rows: newerRows } = await pool.query(
         `SELECT 1 FROM health_assessments
-         WHERE breeding_id = $1 AND id != $2
+         WHERE breeding_id = $1 AND id != $2 AND undone_at IS NULL
            AND (assessment_date, created_at) > ($3::date, $4::timestamptz)
          LIMIT 1`,
         [current.breeding_id, current.id, current.assessment_date, current.created_at]
@@ -777,6 +979,102 @@ const deleteAssessment = async (req, res) => {
   }
 };
 
+// ── Condition History (existing History UI) ──────────────────────────────
+// Every assessment of one gestation cycle — INCLUDING undone ones (history,
+// flagged with who undid it and when) — each with the task it completed (if
+// any) and its audit trail (completed / updated / undone). Current-state
+// lists above never include undone assessments; this is the only read that
+// does.
+
+/** Pure: one history entry. `row` = assessment columns + task_* join
+ *  columns; `trail` = that assessment's activity rows, oldest first. */
+const serializeHistoryEntry = (row, trail = []) => ({
+  ...serializeAssessment(row),
+  completedAt: toISO(row.created_at),
+  completedByName: row.submitted_by_name || "",
+  task: row.task_id && row.task_title != null
+    ? {
+        id: row.task_id,
+        title: row.task_title,
+        createdAt: toISO(row.task_created_at),
+        createdByName: row.task_created_by_name || "",
+        assignedToName: row.task_assigned_to_name || "",
+        dueDate: row.task_due_date ?? null,
+        dueTime: row.task_due_time ?? null,
+      }
+    : null,
+  activities: trail.map((a) => ({
+    action: a.action,
+    actorName: a.actor_name || "",
+    at: toISO(a.created_at),
+  })),
+});
+
+const loadHistory = async (breedingId) => {
+  const { rows } = await pool.query(
+    `SELECT h.*,
+            t.title AS task_title, t.created_at AS task_created_at,
+            t.due_date::text AS task_due_date, t.due_time AS task_due_time,
+            COALESCE(cu.display_name, cu.email) AS task_created_by_name,
+            COALESCE(au.display_name, c.email) AS task_assigned_to_name
+     FROM (SELECT ${SELECT_COLUMNS} FROM health_assessments WHERE breeding_id = $1) h
+     LEFT JOIN tasks t ON t.id = h.task_id
+     LEFT JOIN users cu ON cu.uid = COALESCE(t.created_by, t.owner_id)
+     LEFT JOIN caretakers c ON c.id = t.assigned_to
+     LEFT JOIN users au ON au.uid = c.caretaker_uid
+     ORDER BY h.assessment_date DESC, h.created_at DESC`,
+    [breedingId]
+  );
+  const ids = rows.map((r) => r.id);
+  const { rows: trail } = ids.length
+    ? await pool.query(
+        `SELECT health_assessment_id, action, actor_name, created_at FROM health_assessment_activities
+         WHERE health_assessment_id = ANY($1) ORDER BY created_at ASC`,
+        [ids]
+      )
+    : { rows: [] };
+  return rows.map((row) =>
+    serializeHistoryEntry(row, trail.filter((a) => a.health_assessment_id === row.id))
+  );
+};
+
+// GET /api/health-assessments/history?breedingId= — Owner, farm-scoped.
+const getAssessmentHistory = async (req, res) => {
+  try {
+    const breedingId = req.query?.breedingId;
+    if (!breedingId || typeof breedingId !== "string") {
+      return res.status(400).json({ success: false, message: "breedingId is required." });
+    }
+    const { rows } = await pool.query(`SELECT farm_id, owner_id FROM breedings WHERE id = $1`, [breedingId]);
+    if (!rows[0] || !inFarm(rows[0], req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    res.json({ success: true, history: await loadHistory(breedingId) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load assessment history." });
+  }
+};
+
+// GET /api/health-assessments/mine/history?breedingId= — Caretaker; only for
+// a sow currently assigned to them (same rule as every other /mine route).
+const getMyAssessmentHistory = async (req, res) => {
+  try {
+    const breedingId = req.query?.breedingId;
+    if (!breedingId || typeof breedingId !== "string") {
+      return res.status(400).json({ success: false, message: "breedingId is required." });
+    }
+    const resolved = await resolveMyAssessableBreeding(req, breedingId);
+    if (!resolved) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    res.json({ success: true, history: await loadHistory(breedingId) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load assessment history." });
+  }
+};
+
 module.exports = {
   listAssessments,
   createAssessment,
@@ -785,10 +1083,15 @@ module.exports = {
   getMyHealthAssessments,
   createMyAssessment,
   updateMyAssessment,
+  getAssessmentHistory,
+  getMyAssessmentHistory,
   // exported for unit tests (pure functions — no database call)
   filterMyAssessments,
   isAssessableByCaretaker,
   buildOwnerNotification,
   buildCaretakerNotification,
   isMeaningfulAssessmentChange,
+  isRecordableAssessmentEdit,
+  serializeHistoryEntry,
+  isActionTakenOnlyEdit,
 };

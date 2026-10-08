@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -26,13 +28,86 @@ import 'sheets/create_task_for_caretaker_sheet.dart';
 /// Task History. Built entirely from the `SowController`/`TaskController`
 /// data already loaded elsewhere — reading live via Provider so any mutation
 /// (from here or from the list screen) is reflected immediately.
-class CaretakerDetailScreen extends StatelessWidget {
-  const CaretakerDetailScreen({super.key, required this.caretakerId});
+class CaretakerDetailScreen extends StatefulWidget {
+  const CaretakerDetailScreen({super.key, required this.caretakerId, this.focusTaskId});
 
   final String caretakerId;
 
+  /// Set when opened from a task notification: that task (active or in
+  /// Task History) is scrolled into view and briefly highlighted, the same
+  /// way the Tasks screen does it; a task that's gone gets the usual message.
+  final String? focusTaskId;
+
+  @override
+  State<CaretakerDetailScreen> createState() => _CaretakerDetailScreenState();
+}
+
+class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
+  String? _highlightedTaskId;
+  final GlobalKey _highlightedTaskKey = GlobalKey();
+  Timer? _highlightTimer;
+  bool _focusApplied = false;
+
+  @override
+  void dispose() {
+    _highlightTimer?.cancel();
+    super.dispose();
+  }
+
+  void _maybeApplyFocus(TaskController tasks, List<Task> caretakerTasks) {
+    final id = widget.focusTaskId;
+    if (id == null || _focusApplied || !tasks.caretakerManagementInitialised) return;
+    _focusApplied = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!caretakerTasks.any((t) => t.id == id)) {
+        showSnack(context, context.tRead('taskNoLongerAvailable'), isError: true);
+        return;
+      }
+      setState(() => _highlightedTaskId = id);
+      // A second frame — the key attaches once the highlight has rebuilt.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final targetContext = _highlightedTaskKey.currentContext;
+        if (targetContext != null) {
+          Scrollable.ensureVisible(
+            targetContext,
+            duration: const Duration(milliseconds: 400),
+            alignment: 0.3,
+          );
+        }
+      });
+      _highlightTimer?.cancel();
+      _highlightTimer = Timer(const Duration(milliseconds: 2500), () {
+        if (mounted) setState(() => _highlightedTaskId = null);
+      });
+    });
+  }
+
+  /// Same highlight treatment as the Tasks screen's notification focus.
+  Widget _focusable(Task task, Widget child) {
+    final highlighted = task.id == _highlightedTaskId;
+    return KeyedSubtree(
+      key: highlighted ? _highlightedTaskKey : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 700),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: highlighted ? AppColors.emerald500 : Colors.transparent,
+            width: 2,
+          ),
+          color: highlighted ? AppColors.emerald50.withValues(alpha: 0.6) : Colors.transparent,
+        ),
+        padding: const EdgeInsets.all(2),
+        child: child,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final caretakerId = widget.caretakerId;
     final caretaker = context.watch<CaretakerController>().byId(caretakerId);
     if (caretaker == null) {
       // The caretaker was removed (e.g. leave request approved from here) —
@@ -44,7 +119,8 @@ class CaretakerDetailScreen extends StatelessWidget {
     }
 
     final sows = context.watch<SowController>().sows;
-    final tasks = context.watch<TaskController>().caretakerManagementTasks;
+    final taskController = context.watch<TaskController>();
+    final tasks = taskController.caretakerManagementTasks;
 
     final assignedSows =
         sows.where((s) => !s.archived && s.assignedTo == caretaker.id).toList();
@@ -52,6 +128,7 @@ class CaretakerDetailScreen extends StatelessWidget {
     final activeTasks = caretakerTasks.where((t) => !t.completed).toList();
     final completedTasks = caretakerTasks.where((t) => t.completed).toList()
       ..sort((a, b) => compareByCompletedAtDesc(a.completedAt, b.completedAt));
+    _maybeApplyFocus(taskController, caretakerTasks);
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
@@ -167,12 +244,15 @@ class CaretakerDetailScreen extends StatelessWidget {
             _EmptyBox(text: context.t('noActiveTasksMessage'))
           else
             for (final task in activeTasks) ...[
-              _ActiveTaskTile(
-                task: task,
-                sows: sows,
-                onMarkDone: () => _toggleDone(context, task),
-                onEdit: () => openEditTaskSheet(context, task),
-                onDelete: () => _deleteTask(context, task.id),
+              _focusable(
+                task,
+                _ActiveTaskTile(
+                  task: task,
+                  sows: sows,
+                  onMarkDone: () => _toggleDone(context, task),
+                  onEdit: () => openEditTaskSheet(context, task),
+                  onDelete: () => _deleteTask(context, task.id),
+                ),
               ),
               const SizedBox(height: 8),
             ],
@@ -187,11 +267,14 @@ class CaretakerDetailScreen extends StatelessWidget {
             _EmptyBox(text: context.t('noCompletedTasks'))
           else
             for (final task in completedTasks) ...[
-              _CompletedTaskTile(
-                task: task,
-                sows: sows,
-                onReopen: () => _toggleDone(context, task),
-                onDelete: () => _deleteTask(context, task.id),
+              _focusable(
+                task,
+                _CompletedTaskTile(
+                  task: task,
+                  sows: sows,
+                  onReopen: () => _toggleDone(context, task),
+                  onDelete: () => _deleteTask(context, task.id),
+                ),
               ),
               const SizedBox(height: 8),
             ],

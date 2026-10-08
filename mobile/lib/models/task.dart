@@ -47,7 +47,18 @@ class Task {
     this.createdBy,
     this.createdByRole,
     this.createdByName,
+    this.action,
   });
+
+  /// Explicit task subtype from the backend (`tasks.action`).
+  static const healthAssessmentAction = 'health_assessment';
+
+  /// 'health_assessment' for a Health Assessment task — completed by
+  /// submitting its sow's Health Risk Assessment, never by ticking it. Null
+  /// for every other task.
+  final String? action;
+
+  bool get isHealthAssessment => action == healthAssessmentAction && sowId != null;
 
   final String id;
   final String title;
@@ -144,5 +155,6 @@ class Task {
         createdBy: json['createdBy'] as String?,
         createdByRole: json['createdByRole'] as String?,
         createdByName: json['createdByName'] as String?,
+        action: json['action'] as String?,
       );
 }

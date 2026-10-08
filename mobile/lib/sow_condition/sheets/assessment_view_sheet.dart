@@ -9,6 +9,7 @@ import '../../i18n/t.dart';
 import '../../models/health_assessment.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/health_assessment_controller.dart';
+import '../widgets/assessment_audit_info.dart';
 import '../widgets/assessment_common.dart';
 
 /// Figma Make `AssessmentViewModal`: a hero view of a single assessment — the
@@ -41,7 +42,9 @@ class _AssessmentView extends StatefulWidget {
 
 class _AssessmentViewState extends State<_AssessmentView> {
   late HealthAssessment _assessment = widget.assessment;
-  late bool _editingAction = widget.assessment.actionTaken.isEmpty;
+  // Action Taken is a follow-up: shown as "Not recorded yet" + "Add Action
+  // Taken" until someone records it — never an open field by default.
+  bool _editingAction = false;
   late final TextEditingController _actionDraft =
       TextEditingController(text: widget.assessment.actionTaken);
   bool _saving = false;
@@ -113,6 +116,15 @@ class _AssessmentViewState extends State<_AssessmentView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Submitted for a task: which one, and who completed it when.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: AssessmentTaskContextLoader(
+                      assessment: a,
+                      viewer: HistoryViewer.owner,
+                      loadHistory: context.read<HealthAssessmentController>().assessmentApi.history,
+                    ),
+                  ),
                   // Hero result block
                   Container(
                     margin: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -347,7 +359,7 @@ class _AssessmentViewState extends State<_AssessmentView> {
                     ),
                   ),
                 ),
-                if (a.actionTaken.isNotEmpty) ...[
+                ...[
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton(
@@ -394,11 +406,38 @@ class _AssessmentViewState extends State<_AssessmentView> {
                     const TextStyle(fontSize: 12, color: AppColors.neutral500),
               ),
             ],
-          ] else
+            if (a.actionTakenAt != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                context.t('actionTakenUpdatedAt', {
+                  'when': formatRecentDateTime(context, a.actionTakenAt!),
+                }),
+                style:
+                    const TextStyle(fontSize: 12, color: AppColors.neutral500),
+              ),
+            ],
+          ] else ...[
+            // Not an error — an optional follow-up not done yet.
             Text(
-              context.t('noActionRecordedYet'),
-              style: const TextStyle(fontSize: 13, color: AppColors.neutral400),
+              context.t('actionTakenNotRecorded'),
+              style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
             ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _startEditAction,
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: Text(context.t('addActionTaken')),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.emerald700,
+                side: const BorderSide(color: AppColors.emerald600),
+                minimumSize: const Size.fromHeight(40),
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

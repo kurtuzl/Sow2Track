@@ -6,10 +6,12 @@ import '../../../core/assessment.dart';
 import '../../../core/date_utils.dart';
 import '../../../core/errors.dart';
 import '../../../i18n/t.dart';
+import '../../../models/assessment_history.dart';
 import '../../../models/health_assessment.dart';
 import '../../../shared/widgets/snack.dart';
 import '../../../state/my_sow_condition_controller.dart';
 import '../../../sow_condition/widgets/assessment_common.dart';
+import '../../../sow_condition/widgets/assessment_audit_info.dart';
 
 /// Caretaker Health — the current gestation cycle's assessment history.
 /// Generated from Owner's `openAssessmentHistorySheet`
@@ -61,6 +63,26 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
   String? _actionEditId;
   final TextEditingController _actionDraft = TextEditingController();
   bool _busy = false;
+
+  /// The cycle's full history — incl. undone assessments (flagged), each
+  /// with its task + audit trail. Loaded on open and after every change;
+  /// until it arrives the current assessments are shown.
+  List<AssessmentHistoryEntry>? _history;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    try {
+      final history = await context.read<MySowConditionController>().api.myAssessmentHistory(widget.breedingId);
+      if (mounted) setState(() => _history = history);
+    } catch (_) {
+      // Keep showing the current assessments; history detail is additive.
+    }
+  }
 
   @override
   void dispose() {
@@ -114,6 +136,7 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
         _editingId = null;
         _editForm = null;
       });
+      _loadHistory();
       showSnack(context, context.tRead('assessmentUpdated'));
     } catch (error) {
       if (!mounted) return;
@@ -147,6 +170,7 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
         _busy = false;
         _actionEditId = null;
       });
+      _loadHistory();
       showSnack(context, context.tRead('actionRecorded'));
     } catch (error) {
       if (!mounted) return;
@@ -158,9 +182,11 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final rows = context
+    final current = context
         .watch<MySowConditionController>()
         .assessmentsForBreeding(widget.breedingId);
+    final entries = _history ?? [for (final a in current) AssessmentHistoryEntry.current(a)];
+    final rows = [for (final e in entries) e.assessment];
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: media.size.height * 0.9),
@@ -215,6 +241,7 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
                     separatorBuilder: (_, _) => const SizedBox(height: 12),
                     itemBuilder: (context, i) => _HistoryCard(
                       assessment: rows[i],
+                      entry: entries[i],
                       expanded: _expandedId == rows[i].id,
                       editing: _editingId == rows[i].id,
                       editForm: _editingId == rows[i].id ? _editForm : null,
@@ -277,6 +304,7 @@ class _EmptyHistory extends StatelessWidget {
 class _HistoryCard extends StatelessWidget {
   const _HistoryCard({
     required this.assessment,
+    required this.entry,
     required this.expanded,
     required this.editing,
     required this.editForm,
@@ -295,6 +323,12 @@ class _HistoryCard extends StatelessWidget {
   });
 
   final HealthAssessment assessment;
+
+  /// History detail for this assessment (task, undone, audit trail).
+  final AssessmentHistoryEntry entry;
+
+  /// An undone assessment stays in History but is read-only.
+  bool get readOnly => entry.undone;
   final bool expanded;
   final bool editing;
   final AssessmentForm? editForm;
@@ -364,6 +398,10 @@ class _HistoryCard extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            if (readOnly) ...[
+                              const HistoryUndoneChip(),
+                              const SizedBox(width: 6),
+                            ],
                             RiskBadge(riskLevel: a.riskLevel),
                           ],
                         ),
@@ -407,6 +445,7 @@ class _HistoryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          AssessmentAuditInfo(entry: entry, viewer: HistoryViewer.caretaker),
           Text(
             '${context.t('gestationDayInline', {'day': a.gestationDay})}'
             '${a.submittedByName.isNotEmpty ? context.t('submittedByInline', {'name': a.submittedByName}) : ''}',
@@ -446,6 +485,7 @@ class _HistoryCard extends StatelessWidget {
           const SizedBox(height: 12),
           _actionTakenBlock(context),
           const SizedBox(height: 12),
+          if (!readOnly)
           OutlinedButton.icon(
             onPressed: busy ? null : onStartEdit,
             icon: const Icon(Icons.edit_rounded, size: 14),
@@ -493,7 +533,7 @@ class _HistoryCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (!actionEditing)
+              if (!actionEditing && !readOnly)
                 TextButton.icon(
                   onPressed: onStartEditAction,
                   style: TextButton.styleFrom(

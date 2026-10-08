@@ -10,12 +10,17 @@ import '../../../i18n/t.dart';
 import '../../../models/breeding.dart';
 import '../../../models/health_assessment.dart';
 import '../../../models/sow.dart';
+import '../../../models/task.dart';
 import '../../../shared/widgets/snack.dart';
 import '../../../sow_condition/photo_capture.dart';
+import '../../../sow_condition/widgets/assessment_risk_preview.dart';
+import '../../../sow_condition/widgets/assessment_audit_info.dart';
 import '../../../sow_condition/widgets/assessment_common.dart';
 import '../../../sow_condition/widgets/assessment_photo_field.dart';
 import '../../../state/auth_controller.dart';
+import '../../../state/my_caretaker_controller.dart';
 import '../../../state/my_sow_condition_controller.dart';
+import '../../../state/my_task_controller.dart';
 
 /// Caretaker's own "Start Assessment"/"Reassess" sheet — visually and
 /// behaviorally matches Owner's `_HealthAssessmentSheet`
@@ -31,6 +36,7 @@ Future<void> openCaretakerHealthAssessmentSheet(
   required Breeding breeding,
   Sow? sow,
   required VoidCallback onViewHistory,
+  Task? task,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -44,6 +50,7 @@ Future<void> openCaretakerHealthAssessmentSheet(
       breeding: breeding,
       sow: sow,
       onViewHistory: onViewHistory,
+      task: task,
     ),
   );
 }
@@ -55,7 +62,14 @@ class _CaretakerHealthAssessmentSheet extends StatefulWidget {
     required this.breeding,
     required this.sow,
     required this.onViewHistory,
+    this.task,
   });
+
+  /// Set when opened from a Health Assessment task: task context → questions
+  /// → risk result + recommendation → "Submit Assessment", which saves the
+  /// assessment and completes the task server-side. Action Taken isn't part
+  /// of this — it's an optional follow-up added from View Assessment.
+  final Task? task;
 
   final Breeding breeding;
   final Sow? sow;
@@ -80,6 +94,22 @@ class _CaretakerHealthAssessmentSheetState
 
   int get _day =>
       context.read<MySowConditionController>().gestationDay(widget.breeding);
+
+  bool get _forTask => widget.task != null;
+
+  /// The sow's latest current assessment for this gestation, if any —
+  /// reference only (undone ones aren't current, so never listed). It never
+  /// fills this form and never completes the task.
+  DateTime? _previousAssessmentAt() {
+    DateTime? latest;
+    for (final a in context.read<MySowConditionController>().assessmentsForBreeding(widget.breeding.id)) {
+      final at = a.createdAt;
+      if (at != null && (latest == null || at.isAfter(latest))) latest = at;
+    }
+    return latest;
+  }
+
+  bool get _canSubmit => _form.isComplete && !_submitting;
 
   @override
   void dispose() {
@@ -148,7 +178,7 @@ class _CaretakerHealthAssessmentSheetState
   }
 
   Future<void> _submit() async {
-    if (!_form.isComplete || _submitting) return;
+    if (!_canSubmit) return;
     setState(() => _submitting = true);
     try {
       _form.notes = _notes.text;
@@ -164,14 +194,23 @@ class _CaretakerHealthAssessmentSheetState
             otherSigns: _form.otherSigns,
             notes: _form.notes,
             photos: _photos.isEmpty ? null : List.of(_photos),
+            taskId: widget.task?.id,
           );
+      // The submission completed the task server-side — refresh Tasks so it
+      // shows under Completed (no separate tick needed).
+      if (_forTask && mounted) {
+        context.read<MyTaskController>().load(silent: true);
+      }
       if (!mounted) return;
       setState(() {
         _saved = saved;
         _submitting = false;
         _step = _Step.result;
       });
-      showSnack(context, context.tRead('assessmentSavedToHistory'));
+      showSnack(
+        context,
+        context.tRead(_forTask ? 'taskCompletedTitle' : 'assessmentSavedToHistory'),
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -258,9 +297,22 @@ class _CaretakerHealthAssessmentSheetState
 
   Widget _checklist() {
     final breed = widget.sow?.breed ?? widget.breeding.breed;
+    final task = widget.task;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Why this assessment: the Owner's task.
+        if (task != null) ...[
+          AssessmentTaskContext.pending(
+            task: task,
+            // Health Assessment tasks are only ever created by the Owner.
+            assignedByName: (task.createdByName ?? '').isNotEmpty
+                ? task.createdByName
+                : context.read<MyCaretakerController>().record?.ownerName,
+            previousAssessmentAt: _previousAssessmentAt(),
+          ),
+          const SizedBox(height: 16),
+        ],
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -375,11 +427,19 @@ class _CaretakerHealthAssessmentSheetState
           onAdd: _submitting ? () {} : _addPhoto,
           onRemove: _submitting ? (_) {} : _removePhoto,
         ),
+        // Questions → Risk Result → Smart Recommendation → Submit (for a
+        // task, that submit also completes it). Action Taken is added later
+        // from View Assessment.
+        if (_form.isComplete) ...[
+          const SizedBox(height: 24),
+          AssessmentRiskPreview(form: _form),
+        ],
+
         const SizedBox(height: 24),
         SizedBox(
           width: double.infinity,
           child: ElevatedButton(
-            onPressed: _form.isComplete && !_submitting ? _submit : null,
+            onPressed: _canSubmit ? _submit : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.emerald600,
               foregroundColor: AppColors.white,
@@ -427,6 +487,11 @@ class _CaretakerHealthAssessmentSheetState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // One submission did both: say so plainly.
+        if (_forTask) ...[
+          _taskCompletedBanner(submittedBy),
+          const SizedBox(height: 16),
+        ],
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -509,6 +574,24 @@ class _CaretakerHealthAssessmentSheetState
         AssessmentSectionLabel(context.t('smartRecommendation')),
         const SizedBox(height: 8),
         RecommendationCard(text: saved.recommendation),
+        if (saved.actionTaken.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          AssessmentSectionLabel(context.t('actionTaken')),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.neutral50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.neutral200),
+            ),
+            child: Text(
+              saved.actionTaken,
+              style: const TextStyle(fontSize: 14, color: AppColors.neutral800),
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
         OutlinedButton.icon(
           onPressed: () {
@@ -547,6 +630,43 @@ class _CaretakerHealthAssessmentSheetState
       ],
     );
   }
+
+  Widget _taskCompletedBanner(String completedBy) => Container(
+        key: const Key('taskCompletedBanner'),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.emerald50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.emerald200),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.check_circle_rounded, color: AppColors.emerald600, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.t('assessmentCompletedTitle'),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.emerald700),
+                  ),
+                  Text(
+                    '${context.t('taskCompletedTitle')}: ${widget.task!.title}',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${context.t('historyCompletedBy')}: $completedBy',
+                    style: const TextStyle(fontSize: 12, color: AppColors.emerald700),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget _kv(String label, String value) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,

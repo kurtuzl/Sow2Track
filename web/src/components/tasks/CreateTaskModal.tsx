@@ -10,6 +10,11 @@ import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { getTodayString } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
+import { HealthAssessmentTaskToggle } from './HealthAssessmentTaskToggle'
+import {
+  HEALTH_MONITORING_CATEGORY,
+  healthAssessmentTaskError,
+} from '../../lib/healthAssessmentTasks'
 import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 
 interface CreateTaskModalProps {
@@ -42,7 +47,11 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
   const [sowSearch, setSowSearch] = useState('')
   const [showSowDropdown, setShowSowDropdown] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [errors, setErrors] = useState<{ title?: string; dueDate?: string }>({})
+  const [errors, setErrors] = useState<{ title?: string; dueDate?: string; sow?: string }>({})
+  // Health Assessment task(s) — one per selected sow, each completed by the
+  // assigned caretaker submitting that sow's Health Risk Assessment.
+  const [isHealthAssessment, setIsHealthAssessment] = useState(false)
+  const healthAssessment = isHealthAssessment && category === HEALTH_MONITORING_CATEGORY
   const dropdownRef = useRef<HTMLDivElement>(null)
 
   const filteredSows = activeSows.filter(
@@ -73,9 +82,15 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const nextErrors: { title?: string; dueDate?: string } = {}
-    if (!title.trim()) nextErrors.title = t('taskTitleRequired')
+    const nextErrors: { title?: string; dueDate?: string; sow?: string } = {}
+    // A Health Assessment task may leave the title blank — each task then
+    // defaults to "Health Assessment - <its sow's tag>".
+    if (!title.trim() && !healthAssessment) nextErrors.title = t('taskTitleRequired')
     if (!dueDate) nextErrors.dueDate = t('dueDateRequired')
+    if (healthAssessment) {
+      const invalid = healthAssessmentTaskError(activeSows, selectedSowIds, assignedTo || null)
+      if (invalid) nextErrors.sow = t(invalid.key, { sow: invalid.sow ?? '' })
+    }
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
       return
@@ -89,7 +104,13 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
       dueDate,
       dueTime,
       assignedTo: assignedTo || null,
+      ...(healthAssessment ? { action: 'health_assessment' as const } : {}),
     }
+    const titleFor = (sowId: string) =>
+      base.title ||
+      t('healthAssessmentTaskDefaultTitle', {
+        sow: activeSows.find((s) => s.id === sowId)?.tagId ?? '',
+      })
 
     setSubmitting(true)
     try {
@@ -97,7 +118,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
         selectedSowIds.length === 0
           ? [await taskApi.create(base)]
           : await Promise.all(
-              selectedSowIds.map((sowId) => taskApi.create({ ...base, sowId })),
+              selectedSowIds.map((sowId) => taskApi.create({ ...base, title: titleFor(sowId), sowId })),
             )
       toast.success(
         created.length > 1
@@ -158,6 +179,15 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
               ))}
             </select>
           </div>
+
+          <HealthAssessmentTaskToggle
+            category={category}
+            checked={isHealthAssessment}
+            onChange={(checked) => {
+              setIsHealthAssessment(checked)
+              setErrors((p) => ({ ...p, sow: undefined }))
+            }}
+          />
 
           <div>
             <label
@@ -235,6 +265,8 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
                 })}
               </div>
             )}
+
+            {errors.sow && <p role="alert" className="mt-1.5 text-xs text-red-600">{errors.sow}</p>}
 
             {showSowDropdown && (
               <div className="absolute left-0 right-0 z-20 mt-1 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-lg">

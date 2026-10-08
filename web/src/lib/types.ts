@@ -225,6 +225,11 @@ export type TaskCategory =
   | 'farrowing'
 
 /** A caretaking task, optionally tied to a sow. Owner-only in this slice. */
+/** Explicit task subtype. 'health_assessment' = a Health Monitoring task
+ *  whose completion IS the Health Risk Assessment of its related sow (the
+ *  caretaker completes it by submitting the assessment, never by ticking). */
+export type TaskAction = 'health_assessment'
+
 export interface Task {
   id: string
   title: string
@@ -275,6 +280,8 @@ export interface Task {
   /** The Caretaker creator's display name; `null` for an Owner-created task
    *  or when the account can't be resolved. */
   createdByName?: string | null
+  /** Explicit subtype — see `TaskAction`. null/absent = a normal task. */
+  action?: TaskAction | null
 }
 
 /** Fields captured by the "Create Task" form. */
@@ -287,6 +294,9 @@ export interface TaskInput {
   dueTime: string
   /** A `Caretaker.id` to assign on creation, or omit/`null` to leave unassigned. */
   assignedTo?: string | null
+  /** 'health_assessment' to create a Health Assessment task (Health
+   *  Monitoring + related sow + that sow's caretaker); omit for a normal task. */
+  action?: TaskAction | null
 }
 
 /** Partial task edit — used by the Edit Task modal. */
@@ -385,11 +395,41 @@ export interface HealthAssessment {
   actionTaken: string
   /** "Name • Role" credit line, server-stamped whenever actionTaken is saved. */
   actionTakenBy: string
+  /** When Action Taken was last saved — null/absent if never recorded (or
+   *  saved before this was tracked). */
+  actionTakenAt?: string | null
   submittedBy: string
   submittedByName: string
   createdAt: string
   /** The farm this assessment belongs to (always equal to its breeding's farm). */
   farmId?: string
+  /** The Health Assessment task this assessment completed, if any. */
+  taskId?: string | null
+  /** True once undone (only ever seen in History — current-state lists
+   *  exclude undone assessments). */
+  undone?: boolean
+  undoneAt?: string | null
+  undoneByName?: string | null
+}
+
+/** One Condition History entry (`GET /api/health-assessments/history`):
+ *  the assessment — including an undone one — plus the task it completed and
+ *  its audit trail. */
+export interface HealthAssessmentHistoryEntry extends HealthAssessment {
+  /** When it was actually submitted (= the task's completion time). */
+  completedAt: string
+  completedByName: string
+  task: {
+    id: string
+    title: string
+    createdAt: string | null
+    createdByName: string
+    assignedToName: string
+    dueDate: string | null
+    dueTime: string | null
+  } | null
+  /** 'action_updated': an edit that changed only Action Taken. */
+  activities: { action: 'completed' | 'updated' | 'action_updated' | 'undone'; actorName: string; at: string }[]
 }
 
 /** Fields sent when recording a new assessment. */
@@ -539,6 +579,9 @@ export interface AppNotification {
     riskLevel?: string
     /** Phase 11 — set on all five Owner-notify-on-Caretaker-action types. */
     caretakerName?: string
+    /** Set on caretakerJoined / invitationDeclined / caretakerLeaveRequested
+     *  so the notification can open that caretaker. Absent on older rows. */
+    caretakerId?: string | null
     assignedSowCount?: number
     activeTaskCount?: number
     bornAlive?: number

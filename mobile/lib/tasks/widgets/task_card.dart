@@ -6,10 +6,12 @@ import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
+import 'task_due_line.dart';
 
-/// One task row on the Tasks screen — Figma Make `Tasks.tsx` card.
-/// Checkbox toggles complete/reopen; edit is hidden once completed; delete
-/// always shows. Overdue (active + past due) tasks get the red treatment.
+/// One task row on the Tasks screen — Figma Make `Tasks.tsx` card (same
+/// design as Web's Tasks page). Checkbox toggles complete/reopen; edit is
+/// hidden once completed; delete always shows. Status styling: Overdue (red),
+/// Due Today (amber), Completed (green), Pending/Upcoming (neutral).
 class TaskCard extends StatelessWidget {
   const TaskCard({
     super.key,
@@ -51,22 +53,52 @@ class TaskCard extends StatelessWidget {
     final cfg = categoryConfig(task.category);
     final completed = task.completed;
     final showRed = !completed && overdue;
+    final dueToday = !completed && !overdue && task.dueDate == todayString();
 
-    final meta = StringBuffer()
-      ..write(overdue ? context.t('overdueDash') : '')
-      ..write(formatDate(task.dueDate));
-    if (task.dueTime.isNotEmpty) {
-      meta.write(context.t('atTime', {'time': formatTimeString12h(task.dueTime)}));
-    }
+    // Subtle tints over white — Web's `bg-*-50/30` card backgrounds.
+    Color tint(Color c) => Color.alphaBlend(c.withValues(alpha: 0.3), AppColors.white);
+    final (Color background, Color borderColor) = completed
+        ? (tint(AppColors.emerald50), AppColors.emerald100)
+        : showRed
+            ? (tint(AppColors.red50), AppColors.red200)
+            : dueToday
+                ? (tint(AppColors.amber50), AppColors.amber200)
+                // Upcoming: plain white, neutral gray border (same as Web).
+                : (AppColors.white, AppColors.neutral200);
 
-    final card = Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: showRed ? AppColors.red50 : AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: showRed ? AppColors.red200 : AppColors.neutral100,
+    final chips = <Widget>[
+      // Figma: no chip for the default General category.
+      if (task.category != TaskCategory.general)
+        _Chip(
+          label: context.t(cfg.labelKey),
+          foreground: cfg.foreground,
+          background: cfg.background,
+          border: cfg.border,
         ),
+      if (sow != null)
+        _Chip(
+          label: sow!.tagId,
+          foreground: const Color(0xFFEC4899),
+          background: const Color(0xFFFDF2F8),
+          border: const Color(0xFFF9A8D4),
+        ),
+      if (assignmentSummary != null)
+        _Chip(
+          label: assignmentSummary!,
+          icon: Icons.person_outline,
+          foreground: AppColors.teal700,
+          background: AppColors.teal50,
+          border: AppColors.teal200,
+        ),
+    ];
+
+    return Container(
+      key: Key('taskCard-${task.id}'),
+      padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
         boxShadow: const [
           BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
         ],
@@ -81,7 +113,7 @@ class TaskCard extends StatelessWidget {
               customBorder: const CircleBorder(),
               child: Icon(
                 completed ? Icons.check_circle : Icons.circle_outlined,
-                size: 26,
+                size: 24,
                 color: completed
                     ? AppColors.emerald600
                     : AppColors.neutral300,
@@ -93,141 +125,141 @@ class TaskCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  task.title,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                    color: completed
-                        ? AppColors.neutral500
-                        : AppColors.neutral900,
-                    decoration:
-                        completed ? TextDecoration.lineThrough : null,
-                  ),
+                // Hierarchy: title → description → due line → chips →
+                // (completed) notes + completed-by.
+                // Title row: the edit/delete actions sit beside the title only,
+                // so the due line and chips below use the card's full width.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        task.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          height: 1.3,
+                          fontWeight: FontWeight.w600,
+                          color: completed
+                              ? AppColors.neutral500
+                              : AppColors.neutral900,
+                          decoration:
+                              completed ? TextDecoration.lineThrough : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    // Figma `Tasks.tsx`: `flex gap-1 flex-shrink-0` — the edit + delete
+                    // actions sit side by side at the card's top-right. Edit is hidden
+                    // once the task is completed; delete always shows.
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!completed) ...[
+                          _IconButton(
+                            icon: Icons.edit_rounded,
+                            tooltip: context.t('editTaskTitle'),
+                            tint: AppColors.emerald50,
+                            onTap: busy ? null : onEdit,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        _IconButton(
+                          icon: Icons.delete_rounded,
+                          tooltip: context.t('deleteTaskTitle'),
+                          tint: AppColors.red50,
+                          onTap: busy ? null : onDelete,
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
                 if (task.description.trim().isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
                     task.description.trim(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 13,
+                      height: 1.35,
                       color: AppColors.neutral600,
                     ),
                   ),
                 ],
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    _Chip(
-                      label: context.t(cfg.labelKey),
-                      foreground: cfg.foreground,
-                      background: cfg.background,
-                      border: cfg.border,
-                    ),
-                    if (sow != null)
-                      _Chip(
-                        label: sow!.tagId,
-                        foreground: const Color(0xFFEC4899),
-                        background: const Color(0xFFFDF2F8),
-                        border: const Color(0xFFF9A8D4),
-                      ),
-                    if (assignmentSummary != null)
-                      _Chip(
-                        label: assignmentSummary!,
-                        foreground: AppColors.blue700,
-                        background: AppColors.blue50,
-                        border: AppColors.blue200,
-                      ),
-                    Text(
-                      meta.toString(),
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight:
-                            overdue ? FontWeight.w500 : FontWeight.w400,
-                        color: overdue
-                            ? AppColors.red600
-                            : AppColors.neutral500,
-                      ),
-                    ),
-                  ],
+                TaskDueLine(
+                  task: task,
+                  emphasized: showRed || dueToday,
+                  color: showRed
+                      ? AppColors.red600
+                      : dueToday
+                          ? AppColors.amber600
+                          : AppColors.neutral500,
                 ),
-                if (completed) ...[
-                  const SizedBox(height: 8),
-                  if ((task.completionNotes ?? '').trim().isNotEmpty)
-                    Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.neutral50,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            context.t('completionNotesLabel'),
+                if (chips.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(spacing: 6, runSpacing: 6, children: chips),
+                ],
+                if (completed && (task.completionNotes ?? '').trim().isNotEmpty)
+                  Container(
+                    key: const Key('taskCompletionNotes'),
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.emerald50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.emerald200),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          context.t('completionNotesLabel'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.emerald900,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          task.completionNotes!.trim(),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.emerald800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (completed && completionSummary.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.person_outline, size: 12, color: AppColors.neutral500),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            completionSummary,
                             style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
                               color: AppColors.neutral500,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            task.completionNotes!.trim(),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: AppColors.neutral700,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  if (completionSummary.isNotEmpty)
-                    Text(
-                      completionSummary,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.neutral400,
-                      ),
-                    ),
-                ],
+                  ),
               ],
             ),
-          ),
-          const SizedBox(width: 4),
-          // Figma `Tasks.tsx`: `flex gap-1 flex-shrink-0` — the edit + delete
-          // actions sit side by side at the card's top-right. Edit is hidden
-          // once the task is completed; delete always shows.
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (!completed) ...[
-                _IconButton(
-                  icon: Icons.edit_rounded,
-                  tooltip: context.t('editTaskTitle'),
-                  tint: AppColors.emerald50,
-                  onTap: busy ? null : onEdit,
-                ),
-                const SizedBox(width: 4),
-              ],
-              _IconButton(
-                icon: Icons.delete_rounded,
-                tooltip: context.t('deleteTaskTitle'),
-                tint: AppColors.red50,
-                onTap: busy ? null : onDelete,
-              ),
-            ],
           ),
         ],
       ),
     );
-
-    return Opacity(opacity: completed ? 0.6 : 1, child: card);
   }
 }
 
@@ -237,9 +269,11 @@ class _Chip extends StatelessWidget {
     required this.foreground,
     required this.background,
     required this.border,
+    this.icon,
   });
 
   final String label;
+  final IconData? icon;
   final Color foreground;
   final Color background;
   final Color border;
@@ -253,13 +287,24 @@ class _Chip extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: border),
       ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          color: foreground,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: foreground),
+            const SizedBox(width: 4),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: foreground,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -296,7 +341,7 @@ class _IconButton extends StatelessWidget {
           splashColor: tint,
           hoverColor: tint,
           child: Padding(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(6),
             child: Icon(icon, size: 16, color: AppColors.neutral400),
           ),
         ),

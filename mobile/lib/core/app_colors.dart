@@ -12,6 +12,8 @@ abstract final class AppColors {
   static const Color emerald500 = Color(0xFF10B981);
   static const Color emerald600 = Color(0xFF059669); // primary
   static const Color emerald700 = Color(0xFF047857);
+  static const Color emerald800 = Color(0xFF065F46);
+  static const Color emerald900 = Color(0xFF064E3B);
 
   // Neutrals
   static const Color neutral50 = Color(0xFFFAFAFA); // app background
@@ -72,6 +74,7 @@ abstract final class AppColors {
 
   // Teal — notification center accents
   static const Color teal50 = Color(0xFFF0FDFA);
+  static const Color teal200 = Color(0xFF99F6E4);
   static const Color teal500 = Color(0xFF14B8A6);
   static const Color teal600 = Color(0xFF0D9488);
   static const Color teal700 = Color(0xFF0F766E);

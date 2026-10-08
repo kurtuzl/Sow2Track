@@ -115,3 +115,24 @@ export function formatDateTime(iso: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) return '—'
   return `${formatDate(iso)} · ${formatTime12h(date)}`
 }
+
+/** Whole days from today (Manila) to a `YYYY-MM-DD` date — negative when it
+ *  has passed, 0 for today, 1 for tomorrow. */
+export function daysFromToday(isoDate: string): number {
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const [ty, tm, td] = getTodayString().split('-').map(Number)
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86_400_000)
+}
+
+/** Month-name date for a `YYYY-MM-DD` value in the app language —
+ *  "Oct 2, 2026" (English) / Filipino month names (Tagalog). */
+export function formatReadableDate(isoDate: string, language: 'en' | 'tl'): string {
+  const [y, m, d] = isoDate.split('-').map(Number)
+  if (!y || !m || !d) return isoDate
+  return new Intl.DateTimeFormat(language === 'tl' ? 'fil-PH' : 'en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(y, m - 1, d)))
+}

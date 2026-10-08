@@ -13,15 +13,32 @@ import '../models/notification.dart';
 import '../models/task.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
-import '../shared/widgets/filter_dropdown.dart';
 import '../shared/widgets/snack.dart';
 import '../state/caretaker_controller.dart';
 import '../state/task_controller.dart';
 import 'sheets/create_task_sheet.dart';
 import 'sheets/edit_task_sheet.dart';
 import 'widgets/task_card.dart';
+import 'widgets/task_category_dropdown.dart';
+import 'widgets/task_stat_cards.dart';
 
-enum _Filter { all, missing, completed }
+enum _Filter { all, dueToday, missing, upcoming, completed }
+
+/// The stat card matching [f], if any (Overdue ↔ the Missing filter).
+TaskStat? _statFor(_Filter f) => switch (f) {
+      _Filter.dueToday => TaskStat.dueToday,
+      _Filter.missing => TaskStat.overdue,
+      _Filter.upcoming => TaskStat.upcoming,
+      _Filter.completed => TaskStat.completed,
+      _Filter.all => null,
+    };
+
+_Filter _filterFor(TaskStat s) => switch (s) {
+      TaskStat.dueToday => _Filter.dueToday,
+      TaskStat.overdue => _Filter.missing,
+      TaskStat.upcoming => _Filter.upcoming,
+      TaskStat.completed => _Filter.completed,
+    };
 
 /// Category dropdown options — Figma `Tasks.tsx` (`All Categories` first).
 List<({String labelKey, TaskCategory? value})> _categoryOptions() => [
@@ -213,8 +230,11 @@ class _TasksScreenState extends State<TasksScreen> {
 
   List<Task> _visible(TaskController c) {
     final byStatus = switch (_filter) {
+      // "All" never includes completed tasks.
       _Filter.all => c.activeTasks,
+      _Filter.dueToday => [for (final t in c.activeTasks) if (isTaskDueToday(t)) t],
       _Filter.missing => c.missingTasks,
+      _Filter.upcoming => [for (final t in c.activeTasks) if (isTaskUpcoming(t)) t],
       _Filter.completed => c.completedTasks,
     };
     if (_categoryFilter == null) return byStatus;
@@ -243,6 +263,18 @@ class _TasksScreenState extends State<TasksScreen> {
               onFilter: _setFilter,
               categoryFilter: _categoryFilter,
               onCategory: (v) => setState(() => _categoryFilter = v),
+            ),
+            TaskStatCards(
+              dueToday: c.activeTasks.where(isTaskDueToday).length,
+              overdue: c.missingTasks.length,
+              upcoming: c.activeTasks.where(isTaskUpcoming).length,
+              completed: c.completedTasks.length,
+              selected: _statFor(_filter),
+              // Tapping the active card returns to All (Figma).
+              onTap: (stat) {
+                final f = _filterFor(stat);
+                _setFilter(_filter == f ? _Filter.all : f);
+              },
             ),
             _body(c),
           ],
@@ -443,24 +475,32 @@ class _Header extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              for (final option in [
-                (_Filter.all, context.t('filterAll')),
-                (_Filter.missing, context.t('filterMissing')),
-                (_Filter.completed, context.t('filterCompleted')),
-              ]) ...[
-                _FilterTab(
-                  label: option.$2,
-                  active: filter == option.$1,
-                  onTap: () => onFilter(option.$1),
-                ),
-                const SizedBox(width: 8),
+          // Status filters — one horizontal row; scrolls sideways on narrow
+          // phones. The category dropdown sits full-width below it.
+          SingleChildScrollView(
+            key: const Key('taskStatusFilters'),
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final (i, option) in [
+                  (_Filter.all, context.t('filterAll')),
+                  (_Filter.dueToday, context.t('filterDueToday')),
+                  (_Filter.missing, context.t('filterMissing')),
+                  (_Filter.upcoming, context.t('filterUpcoming')),
+                  (_Filter.completed, context.t('filterCompleted')),
+                ].indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  _FilterTab(
+                    label: option.$2,
+                    active: filter == option.$1,
+                    onTap: () => onFilter(option.$1),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
           const SizedBox(height: 12),
-          FilterDropdown<TaskCategory?>(
+          TaskCategoryDropdown(
             value: categoryFilter,
             items: _categoryOptions()
                 .map((o) => (value: o.value, label: context.t(o.labelKey)))
@@ -486,24 +526,26 @@ class _FilterTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: active ? AppColors.emerald600 : AppColors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: active ? AppColors.emerald600 : AppColors.neutral200,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: active ? AppColors.white : AppColors.neutral600,
+    return Material(
+      color: active ? AppColors.emerald600 : AppColors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: active ? AppColors.emerald600 : AppColors.neutral200),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 36,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              color: active ? AppColors.white : AppColors.neutral600,
+            ),
           ),
         ),
       ),
@@ -526,6 +568,14 @@ class _EmptyState extends StatelessWidget {
       _Filter.missing => (
           context.t('noMissingTasks'),
           context.t('onTrackMissingTasks'),
+        ),
+      _Filter.dueToday => (
+          context.t('noTasksDueTodayTitle'),
+          context.t('noTasksDueTodayHint'),
+        ),
+      _Filter.upcoming => (
+          context.t('noUpcomingTasksTitle'),
+          context.t('noUpcomingTasksHint'),
         ),
       _Filter.all => (
           context.t('noTasksFoundTitle'),

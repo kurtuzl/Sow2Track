@@ -93,3 +93,26 @@ int calendarDaysBetween(DateTime from, DateTime to) {
   final b = DateTime(to.year, to.month, to.day);
   return b.difference(a).inDays;
 }
+
+/// Whole days from today (Manila) to a `yyyy-MM-dd` date — negative when it
+/// has passed, 0 for today, 1 for tomorrow.
+int daysFromToday(String isoDate) {
+  final d = parseDate(isoDate);
+  final today = parseDate(todayString())!;
+  if (d == null) return 0;
+  return DateTime.utc(d.year, d.month, d.day).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
+}
+
+const List<String> _filipinoMonthsShort = [
+  'Ene', 'Peb', 'Mar', 'Abr', 'May', 'Hun', 'Hul', 'Ago', 'Set', 'Okt', 'Nob', 'Dis',
+];
+
+/// Month-name date for a `yyyy-MM-dd` value in the app language —
+/// "Oct 2, 2026" (English) / "Okt 2, 2026" (Tagalog), same as Web.
+/// Returns [isoDate] unchanged if it can't be parsed.
+String formatReadableDate(String isoDate, String language) {
+  final d = parseDate(isoDate);
+  if (d == null) return isoDate;
+  if (language == 'tl') return '${_filipinoMonthsShort[d.month - 1]} ${d.day}, ${d.year}';
+  return DateFormat('MMM d, y', 'en_US').format(d);
+}

@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { CheckCircle2, Circle, Edit, Plus, Trash2 } from 'lucide-react'
+import {
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  Circle,
+  Clock,
+  Edit,
+  ListFilter,
+  Plus,
+  Trash2,
+  User,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { CreateTaskModal } from '../../components/tasks/CreateTaskModal'
@@ -15,18 +26,56 @@ import {
   TASK_CATEGORY_OPTIONS,
   taskStatus,
 } from '../../lib/taskCategories'
-import { formatDate, formatTimeString12h } from '../../lib/dates'
+import {
+  daysFromToday,
+  formatDate,
+  formatReadableDate,
+  formatTimeString12h,
+  getTodayString,
+} from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 
-type Filter = 'all' | 'missing' | 'completed'
+type Filter = 'all' | 'due-today' | 'missing' | 'upcoming' | 'completed'
 
 // Delegates to the shared taskStatus() (lib/taskCategories.ts) — also used
 // by the Calendar page's own Status display — so "overdue" is defined once,
 // not recalculated separately per page.
 function isOverdue(task: Task): boolean {
   return taskStatus(task) === 'overdue'
+}
+
+/** Not completed and due on today's (Manila) date. */
+function isDueToday(task: Task): boolean {
+  return !task.completed && task.dueDate === getTodayString()
+}
+
+/** Relative hints only for dates within this many days of today. */
+const RELATIVE_DAYS_LIMIT = 30
+
+/** The four Figma card states. Upcoming = an active task due after today. */
+type CardState = 'overdue' | 'due-today' | 'upcoming' | 'completed'
+
+/** Active and due after today — the Upcoming filter / card state. */
+function isUpcoming(task: Task): boolean {
+  return !task.completed && !isOverdue(task) && !isDueToday(task)
+}
+
+function cardStateOf(task: Task): CardState {
+  if (task.completed) return 'completed'
+  if (isOverdue(task)) return 'overdue'
+  if (isDueToday(task)) return 'due-today'
+  return 'upcoming'
+}
+
+/** Card container + due-line styles per state — subtle status colors on the
+ *  Figma card; Upcoming is plain neutral (no red / amber / green). */
+const CARD_STATE_STYLES: Record<CardState, { card: string; due: string }> = {
+  overdue: { card: 'border-red-200 bg-red-50/30 hover:shadow-md', due: 'font-medium text-red-600' },
+  'due-today': { card: 'border-amber-200 bg-amber-50/30 hover:shadow-md', due: 'font-medium text-amber-600' },
+  upcoming: { card: 'border-neutral-200 bg-white hover:shadow-md', due: 'text-neutral-500' },
+  completed: { card: 'border-emerald-100 bg-emerald-50/30', due: 'text-neutral-500' },
 }
 
 function sortByDeadline(tasks: Task[]): Task[] {
@@ -37,7 +86,7 @@ function sortByDeadline(tasks: Task[]): Task[] {
 
 
 export function TasksPage() {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const location = useLocation()
   const navigate = useNavigate()
   const [tasks, setTasks] = useState<Task[]>([])
@@ -87,12 +136,18 @@ export function TasksPage() {
   const completedTasks = useMemo(() => sortByCompletedDesc(tasks.filter((t) => t.completed)), [tasks])
 
   const filteredTasks = useMemo(() => {
+    // Only Completed shows completed tasks. All / Due Today / Missing are
+    // active (incomplete) tasks only — same as Mobile.
     const byStatus =
       filter === 'completed'
         ? completedTasks
         : filter === 'missing'
           ? activeTasks.filter((t) => isOverdue(t))
-          : activeTasks
+          : filter === 'due-today'
+            ? activeTasks.filter((t) => isDueToday(t))
+            : filter === 'upcoming'
+              ? activeTasks.filter((t) => isUpcoming(t))
+              : activeTasks
     if (categoryFilter === 'all') return byStatus
     return byStatus.filter((t) => t.category === categoryFilter)
   }, [filter, categoryFilter, activeTasks, completedTasks])
@@ -272,12 +327,16 @@ export function TasksPage() {
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex gap-2">
+        {/* Status filters — one horizontal row (scrolls sideways when narrow);
+            the category dropdown sits full-width below it. Same as Mobile. */}
+        <div className="space-y-3">
+          <div data-testid="task-status-filters" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5">
             {(
               [
                 { value: 'all', labelKey: 'filterAllTasks' },
+                { value: 'due-today', labelKey: 'filterDueToday' },
                 { value: 'missing', labelKey: 'filterMissing' },
+                { value: 'upcoming', labelKey: 'filterUpcoming' },
                 { value: 'completed', labelKey: 'filterCompleted' },
               ] as { value: Filter; labelKey: TranslationKey }[]
             ).map((option) => (
@@ -285,28 +344,103 @@ export function TasksPage() {
                 key={option.value}
                 type="button"
                 onClick={() => setFilter(option.value)}
-                className={`flex-shrink-0 whitespace-nowrap rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${
+                aria-pressed={filter === option.value}
+                className={`flex h-9 flex-shrink-0 items-center whitespace-nowrap rounded-xl border px-3.5 text-[13px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 ${
                   filter === option.value
-                    ? 'border-emerald-600 bg-emerald-600 text-white'
-                    : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
+                    ? 'border-emerald-600 bg-emerald-600 font-semibold text-white'
+                    : 'border-neutral-200 bg-white font-medium text-neutral-600 hover:bg-neutral-50'
                 }`}
               >
                 {t(option.labelKey)}
               </button>
             ))}
           </div>
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value as TaskCategory | 'all')}
-            className="cursor-pointer rounded-xl border border-neutral-200 bg-white px-4 py-2 text-sm text-neutral-700 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            <option value="all">{t('allCategories')}</option>
-            {TASK_CATEGORY_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {t(option.labelKey)}
-              </option>
-            ))}
-          </select>
+          {/* Category — rounded full-width field: filter icon, label, chevron.
+              A chosen category gets a soft emerald border + icon. */}
+          <div className="relative">
+            <ListFilter
+              aria-hidden="true"
+              data-testid="task-category-icon"
+              className={`pointer-events-none absolute left-3 top-1/2 size-[18px] -translate-y-1/2 ${
+                categoryFilter === 'all' ? 'text-neutral-400' : 'text-emerald-600'
+              }`}
+            />
+            <select
+              data-testid="task-category-filter"
+              aria-label={t('allCategories')}
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value as TaskCategory | 'all')}
+              className={`h-11 w-full cursor-pointer appearance-none rounded-xl border bg-white pl-10 pr-10 text-sm font-medium text-neutral-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                categoryFilter === 'all' ? 'border-neutral-200' : 'border-emerald-200'
+              }`}
+            >
+              <option value="all">{t('allCategories')}</option>
+              {TASK_CATEGORY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {t(option.labelKey)}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              aria-hidden="true"
+              className="pointer-events-none absolute right-3 top-1/2 size-5 -translate-y-1/2 text-neutral-500"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Stat cards (Figma) — each toggles its filter; clicking the active
+          one returns to All. Overdue maps to the Missing filter. */}
+      <div className="px-6 pb-1 pt-5">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {(
+            [
+              {
+                value: 'due-today',
+                labelKey: 'taskStatDueToday',
+                count: activeTasks.filter((t) => isDueToday(t)).length,
+                idle: 'border-amber-200 bg-amber-50',
+                active: 'border-amber-500 bg-amber-50 ring-2 ring-amber-200',
+                text: 'text-amber-700',
+              },
+              {
+                value: 'missing',
+                labelKey: 'taskStatOverdue',
+                count: activeTasks.filter((t) => isOverdue(t)).length,
+                idle: 'border-red-200 bg-red-50',
+                active: 'border-red-500 bg-red-50 ring-2 ring-red-200',
+                text: 'text-red-700',
+              },
+              {
+                value: 'upcoming',
+                labelKey: 'taskStatUpcoming',
+                count: activeTasks.filter((t) => isUpcoming(t)).length,
+                idle: 'border-neutral-200 bg-white',
+                active: 'border-neutral-500 bg-white ring-2 ring-neutral-200',
+                text: 'text-neutral-700',
+              },
+              {
+                value: 'completed',
+                labelKey: 'taskStatCompleted',
+                count: completedTasks.length,
+                idle: 'border-emerald-200 bg-emerald-50',
+                active: 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-200',
+                text: 'text-emerald-700',
+              },
+            ] as { value: Filter; labelKey: TranslationKey; count: number; idle: string; active: string; text: string }[]
+          ).map((stat) => (
+            <button
+              key={stat.value}
+              type="button"
+              data-testid={`task-stat-${stat.value}`}
+              aria-pressed={filter === stat.value}
+              onClick={() => setFilter(filter === stat.value ? 'all' : stat.value)}
+              className={`rounded-xl border-2 p-3 text-left transition-all ${filter === stat.value ? stat.active : stat.idle}`}
+            >
+              <div className={`text-2xl font-bold ${stat.text}`}>{stat.count}</div>
+              <div className={`mt-1 text-xs font-medium opacity-80 ${stat.text}`}>{t(stat.labelKey)}</div>
+            </button>
+          ))}
         </div>
       </div>
 
@@ -339,20 +473,31 @@ export function TasksPage() {
                   ? t('noCompletedTasks')
                   : filter === 'missing'
                     ? t('noMissingTasks')
-                    : t('noTasksFoundTitle')}
+                    : filter === 'due-today'
+                      ? t('noTasksDueTodayTitle')
+                      : filter === 'upcoming'
+                        ? t('noUpcomingTasksTitle')
+                        : t('noTasksFoundTitle')}
               </p>
               <p className="text-sm text-neutral-500">
                 {filter === 'completed'
                   ? t('completedTasksAppearHere')
                   : filter === 'missing'
                     ? t('onTrackMissingTasks')
-                    : t('createTaskToStart')}
+                    : filter === 'due-today'
+                      ? t('noTasksDueTodayHint')
+                      : filter === 'upcoming'
+                        ? t('noUpcomingTasksHint')
+                        : t('createTaskToStart')}
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               {filteredTasks.map((task) => {
-                const overdue = isOverdue(task)
+                // Figma card states: Overdue (red), Due Today (amber),
+                // Upcoming (neutral), Completed (green).
+                const state = cardStateOf(task)
+                const stateStyle = CARD_STATE_STYLES[state]
                 const cfg = categoryConfig(task.category)
                 const sow = task.sowId ? sows.find((s) => s.id === task.sowId) : null
                 const assignee = task.assignedTo
@@ -363,14 +508,11 @@ export function TasksPage() {
                   <div
                     key={task.id}
                     id={`task-${task.id}`}
+                    data-status={state}
                     className={`rounded-2xl border bg-white p-4 shadow-sm transition-all duration-700 ${
                       highlightedTaskId === task.id
                         ? 'border-emerald-400 bg-emerald-50/60 ring-2 ring-emerald-400 ring-offset-2'
-                        : task.completed
-                          ? 'border-neutral-100 opacity-60'
-                          : overdue
-                            ? 'border-red-200 bg-red-50/30 hover:shadow-md'
-                            : 'border-neutral-100 hover:shadow-md'
+                        : stateStyle.card
                     }`}
                   >
                     <div className="flex items-start gap-3">
@@ -398,6 +540,20 @@ export function TasksPage() {
                         {task.description && (
                           <p className="mt-1 text-sm text-neutral-600">{task.description}</p>
                         )}
+                        {task.completed && task.completionNotes && (
+                          <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2">
+                            <div className="mb-1 text-xs font-medium text-emerald-900">
+                              {t('completionNotesLabel')}
+                            </div>
+                            <div className="text-sm text-emerald-800">{task.completionNotes}</div>
+                          </div>
+                        )}
+                        {task.completed && (
+                          <div className="mt-2 flex items-center gap-1.5 text-xs text-neutral-500">
+                            <User className="size-3" />
+                            <span>{completionLine(task)}</span>
+                          </div>
+                        )}
 
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                           {task.category !== 'general' && (
@@ -408,7 +564,7 @@ export function TasksPage() {
                             </span>
                           )}
                           {sow && (
-                            <span className="rounded-full border border-pink-200 bg-pink-50 px-2 py-1 text-xs text-pink-600">
+                            <span className="rounded-full border border-pink-300 bg-pink-50 px-2 py-1 text-xs text-pink-500">
                               {sow.tagId}
                             </span>
                           )}
@@ -427,32 +583,62 @@ export function TasksPage() {
                           )}
                           {assignee &&
                             !(task.createdByRole === 'caretaker' && task.createdByName === assignee.name) && (
-                              <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-1 text-xs text-blue-600">
+                              <span className="flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-1 text-xs text-teal-700">
+                                <User className="size-3" />
                                 {t('assignedToBadge', { name: assignee.name })}
                               </span>
                             )}
                           <span
-                            className={`text-xs ${overdue ? 'font-medium text-red-600' : 'text-neutral-500'}`}
+                            data-testid="task-due-line"
+                            className={`inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs ${stateStyle.due}`}
                           >
-                            {overdue ? t('overdueDash') : ''}
-                            {formatDate(task.dueDate)}
-                            {task.dueTime && t('atTime', { time: formatTimeString12h(task.dueTime) })}
+                            {(() => {
+                              // Readable due date: "Today" / "Tomorrow" for an
+                              // active task, else "Oct 2, 2026"; plus a relative
+                              // hint for active tasks within a month.
+                              const days = daysFromToday(task.dueDate)
+                              const active = !task.completed
+                              const dateText =
+                                active && days === 0
+                                  ? t('dueDateToday')
+                                  : active && days === 1
+                                    ? t('dueDateTomorrow')
+                                    : formatReadableDate(task.dueDate, language)
+                              const relative = !active
+                                ? null
+                                : days < 0 && days >= -RELATIVE_DAYS_LIMIT
+                                  ? t(days === -1 ? 'dueDaysAgoOne' : 'dueDaysAgoMany', { n: -days })
+                                  : days > 1 && days <= RELATIVE_DAYS_LIMIT
+                                    ? t('dueInDaysMany', { n: days })
+                                    : null
+                              return (
+                                <>
+                                  <span className="inline-flex items-center gap-1">
+                                    <CalendarDays className="size-3.5 flex-shrink-0" aria-hidden="true" />
+                                    <span data-testid="task-due-date">{dateText}</span>
+                                  </span>
+                                  {task.dueTime && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="inline-flex items-center gap-1">
+                                        <Clock className="size-3.5 flex-shrink-0" aria-hidden="true" />
+                                        <span data-testid="task-due-time">
+                                          {formatTimeString12h(task.dueTime)}
+                                        </span>
+                                      </span>
+                                    </>
+                                  )}
+                                  {relative && (
+                                    <span data-testid="task-due-relative" className="opacity-80">
+                                      ({relative})
+                                    </span>
+                                  )}
+                                </>
+                              )
+                            })()}
                           </span>
                         </div>
 
-                        {task.completed && (
-                          <div className="mt-3 space-y-2">
-                            {task.completionNotes && (
-                              <div className="rounded-xl bg-neutral-50 p-3">
-                                <p className="mb-1 text-xs font-semibold text-neutral-500">
-                                  {t('completionNotesLabel')}
-                                </p>
-                                <p className="text-sm text-neutral-700">{task.completionNotes}</p>
-                              </div>
-                            )}
-                            <p className="text-xs text-neutral-400">{completionLine(task)}</p>
-                          </div>
-                        )}
                       </div>
 
                       <div className="flex flex-shrink-0 gap-1">

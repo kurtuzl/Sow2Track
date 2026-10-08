@@ -217,11 +217,13 @@ class _FakeMyHomeApi extends MyHomeApi {
   }) async {
     submittedTaskIds.add(taskId);
     submittedActions.add(actionTaken);
-    // A NEW record, stamped with the real submission time; any earlier
-    // assessment of the sow stays as it was.
+    // A NEW record; any earlier assessment of the sow stays as it was.
+    // Stamped late today (not "now") so it's always after the 8:00 AM
+    // "previous assessment" fixture, whatever time the tests run.
+    final now = DateTime.now();
     final saved = HealthAssessment.fromJson({
       ..._assessmentJson('new-${submittedTaskIds.length}', taskId: taskId, actionTaken: actionTaken ?? ''),
-      'createdAt': DateTime.now().toUtc().toIso8601String(),
+      'createdAt': DateTime(now.year, now.month, now.day, 23, 59).toUtc().toIso8601String(),
     });
     assessments = [...assessments, saved];
     // Server-side, same transaction: the task is completed by this save.
@@ -453,14 +455,14 @@ void main() {
     Navigator.of(tester.element(find.byType(CaretakerHealthScreen))).pop();
     await _settle(tester);
     expect(find.text('Health Assessment - AYUN'), findsNothing); // gone from All (active)
-    await tester.tap(find.text('Completed'));
+    await tester.tap(find.text('Completed').first);
     await _settle(tester);
     expect(find.text('Health Assessment - AYUN'), findsOneWidget);
   });
 
   testWidgets('Undo on the completed task asks first, then reopens it (assessment undone server-side)', (tester) async {
     final h = await _pump(tester, const CaretakerTasksScreen(), tasks: [_task(completed: true)]);
-    await tester.tap(find.text('Completed'));
+    await tester.tap(find.text('Completed').first);
     await _settle(tester);
     await _tapCircle(tester, 'Health Assessment - AYUN');
 

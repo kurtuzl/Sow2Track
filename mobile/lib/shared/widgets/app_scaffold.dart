@@ -23,10 +23,15 @@ class AppScaffold extends StatelessWidget {
     super.key,
     required this.currentRoute,
     required this.body,
+    this.floatingActionButton,
   });
 
   final String currentRoute;
   final Widget body;
+
+  /// Optional screen action floating over the content (e.g. Home's
+  /// "New Breeding").
+  final Widget? floatingActionButton;
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +75,7 @@ class AppScaffold extends StatelessWidget {
       ),
       drawer: _AppDrawer(currentRoute: currentRoute),
       body: KeyedSubtree(key: ValueKey(farmId ?? 'no-farm'), child: body),
+      floatingActionButton: floatingActionButton,
     );
   }
 }

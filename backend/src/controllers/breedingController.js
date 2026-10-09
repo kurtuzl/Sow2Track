@@ -5,10 +5,12 @@ const {
   MAX_GESTATION_DAYS,
   computeEFD,
   withLastAttempt,
+  manilaToday,
+  validateEventDate,
+  withCurrentAttemptDate,
+  previousAttemptDate,
 } = require("../utils/gestation");
 const { findMyActiveCaretaker, canRecordFarrowing } = require("../utils/caretakerAccess");
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const isUniqueViolation = (error) => error && error.code === "23505";
 const isForeignKeyViolation = (error) => error && error.code === "23503";
@@ -228,8 +230,12 @@ const serializeBreeding = (row) => ({
 // Validate the litter payload shared by POST /:id/farrow and the farrowing-record
 // edit path in PATCH /:id. Returns { error } or { value }.
 const parseFarrowingResult = (body) => {
-  if (!body.farrowingDate || !DATE_RE.test(body.farrowingDate)) {
+  if (!body.farrowingDate) {
     return { error: "farrowingDate must be in YYYY-MM-DD format." };
+  }
+  const dateError = validateEventDate(body.farrowingDate, "farrowingDate");
+  if (dateError) {
+    return { error: dateError };
   }
   const value = { farrowingDate: body.farrowingDate };
   for (const key of ["totalBorn", "bornAlive", "stillborn", "mummified"]) {
@@ -478,11 +484,9 @@ const createBreeding = async (req, res) => {
         message: "sowId, sowNumber, breedingDate, and boarId are required.",
       });
     }
-    if (!DATE_RE.test(breedingDate)) {
-      return res.status(400).json({
-        success: false,
-        message: "breedingDate must be in YYYY-MM-DD format.",
-      });
+    const breedingDateError = validateEventDate(breedingDate, "breedingDate");
+    if (breedingDateError) {
+      return res.status(400).json({ success: false, message: breedingDateError });
     }
 
     if (!(await checkSow(pool, sowId, req))) {
@@ -590,11 +594,11 @@ const updateBreeding = async (req, res) => {
     const body = req.body || {};
     const isFarrowingEdit = body.farrowingDate !== undefined;
 
-    if (body.breedingDate !== undefined && !DATE_RE.test(body.breedingDate)) {
-      return res.status(400).json({
-        success: false,
-        message: "breedingDate must be in YYYY-MM-DD format.",
-      });
+    if (body.breedingDate !== undefined) {
+      const breedingDateError = validateEventDate(body.breedingDate, "breedingDate");
+      if (breedingDateError) {
+        return res.status(400).json({ success: false, message: breedingDateError });
+      }
     }
     let days;
     if (body.gestationDays !== undefined) {
@@ -623,6 +627,29 @@ const updateBreeding = async (req, res) => {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
 
+    // Date ranges against the stored record: a new breeding date stays on or
+    // after the previous (failed) attempt and on or before any farrowing
+    // date; a farrowing date never precedes the breeding date.
+    const breedingDateChanged =
+      body.breedingDate !== undefined && body.breedingDate !== current.breeding_date;
+    const nextBreedingDate = body.breedingDate ?? current.breeding_date;
+    if (breedingDateChanged) {
+      const prior = previousAttemptDate(current.breeding_attempts);
+      if (prior && body.breedingDate < prior) {
+        return res.status(400).json({
+          success: false,
+          message: `breedingDate cannot be before the previous breeding attempt (${prior}).`,
+        });
+      }
+    }
+    const nextFarrowingDate = isFarrowingEdit ? farrowingValue.farrowingDate : current.farrowing_date;
+    if (nextFarrowingDate && nextFarrowingDate < nextBreedingDate) {
+      return res.status(400).json({
+        success: false,
+        message: `farrowingDate (${nextFarrowingDate}) cannot be before the breeding date (${nextBreedingDate}).`,
+      });
+    }
+
     if (body.boarId !== undefined) {
       const boarError = await checkBoar(pool, String(body.boarId).trim(), req);
       if (boarError) {
@@ -636,6 +663,28 @@ const updateBreeding = async (req, res) => {
     if (body.breedingDate !== undefined) {
       values.push(body.breedingDate);
       setClauses.push(`breeding_date = $${values.length}`);
+    }
+    // A pregnancy confirmed while its breeding date was still in the future
+    // (only possible before confirmPregnancy rejected that) was confirmed
+    // before the breeding happened. Correcting its date puts it back to
+    // "pending" so the Owner re-confirms with the existing Confirm action —
+    // a recorded breeding is never an implicit confirmation.
+    const resetPrematureConfirmation =
+      breedingDateChanged &&
+      !current.completed &&
+      current.pregnancy_status === "confirmed" &&
+      current.breeding_date > manilaToday();
+    if (resetPrematureConfirmation) {
+      setClauses.push(`pregnancy_status = 'pending'`);
+    }
+    // Keep the attempt history in step: only the CURRENT (newest) attempt's
+    // date follows the edited breeding date (and, on a reset above, its
+    // result goes back to pending); earlier attempts are untouched.
+    if (breedingDateChanged && Array.isArray(current.breeding_attempts) && current.breeding_attempts.length > 0) {
+      let nextAttempts = withCurrentAttemptDate(current.breeding_attempts, body.breedingDate);
+      if (resetPrematureConfirmation) nextAttempts = withLastAttempt(nextAttempts, "pending");
+      values.push(JSON.stringify(nextAttempts));
+      setClauses.push(`breeding_attempts = $${values.length}`);
     }
     if (days !== undefined) {
       values.push(days);
@@ -751,6 +800,14 @@ const confirmPregnancy = async (req, res) => {
     // behavior" instruction — only the notification is gated on this.
     const wasAlreadyConfirmed = current.pregnancy_status === "confirmed";
 
+    // A pregnancy can't be confirmed for a breeding that hasn't happened yet.
+    if (current.breeding_date > manilaToday()) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot confirm a pregnancy before its breeding date (${current.breeding_date}).`,
+      });
+    }
+
     const saved = await withTransaction(async (client) => {
       const nextAttempts = withLastAttempt(current.breeding_attempts, "confirmed");
       const { rows: updatedRows } = await client.query(
@@ -851,12 +908,37 @@ const rebreed = async (req, res) => {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
 
+    // Rebreeding is only for an unsuccessful, not-yet-farrowed breeding.
+    if (current.completed) {
+      return res.status(409).json({
+        success: false,
+        message: "This breeding already has a farrowing record and cannot be rebred.",
+      });
+    }
+    if (current.pregnancy_status !== "unsuccessful") {
+      return res.status(409).json({
+        success: false,
+        message: "Only an unsuccessful breeding can be rebred. Mark it unsuccessful first.",
+      });
+    }
+
     const body = req.body || {};
-    if (!body.breedingDate || !DATE_RE.test(body.breedingDate)) {
+    if (!body.breedingDate) {
       return res.status(400).json({
         success: false,
         message: "breedingDate (YYYY-MM-DD) is required.",
       });
+    }
+    // The new attempt can't be in the future or before the failed attempt.
+    const attemptsSoFar = Array.isArray(current.breeding_attempts) ? current.breeding_attempts : [];
+    const failedAttemptDate =
+      (attemptsSoFar.length > 0 && attemptsSoFar[attemptsSoFar.length - 1].date) || current.breeding_date;
+    const rebreedDateError = validateEventDate(body.breedingDate, "breedingDate", {
+      notBefore: failedAttemptDate,
+      notBeforeLabel: "the unsuccessful breeding attempt",
+    });
+    if (rebreedDateError) {
+      return res.status(400).json({ success: false, message: rebreedDateError });
     }
 
     const boarId = (body.boarId ? String(body.boarId) : current.boar_id || "").trim();
@@ -1027,6 +1109,12 @@ const farrowBreeding = async (req, res) => {
     if (error) {
       return res.status(400).json({ success: false, message: error });
     }
+    if (value.farrowingDate < current.breeding_date) {
+      return res.status(400).json({
+        success: false,
+        message: `farrowingDate cannot be before the breeding date (${current.breeding_date}).`,
+      });
+    }
 
     const farrowedBy = buildFarrowedBy("Owner", req.user.uid, req.userProfile);
 
@@ -1184,6 +1272,12 @@ const farrowMyBreeding = async (req, res) => {
     const { error, value } = parseFarrowingResult(req.body || {});
     if (error) {
       return res.status(400).json({ success: false, message: error });
+    }
+    if (value.farrowingDate < breedingRow.breeding_date) {
+      return res.status(400).json({
+        success: false,
+        message: `farrowingDate cannot be before the breeding date (${breedingRow.breeding_date}).`,
+      });
     }
 
     const farrowedBy = buildFarrowedBy("Caretaker", req.user.uid, req.userProfile);

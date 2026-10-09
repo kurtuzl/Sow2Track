@@ -31,6 +31,7 @@ import {
 } from '../../lib/dates'
 import {
   daysUntilFarrowing,
+  farrowingCountdownLabel,
   farrowingUrgency,
   gestationDay,
   gestationProgress,
@@ -593,8 +594,7 @@ export function DashboardPage() {
                       const urgency = farrowingUrgency(daysLeft)
                       const day = gestationDay(breeding.breedingDate)
                       const progress = gestationProgress(day, breeding.gestationDays)
-                      const pillLabel =
-                        daysLeft < 0 ? t('overdue') : daysLeft === 0 ? t('dueToday') : t('daysLeftShort', { n: daysLeft })
+                      const pillLabel = farrowingCountdownLabel(daysLeft, t)
                       return (
                         <li key={breeding.id} className="py-3.5">
                           <div className="flex items-center justify-between gap-2">

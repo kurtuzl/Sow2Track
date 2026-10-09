@@ -178,22 +178,24 @@ Future<void> _pump(
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  testWidgets('no assigned sows: clean empty state, Tasks Due still works', (tester) async {
+  // Caretaker Home shows the stat cards and Sows in Gestation only — Today's
+  // Summary, Upcoming Farrowing and Tasks Due were removed (tasks live on
+  // the Tasks screen).
+
+  testWidgets('no assigned sows: clean empty state, no summary / upcoming / tasks sections', (tester) async {
     await _pump(tester, tasks: [
       _task('t1', 'Clean pen A', dueDate: todayString()),
     ]);
 
     expect(find.text('Sows in Gestation'), findsOneWidget);
     expect(find.text('No Sows Assigned Yet'), findsOneWidget);
-    // Upcoming Farrowing has nothing to show without assigned sows.
+    expect(find.text("Today's Summary"), findsNothing);
     expect(find.text('Upcoming Farrowing'), findsNothing);
-    // The rest of the dashboard is still there.
-    expect(find.text('Tasks Due'), findsOneWidget);
-    expect(find.text('Clean pen A'), findsOneWidget);
-    expect(find.text('View all tasks (1)'), findsOneWidget);
+    expect(find.text('Tasks Due'), findsNothing);
+    expect(find.text('Clean pen A'), findsNothing);
   });
 
-  testWidgets('shows only the caretaker\'s assigned sows and their upcoming farrowings', (tester) async {
+  testWidgets("shows only the caretaker's assigned sows, without the removed sections", (tester) async {
     await _pump(
       tester,
       sows: [_sow('s1', 'S-001'), _sow('s2', 'S-002')],
@@ -201,58 +203,18 @@ void main() {
         _breeding('b1', 's1', 'S-001', farrowsInDays: 3),
         _breeding('b2', 's2', 'S-002', farrowsInDays: 40),
       ],
+      tasks: [_task('t1', 'Overdue chore', dueDate: _inDays(-1))],
     );
 
     expect(find.text('No Sows Assigned Yet'), findsNothing);
-    // Both assigned gestations get a card (tag shown on each card).
-    expect(find.text('Upcoming Farrowing'), findsOneWidget);
-    // S-001 is due in 3 days → listed in Upcoming Farrowing as well.
-    expect(find.text('S-001'), findsNWidgets(2));
-    expect(find.text('In 3 days'), findsOneWidget);
-    // S-002 is 40 days out → only its gestation card, not Upcoming.
+    // One gestation card per assigned sow — no second listing elsewhere.
+    expect(find.text('S-001'), findsOneWidget);
     expect(find.text('S-002'), findsOneWidget);
     // A sow assigned to someone else never comes back from /mine at all.
     expect(find.text('S-999'), findsNothing);
-  });
-
-  testWidgets('overdue farrowing is flagged in Upcoming Farrowing', (tester) async {
-    await _pump(
-      tester,
-      sows: [_sow('s1', 'S-001')],
-      breedings: [_breeding('b1', 's1', 'S-001', farrowsInDays: -2)],
-    );
-
-    expect(find.text('2d overdue'), findsOneWidget);
-  });
-
-  testWidgets('no upcoming farrowing within 7 days shows the quiet message', (tester) async {
-    await _pump(
-      tester,
-      sows: [_sow('s1', 'S-001')],
-      breedings: [_breeding('b1', 's1', 'S-001', farrowsInDays: 30)],
-    );
-
-    expect(find.text('No assigned sow is due to farrow in the next 7 days.'), findsOneWidget);
-  });
-
-  testWidgets('Tasks Due lists overdue/near tasks only, never completed ones', (tester) async {
-    await _pump(tester, tasks: [
-      _task('t1', 'Overdue chore', dueDate: _inDays(-1)),
-      _task('t2', 'Soon chore', dueDate: _inDays(2)),
-      _task('t3', 'Far chore', dueDate: _inDays(30)),
-      _task('t4', 'Done chore', dueDate: todayString(), completed: true),
-    ]);
-
-    expect(find.text('Overdue chore'), findsOneWidget);
-    expect(find.text('Soon chore'), findsOneWidget);
-    expect(find.text('Far chore'), findsNothing);
-    expect(find.text('Done chore'), findsNothing);
-    // "View all" counts every active task, including the far one.
-    expect(find.text('View all tasks (3)'), findsOneWidget);
-  });
-
-  testWidgets('no tasks due shows the caught-up message', (tester) async {
-    await _pump(tester);
-    expect(find.text('No tasks due — you\'re all caught up.'), findsOneWidget);
+    expect(find.text("Today's Summary"), findsNothing);
+    expect(find.text('Upcoming Farrowing'), findsNothing);
+    expect(find.text('Tasks Due'), findsNothing);
+    expect(find.text('Overdue chore'), findsNothing);
   });
 }

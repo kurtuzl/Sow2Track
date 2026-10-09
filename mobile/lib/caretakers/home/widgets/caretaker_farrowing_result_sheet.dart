@@ -128,6 +128,8 @@ class _CaretakerFarrowingResultFormState
             label: context.t('farrowingDate'),
             value: _farrowingDate,
             enabled: !_saving && !widget.lockDateToToday,
+            minDate: widget.breeding.breedingDate,
+            maxDate: todayString(),
             onChanged: (v) => setState(() => _farrowingDate = v),
           ),
           const SizedBox(height: 16),

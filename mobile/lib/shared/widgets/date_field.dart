@@ -30,8 +30,12 @@ class DateField extends StatelessWidget {
 
   Future<void> _pick(BuildContext context) async {
     final now = nowInManila();
-    final first = parseDate(minDate) ?? DateTime(now.year - 3);
     final last = parseDate(maxDate) ?? DateTime(now.year + 3);
+    var first = parseDate(minDate) ?? DateTime(now.year - 3);
+    // A lower bound past the upper one (e.g. an existing record dated after
+    // today) would make showDatePicker assert — clamp it; the server still
+    // gives the clear error.
+    if (first.isAfter(last)) first = last;
     var current = parseDate(value) ?? DateTime(now.year, now.month, now.day);
     if (current.isBefore(first)) current = first;
     if (current.isAfter(last)) current = last;

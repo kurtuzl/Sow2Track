@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 /// Figma prototype's `dateUtils.ts`.
 const Duration _phtOffset = Duration(hours: 8);
 
-DateTime nowInManila() => DateTime.now().toUtc().add(_phtOffset);
+/// Wall-clock "now" in the Philippines. [now] (an instant) is for tests —
+/// it defaults to the current time.
+DateTime nowInManila([DateTime? now]) => (now ?? DateTime.now()).toUtc().add(_phtOffset);
 
 /// `yyyy-MM-dd` for a day (defaults to today in Manila) — the format the
 /// backend expects for `breedingDate` / `farrowingDate`.

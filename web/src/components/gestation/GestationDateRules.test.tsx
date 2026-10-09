@@ -1,0 +1,205 @@
+// Gestation date rules on Web (same as Mobile + the server): the overdue
+// countdown ("Overdue · N days") with progress text capped at the cycle
+// length, no confirming a breeding whose date hasn't arrived yet, and date
+// pickers bounded to Philippine "today" (and to the breeding / unsuccessful
+// attempt date where relevant).
+
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { GestationCard } from './GestationCard'
+import { PendingBreedingCard } from './PendingBreedingCard'
+import { BreedingFormModal } from './BreedingFormModal'
+import { EditBreedingModal } from './EditBreedingModal'
+import { FarrowingResultModal } from './FarrowingResultModal'
+import { LanguageContext } from '../../context/language-context'
+import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
+import { formatDate, getTodayString, parseISODate, toISODate } from '../../lib/dates'
+import { cappedGestationDay, farrowingCountdownLabel } from '../../lib/gestation'
+import type { Breeding } from '../../lib/types'
+
+// Capture the props each DateField is rendered with (label → min/max).
+const dateFieldProps = vi.hoisted(() => [] as { label?: string; minDate?: string; maxDate?: string }[])
+vi.mock('../ui/DateField', () => ({
+  DateField: (props: { label?: string; minDate?: string; maxDate?: string }) => {
+    dateFieldProps.push(props)
+    return <div data-testid="date-field">{props.label}</div>
+  },
+}))
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+
+const en = translations.en
+const t = (key: TranslationKey, values?: Record<string, string | number>) => {
+  const template = en[key] ?? key
+  return values ? formatTranslation(template, values) : template
+}
+
+function plusDays(n: number): string {
+  const d = parseISODate(getTodayString())
+  d.setDate(d.getDate() + n)
+  return toISODate(d)
+}
+
+const breeding = (over: Partial<Breeding> = {}): Breeding =>
+  ({
+    id: 'b1',
+    sowId: 's1',
+    sowNumber: 'SOW-01',
+    breed: 'Landrace',
+    breedingDate: plusDays(-132),
+    gestationDays: 114,
+    expectedFarrowingDate: plusDays(-18),
+    boarId: 'bo1',
+    notes: '',
+    pregnancyStatus: 'confirmed',
+    breedingAttempts: [],
+    completed: false,
+    ...over,
+  }) as Breeding
+
+function renderWithLang(ui: React.ReactNode) {
+  const lang = { language: 'en' as const, setLanguage: vi.fn(async () => {}), t }
+  return render(<LanguageContext.Provider value={lang}>{ui}</LanguageContext.Provider>)
+}
+
+const lastField = (label: string) => [...dateFieldProps].reverse().find((p) => p.label === label)!
+
+afterEach(() => {
+  cleanup()
+  dateFieldProps.length = 0
+})
+
+describe('gestation helpers', () => {
+  it('farrowingCountdownLabel: days left, due today, overdue by N days', () => {
+    expect(farrowingCountdownLabel(84, t)).toBe('84 days')
+    expect(farrowingCountdownLabel(0, t)).toBe(en.dueToday)
+    expect(farrowingCountdownLabel(-1, t)).toBe('Overdue · 1 day')
+    expect(farrowingCountdownLabel(-18, t)).toBe('Overdue · 18 days')
+  })
+
+  it('cappedGestationDay: never past the cycle length or below 0', () => {
+    expect(cappedGestationDay(30, 114)).toBe(30)
+    expect(cappedGestationDay(132, 114)).toBe(114)
+    expect(cappedGestationDay(-5, 114)).toBe(0)
+  })
+})
+
+describe('GestationCard — overdue pregnancy', () => {
+  it('shows "Overdue · 18 days", a 100% bar and capped "114 of 114 days" / "Week 17 of 17"', () => {
+    renderWithLang(<GestationCard breeding={breeding()} onEdit={vi.fn()} onDelete={vi.fn()} onFarrowed={vi.fn()} />)
+    expect(screen.getByText('Overdue · 18 days')).toBeTruthy()
+    expect(screen.getByText('100%')).toBeTruthy()
+    expect(screen.getByText('114 of 114 days')).toBeTruthy()
+    expect(screen.getByText('Week 17 of 17')).toBeTruthy()
+    expect(screen.queryByText('132 of 114 days')).toBeNull()
+  })
+
+  it('a normal pregnancy still shows days left and the real day', () => {
+    renderWithLang(
+      <GestationCard
+        breeding={breeding({ breedingDate: plusDays(-30), expectedFarrowingDate: plusDays(84) })}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onFarrowed={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('84 days')).toBeTruthy()
+    expect(screen.getByText('30 of 114 days')).toBeTruthy()
+  })
+})
+
+describe('PendingBreedingCard — confirm + rebreed date rules', () => {
+  const props = {
+    busy: false,
+    availableBoars: [],
+    onUnsuccessful: vi.fn(),
+    onRebreed: vi.fn(),
+    onEdit: vi.fn(),
+    onDelete: vi.fn(),
+  }
+
+  it('disables Confirm, with a hint, while the breeding date is in the future', () => {
+    const onConfirm = vi.fn()
+    const future = plusDays(5)
+    renderWithLang(
+      <PendingBreedingCard
+        {...props}
+        onConfirm={onConfirm}
+        breeding={breeding({ breedingDate: future, pregnancyStatus: 'pending' })}
+      />,
+    )
+    const confirm = screen.getByRole('button', { name: en.confirmPregnant }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(confirm)
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(screen.getByTestId('confirm-available-from').textContent).toBe(
+      `Pregnancy can be confirmed from ${formatDate(future)}.`,
+    )
+  })
+
+  it('enables Confirm (no hint) once the breeding date has arrived', () => {
+    renderWithLang(
+      <PendingBreedingCard
+        {...props}
+        onConfirm={vi.fn()}
+        breeding={breeding({ breedingDate: getTodayString(), pregnancyStatus: 'pending' })}
+      />,
+    )
+    expect((screen.getByRole('button', { name: en.confirmPregnant }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByTestId('confirm-available-from')).toBeNull()
+  })
+
+  it('rebreed date picker runs from the unsuccessful attempt to today', () => {
+    const failed = plusDays(-10)
+    renderWithLang(
+      <PendingBreedingCard
+        {...props}
+        onConfirm={vi.fn()}
+        breeding={breeding({
+          breedingDate: failed,
+          pregnancyStatus: 'unsuccessful',
+          breedingAttempts: [{ date: failed, boarId: 'bo1', result: 'unsuccessful' }],
+        })}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: en.rebreedSow }))
+    const field = lastField(en.newBreedingDate)
+    expect(field.minDate).toBe(failed)
+    expect(field.maxDate).toBe(getTodayString())
+  })
+})
+
+describe('breeding + farrowing date pickers', () => {
+  it('new breeding: no future dates', () => {
+    renderWithLang(<BreedingFormModal open onClose={vi.fn()} onCreated={vi.fn()} availableSows={[]} availableBoars={[]} />)
+    expect(lastField(en.breedingDate).maxDate).toBe(getTodayString())
+  })
+
+  it('edit breeding: from the previous failed attempt to today', () => {
+    renderWithLang(
+      <EditBreedingModal
+        breeding={breeding({
+          breedingDate: plusDays(-20),
+          breedingAttempts: [
+            { date: plusDays(-40), boarId: 'bo0', result: 'unsuccessful' },
+            { date: plusDays(-20), boarId: 'bo1', result: 'confirmed' },
+          ],
+        })}
+        boars={[]}
+        onClose={vi.fn()}
+        onUpdated={vi.fn()}
+      />,
+    )
+    const field = lastField(en.breedingDate)
+    expect(field.minDate).toBe(plusDays(-40))
+    expect(field.maxDate).toBe(getTodayString())
+  })
+
+  it('farrowing result: from the breeding date to today', () => {
+    renderWithLang(
+      <FarrowingResultModal breeding={breeding({ breedingDate: plusDays(-115) })} onClose={vi.fn()} onSaved={vi.fn()} />,
+    )
+    const field = lastField(en.farrowingDate)
+    expect(field.minDate).toBe(plusDays(-115))
+    expect(field.maxDate).toBe(getTodayString())
+  })
+})

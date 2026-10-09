@@ -124,6 +124,8 @@ export function FarrowingResultModal({
             required
             value={farrowingDate}
             onChange={setFarrowingDate}
+            minDate={breeding.breedingDate}
+            maxDate={getTodayString()}
           />
         )}
 

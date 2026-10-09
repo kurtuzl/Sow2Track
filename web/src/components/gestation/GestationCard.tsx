@@ -3,7 +3,9 @@ import type { Breeding } from '../../lib/types'
 import { formatDate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import {
+  cappedGestationDay,
   daysUntilFarrowing,
+  farrowingCountdownLabel,
   farrowingUrgency,
   gestationDay,
   gestationProgress,
@@ -39,12 +41,9 @@ export function GestationCard({
   const urgency = farrowingUrgency(daysLeft)
   const progress = gestationProgress(day, breeding.gestationDays)
 
-  const pillLabel =
-    daysLeft < 0
-      ? t('overdue')
-      : daysLeft === 0
-        ? t('dueToday')
-        : t('daysLeftShort', { n: daysLeft })
+  const pillLabel = farrowingCountdownLabel(daysLeft, t)
+  // Progress text stops at the cycle length; the pill shows any overdue days.
+  const shownDay = cappedGestationDay(day, breeding.gestationDays)
 
   return (
     <div className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm transition-all hover:shadow-md">
@@ -100,10 +99,10 @@ export function GestationCard({
             />
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-500">
-            <span>{t('dayOfTotalDays', { day, total: breeding.gestationDays })}</span>
+            <span>{t('dayOfTotalDays', { day: shownDay, total: breeding.gestationDays })}</span>
             <span className="flex-shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 font-medium leading-normal text-emerald-700">
               {t('weekOfTotalWeeks', {
-                week: gestationWeek(day),
+                week: gestationWeek(shownDay),
                 total: totalGestationWeeks(breeding.gestationDays),
               })}
             </span>

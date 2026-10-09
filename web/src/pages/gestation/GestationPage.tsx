@@ -23,6 +23,9 @@ export function GestationPage() {
   const [errorMessage, setErrorMessage] = useState('')
 
   const [createOpen, setCreateOpen] = useState(false)
+  // Which list is shown, and (on Awaiting) which decision group.
+  const [view, setView] = useState<'gestation' | 'awaiting'>('gestation')
+  const [awaitingFilter, setAwaitingFilter] = useState<'needs-rebreeding' | 'awaiting-check' | null>(null)
   const [editing, setEditing] = useState<Breeding | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -64,6 +67,18 @@ export function GestationPage() {
       ),
     [activeBreedings],
   )
+  const needsRebreeding = useMemo(
+    () => pending.filter((b) => b.pregnancyStatus === 'unsuccessful'),
+    [pending],
+  )
+  const awaitingCheck = useMemo(
+    () => pending.filter((b) => b.pregnancyStatus === 'pending'),
+    [pending],
+  )
+  // Default chip: the first group with something in it.
+  const awaitingGroup =
+    awaitingFilter ?? (awaitingCheck.length > 0 ? 'awaiting-check' : 'needs-rebreeding')
+  const shownAwaiting = awaitingGroup === 'needs-rebreeding' ? needsRebreeding : awaitingCheck
   const confirmed = useMemo(
     () => activeBreedings.filter((b) => b.pregnancyStatus === 'confirmed'),
     [activeBreedings],
@@ -233,59 +248,146 @@ export function GestationPage() {
 
         {status === 'ready' && (
           <>
-            {pending.length > 0 && (
-              <section>
-                <h2 className="mb-3 text-lg font-semibold text-neutral-900">
-                  {t('awaitingConfirmation')}
-                </h2>
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                  {pending.map((breeding) => (
-                    <PendingBreedingCard
-                      key={breeding.id}
-                      breeding={breeding}
-                      busy={busyId === breeding.id}
-                      onConfirm={() => handleConfirm(breeding.id)}
-                      onUnsuccessful={() => handleUnsuccessful(breeding.id)}
-                      onRebreed={(input) => handleRebreed(breeding.id, input)}
-                      onEdit={() => setEditing(breeding)}
-                      onDelete={() => setDeletingId(breeding.id)}
-                      availableBoars={availableBoars}
-                    />
-                  ))}
-                </div>
+            {/* View filter: one list at a time — Sows in Gestation or
+                Awaiting Confirmation — each with its count. */}
+            <div
+              role="tablist"
+              data-testid="gestation-view-tabs"
+              className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5"
+            >
+              {(
+                [
+                  ['gestation', 'sowsInGestation', confirmed.length],
+                  ['awaiting', 'awaitingConfirmation', pending.length],
+                ] as const
+              ).map(([value, labelKey, count]) => {
+                const active = view === value
+                const needsAttention = value === 'awaiting' && count > 0
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`gestation-tab-${value}`}
+                    onClick={() => setView(value)}
+                    className={`flex h-10 flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-4 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 ${
+                      active
+                        ? 'border-emerald-600 bg-emerald-600 font-semibold text-white'
+                        : 'border-neutral-200 bg-white font-medium text-neutral-600 hover:bg-neutral-50'
+                    }`}
+                  >
+                    {t(labelKey)}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : needsAttention
+                            ? 'bg-amber-100 text-amber-700'
+                            : 'bg-neutral-100 text-neutral-600'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {view === 'awaiting' ? (
+              <section data-testid="awaiting-section">
+                <p className="mb-3 text-sm text-neutral-500">{t('awaitingSectionHint')}</p>
+                {pending.length === 0 ? (
+                  <div className="rounded-2xl border border-neutral-100 bg-white py-10 text-center text-sm text-neutral-500 shadow-sm">
+                    {t('awaitingEmpty')}
+                  </div>
+                ) : (
+                  <>
+                    {/* Which decision: rebreed an unsuccessful breeding, or
+                        confirm/mark a pending one. */}
+                    <div className="mb-4 flex flex-wrap gap-2" data-testid="awaiting-filter">
+                      {(
+                        [
+                          ['awaiting-check', 'awaitingCheckGroup', awaitingCheck.length],
+                          ['needs-rebreeding', 'needsRebreedingGroup', needsRebreeding.length],
+                        ] as const
+                      ).map(([value, labelKey, count]) => {
+                        const active = awaitingGroup === value
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            aria-pressed={active}
+                            data-testid={`awaiting-chip-${value}`}
+                            onClick={() => setAwaitingFilter(value)}
+                            className={`flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                              active
+                                ? 'border-emerald-200 bg-emerald-50 font-semibold text-emerald-700'
+                                : 'border-neutral-200 bg-white font-medium text-neutral-600 hover:bg-neutral-50'
+                            }`}
+                          >
+                            {t(labelKey)}
+                            <span className={active ? 'text-emerald-600' : 'text-neutral-400'}>({count})</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {shownAwaiting.length === 0 ? (
+                      <p className="rounded-2xl border border-dashed border-neutral-200 py-8 text-center text-sm text-neutral-500">
+                        {t('awaitingGroupEmpty')}
+                      </p>
+                    ) : (
+                      <div
+                        data-testid={`awaiting-group-${awaitingGroup}`}
+                        className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 2xl:grid-cols-3"
+                      >
+                        {shownAwaiting.map((breeding) => (
+                          <PendingBreedingCard
+                            key={breeding.id}
+                            breeding={breeding}
+                            busy={busyId === breeding.id}
+                            onConfirm={() => handleConfirm(breeding.id)}
+                            onUnsuccessful={() => handleUnsuccessful(breeding.id)}
+                            onRebreed={(input) => handleRebreed(breeding.id, input)}
+                            onEdit={() => setEditing(breeding)}
+                            onDelete={() => setDeletingId(breeding.id)}
+                            availableBoars={availableBoars}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            ) : (
+              <section data-testid="gestation-section">
+                {confirmed.length === 0 ? (
+                  <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center shadow-sm">
+                    <PiggyBank className="mx-auto mb-3 size-12 text-neutral-300" />
+                    <p className="font-semibold text-neutral-900">{t('noActiveGestations')}</p>
+                    <p className="mt-1 text-sm text-neutral-500">
+                      {t('recordBreedingToStart')}
+                    </p>
+                    <Button size="sm" className="mt-4" onClick={() => setCreateOpen(true)}>
+                      <Plus className="size-4" />
+                      {t('newBreeding')}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                    {confirmed.map((breeding) => (
+                      <GestationCard
+                        key={breeding.id}
+                        breeding={breeding}
+                        onEdit={() => setEditing(breeding)}
+                        onDelete={() => setDeletingId(breeding.id)}
+                        onFarrowed={() => setFarrowingFor(breeding)}
+                      />
+                    ))}
+                  </div>
+                )}
               </section>
             )}
-
-            <section>
-              <h2 className="mb-3 text-lg font-semibold text-neutral-900">
-                {t('sowsInGestation')}
-              </h2>
-              {confirmed.length === 0 ? (
-                <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center shadow-sm">
-                  <PiggyBank className="mx-auto mb-3 size-12 text-neutral-300" />
-                  <p className="font-semibold text-neutral-900">{t('noActiveGestations')}</p>
-                  <p className="mt-1 text-sm text-neutral-500">
-                    {t('recordBreedingToStart')}
-                  </p>
-                  <Button size="sm" className="mt-4" onClick={() => setCreateOpen(true)}>
-                    <Plus className="size-4" />
-                    {t('newBreeding')}
-                  </Button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                  {confirmed.map((breeding) => (
-                    <GestationCard
-                      key={breeding.id}
-                      breeding={breeding}
-                      onEdit={() => setEditing(breeding)}
-                      onDelete={() => setDeletingId(breeding.id)}
-                      onFarrowed={() => setFarrowingFor(breeding)}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
           </>
         )}
       </div>

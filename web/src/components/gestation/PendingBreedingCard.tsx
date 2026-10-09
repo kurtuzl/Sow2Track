@@ -2,17 +2,62 @@ import { useId, useState } from 'react'
 import {
   AlertCircle,
   Calendar,
+  CalendarCheck,
   CheckCircle2,
+  Info,
   Pencil,
   RefreshCw,
   Trash2,
   XCircle,
 } from 'lucide-react'
 import { DateField } from '../ui/DateField'
-import { formatDate, getTodayString } from '../../lib/dates'
+import { Modal } from '../ui/Modal'
+import { formatDate, formatReadableDate, getTodayString } from '../../lib/dates'
+import {
+  daysBetweenDates,
+  RETURN_TO_HEAT_MAX_DAYS,
+  RETURN_TO_HEAT_MIN_DAYS,
+  returnToHeatStatus,
+  type ReturnToHeatPhase,
+} from '../../lib/gestation'
+import type { TranslationKey } from '../../lib/i18n/translations'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
 import type { RebreedInput } from '../../lib/api/breedings'
+
+// Return-to-heat indicator tone per phase (informational only).
+const HEAT_PHASE: Record<
+  ReturnToHeatPhase,
+  { text: string; chip: string; bar: string; callout: string; chipKey: TranslationKey; messageKey: TranslationKey }
+> = {
+  before: {
+    text: 'text-blue-700',
+    chip: 'bg-blue-50 text-blue-700 ring-blue-200',
+    bar: 'bg-blue-500',
+    callout: 'bg-blue-50 text-blue-800',
+    chipKey: 'heatChipBefore',
+    messageKey: 'heatPhaseBefore',
+  },
+  window: {
+    text: 'text-emerald-700',
+    chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+    bar: 'bg-emerald-500',
+    callout: 'bg-emerald-50 text-emerald-800',
+    chipKey: 'heatChipWindow',
+    messageKey: 'heatPhaseWindow',
+  },
+  beyond: {
+    text: 'text-amber-700',
+    chip: 'bg-amber-50 text-amber-700 ring-amber-200',
+    bar: 'bg-amber-500',
+    callout: 'bg-amber-50 text-amber-800',
+    chipKey: 'heatChipBeyond',
+    messageKey: 'heatPhaseBeyond',
+  },
+}
+
+/** Position of day 18 on the 0–24 day timeline, as a percentage. */
+const WINDOW_START_PCT = (RETURN_TO_HEAT_MIN_DAYS / RETURN_TO_HEAT_MAX_DAYS) * 100
 
 interface PendingBreedingCardProps {
   breeding: Breeding
@@ -38,14 +83,34 @@ export function PendingBreedingCard({
   onEdit,
   onDelete,
 }: PendingBreedingCardProps) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const isUnsuccessful = breeding.pregnancyStatus === 'unsuccessful'
   const attempts = breeding.breedingAttempts.length
+  const today = getTodayString()
+  const breedingInFuture = breeding.breedingDate > today
+  const failedAttemptDate =
+    breeding.breedingAttempts[breeding.breedingAttempts.length - 1]?.date ?? breeding.breedingDate
   const boarSelectId = useId()
 
   const [rebreeding, setRebreeding] = useState(false)
   const [rebreedDate, setRebreedDate] = useState(getTodayString())
   const [rebreedBoar, setRebreedBoar] = useState('')
+
+  // Return-to-heat guidance (informational only — never blocks the date).
+  // Two different values: days elapsed since the failed attempt as of TODAY
+  // (the indicator), and the gap to the SELECTED rebreeding date (below).
+  const heat = returnToHeatStatus(failedAttemptDate, today)
+  const heatTone = HEAT_PHASE[heat.phase]
+  const rebreedGap = rebreedDate ? daysBetweenDates(failedAttemptDate, rebreedDate) : null
+  const earlyRebreed = rebreedGap !== null && rebreedGap >= 0 && rebreedGap < RETURN_TO_HEAT_MIN_DAYS
+  const rebreedGapText =
+    rebreedGap === null || rebreedGap < 0
+      ? null
+      : rebreedGap === 0
+        ? t('rebreedGapSameDay')
+        : rebreedGap === 1
+          ? t('rebreedGapOneDay')
+          : t('rebreedGapDays', { n: rebreedGap })
 
   // Resolve the stored boarId (a boar document id) to its number for display.
   const currentBoarLabel =
@@ -61,133 +126,94 @@ export function PendingBreedingCard({
   }
 
   return (
-    <div
-      className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${
-        isUnsuccessful ? 'border-red-200' : 'border-amber-200'
-      }`}
-    >
-      {/* Status banner */}
+    <>
       <div
-        className={`flex items-center gap-2 px-4 py-2 ${
-          isUnsuccessful ? 'bg-red-50' : 'bg-amber-50'
+        data-testid={`pending-card-${breeding.id}`}
+        className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${
+          isUnsuccessful ? 'border-red-200' : 'border-amber-200'
         }`}
       >
-        {isUnsuccessful ? (
-          <XCircle className="size-4 flex-shrink-0 text-red-600" />
-        ) : (
-          <AlertCircle className="size-4 flex-shrink-0 text-amber-600" />
-        )}
-        <span
-          className={`text-xs font-semibold ${
-            isUnsuccessful ? 'text-red-700' : 'text-amber-700'
+        {/* Status banner */}
+        <div
+          className={`flex items-center gap-2 px-4 py-2 ${
+            isUnsuccessful ? 'bg-red-50' : 'bg-amber-50'
           }`}
         >
-          {isUnsuccessful ? t('breedingUnsuccessful') : t('pendingPregnancyConfirmation')}
-        </span>
-        {attempts > 1 && (
-          <span className="ml-auto text-xs text-neutral-500">
-            {t('attemptNumber', { n: attempts })}
+          {isUnsuccessful ? (
+            <XCircle className="size-4 flex-shrink-0 text-red-600" />
+          ) : (
+            <AlertCircle className="size-4 flex-shrink-0 text-amber-600" />
+          )}
+          <span
+            className={`text-xs font-semibold ${
+              isUnsuccessful ? 'text-red-700' : 'text-amber-700'
+            }`}
+          >
+            {isUnsuccessful ? t('breedingUnsuccessful') : t('pendingPregnancyConfirmation')}
           </span>
-        )}
-      </div>
-
-      {/* Sow info */}
-      <div className="px-4 pb-2 pt-3">
-        <div className="flex items-start justify-between">
-          <div className="min-w-0">
-            <h3 className="font-semibold text-neutral-900">{breeding.sowNumber}</h3>
-            <p className="text-sm text-neutral-600">{breeding.breed || '—'}</p>
-          </div>
-          <div className="flex gap-1">
-            <button
-              type="button"
-              onClick={onEdit}
-              aria-label={t('editBreeding')}
-              className="rounded-full p-2 text-neutral-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600"
-            >
-              <Pencil className="size-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onDelete}
-              aria-label={t('deleteBreeding')}
-              className="rounded-full p-2 text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
-            >
-              <Trash2 className="size-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-2 space-y-1">
-          <div className="flex items-center gap-2 text-sm text-neutral-600">
-            <Calendar className="size-4" />
-            <span>{t('bredOn', { date: formatDate(breeding.breedingDate) })}</span>
-          </div>
-          {breeding.boarId && (
-            <div className="text-sm text-neutral-500">
-              {t('boarLabel', { name: currentBoarLabel })}
-            </div>
+          {attempts > 1 && (
+            <span className="ml-auto text-xs text-neutral-500">
+              {t('attemptNumber', { n: attempts })}
+            </span>
           )}
         </div>
-      </div>
 
-      {/* Rebreed form */}
-      {isUnsuccessful && rebreeding && (
-        <div className="border-t border-neutral-100 bg-neutral-50 px-4 pb-3 pt-3">
-          <p className="mb-3 text-sm font-medium text-neutral-700">
-            {t('enterNewBreedingDetails')}
-          </p>
-          <div className="space-y-3">
-            <DateField
-              label={t('newBreedingDate')}
-              required
-              value={rebreedDate}
-              onChange={setRebreedDate}
-            />
-            <div>
-              <label
-                htmlFor={boarSelectId}
-                className="mb-1.5 block text-sm font-medium text-neutral-700"
-              >
-                {t('boarOptional')}
-              </label>
-              <select
-                id={boarSelectId}
-                value={rebreedBoar}
-                onChange={(e) => setRebreedBoar(e.target.value)}
-                className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                <option value="">{t('sameAsBefore')}</option>
-                {availableBoars.map((boar) => (
-                  <option key={boar.id} value={boar.id}>
-                    {boar.boarNumber} — {boar.breed || t('unknownBreed')}
-                  </option>
-                ))}
-              </select>
+        {/* Sow info */}
+        <div className="px-4 pb-2 pt-3">
+          <div className="flex items-start justify-between">
+            <div className="min-w-0">
+              <h3 className="font-semibold text-neutral-900">{breeding.sowNumber}</h3>
+              <p className="text-sm text-neutral-600">{breeding.breed || '—'}</p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex gap-1">
               <button
                 type="button"
-                onClick={submitRebreed}
-                disabled={busy}
-                className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
+                onClick={onEdit}
+                aria-label={t('editBreeding')}
+                className="rounded-full p-2 text-neutral-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600"
               >
-                {t('confirmRebreed')}
+                <Pencil className="size-4" />
               </button>
               <button
                 type="button"
-                onClick={() => setRebreeding(false)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
+                onClick={onDelete}
+                aria-label={t('deleteBreeding')}
+                className="rounded-full p-2 text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
               >
-                {t('cancel')}
+                <Trash2 className="size-4" />
               </button>
             </div>
           </div>
-        </div>
-      )}
 
-      {/* Actions */}
-      {!rebreeding && (
+          <div className="mt-2 space-y-1">
+            <div className="flex items-center gap-2 text-sm text-neutral-600">
+              <Calendar className="size-4" />
+              <span>{t('bredOn', { date: formatDate(breeding.breedingDate) })}</span>
+            </div>
+            {breeding.boarId && (
+              <div className="text-sm text-neutral-500">
+                {t('boarLabel', { name: currentBoarLabel })}
+              </div>
+            )}
+            {/* At-a-glance return-to-heat status (counted to today). */}
+            {isUnsuccessful && (
+              <span
+                data-testid="card-heat-chip"
+                data-phase={heat.phase}
+                className={`mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${heatTone.chip}`}
+              >
+                {t('heatDayValue', { day: heat.daysElapsed })} · {t(heatTone.chipKey)}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Actions */}
+        {!isUnsuccessful && breedingInFuture && (
+          <p data-testid="confirm-available-from" className="px-4 pt-1 text-xs text-amber-700">
+            {t('confirmAvailableFrom', { date: formatDate(breeding.breedingDate) })}
+          </p>
+        )}
         <div className="flex gap-2 px-4 pb-4 pt-2">
           {isUnsuccessful ? (
             <button
@@ -203,7 +229,7 @@ export function PendingBreedingCard({
               <button
                 type="button"
                 onClick={onConfirm}
-                disabled={busy}
+                disabled={busy || breedingInFuture}
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
               >
                 <CheckCircle2 className="size-4" />
@@ -221,7 +247,160 @@ export function PendingBreedingCard({
             </>
           )}
         </div>
-      )}
-    </div>
+      </div>
+        {/* Rebreed form — in a modal, so the card (and the grid) never resizes. */}
+        <Modal
+          open={isUnsuccessful && rebreeding}
+          onClose={() => setRebreeding(false)}
+          title={t('rebreedSow')}
+          description={`${breeding.sowNumber}${breeding.breed ? ` · ${breeding.breed}` : ''}`}
+        >
+          <div className="p-6">
+            <p className="mb-3 text-sm font-medium text-neutral-700">
+              {t('enterNewBreedingDetails')}
+            </p>
+            <div className="space-y-3">
+              <DateField
+                label={t('newBreedingDate')}
+                required
+                value={rebreedDate}
+                onChange={setRebreedDate}
+                minDate={failedAttemptDate}
+                maxDate={today}
+              />
+              {rebreedGapText && (
+                <p
+                  data-testid="rebreed-gap"
+                  data-early={earlyRebreed ? 'true' : 'false'}
+                  className={`-mt-1 flex items-start gap-1.5 text-xs ${earlyRebreed ? 'text-amber-700' : 'text-neutral-500'}`}
+                >
+                  <CalendarCheck aria-hidden="true" className="mt-px size-3.5 flex-shrink-0" />
+                  <span>
+                    <span className="font-medium">{t('selectedRebreedDateLabel')}:</span> {rebreedGapText}
+                  </span>
+                </p>
+              )}
+              {/* Return-to-heat guide — informational only, counted to TODAY. */}
+              <div
+                data-testid="rebreed-heat-info"
+                data-phase={heat.phase}
+                className="rounded-xl border border-neutral-200 bg-white p-3.5 shadow-sm"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-neutral-700">
+                    <Info aria-hidden="true" className="size-4 flex-shrink-0 text-neutral-400" />
+                    {t('heatIndicatorTitle')}
+                  </span>
+                  <span
+                    data-testid="heat-chip"
+                    className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${heatTone.chip}`}
+                  >
+                    {t(heatTone.chipKey)}
+                  </span>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+                  <div>
+                    <p data-testid="heat-day" className="leading-none">
+                      <span className={`text-2xl font-bold ${heatTone.text}`}>
+                        {t('heatDayValue', { day: heat.daysElapsed })}
+                      </span>{' '}
+                      <span className="text-sm font-medium text-neutral-500">{t('heatOfWindow')}</span>
+                    </p>
+                    <p className="mt-1.5 text-xs text-neutral-500">{t('heatDaysSinceLabel')}</p>
+                  </div>
+                  <div className="sm:text-right">
+                    <p className="text-xs text-neutral-500">{t('heatExpectedLabel')}</p>
+                    <p data-testid="heat-window" className="mt-0.5 text-sm font-semibold text-neutral-800">
+                      {formatReadableDate(heat.windowStart, language)} – {formatReadableDate(heat.windowEnd, language)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Timeline 0 → 24 days: the usual 18–24 window is highlighted;
+                    the dot marks today. */}
+                <div className="mt-4">
+                  <div
+                    role="progressbar"
+                    aria-label={t('heatDaysSinceLabel')}
+                    aria-valuemin={0}
+                    aria-valuemax={RETURN_TO_HEAT_MAX_DAYS}
+                    aria-valuenow={Math.min(heat.daysElapsed, RETURN_TO_HEAT_MAX_DAYS)}
+                    aria-valuetext={t('heatDayOfWindow', { day: heat.daysElapsed })}
+                    className="relative h-2 rounded-full bg-neutral-100"
+                  >
+                    <div
+                      className="absolute inset-y-0 right-0 rounded-r-full bg-emerald-100"
+                      style={{ left: `${WINDOW_START_PCT}%` }}
+                    />
+                    <div
+                      data-testid="heat-progress"
+                      className={`absolute inset-y-0 left-0 rounded-full ${heatTone.bar}`}
+                      style={{ width: `${heat.progress}%` }}
+                    />
+                    <div
+                      aria-hidden="true"
+                      className={`absolute top-1/2 size-3.5 rounded-full border-2 border-white shadow ${heatTone.bar}`}
+                      style={{ left: `${heat.progress}%`, transform: `translate(-${heat.progress}%, -50%)` }}
+                    />
+                  </div>
+                  <div aria-hidden="true" className="relative mt-1 h-4 text-[11px] text-neutral-400">
+                    <span className="absolute left-0">0</span>
+                    <span className="absolute -translate-x-1/2 font-medium text-emerald-600" style={{ left: `${WINDOW_START_PCT}%` }}>
+                      18
+                    </span>
+                    <span className="absolute right-0 font-medium text-emerald-600">24</span>
+                  </div>
+                </div>
+
+                <p data-testid="heat-status" className={`mt-2 rounded-lg px-2.5 py-2 text-xs font-medium ${heatTone.callout}`}>
+                  {t(heatTone.messageKey)}
+                </p>
+                <p className="mt-2 text-[11px] leading-relaxed text-neutral-400">{t('rebreedHeatInfo')}</p>
+              </div>
+              <div>
+                <label
+                  htmlFor={boarSelectId}
+                  className="mb-1.5 block text-sm font-medium text-neutral-700"
+                >
+                  {t('boarOptional')}
+                </label>
+                <select
+                  id={boarSelectId}
+                  value={rebreedBoar}
+                  onChange={(e) => setRebreedBoar(e.target.value)}
+                  className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">
+                    {breeding.boarId ? t('sameAsBeforeWithBoar', { name: currentBoarLabel }) : t('sameAsBefore')}
+                  </option>
+                  {availableBoars.map((boar) => (
+                    <option key={boar.id} value={boar.id}>
+                      {boar.boarNumber} — {boar.breed || t('unknownBreed')}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={submitRebreed}
+                  disabled={busy}
+                  className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
+                >
+                  {t('confirmRebreed')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRebreeding(false)}
+                  className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
+                >
+                  {t('cancel')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </Modal>
+    </>
   )
 }

@@ -5,7 +5,7 @@ import { Button } from '../ui/Button'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
-import { formatDate } from '../../lib/dates'
+import { formatDate, getTodayString } from '../../lib/dates'
 import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
@@ -31,6 +31,11 @@ export function EditBreedingModal({
   const { t } = useLanguage()
   const boarSelectId = useId()
   const [breedingDate, setBreedingDate] = useState(breeding.breedingDate)
+  const attempts = breeding.breedingAttempts
+  const previousAttemptDate = attempts.length > 1 ? attempts[attempts.length - 2].date : undefined
+  const today = getTodayString()
+  const latestBreedingDate =
+    breeding.farrowingDate && breeding.farrowingDate < today ? breeding.farrowingDate : today
   const [boarId, setBoarId] = useState(breeding.boarId)
   const [notes, setNotes] = useState(breeding.notes)
   const [submitting, setSubmitting] = useState(false)
@@ -103,6 +108,8 @@ export function EditBreedingModal({
           required
           value={breedingDate}
           onChange={setBreedingDate}
+          minDate={previousAttemptDate}
+          maxDate={latestBreedingDate}
         />
 
         <div>

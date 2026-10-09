@@ -131,6 +131,7 @@ export function BreedingFormModal({
           required
           value={breedingDate}
           onChange={setBreedingDate}
+          maxDate={getTodayString()}
         />
 
         <div>

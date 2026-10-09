@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
@@ -45,6 +46,20 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
   // whatever value it already has (almost always the 114-day standard);
   // editing never changes it.
   int get _gestationDays => widget.breeding.gestationDays;
+
+  // Picker range (same rules as the server): on/after the previous
+  // unsuccessful attempt, never in the future (Philippine time), and never
+  // after an existing farrowing date.
+  String? get _previousAttemptDate {
+    final attempts = widget.breeding.breedingAttempts;
+    return attempts.length > 1 ? attempts[attempts.length - 2].date : null;
+  }
+
+  String get _latestBreedingDate {
+    final today = todayString();
+    final farrowed = widget.breeding.farrowingDate;
+    return farrowed != null && farrowed.compareTo(today) < 0 ? farrowed : today;
+  }
 
   @override
   void initState() {
@@ -132,6 +147,8 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
             label: context.t('breedingDate'),
             value: _breedingDate,
             enabled: !_saving,
+            minDate: _previousAttemptDate,
+            maxDate: _latestBreedingDate,
             onChanged: (v) => setState(() => _breedingDate = v),
           ),
           const SizedBox(height: 16),

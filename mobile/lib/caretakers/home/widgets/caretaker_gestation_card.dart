@@ -86,7 +86,7 @@ class CaretakerGestationCard extends StatelessWidget {
                 ),
               ),
               Pill(
-                text: context.t('daysLeftShort', {'n': daysRemaining}),
+                text: farrowingCountdownText(context.t, daysRemaining),
                 foreground: pill.fg,
                 background: pill.bg,
               ),
@@ -157,7 +157,10 @@ class CaretakerGestationCard extends StatelessWidget {
                 children: [
                   Text(
                     context.t(
-                        'dayOfTotalDays', {'day': gestationDay, 'total': breeding.gestationDays}),
+                        'dayOfTotalDays', {
+                      'day': cappedGestationDay(gestationDay, breeding.gestationDays),
+                      'total': breeding.gestationDays,
+                    }),
                     style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
                   ),
                   Container(
@@ -168,7 +171,7 @@ class CaretakerGestationCard extends StatelessWidget {
                     ),
                     child: Text(
                       context.t('weekOfTotalWeeks', {
-                        'week': gestationWeek(gestationDay),
+                        'week': gestationWeek(cappedGestationDay(gestationDay, breeding.gestationDays)),
                         'total': totalGestationWeeks(breeding.gestationDays),
                       }),
                       style: const TextStyle(

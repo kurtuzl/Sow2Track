@@ -123,6 +123,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
             label: context.t('breedingDate'),
             value: _breedingDate,
             enabled: !_saving,
+            maxDate: todayString(),
             onChanged: (v) => setState(() => _breedingDate = v),
           ),
           const SizedBox(height: 16),

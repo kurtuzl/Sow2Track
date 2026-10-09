@@ -20,6 +20,7 @@ import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate, getTodayString } from '../../lib/dates'
 import {
+  cappedGestationDay,
   gestationDay as gestationDayOf,
   gestationProgress,
   gestationWeek,
@@ -413,10 +414,10 @@ export function SowConditionPage() {
                             />
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-400">
-                            <span>{t('dayOfTotalDays', { day, total: breeding.gestationDays })}</span>
+                            <span>{t('dayOfTotalDays', { day: cappedGestationDay(day, breeding.gestationDays), total: breeding.gestationDays })}</span>
                             <span className="flex-shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 font-medium leading-normal text-emerald-700">
                               {t('weekOfTotalWeeks', {
-                                week: gestationWeek(day),
+                                week: gestationWeek(cappedGestationDay(day, breeding.gestationDays)),
                                 total: totalGestationWeeks(breeding.gestationDays),
                               })}
                             </span>

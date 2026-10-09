@@ -774,8 +774,15 @@ test("confirmPregnancy — rolls back and returns 500 when the sow update fails"
 
 // ── rebreed ──────────────────────────────────────────────────────────────
 
+// Rebreeding applies only to an unsuccessful, not-yet-farrowed breeding.
+const UNSUCCESSFUL_ROW = {
+  ...BREEDING_ROW,
+  pregnancy_status: "unsuccessful",
+  breeding_attempts: [{ date: "2026-01-01", boarId: "bo1", result: "unsuccessful" }],
+};
+
 test("rebreed — 400 when breedingDate is missing", async () => {
-  queuePool([{ rows: [BREEDING_ROW] }]);
+  queuePool([{ rows: [UNSUCCESSFUL_ROW] }]);
   const res = makeRes();
   await rebreed({ params: { id: "b1" }, ...REQ, body: {} }, res);
   assert.equal(res.statusCode, 400);
@@ -783,7 +790,7 @@ test("rebreed — 400 when breedingDate is missing", async () => {
 
 test("rebreed — carries forward the previous boarId unvalidated when none is supplied", async () => {
   const calls = queuePool([
-    { rows: [BREEDING_ROW] },
+    { rows: [UNSUCCESSFUL_ROW] },
     { rows: [{ ...BREEDING_ROW, breeding_date: "2026-02-01" }] },
     { rows: [{ assigned_to: null }] }, // sow lookup — no caretaker, no notify
   ]);
@@ -794,7 +801,7 @@ test("rebreed — carries forward the previous boarId unvalidated when none is s
 });
 
 test("rebreed — validates an explicitly-chosen new boar", async () => {
-  queuePool([{ rows: [BREEDING_ROW] }, { rows: [] }]);
+  queuePool([{ rows: [UNSUCCESSFUL_ROW] }, { rows: [] }]);
   const res = makeRes();
   await rebreed({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-02-01", boarId: "ghost" } }, res);
   assert.equal(res.statusCode, 404);
@@ -802,7 +809,7 @@ test("rebreed — validates an explicitly-chosen new boar", async () => {
 
 test("rebreed — always notifies the sow's assigned Caretaker (a new attempt is always appended)", async () => {
   const calls = queuePool([
-    { rows: [BREEDING_ROW] },
+    { rows: [UNSUCCESSFUL_ROW] },
     { rows: [{ ...BREEDING_ROW, breeding_date: "2026-02-01", pregnancy_status: "pending" }] },
     { rows: [{ assigned_to: "c1" }] },
     {}, // notifyCaretaker's INSERT INTO notifications
@@ -818,7 +825,7 @@ test("rebreed — always notifies the sow's assigned Caretaker (a new attempt is
 
 test("rebreed — no notification when the sow has no assigned Caretaker", async () => {
   const calls = queuePool([
-    { rows: [BREEDING_ROW] },
+    { rows: [UNSUCCESSFUL_ROW] },
     { rows: [{ ...BREEDING_ROW, breeding_date: "2026-02-01" }] },
     { rows: [{ assigned_to: null }] },
   ]);

@@ -5,6 +5,7 @@ import '../../core/api_exception.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../core/gestation.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/sow.dart';
@@ -570,7 +571,7 @@ class _GestationCard extends StatelessWidget {
               Expanded(
                 child: _Kv(
                   label: context.t('dayLabel'),
-                  value: '$day / ${b.gestationDays}',
+                  value: '${cappedGestationDay(day, b.gestationDays)} / ${b.gestationDays}',
                 ),
               ),
               Expanded(
@@ -582,7 +583,7 @@ class _GestationCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          _Kv(label: context.t('daysLeftLabel'), value: '$remaining'),
+          _Kv(label: context.t('daysLeftLabel'), value: farrowingCountdownText(context.t, remaining)),
           const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),

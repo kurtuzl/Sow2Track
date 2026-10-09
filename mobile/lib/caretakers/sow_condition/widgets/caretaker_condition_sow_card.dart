@@ -149,7 +149,7 @@ class CaretakerConditionSowCard extends StatelessWidget {
                   children: [
                     Text(
                       context.t('dayOfTotalDays',
-                          {'day': gestationDay, 'total': b.gestationDays}),
+                          {'day': cappedGestationDay(gestationDay, b.gestationDays), 'total': b.gestationDays}),
                       style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.neutral400,
@@ -164,7 +164,7 @@ class CaretakerConditionSowCard extends StatelessWidget {
                       ),
                       child: Text(
                         context.t('weekOfTotalWeeks', {
-                          'week': gestationWeek(gestationDay),
+                          'week': gestationWeek(cappedGestationDay(gestationDay, b.gestationDays)),
                           'total': totalGestationWeeks(b.gestationDays),
                         }),
                         style: const TextStyle(

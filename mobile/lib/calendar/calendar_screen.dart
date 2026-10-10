@@ -11,7 +11,6 @@ import '../models/breeding.dart';
 import '../models/task.dart';
 import '../shared/widgets/app_bottom_sheet.dart';
 import '../shared/widgets/app_scaffold.dart';
-import '../shared/widgets/filter_dropdown.dart';
 import '../shared/widgets/month_year_picker_sheet.dart';
 import '../shared/widgets/snack.dart';
 import '../state/breeding_controller.dart';
@@ -20,6 +19,7 @@ import '../state/task_controller.dart';
 import '../tasks/sheets/edit_task_sheet.dart';
 import 'calendar_event.dart';
 import 'widgets/event_detail_sheet.dart';
+import 'widgets/calendar_controls.dart';
 import 'widgets/month_grid.dart';
 import 'widgets/upcoming_events.dart';
 
@@ -74,6 +74,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
     });
   }
 
+  void _goToToday() {
+    final now = nowInManila();
+    setState(() {
+      _current = DateTime(now.year, now.month, 1);
+      _selectedDay = null;
+    });
+  }
+
   void _jumpToMonth(int year, int month) {
     setState(() {
       _current = DateTime(year, month, 1);
@@ -94,7 +102,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   List<({String label, CalCategory? value})> _filterOptions(BuildContext context) => [
-        (label: context.t('allEvents'), value: null),
+        (label: context.t('filterAll'), value: null),
         (
           label: context.t('expectedFarrowingTitle'),
           value: CalCategory.expectedFarrowing
@@ -209,6 +217,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               selectedDay: _selectedDay,
               dotsForDay: dotsForDay,
               doneForDay: doneForDay,
+              onToday: _goToToday,
               onPrev: () => _navigateMonth(-1),
               onNext: () => _navigateMonth(1),
               onMonthLabelTap: _openMonthYearPicker,
@@ -221,11 +230,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     Border(bottom: BorderSide(color: AppColors.neutral200)),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: FilterDropdown<CalCategory?>(
+              child: CalendarFilterChips(
                 value: _filter,
-                items: _filterOptions(context)
-                    .map((o) => (value: o.value, label: o.label))
-                    .toList(),
+                options: _filterOptions(context),
                 onChanged: (v) => setState(() => _filter = v),
               ),
             ),
@@ -362,6 +369,7 @@ class _CalendarHeader extends StatelessWidget {
     required this.selectedDay,
     required this.dotsForDay,
     required this.doneForDay,
+    required this.onToday,
     required this.onPrev,
     required this.onNext,
     required this.onMonthLabelTap,
@@ -375,6 +383,7 @@ class _CalendarHeader extends StatelessWidget {
   final int? selectedDay;
   final List<Color> Function(int day) dotsForDay;
   final bool Function(int day) doneForDay;
+  final VoidCallback onToday;
   final VoidCallback onPrev;
   final VoidCallback onNext;
   final VoidCallback onMonthLabelTap;
@@ -393,18 +402,28 @@ class _CalendarHeader extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            context.t('navCalendar'),
+            context.t('calendarPageTitle'),
             style: const TextStyle(
-              fontSize: 24,
+              fontSize: 22,
               fontWeight: FontWeight.w700,
               color: AppColors.neutral900,
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 2),
+          Text(
+            context.t('calendarSubtitle'),
+            style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+          ),
+          const SizedBox(height: 12),
+          const CalendarLegend(),
+          const SizedBox(height: 16),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              CalendarTodayButton(onTap: onToday),
+              const SizedBox(width: 4),
               _NavButton(icon: Icons.chevron_left, onTap: onPrev),
+              _NavButton(icon: Icons.chevron_right, onTap: onNext),
+              const Spacer(),
               InkWell(
                 onTap: onMonthLabelTap,
                 borderRadius: BorderRadius.circular(8),
@@ -428,7 +447,6 @@ class _CalendarHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              _NavButton(icon: Icons.chevron_right, onTap: onNext),
             ],
           ),
           const SizedBox(height: 20),

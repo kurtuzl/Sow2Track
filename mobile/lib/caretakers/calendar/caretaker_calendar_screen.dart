@@ -10,7 +10,6 @@ import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
-import '../../shared/widgets/filter_dropdown.dart';
 import '../../shared/widgets/month_year_picker_sheet.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/my_caretaker_controller.dart';
@@ -20,7 +19,8 @@ import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
 import '../tasks/sheets/complete_task_sheet.dart';
 import '../widgets/not_joined_farm_view.dart';
-import 'widgets/caretaker_calendar_event_list.dart';
+import '../../calendar/widgets/calendar_controls.dart';
+import '../../calendar/widgets/upcoming_events.dart';
 import 'widgets/caretaker_expected_farrowing_sheet.dart';
 import 'widgets/caretaker_month_grid.dart';
 import 'widgets/caretaker_task_detail_sheet.dart';
@@ -30,10 +30,10 @@ import 'widgets/caretaker_task_detail_sheet.dart';
 /// persistent `Layout` shell, this screen carries the SAME app shell as Home
 /// (`CaretakerAppBar` + `CaretakerDrawer` — hamburger, logo, bell, white
 /// header, bottom divider), not a standalone back-arrow screen. The in-body
-/// "Calendar" H1, day-tap selection (ring highlight, "Clear" link, date
-/// heading) all match Figma directly, via the Caretaker-only
-/// `CaretakerMonthGrid`/`CaretakerCalendarEventList` (Owner's `MonthGrid`/
-/// `CalendarEventList` have no selection concept and are left unmodified).
+/// Header (title, legend, Today, colour filter chips) and the date-grouped
+/// event list match Web's Gestation Calendar and are shared with the Owner
+/// calendar (`calendar_controls.dart`, `CalendarEventList`); the month grid
+/// is the Caretaker-only `CaretakerMonthGrid`.
 /// `buildCalendarEvents`/`eventMatchesFilter` (the pure event model) are
 /// still reused directly from Owner's `calendar_event.dart` — unchanged.
 /// Data comes only from `MyTaskController` (Phase 5, rule-B visibility) and
@@ -86,6 +86,14 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     });
   }
 
+  void _goToToday() {
+    final now = nowInManila();
+    setState(() {
+      _current = DateTime(now.year, now.month, 1);
+      _selectedDay = null;
+    });
+  }
+
   void _jumpToMonth(int year, int month) {
     setState(() {
       _current = DateTime(year, month, 1);
@@ -106,7 +114,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
   }
 
   List<({String label, CalCategory? value})> _filterOptions(BuildContext context) => [
-        (label: context.t('allEvents'), value: null),
+        (label: context.t('filterAll'), value: null),
         (label: context.t('expectedFarrowingTitle'), value: CalCategory.expectedFarrowing),
         (label: context.t(calCategoryConfig(CalCategory.general).labelKey), value: CalCategory.general),
         (label: context.t(calCategoryConfig(CalCategory.feeding).labelKey), value: CalCategory.feeding),
@@ -220,6 +228,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
               selectedDay: _selectedDay,
               dotsForDay: dotsForDay,
               doneForDay: doneForDay,
+              onToday: _goToToday,
               onPrev: () => _navigateMonth(-1),
               onNext: () => _navigateMonth(1),
               onMonthLabelTap: _openMonthYearPicker,
@@ -231,9 +240,9 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
                 border: Border(bottom: BorderSide(color: AppColors.neutral200)),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: FilterDropdown<CalCategory?>(
+              child: CalendarFilterChips(
                 value: _filter,
-                items: _filterOptions(context).map((o) => (value: o.value, label: o.label)).toList(),
+                options: _filterOptions(context),
                 onChanged: (v) => setState(() => _filter = v),
               ),
             ),
@@ -246,7 +255,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
                     )
                   : error != null
                       ? _ErrorBox(message: error, onRetry: _refresh)
-                      : CaretakerCalendarEventList(
+                      : CalendarEventList(
                           heading: heading,
                           events: displayedEvents,
                           onTap: (e) => _openDetail(taskC, e),
@@ -328,6 +337,7 @@ class _CalendarHeader extends StatelessWidget {
     required this.selectedDay,
     required this.dotsForDay,
     required this.doneForDay,
+    required this.onToday,
     required this.onPrev,
     required this.onNext,
     required this.onMonthLabelTap,
@@ -341,6 +351,7 @@ class _CalendarHeader extends StatelessWidget {
   final int? selectedDay;
   final List<Color> Function(int day) dotsForDay;
   final bool Function(int day) doneForDay;
+  final VoidCallback onToday;
   final VoidCallback onPrev;
   final VoidCallback onNext;
   final VoidCallback onMonthLabelTap;
@@ -354,23 +365,33 @@ class _CalendarHeader extends StatelessWidget {
         color: AppColors.white,
         border: Border(bottom: BorderSide(color: AppColors.neutral200)),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 48, 16, 16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            context.t('navCalendar'),
+            context.t('calendarPageTitle'),
             style: const TextStyle(
-              fontSize: 24,
+              fontSize: 22,
               fontWeight: FontWeight.w700,
               color: AppColors.neutral900,
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 2),
+          Text(
+            context.t('calendarSubtitle'),
+            style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+          ),
+          const SizedBox(height: 12),
+          const CalendarLegend(),
+          const SizedBox(height: 16),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              CalendarTodayButton(onTap: onToday),
+              const SizedBox(width: 4),
               _NavButton(icon: Icons.chevron_left, onTap: onPrev),
+              _NavButton(icon: Icons.chevron_right, onTap: onNext),
+              const Spacer(),
               InkWell(
                 onTap: onMonthLabelTap,
                 borderRadius: BorderRadius.circular(8),
@@ -394,7 +415,6 @@ class _CalendarHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              _NavButton(icon: Icons.chevron_right, onTap: onNext),
             ],
           ),
           const SizedBox(height: 20),

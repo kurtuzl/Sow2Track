@@ -37,7 +37,22 @@ class VaxRecordCard extends StatefulWidget {
     required this.onUndo,
     required this.onEdit,
     required this.onDelete,
+    this.readOnly = false,
+    this.completableFrom,
+    this.awaitingFarrowing = false,
   });
+
+  /// An After Farrowing record planned during gestation: no date yet, and it
+  /// can't be marked done until she farrows.
+  final bool awaitingFarrowing;
+
+  /// View-only (sow not in gestation/lactating, or a past cycle): no Mark
+  /// Done / Undo / Edit / Delete — the server refuses them too.
+  final bool readOnly;
+
+  /// Earliest date Mark Done is allowed (the timing window's start); before
+  /// it the button is disabled with "Can be done from {date}".
+  final String? completableFrom;
 
   final VaccinationRecord record;
   final bool busy;
@@ -91,7 +106,9 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
           accent = AppColors.neutral200;
           statusColor = AppColors.neutral500;
       }
-      statusText = daysUntil == null
+      statusText = widget.awaitingFarrowing
+          ? context.t('vaxDateAfterFarrowing')
+          : daysUntil == null
           ? context.t('vaxPlannedStatus')
           : daysUntil < 0
               ? context.t('vaxOverdueDaysLabel', {'n': -daysUntil})
@@ -211,6 +228,11 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
 
   Widget _actions(BuildContext context, VaccinationRecord r) {
     final busy = widget.busy;
+    final completableFrom = widget.completableFrom;
+    final notYetCompletable = !r.completed &&
+        (widget.awaitingFarrowing ||
+            (completableFrom != null &&
+                completableFrom.compareTo(todayString()) > 0));
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(
@@ -231,8 +253,8 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
             const SizedBox(height: 8),
           ],
           // One compact action row: the primary action, then Edit/Delete as
-          // labelled icon buttons.
-          Row(
+          // labelled icon buttons. None of it on a view-only record.
+          if (!widget.readOnly) Row(
             children: [
               Expanded(
                 child: SizedBox(
@@ -253,7 +275,8 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                           ),
                         )
                       : ElevatedButton.icon(
-                          onPressed: busy ? null : widget.onComplete,
+                          key: const Key('vaxMarkDone'),
+                          onPressed: busy || notYetCompletable ? null : widget.onComplete,
                           icon: busy
                               ? const SizedBox(
                                   width: 16,
@@ -263,7 +286,12 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                                 )
                               : const Icon(Icons.check_rounded, size: 18),
                           label: Text(
-                            context.t('markDone'),
+                            widget.awaitingFarrowing
+                                ? context.t('vaxDoneAfterFarrowingLabel')
+                                : notYetCompletable
+                                ? context.t('vaxCompletableFromLabel',
+                                    {'date': formatDate(widget.completableFrom)})
+                                : context.t('markDone'),
                             overflow: TextOverflow.ellipsis,
                           ),
                           style: ElevatedButton.styleFrom(

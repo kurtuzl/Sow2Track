@@ -36,9 +36,11 @@ import {
   type CalendarFilterKey,
 } from '../../lib/taskCategories'
 import {
+  completableFromOf,
   computeGestationInfo,
   computePigletAgeInfo,
   daysBetween,
+  sowLifecycleOf,
   timingLabelOf,
   PIGLET_COLS,
   SOW_COLS,
@@ -394,6 +396,24 @@ export function CalendarPage() {
     selVaxBreeding && selVaxRecord?.type === 'sow'
       ? computeGestationInfo(selVaxBreeding, selVaxBreeding.completed, todayStr)
       : null
+  // Same lifecycle rules as the Vaccination tab and the server: only the
+  // sow's current gestation / lactation cycle can be changed; Mark Done waits
+  // for the record's timing window to open.
+  const vaxRefDateOf = (record: VaccinationRecord | null) => {
+    const b = record?.breedingId ? breedings.find((x) => x.id === record.breedingId) : null
+    return b ? (b.completed && b.farrowingDate ? b.farrowingDate : b.expectedFarrowingDate) : null
+  }
+  const selVaxLifecycle = selVaxRecord
+    ? sowLifecycleOf(breedings.filter((b) => b.sowId === selVaxRecord.sowId), todayStr)
+    : null
+  const selVaxWritable =
+    !!selVaxRecord &&
+    !!selVaxLifecycle &&
+    (selVaxLifecycle.status === 'lactating' ||
+      (selVaxLifecycle.status === 'gestation' && selVaxRecord.type === 'sow')) &&
+    selVaxLifecycle.breeding?.id === selVaxRecord.breedingId
+  const selVaxCompletableFrom = selVaxRecord ? completableFromOf(selVaxRecord, vaxRefDateOf(selVaxRecord)) : null
+  const selVaxNotYetCompletable = !!selVaxCompletableFrom && selVaxCompletableFrom > todayStr
   const selVaxPigletAge =
     selVaxBreeding?.farrowingDate && selVaxRecord?.type === 'piglet'
       ? computePigletAgeInfo(selVaxBreeding.farrowingDate, todayStr)
@@ -1559,6 +1579,22 @@ export function CalendarPage() {
                         </button>
                       )}
                     </div>
+                  ) : selectedEvent.type === 'vaccination' && selVaxRecord && !selVaxWritable ? (
+                    <div className="space-y-3 px-6 pb-5">
+                      <p
+                        data-testid="vax-calendar-view-only"
+                        className="rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs text-blue-800"
+                      >
+                        {t('vaxViewOnlyNote')}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEvent(null)}
+                        className="w-full rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                      >
+                        {t('close')}
+                      </button>
+                    </div>
                   ) : selectedEvent.type === 'vaccination' && selVaxRecord ? (
                     <div className="grid grid-cols-2 gap-2 px-6 pb-5">
                       <button
@@ -1584,10 +1620,13 @@ export function CalendarPage() {
                         <button
                           type="button"
                           onClick={handleCompleteVaxRecord}
-                          disabled={busyVaxId === selVaxRecord.id}
-                          className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                          disabled={busyVaxId === selVaxRecord.id || selVaxNotYetCompletable}
+                          className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
                         >
-                          <CheckCircle2 className="size-4" /> {t('markDone')}
+                          <CheckCircle2 className="size-4" />{' '}
+                          {selVaxNotYetCompletable && selVaxCompletableFrom
+                            ? t('vaxCompletableFromLabel', { date: formatDate(selVaxCompletableFrom) })
+                            : t('markDone')}
                         </button>
                       )}
                       <button
@@ -1645,6 +1684,7 @@ export function CalendarPage() {
         <AddEditVaxRecordModal
           mode="edit"
           record={editingVaxRecord}
+          cycleAnchor={vaxRefDateOf(editingVaxRecord) ?? undefined}
           onClose={() => setEditingVaxRecordId(null)}
           onSaved={handleVaxRecordSaved}
         />

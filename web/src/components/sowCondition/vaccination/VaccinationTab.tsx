@@ -1,18 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, History, Info, PiggyBank, Plus, Sparkles, Syringe } from 'lucide-react'
+import { Activity, History, Info, PiggyBank, Syringe } from 'lucide-react'
 import { toast } from 'sonner'
 import { vaccinationRecordApi } from '../../../lib/api/vaccinationRecords'
 import { formatDate, getTodayString } from '../../../lib/dates'
 import {
+  addDaysToDate,
   canUsePigletView,
   colDateOf,
+  isAfterFarrowingKey,
+  planDateOf,
   computeGestationInfo,
   computePigletAgeInfo,
   daysBetween,
+  LACTATION_WINDOW_DAYS,
   mostRecentFarrowingOf,
+  sowLifecycleOf,
+  type SowLifecycle,
   timingLabelOf,
   PIGLET_COLS,
+  SOW_AFTER_COLS,
   SOW_COLS,
+  SOW_GESTATION_COLS,
 } from '../../../lib/vaccinationTimeline'
 import {
   pendingRecommendations,
@@ -26,6 +34,7 @@ import { VaxTimeline } from './VaxTimeline'
 import { VaxRecordCard } from './VaxRecordCard'
 import { AddEditVaxRecordModal } from './AddEditVaxRecordModal'
 import { RecommendedScheduleModal } from './RecommendedScheduleModal'
+import { CollapsibleSection, StageNote, StageProgress, TimelineToolbar, type ToolbarTab } from './VaxStageParts'
 
 interface Props {
   sows: Sow[]
@@ -74,26 +83,33 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     [sows],
   )
 
-  // "In Gestation" = an unfinished breeding with a confirmed pregnancy — the
-  // same rule Sow Details uses for its own status badge. Only a sow in
-  // gestation can get NEW sow-type records (timeline "+ Add", Recommended
-  // Schedule, no-cycle "Add Record"); existing records stay fully actionable,
-  // and the Piglet view (a farrowed litter) is unaffected.
-  const inGestationSowIds = useMemo(
-    () =>
-      new Set(
-        breedings.filter((b) => !b.completed && b.pregnancyStatus === 'confirmed').map((b) => b.sowId),
-      ),
-    [breedings],
-  )
-  const sowsInGestation = useMemo(
-    () => activeSows.filter((s) => inGestationSowIds.has(s.id)),
-    [activeSows, inGestationSowIds],
-  )
-  const sowsNotInGestation = useMemo(
-    () => activeSows.filter((s) => !inGestationSowIds.has(s.id)),
-    [activeSows, inGestationSowIds],
-  )
+  // Each sow's lifecycle (same rules as the server, which enforces them):
+  //   In Gestation — plan & complete that cycle's sow records (no piglets);
+  //   Lactating    — farrowed ≤ 37 days ago, not rebred: after-farrowing sow
+  //                  records + piglet records;
+  //   Not in Gestation — everything else: records are view-only.
+  const lifecycleBySow = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof sowLifecycleOf<Breeding>>>()
+    for (const sow of activeSows) {
+      map.set(
+        sow.id,
+        sowLifecycleOf(
+          breedings.filter((b) => b.sowId === sow.id),
+          today,
+        ),
+      )
+    }
+    return map
+  }, [activeSows, breedings, today])
+  const sowsByStatus = useMemo(() => {
+    const groups: Record<SowLifecycle, Sow[]> = {
+      gestation: [],
+      lactating: [],
+      none: [],
+    }
+    for (const sow of activeSows) groups[lifecycleBySow.get(sow.id)?.status ?? 'none'].push(sow)
+    return groups
+  }, [activeSows, lifecycleBySow])
 
   // Initial selection only (never re-runs after mount, so it never overrides
   // a manual pick) — prefers a sow with an active/current (not yet
@@ -191,16 +207,43 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     : null
 
   const selectedSow = activeSows.find((s) => s.id === selectedSowId) ?? null
-  const selectedSowInGestation = inGestationSowIds.has(selectedSowId)
-  // The In Gestation / Not in Gestation filter always matches the selected
-  // sow's own status (so it follows a breedings reload automatically);
-  // choosing the other filter jumps to that group's first sow.
-  const filteredSows = selectedSowInGestation ? sowsInGestation : sowsNotInGestation
-  function selectStatusFilter(inGestation: boolean) {
-    if (inGestation === selectedSowInGestation) return
-    const first = (inGestation ? sowsInGestation : sowsNotInGestation)[0]
+  const selectedLifecycle = lifecycleBySow.get(selectedSowId) ?? {
+    status: 'none' as const,
+    breeding: null,
+  }
+  const selectedStatus = selectedLifecycle.status
+  // The status filter always matches the selected sow's own status (so it
+  // follows a breedings reload automatically); choosing another filter
+  // jumps to that group's first sow.
+  const filteredSows = sowsByStatus[selectedStatus]
+  function selectStatusFilter(status: SowLifecycle) {
+    if (status === selectedStatus) return
+    const first = sowsByStatus[status][0]
     if (first) setSelectedSowId(first.id)
   }
+  // The ONE cycle whose records may change right now (null = view-only).
+  const writableBreedingId =
+    selectedStatus === 'gestation' || selectedStatus === 'lactating' ? (selectedLifecycle.breeding?.id ?? null) : null
+  const sowWritable = writableBreedingId !== null && viewingBreeding?.id === writableBreedingId
+  // The sow columns this stage works with: In Gestation = Before Farrowing +
+  // Farrowing Day; Lactating = After Farrowing; view-only = the whole cycle.
+  const stageSowCols = !sowWritable || selectedStatus === 'gestation' ? SOW_COLS : SOW_AFTER_COLS
+  // In Gestation, After Farrowing records wait for the actual farrowing day.
+  const awaitsFarrowing = (type: 'sow' | 'piglet', timingKey: string | null | undefined) =>
+    sowWritable && selectedStatus === 'gestation' && isAfterFarrowingKey(type, timingKey)
+  const pigletWritable =
+    selectedStatus === 'lactating' && writableBreedingId !== null && mostRecentFarrowing?.id === writableBreedingId
+  // No piglets during gestation — the Piglets button only exists once the
+  // sow is lactating, or (view-only) for a sow with a past litter.
+  const showPigletButton = selectedStatus !== 'gestation' && pigletViewAvailable
+  // A current breeding that isn't a confirmed pregnancy yet (or was
+  // unsuccessful) has nothing to plan — show a notice, not an empty timeline.
+  const awaitingConfirmation =
+    !!viewingBreeding && !viewingBreeding.completed && viewingBreeding.pregnancyStatus !== 'confirmed'
+  const lactationEnds =
+    selectedStatus === 'lactating' && selectedLifecycle.breeding?.farrowingDate
+      ? addDaysToDate(selectedLifecycle.breeding.farrowingDate, LACTATION_WINDOW_DAYS)
+      : null
 
   const sowRecords = useMemo(() => {
     if (!hasAnyCycle) {
@@ -219,14 +262,26 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
   // vaccination_records until the user applies them (per-item or in bulk).
   // Never offered on a read-only history cycle, matching the per-column
   // "+ Add" button's own gating.
-  const pendingSowRecommendations = useMemo(() => {
-    if (!hasAnyCycle || isViewingHistory || !selectedSowInGestation) return []
-    return pendingRecommendations(RECOMMENDED_SOW_SCHEDULE, sowRecords)
-  }, [hasAnyCycle, isViewingHistory, selectedSowInGestation, sowRecords])
+  // Only suggestions that can still be planned (today or later) — a
+  // window that has already passed is logged via its column's "+ Add".
+  // (Cheap — computed each render, no memo.)
+  const pendingSowRecommendations =
+    !hasAnyCycle || !sowWritable || !viewingBreedingAnchor
+      ? []
+      : pendingRecommendations(RECOMMENDED_SOW_SCHEDULE, sowRecords).filter(
+          (item) =>
+            stageSowCols.some((c) => c.key === item.timingKey) &&
+            // Undated After Farrowing suggestions are always plannable in gestation.
+            ((selectedStatus === 'gestation' && isAfterFarrowingKey('sow', item.timingKey)) ||
+              planDateOf(SOW_COLS, item.timingKey, viewingBreedingAnchor, today) !== null),
+        )
   const pendingPigletRecommendations = useMemo(() => {
-    if (!pigletViewAvailable) return []
-    return pendingRecommendations(RECOMMENDED_PIGLET_SCHEDULE, pigletRecords)
-  }, [pigletViewAvailable, pigletRecords])
+    const farrowed = mostRecentFarrowing?.farrowingDate
+    if (!pigletWritable || !farrowed) return []
+    return pendingRecommendations(RECOMMENDED_PIGLET_SCHEDULE, pigletRecords).filter(
+      (item) => planDateOf(PIGLET_COLS, item.timingKey, farrowed, today) !== null,
+    )
+  }, [pigletWritable, pigletRecords, mostRecentFarrowing, today])
 
   function upsertLocal(record: VaccinationRecord) {
     setRecords((prev) =>
@@ -325,7 +380,9 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
             name: item.name,
             timingKey: item.timingKey,
             isAdHoc: false,
-            scheduledDate: colDateOf(cols, item.timingKey, refDate) ?? undefined,
+            scheduledDate: awaitsFarrowing(item.type, item.timingKey)
+              ? undefined
+              : (planDateOf(cols, item.timingKey, refDate, today) ?? undefined),
           }),
         ),
       )
@@ -340,7 +397,12 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
       if (failedCount === 0) {
         toast.success(t('vaxScheduleAppliedSuccess', { n: createdCount }))
       } else {
-        toast.error(t('vaxScheduleAppliedPartial', { created: createdCount, failed: failedCount }))
+        toast.error(
+          t('vaxScheduleAppliedPartial', {
+            created: createdCount,
+            failed: failedCount,
+          }),
+        )
       }
     } finally {
       setApplyingSchedule(false)
@@ -402,7 +464,54 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
   // constraint — never a piglet record (no Before/Farrowing/After concept)
   // and never a no-cycle sow record (no farrowing date to anchor against).
   const addingCycleAnchor =
-    addingContext?.type === 'sow' && hasAnyCycle ? (viewingBreedingAnchor ?? undefined) : undefined
+    addingContext?.type === 'piglet'
+      ? (mostRecentFarrowing?.farrowingDate ?? undefined)
+      : addingContext?.type === 'sow' && hasAnyCycle
+        ? (viewingBreedingAnchor ?? undefined)
+        : undefined
+
+  // Which layout the page shows: the sow's current stage, or view-only.
+  const layout: 'gestation' | 'lactating' | 'history' = !sowWritable
+    ? 'history'
+    : selectedStatus === 'gestation'
+      ? 'gestation'
+      : 'lactating'
+  const lactatingBreeding = selectedStatus === 'lactating' ? selectedLifecycle.breeding : null
+  const lactationDay = lactatingBreeding?.farrowingDate ? daysBetween(lactatingBreeding.farrowingDate, today) : 0
+  const lactationProgress = Math.min(100, Math.round((lactationDay / LACTATION_WINDOW_DAYS) * 100))
+  const pastCycles = completedBreedingsDesc.filter((b) => b.id !== writableBreedingId)
+  const gestationKeys = new Set(SOW_GESTATION_COLS.map((c) => c.key))
+  const beforeFarrowingRecords = sowRecords.filter((r) => r.timingKey && gestationKeys.has(r.timingKey))
+  const beforeFarrowingDone = beforeFarrowingRecords.filter((r) => r.completed).length
+  const stageTabs: ToolbarTab[] = [
+    {
+      key: 'sow',
+      label: layout === 'lactating' ? t('vaxSowAfterFarrowingTab') : t('vaxSowViewLabel'),
+      count: layout === 'lactating' ? sowRecords.length - beforeFarrowingRecords.length : sowRecords.length,
+      icon: <Activity className="size-3.5" />,
+      testId: 'vax-sows-tab',
+    },
+    ...(showPigletButton
+      ? [
+          {
+            key: 'piglet',
+            label: t('vaxPigletViewLabel'),
+            count: pigletRecords.length,
+            icon: <PiggyBank className="size-3.5" />,
+            testId: 'vax-piglets-button',
+          },
+        ]
+      : []),
+  ]
+  const pendingForView = view === 'sow' ? pendingSowRecommendations : pendingPigletRecommendations
+  const recommendedBar =
+    pendingForView.length > 0
+      ? {
+          hint: t(view === 'sow' ? 'vaxRecommendedScheduleHintSow' : 'vaxRecommendedScheduleHintPiglet'),
+          onView: () => setViewingSchedule(true),
+          onApply: () => setConfirmingApplySchedule(true),
+        }
+      : null
 
   return (
     <div className="space-y-4">
@@ -413,30 +522,47 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
             soft shadow, status dot + count). It narrows Select Sow below;
             an empty group can't be chosen. */}
         <div className="mb-3 inline-flex gap-0 rounded-xl bg-neutral-100 p-1">
-          {([
-            { inGestation: true, labelKey: 'inGestationSectionTitle', dot: 'bg-emerald-600', count: sowsInGestation.length },
-            { inGestation: false, labelKey: 'notInGestationSectionTitle', dot: 'bg-blue-600', count: sowsNotInGestation.length },
-          ] as const).map((chip) => {
-            const active = chip.inGestation === selectedSowInGestation
+          {(
+            [
+              {
+                status: 'gestation',
+                labelKey: 'inGestationSectionTitle',
+                dot: 'bg-emerald-600',
+              },
+              {
+                status: 'lactating',
+                labelKey: 'lactatingSectionTitle',
+                dot: 'bg-pink-500',
+              },
+              {
+                status: 'none',
+                labelKey: 'notInGestationSectionTitle',
+                dot: 'bg-blue-600',
+              },
+            ] as const
+          ).map((chip) => {
+            const active = chip.status === selectedStatus
+            const count = sowsByStatus[chip.status].length
             return (
               <button
                 key={chip.labelKey}
                 type="button"
                 aria-pressed={active}
-                disabled={chip.count === 0}
-                onClick={() => selectStatusFilter(chip.inGestation)}
+                data-testid={`vax-status-${chip.status}`}
+                disabled={count === 0}
+                onClick={() => selectStatusFilter(chip.status)}
                 className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                   active ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-700'
                 }`}
               >
                 <span className={`size-2 rounded-full ${chip.dot}`} />
-                {t(chip.labelKey)} ({chip.count})
+                {t(chip.labelKey)} ({count})
               </button>
             )
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           <label
             htmlFor="vax-sow-select"
             className="flex-shrink-0 text-xs font-bold uppercase tracking-wider text-neutral-500"
@@ -455,379 +581,580 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
               </option>
             ))}
           </select>
-
-          <div className="flex flex-shrink-0 gap-2">
-            <button
-              type="button"
-              onClick={() => setView('sow')}
-              className={`flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${
-                view === 'sow'
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
-              }`}
+          {/* Past cycles stay one click away without a full history card
+              (a gestating/lactating sow only has one cycle that matters). */}
+          {layout !== 'history' && pastCycles.length > 0 && (
+            <select
+              aria-label={t('vaxPastCyclesLabel')}
+              data-testid="vax-past-cycles"
+              value=""
+              onChange={(e) => e.target.value && setCycleId(e.target.value)}
+              className="flex-shrink-0 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm font-medium text-neutral-600 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
-              <Activity className="size-3.5" />
-              {t('vaxSowViewLabel')}
-            </button>
-            <button
-              type="button"
-              onClick={() => pigletViewAvailable && setView('piglet')}
-              disabled={!pigletViewAvailable}
-              title={pigletViewAvailable ? undefined : t('vaxPigletViewUnavailableHint')}
-              className={`flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${
-                !pigletViewAvailable
-                  ? 'cursor-not-allowed border-neutral-200 bg-neutral-50 text-neutral-400'
-                  : view === 'piglet'
-                    ? 'border-pink-600 bg-pink-600 text-white'
-                    : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
-              }`}
-            >
-              <PiggyBank className="size-3.5" />
-              {t('vaxPigletViewLabel')}
-            </button>
-          </div>
+              <option value="">
+                {t('vaxPastCyclesLabel')} ({pastCycles.length})
+              </option>
+              {pastCycles.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {t('vaxCycleNumberLabel', { n: cycleNumbers[b.id] })} ·{' '}
+                  {b.farrowingDate ? formatDate(b.farrowingDate) : t('completedLabel')}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
-        {!pigletViewAvailable && (
-          <p className="mt-2.5 flex items-center gap-1.5 text-[11px] italic text-neutral-400">
-            <span className="size-1.5 flex-shrink-0 rounded-full bg-neutral-300" />
-            {t('vaxPigletViewUnavailableHint')}
-          </p>
-        )}
       </div>
 
-      {/* Recommended Health Schedule — a section of its own, deliberately
-          kept OUTSIDE the timeline grid below (which must show only actual
-          saved records). Hidden once nothing is left to apply for the
-          active view (sow or piglet). */}
-      {(view === 'sow' ? pendingSowRecommendations : pendingPigletRecommendations).length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/60 px-5 py-4 shadow-sm">
-          <div className="flex items-start gap-2.5">
-            <Sparkles className="mt-0.5 size-4 flex-shrink-0 text-emerald-500" />
-            <div>
-              <p className="text-sm font-semibold text-neutral-800">{t('vaxRecommendedScheduleTitle')}</p>
-              <p className="text-xs text-neutral-500">
-                {t(view === 'sow' ? 'vaxRecommendedScheduleHintSow' : 'vaxRecommendedScheduleHintPiglet')}
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-shrink-0 gap-2">
-            <button
-              type="button"
-              onClick={() => setViewingSchedule(true)}
-              className="rounded-xl border border-emerald-300 bg-white px-4 py-2 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
-            >
-              {t('vaxViewRecommendedScheduleButton')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmingApplySchedule(true)}
-              className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-            >
-              {t('vaxApplyRecommendedScheduleButton')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {view === 'sow' ? (
+      {layout === 'gestation' && viewingBreeding && gestationInfo ? (
         <>
-          {!selectedSowInGestation && (
-            <div className="flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3">
-              <Info className="mt-0.5 size-4 flex-shrink-0 text-blue-500" />
-              <p className="text-xs leading-relaxed text-blue-800">{t('vaxAddRequiresGestationNote')}</p>
-            </div>
-          )}
-          {hasAnyCycle ? (
-            <>
-              {/* Gestation History — pill row of every cycle. */}
-              <div className="rounded-2xl border border-neutral-100 bg-white px-5 py-4 shadow-sm">
-                <div className="mb-3 flex items-center gap-2">
-                  <History className="size-4 text-neutral-400" />
-                  <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                    {t('vaxGestationHistoryLabel')}
-                  </span>
-                  <span className="ml-auto text-xs text-neutral-400">
-                    {selectedSow?.tagId ?? ''} ·{' '}
-                    {t(sowBreedings.length === 1 ? 'vaxCycleSingular' : 'vaxCyclePlural', {
-                      n: sowBreedings.length,
-                    })}
-                  </span>
-                </div>
-                <div
-                  className="flex gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden"
-                  style={{ scrollbarWidth: 'none' }}
-                >
-                  {currentBreeding && (
-                    <button
-                      type="button"
-                      onClick={() => setCycleId('current')}
-                      className={`flex-shrink-0 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
-                        cycleId === 'current'
-                          ? 'border-emerald-600 bg-emerald-600 text-white'
-                          : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                      }`}
-                    >
-                      <div className="font-bold">{t('vaxCycleNumberLabel', { n: cycleNumbers[currentBreeding.id] })}</div>
-                      <div className={`mt-0.5 text-[10px] ${cycleId === 'current' ? 'text-emerald-100' : 'text-emerald-600'}`}>
-                        {t('vaxCurrentCycleOption')}
-                      </div>
-                    </button>
-                  )}
-                  {completedBreedingsDesc.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => setCycleId(b.id)}
-                      className={`flex-shrink-0 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
-                        cycleId === b.id
-                          ? 'border-neutral-800 bg-neutral-800 text-white'
-                          : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100'
-                      }`}
-                    >
-                      <div className="font-bold">{t('vaxCycleNumberLabel', { n: cycleNumbers[b.id] })}</div>
-                      <div className={`mt-0.5 text-[10px] ${cycleId === b.id ? 'text-neutral-300' : 'text-neutral-500'}`}>
-                        {b.farrowingDate ? formatDate(b.farrowingDate) : t('completedLabel')}
-                      </div>
-                    </button>
-                  ))}
-                  {!currentBreeding && completedBreedingsDesc.length === 0 && (
-                    <span className="py-2 text-xs italic text-neutral-400">{t('vaxNoCyclesFoundLabel')}</span>
-                  )}
-                </div>
+          {/* In Gestation — one header line, then only Before Farrowing +
+              Farrowing Day (after-farrowing opens once she farrows). */}
+          <div
+            data-testid="vax-stage-gestation"
+            className="space-y-3 rounded-2xl border border-neutral-100 bg-white px-5 py-4 shadow-sm"
+          >
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+              <div className="mr-auto flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="size-2.5 rounded-full bg-emerald-500" />
+                <span className="text-base font-bold text-neutral-900">{t('inGestationSectionTitle')}</span>
+                <span className="text-sm font-semibold text-emerald-700">
+                  {t('vaxGestationValueLabel', {
+                    day: gestationInfo.gestationDay,
+                    total: gestationInfo.gestationLength,
+                    week: gestationInfo.gestationWeek,
+                  })}
+                </span>
               </div>
-
-              {/* Gestation Summary panel */}
-              {viewingBreeding && gestationInfo && (
-                <div className="rounded-2xl border border-neutral-100 bg-white px-5 py-4 shadow-sm">
-                  {isViewingHistory && (
-                    <div className="mb-3 flex items-center gap-2 rounded-xl border border-amber-100 bg-amber-50 px-3 py-2">
-                      <History className="size-3.5 flex-shrink-0 text-amber-600" />
-                      <span className="text-xs font-semibold text-amber-700">
-                        {t('vaxViewingHistoryCycleLabel', { n: cycleNumbers[viewingBreeding.id] })}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex flex-wrap gap-x-8 gap-y-3">
-                    <SummaryField label={t('vaxSowIdLabel')} value={viewingBreeding.sowNumber} bold />
-                    <SummaryField label={t('vaxBreedLabel')} value={selectedSow?.breed || viewingBreeding.breed || '—'} />
-                    <SummaryField label={t('vaxBreedingDateLabel')} value={formatDate(viewingBreeding.breedingDate)} />
-                    <SummaryField label={t('vaxExpFarrowingLabel')} value={formatDate(viewingBreeding.expectedFarrowingDate)} />
-                    {isViewingHistory && viewingBreeding.farrowingDate ? (
-                      <>
-                        <SummaryField
-                          label={t('vaxActualFarrowingLabel')}
-                          value={formatDate(viewingBreeding.farrowingDate)}
-                          tone="text-emerald-700 font-bold"
-                        />
-                        <SummaryField
-                          label={t('vaxActualGestationLabel')}
-                          value={t('vaxDaysCountLabel', {
-                            n: daysBetween(viewingBreeding.breedingDate, viewingBreeding.farrowingDate),
-                          })}
-                          tone="text-neutral-700 font-semibold"
-                        />
-                        <SummaryField label={t('vaxBornAliveLabel')} value={String(viewingBreeding.bornAlive ?? '—')} />
-                        <SummaryField label={t('vaxTotalBornLabel')} value={String(viewingBreeding.totalBorn ?? '—')} />
-                      </>
-                    ) : (
-                      <>
-                        <SummaryField
-                          label={t('vaxGestationLabel')}
-                          value={t('vaxGestationValueLabel', {
-                            day: gestationInfo.gestationDay,
-                            total: gestationInfo.gestationLength,
-                            week: gestationInfo.gestationWeek,
-                          })}
-                          tone="text-emerald-700 font-bold"
-                        />
-                        <SummaryField
-                          label={t('vaxDaysToFarrowingLabel')}
-                          value={
-                            gestationInfo.daysToFarrowing === null
-                              ? '—'
-                              : gestationInfo.daysToFarrowing > 0
-                                ? t('vaxDaysCountLabel', { n: gestationInfo.daysToFarrowing })
-                                : gestationInfo.daysToFarrowing === 0
-                                  ? t('vaxTodayExclaim')
-                                  : t('vaxDaysOverdueLabel', { n: -gestationInfo.daysToFarrowing })
-                          }
-                          tone={GESTATION_PHASE_TONE[gestationInfo.phase]}
-                        />
-                        <SummaryField
-                          label={t('vaxPhaseLabel')}
-                          value={
-                            gestationInfo.phase === 'before'
-                              ? t('beforeFarrowingPhase')
-                              : gestationInfo.phase === 'farrowing'
-                                ? t('farrowingPhase')
-                                : gestationInfo.phase === 'overdue'
-                                  ? t('overdueLabel')
-                                  : '—'
-                          }
-                          tone={GESTATION_PHASE_TONE[gestationInfo.phase]}
-                        />
-                      </>
-                    )}
-                  </div>
-
-                  {!isViewingHistory && (
-                    <div className="mt-4">
-                      <div className="mb-1 flex justify-between text-[10px] text-neutral-400">
-                        <span>{t('vaxBreedingPoleLabel')}</span>
-                        <span className="font-semibold text-emerald-600">
-                          {t('vaxProgressGestationLabel', { progress: gestationInfo.progress })}
-                        </span>
-                        <span>{t('vaxFarrowingPoleLabel')}</span>
-                      </div>
-                      <div className="relative h-2.5 overflow-hidden rounded-full bg-neutral-100">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-emerald-600 transition-all"
-                          style={{ width: `${gestationInfo.progress}%` }}
-                        />
-                        <div
-                          className="absolute inset-y-0 flex items-center"
-                          style={{ left: `${gestationInfo.progress}%`, transform: 'translateX(-50%)' }}
-                        >
-                          <div className="size-3 rounded-full border-2 border-emerald-600 bg-white shadow-sm" />
-                        </div>
-                      </div>
-                      <div className="mt-1 text-center text-[10px] text-neutral-400">
-                        {t('dayOfTotalDays', { day: gestationInfo.gestationDay, total: gestationInfo.gestationLength })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Sow Timeline */}
-              {viewingBreeding ? (
-                <VaxTimeline
-                  cols={SOW_COLS}
-                  refDate={viewingBreedingAnchor!}
-                  records={sowRecords}
-                  busyId={busyId}
-                  readOnly={isViewingHistory || !selectedSowInGestation}
-                  onAddToCol={(key, date, label) =>
-                    setAddingContext({ type: 'sow', timingKey: key, timingLabel: label, scheduledDate: date })
-                  }
-                  onComplete={handleComplete}
-                  onUndo={handleUndo}
-                  onEdit={setEditingRecord}
-                  onDelete={setDeletingId}
-                />
-              ) : (
-                <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center">
-                  <Syringe className="mx-auto mb-4 size-16 text-neutral-300" />
-                  <p className="text-sm text-neutral-500">{t('vaxNoActiveCycleMessage')}</p>
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              {/* No breeding cycle at all — flat scheduled-date list, never
-                  forced into a farrowing-relative timeline (intentional,
-                  approved departure from Figma; see Phase 1 decision). */}
-              <div className="flex items-start gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
-                <PiggyBank className="mt-0.5 size-4 flex-shrink-0 text-neutral-400" />
-                <p className="text-xs leading-relaxed text-neutral-600">{t('vaxNoBreedingCycleNotice')}</p>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-400">
-                  {t('vaxScheduledRecordsSectionLabel')}
-                </h3>
-                {selectedSowInGestation && (
-                  <button
-                    type="button"
-                    onClick={() => setAddingContext({ type: 'sow' })}
-                    className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-100"
-                  >
-                    <Plus className="size-3.5" />
-                    {t('vaxAddRecordButton')}
-                  </button>
-                )}
-              </div>
-
-              {sowRecords.length === 0 ? (
-                <div className="rounded-2xl border border-neutral-100 bg-white py-10 text-center">
-                  <p className="text-sm text-neutral-400">{t('vaxEmptyStateMessage')}</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {[...sowRecords]
-                    .sort((a, b) => (a.scheduledDate ?? a.completedDate ?? '').localeCompare(b.scheduledDate ?? b.completedDate ?? ''))
-                    .map((record) => (
-                      <VaxRecordCard
-                        key={record.id}
-                        record={record}
-                        busy={busyId === record.id}
-                        onComplete={() => handleComplete(record)}
-                        onUndo={() => handleUndo(record)}
-                        onEdit={() => setEditingRecord(record)}
-                        onDelete={() => setDeletingId(record.id)}
-                      />
-                    ))}
-                </div>
-              )}
-            </>
-          )}
-        </>
-      ) : !pigletViewAvailable || !mostRecentFarrowing ? (
-        <div className="rounded-2xl border border-neutral-100 bg-white py-10 text-center">
-          <p className="text-sm text-neutral-400">{t('vaxPigletViewUnavailableHint')}</p>
-        </div>
-      ) : (
-        <>
-          {/* Litter Info panel */}
-          <div className="rounded-2xl border border-neutral-100 bg-white px-5 py-4 shadow-sm">
-            <div className="flex flex-wrap gap-x-8 gap-y-3">
-              <SummaryField label={t('sow')} value={mostRecentFarrowing.sowNumber} bold />
-              <SummaryField label={t('vaxFarrowingDateLabel')} value={formatDate(mostRecentFarrowing.farrowingDate)} />
+              <SummaryField label={t('vaxBreedingDateLabel')} value={formatDate(viewingBreeding.breedingDate)} />
               <SummaryField
-                label={t('vaxCycleLabelShort')}
-                value={t('vaxCycleHashLabel', { n: cycleNumbers[mostRecentFarrowing.id] })}
-                tone="text-neutral-600 font-semibold"
+                label={t('vaxExpFarrowingLabel')}
+                value={formatDate(viewingBreeding.expectedFarrowingDate)}
               />
-              <SummaryField label={t('vaxBornAliveLabel')} value={String(mostRecentFarrowing.bornAlive ?? '—')} />
-              <SummaryField label={t('vaxTotalBornLabel')} value={String(mostRecentFarrowing.totalBorn ?? '—')} />
-              {pigletAgeInfo && (
-                <SummaryField
-                  label={t('vaxPigletAgeLabel')}
-                  value={t('vaxPigletAgeValueLabel', { day: pigletAgeInfo.ageInDays, week: pigletAgeInfo.ageInWeeks })}
-                  tone="text-pink-700 font-bold"
-                />
-              )}
+              <SummaryField
+                label={t('vaxDaysToFarrowingLabel')}
+                value={
+                  gestationInfo.daysToFarrowing === null
+                    ? '—'
+                    : gestationInfo.daysToFarrowing > 0
+                      ? t('vaxDaysCountLabel', {
+                          n: gestationInfo.daysToFarrowing,
+                        })
+                      : gestationInfo.daysToFarrowing === 0
+                        ? t('vaxTodayExclaim')
+                        : t('vaxDaysOverdueLabel', {
+                            n: -gestationInfo.daysToFarrowing,
+                          })
+                }
+                tone={GESTATION_PHASE_TONE[gestationInfo.phase]}
+              />
             </div>
-            {pigletAgeInfo && (
-              <div className="mt-3">
-                <div className="inline-flex items-center gap-2 rounded-xl border border-pink-100 bg-pink-50 px-3 py-1.5">
-                  <span className="size-2 animate-pulse rounded-full bg-pink-500" />
-                  <span className="text-xs font-semibold text-pink-700">
-                    {t('vaxCurrentAgeLabel', { day: pigletAgeInfo.ageInDays })}
-                  </span>
-                </div>
-              </div>
-            )}
+            <StageProgress
+              tone="emerald"
+              progress={gestationInfo.progress}
+              start={t('vaxBreedingPoleLabel')}
+              middle={t('vaxProgressGestationLabel', {
+                progress: gestationInfo.progress,
+              })}
+              end={t('vaxFarrowingPoleLabel')}
+            />
+            <StageNote tone="emerald" testId="vax-gestation-note">
+              {t('vaxGestationNote')}
+            </StageNote>
           </div>
 
-          {/* Piglet Timeline */}
           <VaxTimeline
-            cols={PIGLET_COLS}
-            refDate={mostRecentFarrowing.farrowingDate!}
-            records={pigletRecords}
+            cols={SOW_GESTATION_COLS}
+            refDate={viewingBreedingAnchor!}
+            records={sowRecords}
             busyId={busyId}
+            readOnly={!sowWritable}
+            header={
+              <TimelineToolbar
+                tabs={[]}
+                activeKey="sow"
+                onTab={() => {}}
+                title={`${t('beforeFarrowingPhase')} · ${t('farrowingPhase')}`}
+                recommended={recommendedBar}
+              />
+            }
             onAddToCol={(key, date, label) =>
-              setAddingContext({ type: 'piglet', timingKey: key, timingLabel: label, scheduledDate: date })
+              setAddingContext({
+                type: 'sow',
+                timingKey: key,
+                timingLabel: label,
+                scheduledDate: date,
+              })
             }
             onComplete={handleComplete}
             onUndo={handleUndo}
             onEdit={setEditingRecord}
             onDelete={setDeletingId}
           />
+
+          {/* After Farrowing can be planned now, but its dates count from the
+              ACTUAL farrowing day — they're filled in when she farrows. */}
+          <div data-testid="vax-after-farrowing-pending">
+            <VaxTimeline
+              awaitingFarrowing
+              cols={SOW_AFTER_COLS}
+              refDate={viewingBreedingAnchor!}
+              records={sowRecords}
+              busyId={busyId}
+              readOnly={!sowWritable}
+              header={
+                <TimelineToolbar
+                  tabs={[]}
+                  activeKey="sow"
+                  onTab={() => {}}
+                  title={t('afterFarrowingPhase')}
+                  subtitle={t('vaxAfterFarrowingPendingHint')}
+                  recommended={null}
+                />
+              }
+              onAddToCol={(key, date, label) =>
+                setAddingContext({
+                  type: 'sow',
+                  timingKey: key,
+                  timingLabel: label,
+                  scheduledDate: date,
+                })
+              }
+              onComplete={handleComplete}
+              onUndo={handleUndo}
+              onEdit={setEditingRecord}
+              onDelete={setDeletingId}
+            />
+          </div>
+        </>
+      ) : layout === 'lactating' && lactatingBreeding?.farrowingDate ? (
+        <>
+          {/* Lactating — farrowing facts + lactation day in one header, then
+              Sow (After Farrowing) / Piglets as tabs of one timeline card. */}
+          <div
+            data-testid="vax-stage-lactating"
+            className="space-y-3 rounded-2xl border border-neutral-100 bg-white px-5 py-4 shadow-sm"
+          >
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+              <div className="mr-auto flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="size-2.5 rounded-full bg-pink-500" />
+                <span className="text-base font-bold text-neutral-900">{t('lactatingSectionTitle')}</span>
+                <span className="text-sm font-semibold text-pink-700">
+                  {t('vaxLactationValueLabel', {
+                    day: lactationDay,
+                    total: LACTATION_WINDOW_DAYS,
+                  })}
+                </span>
+              </div>
+              <SummaryField label={t('vaxFarrowingDateLabel')} value={formatDate(lactatingBreeding.farrowingDate)} />
+              <SummaryField label={t('vaxBornAliveLabel')} value={String(lactatingBreeding.bornAlive ?? '—')} />
+              <SummaryField label={t('vaxTotalBornLabel')} value={String(lactatingBreeding.totalBorn ?? '—')} />
+              <SummaryField
+                label={t('vaxLactationEndsLabel')}
+                value={formatDate(lactationEnds)}
+                tone="font-bold text-pink-700"
+              />
+            </div>
+            <StageProgress
+              tone="pink"
+              progress={lactationProgress}
+              start={t('vaxFarrowingPoleLabel')}
+              middle={`${lactationProgress}%`}
+              end={t('vaxWeaningPoleLabel')}
+            />
+            <StageNote tone="pink" testId="vax-lactating-note">
+              {t('vaxLactatingNote', { date: formatDate(lactationEnds) })}
+            </StageNote>
+          </div>
+
+          <VaxTimeline
+            cols={view === 'sow' ? SOW_AFTER_COLS : PIGLET_COLS}
+            refDate={lactatingBreeding.farrowingDate}
+            records={view === 'sow' ? sowRecords : pigletRecords}
+            busyId={busyId}
+            readOnly={view === 'sow' ? !sowWritable : !pigletWritable}
+            header={
+              <TimelineToolbar
+                tabs={stageTabs}
+                activeKey={view}
+                onTab={(key) => setView(key as 'sow' | 'piglet')}
+                recommended={recommendedBar}
+              />
+            }
+            onAddToCol={(key, date, label) =>
+              setAddingContext({
+                type: view,
+                timingKey: key,
+                timingLabel: label,
+                scheduledDate: date,
+              })
+            }
+            onComplete={handleComplete}
+            onUndo={handleUndo}
+            onEdit={setEditingRecord}
+            onDelete={setDeletingId}
+          />
+
+          {/* Before-farrowing records of this cycle: done and over — a
+              one-line summary, expandable, view-only. */}
+          {view === 'sow' && beforeFarrowingRecords.length > 0 && (
+            <CollapsibleSection
+              testId="vax-before-farrowing-summary"
+              title={t('beforeFarrowingPhase')}
+              summary={t('vaxDoneSummary', {
+                done: beforeFarrowingDone,
+                open: beforeFarrowingRecords.length - beforeFarrowingDone,
+              })}
+              tag={t('vaxViewOnlyTag')}
+            >
+              <VaxTimeline
+                bare
+                cols={SOW_GESTATION_COLS}
+                refDate={lactatingBreeding.farrowingDate}
+                records={sowRecords}
+                busyId={busyId}
+                readOnly
+                onAddToCol={() => {}}
+                onComplete={handleComplete}
+                onUndo={handleUndo}
+                onEdit={setEditingRecord}
+                onDelete={setDeletingId}
+              />
+            </CollapsibleSection>
+          )}
+        </>
+      ) : (
+        <>
+          {/* View-only: not in gestation / lactating, awaiting a pregnancy
+              check, or a past cycle opened from the cycle picker. */}
+          <StageNote tone="blue" testId="vax-view-only-note">
+            {t(
+              awaitingConfirmation
+                ? 'vaxAwaitingConfirmationNote'
+                : selectedStatus === 'none'
+                  ? 'vaxViewOnlyNote'
+                  : 'vaxPastCycleViewOnlyNote',
+            )}
+          </StageNote>
+
+          {showPigletButton && (
+            <div className="overflow-hidden rounded-2xl border border-neutral-100 bg-white shadow-sm">
+              <TimelineToolbar
+                tabs={stageTabs}
+                activeKey={view}
+                onTab={(key) => setView(key as 'sow' | 'piglet')}
+                recommended={null}
+              />
+            </div>
+          )}
+
+          {view === 'sow' ? (
+            <>
+              {hasAnyCycle ? (
+                <>
+                  {/* Gestation History — pill row of every cycle. */}
+                  <div className="rounded-2xl border border-neutral-100 bg-white px-5 py-4 shadow-sm">
+                    <div className="mb-3 flex items-center gap-2">
+                      <History className="size-4 text-neutral-400" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                        {t('vaxGestationHistoryLabel')}
+                      </span>
+                      <span className="ml-auto text-xs text-neutral-400">
+                        {selectedSow?.tagId ?? ''} ·{' '}
+                        {t(sowBreedings.length === 1 ? 'vaxCycleSingular' : 'vaxCyclePlural', {
+                          n: sowBreedings.length,
+                        })}
+                      </span>
+                    </div>
+                    <div
+                      className="flex gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden"
+                      style={{ scrollbarWidth: 'none' }}
+                    >
+                      {currentBreeding && (
+                        <button
+                          type="button"
+                          onClick={() => setCycleId('current')}
+                          className={`flex-shrink-0 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
+                            cycleId === 'current'
+                              ? 'border-emerald-600 bg-emerald-600 text-white'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                          }`}
+                        >
+                          <div className="font-bold">
+                            {t('vaxCycleNumberLabel', {
+                              n: cycleNumbers[currentBreeding.id],
+                            })}
+                          </div>
+                          <div
+                            className={`mt-0.5 text-[10px] ${cycleId === 'current' ? 'text-emerald-100' : 'text-emerald-600'}`}
+                          >
+                            {t('vaxCurrentCycleOption')}
+                          </div>
+                        </button>
+                      )}
+                      {completedBreedingsDesc.map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => setCycleId(b.id)}
+                          className={`flex-shrink-0 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
+                            cycleId === b.id
+                              ? 'border-neutral-800 bg-neutral-800 text-white'
+                              : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100'
+                          }`}
+                        >
+                          <div className="font-bold">
+                            {t('vaxCycleNumberLabel', {
+                              n: cycleNumbers[b.id],
+                            })}
+                          </div>
+                          <div
+                            className={`mt-0.5 text-[10px] ${cycleId === b.id ? 'text-neutral-300' : 'text-neutral-500'}`}
+                          >
+                            {b.id === writableBreedingId
+                              ? t('vaxCurrentCycleOption')
+                              : b.farrowingDate
+                                ? formatDate(b.farrowingDate)
+                                : t('completedLabel')}
+                          </div>
+                        </button>
+                      ))}
+                      {!currentBreeding && completedBreedingsDesc.length === 0 && (
+                        <span className="py-2 text-xs italic text-neutral-400">{t('vaxNoCyclesFoundLabel')}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Gestation Summary panel */}
+                  {viewingBreeding && gestationInfo && (
+                    <div className="rounded-2xl border border-neutral-100 bg-white px-5 py-4 shadow-sm">
+                      {isViewingHistory && !sowWritable && (
+                        <div className="mb-3 flex items-center gap-2 rounded-xl border border-amber-100 bg-amber-50 px-3 py-2">
+                          <History className="size-3.5 flex-shrink-0 text-amber-600" />
+                          <span className="text-xs font-semibold text-amber-700">
+                            {t('vaxViewingHistoryCycleLabel', {
+                              n: cycleNumbers[viewingBreeding.id],
+                            })}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-x-8 gap-y-3">
+                        <SummaryField label={t('vaxSowIdLabel')} value={viewingBreeding.sowNumber} bold />
+                        <SummaryField
+                          label={t('vaxBreedLabel')}
+                          value={selectedSow?.breed || viewingBreeding.breed || '—'}
+                        />
+                        <SummaryField
+                          label={t('vaxBreedingDateLabel')}
+                          value={formatDate(viewingBreeding.breedingDate)}
+                        />
+                        <SummaryField
+                          label={t('vaxExpFarrowingLabel')}
+                          value={formatDate(viewingBreeding.expectedFarrowingDate)}
+                        />
+                        {isViewingHistory && viewingBreeding.farrowingDate ? (
+                          <>
+                            <SummaryField
+                              label={t('vaxActualFarrowingLabel')}
+                              value={formatDate(viewingBreeding.farrowingDate)}
+                              tone="text-emerald-700 font-bold"
+                            />
+                            <SummaryField
+                              label={t('vaxActualGestationLabel')}
+                              value={t('vaxDaysCountLabel', {
+                                n: daysBetween(viewingBreeding.breedingDate, viewingBreeding.farrowingDate),
+                              })}
+                              tone="text-neutral-700 font-semibold"
+                            />
+                            <SummaryField
+                              label={t('vaxBornAliveLabel')}
+                              value={String(viewingBreeding.bornAlive ?? '—')}
+                            />
+                            <SummaryField
+                              label={t('vaxTotalBornLabel')}
+                              value={String(viewingBreeding.totalBorn ?? '—')}
+                            />
+                          </>
+                        ) : (
+                          <SummaryField
+                            label={t('vaxGestationLabel')}
+                            value={t('vaxGestationValueLabel', {
+                              day: gestationInfo.gestationDay,
+                              total: gestationInfo.gestationLength,
+                              week: gestationInfo.gestationWeek,
+                            })}
+                            tone="text-neutral-700 font-semibold"
+                          />
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Sow timeline — by stage, each section collapsible. */}
+                  {awaitingConfirmation && cycleId === 'current' && sowRecords.length === 0 ? (
+                    <div
+                      data-testid="vax-awaiting-confirmation"
+                      className="flex items-start gap-2 rounded-2xl border border-blue-100 bg-blue-50/60 px-5 py-6"
+                    >
+                      <Info className="mt-0.5 size-4 flex-shrink-0 text-blue-500" />
+                      <p className="text-sm leading-relaxed text-blue-800">{t('vaxAwaitingConfirmationNote')}</p>
+                    </div>
+                  ) : viewingBreeding ? (
+                    <div className="space-y-3">
+                      {[
+                        {
+                          key: 'gestation',
+                          title: `${t('beforeFarrowingPhase')} · ${t('farrowingPhase')}`,
+                          cols: SOW_GESTATION_COLS,
+                        },
+                        {
+                          key: 'after',
+                          title: t('afterFarrowingPhase'),
+                          cols: SOW_AFTER_COLS,
+                        },
+                      ].map((section) => {
+                        const keys = new Set(section.cols.map((c) => c.key))
+                        const inSection = sowRecords.filter((r) => r.timingKey && keys.has(r.timingKey))
+                        const done = inSection.filter((r) => r.completed).length
+                        return (
+                          <CollapsibleSection
+                            key={`${viewingBreeding.id}-${section.key}`}
+                            testId={`vax-history-${section.key}`}
+                            title={section.title}
+                            summary={t('vaxDoneSummary', {
+                              done,
+                              open: inSection.length - done,
+                            })}
+                            tag={t('vaxViewOnlyTag')}
+                            defaultOpen
+                          >
+                            <VaxTimeline
+                              bare
+                              cols={section.cols}
+                              refDate={viewingBreedingAnchor!}
+                              records={sowRecords}
+                              busyId={busyId}
+                              readOnly
+                              onAddToCol={() => {}}
+                              onComplete={handleComplete}
+                              onUndo={handleUndo}
+                              onEdit={setEditingRecord}
+                              onDelete={setDeletingId}
+                            />
+                          </CollapsibleSection>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center">
+                      <Syringe className="mx-auto mb-4 size-16 text-neutral-300" />
+                      <p className="text-sm text-neutral-500">{t('vaxNoActiveCycleMessage')}</p>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {/* No breeding cycle at all — flat scheduled-date list, never
+                      forced into a farrowing-relative timeline. */}
+                  <div className="flex items-start gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
+                    <PiggyBank className="mt-0.5 size-4 flex-shrink-0 text-neutral-400" />
+                    <p className="text-xs leading-relaxed text-neutral-600">{t('vaxNoBreedingCycleNotice')}</p>
+                  </div>
+
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-400">
+                    {t('vaxScheduledRecordsSectionLabel')}
+                  </h3>
+
+                  {sowRecords.length === 0 ? (
+                    <div className="rounded-2xl border border-neutral-100 bg-white py-10 text-center">
+                      <p className="text-sm text-neutral-400">{t('vaxEmptyStateMessage')}</p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {[...sowRecords]
+                        .sort((a, b) =>
+                          (a.scheduledDate ?? a.completedDate ?? '').localeCompare(
+                            b.scheduledDate ?? b.completedDate ?? '',
+                          ),
+                        )
+                        .map((record) => (
+                          <VaxRecordCard
+                            key={record.id}
+                            record={record}
+                            readOnly
+                            busy={busyId === record.id}
+                            onComplete={() => handleComplete(record)}
+                            onUndo={() => handleUndo(record)}
+                            onEdit={() => setEditingRecord(record)}
+                            onDelete={() => setDeletingId(record.id)}
+                          />
+                        ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          ) : !pigletViewAvailable || !mostRecentFarrowing ? (
+            <div className="rounded-2xl border border-neutral-100 bg-white py-10 text-center">
+              <p className="text-sm text-neutral-400">{t('vaxPigletViewUnavailableHint')}</p>
+            </div>
+          ) : (
+            <>
+              {/* Litter Info panel */}
+              <div className="rounded-2xl border border-neutral-100 bg-white px-5 py-4 shadow-sm">
+                <div className="flex flex-wrap gap-x-8 gap-y-3">
+                  <SummaryField label={t('sow')} value={mostRecentFarrowing.sowNumber} bold />
+                  <SummaryField
+                    label={t('vaxFarrowingDateLabel')}
+                    value={formatDate(mostRecentFarrowing.farrowingDate)}
+                  />
+                  <SummaryField
+                    label={t('vaxCycleLabelShort')}
+                    value={t('vaxCycleHashLabel', {
+                      n: cycleNumbers[mostRecentFarrowing.id],
+                    })}
+                    tone="text-neutral-600 font-semibold"
+                  />
+                  <SummaryField label={t('vaxBornAliveLabel')} value={String(mostRecentFarrowing.bornAlive ?? '—')} />
+                  <SummaryField label={t('vaxTotalBornLabel')} value={String(mostRecentFarrowing.totalBorn ?? '—')} />
+                  {pigletAgeInfo && (
+                    <SummaryField
+                      label={t('vaxPigletAgeLabel')}
+                      value={t('vaxPigletAgeValueLabel', {
+                        day: pigletAgeInfo.ageInDays,
+                        week: pigletAgeInfo.ageInWeeks,
+                      })}
+                      tone="text-pink-700 font-bold"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Piglet Timeline */}
+              <VaxTimeline
+                cols={PIGLET_COLS}
+                refDate={mostRecentFarrowing.farrowingDate!}
+                records={pigletRecords}
+                busyId={busyId}
+                readOnly={!pigletWritable}
+                onAddToCol={(key, date, label) =>
+                  setAddingContext({
+                    type: 'piglet',
+                    timingKey: key,
+                    timingLabel: label,
+                    scheduledDate: date,
+                  })
+                }
+                onComplete={handleComplete}
+                onUndo={handleUndo}
+                onEdit={setEditingRecord}
+                onDelete={setDeletingId}
+              />
+            </>
+          )}
         </>
       )}
 
-      {addingContext && selectedSowId && (addingContext.type === 'piglet' || selectedSowInGestation) && (
+      {addingContext && selectedSowId && (addingContext.type === 'piglet' ? pigletWritable : sowWritable) && (
         <AddEditVaxRecordModal
           mode="create"
           sowId={selectedSowId}
@@ -838,6 +1165,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
           timingLabel={addingContext.timingLabel}
           scheduledDate={addingContext.scheduledDate}
           cycleAnchor={addingCycleAnchor}
+          awaitingFarrowing={awaitsFarrowing(addingContext.type, addingContext.timingKey)}
           initialName={addingContext.initialName}
           initialCategory={addingContext.initialCategory}
           onClose={() => setAddingContext(null)}
@@ -852,6 +1180,10 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
         <AddEditVaxRecordModal
           mode="edit"
           record={editingRecord}
+          awaitingFarrowing={!editingRecord.completed && awaitsFarrowing(editingRecord.type, editingRecord.timingKey)}
+          cycleAnchor={
+            (editingRecord.type === 'piglet' ? mostRecentFarrowing?.farrowingDate : viewingBreedingAnchor) ?? undefined
+          }
           onClose={() => setEditingRecord(null)}
           onSaved={(record) => {
             upsertLocal(record)
@@ -862,7 +1194,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
 
       {viewingSchedule && (
         <RecommendedScheduleModal
-          cols={view === 'sow' ? SOW_COLS : PIGLET_COLS}
+          cols={view === 'sow' ? stageSowCols : PIGLET_COLS}
           pending={view === 'sow' ? pendingSowRecommendations : pendingPigletRecommendations}
           onAdd={handleAddRecommendation}
           onClose={() => setViewingSchedule(false)}

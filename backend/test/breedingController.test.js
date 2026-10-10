@@ -997,6 +997,35 @@ test("farrowBreeding — 200, syncs previousGestationDays, and reopens the sow",
   assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
+test("farrowBreeding — dates the cycle's after-farrowing vaccination records from the actual farrowing day", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }, { rows: [{ assigned_to: null }] }]);
+  const tx = queueTransaction([
+    {}, // BEGIN
+    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-22" }] }, // UPDATE breedings
+    { rows: [{ manual_previous_gestation_days: null }] },
+    { rows: [] },
+    {},
+    { rows: [] }, // otherActive check
+    {}, // setSowStatus
+  ]);
+  const res = makeRes();
+  await farrowBreeding(
+    {
+      params: { id: "b1" },
+      ...REQ,
+      body: { farrowingDate: "2026-04-22", totalBorn: 10, bornAlive: 9, stillborn: 1, mummified: 0 },
+      userProfile: { displayName: "Kurt" },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  const vax = tx.filter((c) => /UPDATE vaccination_records/.test(c.sql));
+  assert.equal(vax.length, 2); // sow After Farrowing + piglet records
+  assert.deepEqual(vax[0].params.slice(0, 2), ["b1", "2026-04-22"]);
+  // Inside the transaction, before COMMIT.
+  assert.ok(tx.findIndex((c) => /COMMIT/.test(c.sql)) > tx.indexOf(vax[1]));
+});
+
 test("farrowBreeding — notifies the sow's assigned Caretaker", async () => {
   const calls = queuePool([
     { rows: [BREEDING_ROW] },

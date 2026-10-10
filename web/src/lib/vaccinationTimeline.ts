@@ -169,6 +169,31 @@ export function slotDateRangeOf(cols: TimelineCol[], timingKey: string, refDate:
   return { minDate: addDaysToDate(refDate, start), maxDate: addDaysToDate(refDate, end) }
 }
 
+/** A sow "After Farrowing" column (1 Wk … Day 31–35). Planned during
+ *  gestation, these records have no date yet: it's set automatically from
+ *  the ACTUAL farrowing day when the farrowing is recorded (server side). */
+export function isAfterFarrowingKey(type: 'sow' | 'piglet', timingKey: string | null | undefined): boolean {
+  return type === 'sow' && SOW_COLS.some((c) => c.key === timingKey && c.phase === 'after')
+}
+
+/** The sow timeline split by stage: In Gestation shows Before Farrowing +
+ *  Farrowing Day; Lactating shows After Farrowing. Each column keeps its own
+ *  date window (always computed against the full SOW_COLS). */
+export const SOW_GESTATION_COLS: TimelineCol[] = SOW_COLS.filter((c) => c.phase !== 'after')
+export const SOW_AFTER_COLS: TimelineCol[] = SOW_COLS.filter((c) => c.phase === 'after')
+
+/** The date a slot can still be PLANNED for: its column date, or today once
+ *  that has passed but the window is still open. Null when the whole window
+ *  has passed — such a slot can only be recorded as done. Same rule as the
+ *  server (planned dates are today or later). */
+export function planDateOf(cols: TimelineCol[], timingKey: string, refDate: string, today: string): string | null {
+  const colDate = colDateOf(cols, timingKey, refDate)
+  const range = slotDateRangeOf(cols, timingKey, refDate)
+  if (!colDate || !range) return null
+  if (colDate >= today) return colDate
+  return range.maxDate >= today ? today : null
+}
+
 /** Collapses consecutive same-phase columns into {phase, count} runs, for
  *  rendering the spanning Before/Farrowing/After (or Birth/Early/Mid/Late)
  *  header band above the column grid. */
@@ -314,4 +339,57 @@ export function timelinePositionOf(dateStr: string, farrowingDate: string): Date
   const offset = daysBetween(farrowingDate, dateStr)
   if (offset === 0) return { phase: 'farrowing', days: 0 }
   return { phase: offset < 0 ? 'before' : 'after', days: Math.abs(offset) }
+}
+
+// ── Lifecycle (who can add / change records) ─────────────────────────────
+// Same rules as the backend (utils/vaccinationRules.js), which enforces them:
+//   'gestation' — an unfinished, CONFIRMED pregnancy: plan and complete sow
+//                 records for that cycle (no piglets yet);
+//   'lactating' — farrowed within LACTATION_WINDOW_DAYS and not rebred:
+//                 after-farrowing sow records and piglet records;
+//   'none'      — open / awaiting a check / unsuccessful / past weaning:
+//                 records are view-only.
+
+/** Lactation ends with the last scheduled column (piglet "Day 37"). */
+export const LACTATION_WINDOW_DAYS = 37
+
+export type SowLifecycle = 'gestation' | 'lactating' | 'none'
+
+interface LifecycleBreeding {
+  id: string
+  completed: boolean
+  pregnancyStatus: string
+  farrowingDate?: string | null
+}
+
+export function sowLifecycleOf<B extends LifecycleBreeding>(
+  breedings: B[],
+  today: string,
+): { status: SowLifecycle; breeding: B | null } {
+  const active = breedings.find((b) => !b.completed)
+  if (active) {
+    // Rebred (or awaiting a check): never lactating any more.
+    return active.pregnancyStatus === 'confirmed'
+      ? { status: 'gestation', breeding: active }
+      : { status: 'none', breeding: active }
+  }
+  const farrowed = mostRecentFarrowingOf(breedings.filter((b) => b.completed && b.farrowingDate) as (B & FarrowedBreeding)[])
+  if (farrowed?.farrowingDate) {
+    const age = daysBetween(farrowed.farrowingDate, today)
+    if (age >= 0 && age <= LACTATION_WINDOW_DAYS) return { status: 'lactating', breeding: farrowed }
+  }
+  return { status: 'none', breeding: null }
+}
+
+/** Earliest date a record can be marked done: the start of its timing
+ *  column's window, else its own scheduled date (null = no restriction). */
+export function completableFromOf(
+  record: { type: 'sow' | 'piglet'; timingKey: string | null; scheduledDate: string | null },
+  refDate: string | null | undefined,
+): string | null {
+  if (record.timingKey && refDate) {
+    const range = slotDateRangeOf(record.type === 'piglet' ? PIGLET_COLS : SOW_COLS, record.timingKey, refDate)
+    if (range) return range.minDate
+  }
+  return record.scheduledDate
 }

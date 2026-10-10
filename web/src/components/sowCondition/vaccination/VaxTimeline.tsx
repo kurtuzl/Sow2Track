@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { useLanguage } from '../../../hooks/useLanguage'
 import { formatDate, getTodayString } from '../../../lib/dates'
 import {
   addDaysToDate,
+  completableFromOf,
   daysBetween,
   findTodayColKey,
   groupColsByPhase,
@@ -41,6 +42,14 @@ interface Props {
    *  "+ Add" affordance but keeps Mark Done/Undo/Edit/Delete available on
    *  existing records, matching the Figma prototype exactly. */
   readOnly?: boolean
+  /** Rendered above the legend, inside the same card (tabs, Recommended). */
+  header?: ReactNode
+  /** Drop the card's own border/shadow when nested inside another card. */
+  bare?: boolean
+  /** After Farrowing planned during gestation: no column dates yet (they
+   *  come from the actual farrowing day), no Today marker, and records
+   *  can't be marked done until she farrows. */
+  awaitingFarrowing?: boolean
   onAddToCol: (timingKey: string, scheduledDate: string, timingLabel: string) => void
   onComplete: (record: VaccinationRecord) => void
   onUndo: (record: VaccinationRecord) => void
@@ -64,6 +73,9 @@ export function VaxTimeline({
   records,
   busyId,
   readOnly,
+  header,
+  bare,
+  awaitingFarrowing = false,
   onAddToCol,
   onComplete,
   onUndo,
@@ -73,7 +85,10 @@ export function VaxTimeline({
   const { t } = useLanguage()
   const scrollRef = useRef<HTMLDivElement>(null)
   const today = getTodayString()
-  const todayKey = useMemo(() => findTodayColKey(cols, refDate, today), [cols, refDate, today])
+  const todayKey = useMemo(
+    () => (awaitingFarrowing ? null : findTodayColKey(cols, refDate, today)),
+    [cols, refDate, today, awaitingFarrowing],
+  )
   const phaseGroups = useMemo(() => groupColsByPhase(cols), [cols])
 
   const recordsByKey = useMemo(() => {
@@ -93,10 +108,16 @@ export function VaxTimeline({
     }
   }, [cols, todayKey])
 
+  // Minimum width; columns grow (equally) to fill wider cards.
   const totalW = cols.length * COL_W
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
+    <div
+      className={
+        bare ? 'overflow-hidden bg-white' : 'overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm'
+      }
+    >
+      {header}
       {/* Legend */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-neutral-100 bg-neutral-50/80 px-5 py-3">
         <span className="text-xs font-bold uppercase tracking-wider text-neutral-400">
@@ -134,7 +155,7 @@ export function VaxTimeline({
                 <div
                   key={i}
                   className={`flex items-center justify-center border-r border-neutral-200 py-3 last:border-r-0 ${band.bg}`}
-                  style={{ width: `${g.count * COL_W}px` }}
+                  style={{ flex: `${g.count} 0 ${g.count * COL_W}px` }}
                 >
                   <span className={`text-[11px] font-bold uppercase tracking-[0.12em] ${band.text}`}>
                     {t(PHASE_LABEL_KEYS[g.phase])}
@@ -149,19 +170,19 @@ export function VaxTimeline({
             {cols.map((col) => {
               const colDate = addDaysToDate(refDate, col.offsetDays)
               const isToday = col.key === todayKey
-              const isPast = daysBetween(today, colDate) < -3
+              const isPast = !awaitingFarrowing && daysBetween(today, colDate) < -3
 
               return (
                 <div
                   key={col.key}
-                  className={`relative flex-shrink-0 border-r border-neutral-100 px-3 py-3 transition-colors last:border-r-0 ${
+                  className={`relative border-r border-neutral-100 px-3 py-3 transition-colors last:border-r-0 ${
                     isToday
                       ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-400'
                       : isPast
                         ? 'bg-neutral-50'
                         : 'bg-white'
                   }`}
-                  style={{ width: `${COL_W}px` }}
+                  style={{ flex: `1 0 ${COL_W}px` }}
                 >
                   {isToday && (
                     <div className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-full">
@@ -191,7 +212,7 @@ export function VaxTimeline({
                       isToday ? 'font-bold text-emerald-700' : isPast ? 'text-neutral-400' : 'text-neutral-500'
                     }`}
                   >
-                    {formatDate(colDate)}
+                    {awaitingFarrowing ? t('vaxDateAfterFarrowing') : formatDate(colDate)}
                   </div>
                   {isToday && (
                     <div className="mt-1.5 flex justify-center">
@@ -212,22 +233,25 @@ export function VaxTimeline({
               const colDate = addDaysToDate(refDate, col.offsetDays)
               const colLabel = `${col.label} ${col.subLabel}`.trim()
               const isToday = col.key === todayKey
-              const isPast = daysBetween(today, colDate) < -3
+              const isPast = !awaitingFarrowing && daysBetween(today, colDate) < -3
               const colRecords = recordsByKey[col.key] ?? []
 
               return (
                 <div
                   key={col.key}
-                  className={`flex flex-shrink-0 flex-col gap-2 border-r border-neutral-100 px-3 py-3 last:border-r-0 ${
+                  className={`flex flex-col gap-2 border-r border-neutral-100 px-3 py-3 last:border-r-0 ${
                     isToday ? 'bg-emerald-50/40' : isPast ? 'bg-neutral-50/60' : 'bg-white'
                   }`}
-                  style={{ width: `${COL_W}px`, minHeight: '200px' }}
+                  style={{ flex: `1 0 ${COL_W}px`, minHeight: '200px' }}
                 >
                   {colRecords.map((r) => (
                     <VaxRecordCard
                       key={r.id}
                       record={r}
                       busy={busyId === r.id}
+                      readOnly={readOnly}
+                      completableFrom={completableFromOf(r, refDate)}
+                      awaitingFarrowing={awaitingFarrowing && !r.completed}
                       onComplete={() => onComplete(r)}
                       onUndo={() => onUndo(r)}
                       onEdit={() => onEdit(r)}
@@ -237,7 +261,7 @@ export function VaxTimeline({
                   {!readOnly && (
                     <button
                       type="button"
-                      onClick={() => onAddToCol(col.key, colDate, colLabel)}
+                      onClick={() => onAddToCol(col.key, awaitingFarrowing ? '' : colDate, colLabel)}
                       className="mt-auto flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-neutral-300 py-2 text-xs font-semibold text-neutral-400 transition-all hover:border-emerald-400 hover:bg-emerald-50/60 hover:text-emerald-600"
                     >
                       <Plus className="size-3.5" />

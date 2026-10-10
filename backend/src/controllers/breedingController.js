@@ -1,4 +1,5 @@
 const { pool } = require("../config/postgres");
+const { syncVaccinationDatesToFarrowing } = require("../utils/vaccinationRules");
 const {
   DEFAULT_GESTATION_DAYS,
   MIN_GESTATION_DAYS,
@@ -746,6 +747,11 @@ const updateBreeding = async (req, res) => {
       if (isFarrowingEdit) {
         // A farrowing-record edit can change which cycle is "most recent completed".
         await syncPreviousGestationDays(client, current.sow_id, req.farmId);
+        // A corrected farrowing date moves the litter's / after-farrowing
+        // vaccination dates with it.
+        if (farrowingValue.farrowingDate !== current.farrowing_date) {
+          await syncVaccinationDatesToFarrowing(client, req.params.id, farrowingValue.farrowingDate);
+        }
       }
       return updatedRows[0];
     });
@@ -1150,6 +1156,10 @@ const farrowBreeding = async (req, res) => {
         await setSowStatus(client, current.sow_id, req.farmId, "Open");
       }
 
+      // After-farrowing vaccination records planned during gestation get
+      // their dates from the actual farrowing day.
+      await syncVaccinationDatesToFarrowing(client, req.params.id, value.farrowingDate);
+
       return updatedRows[0];
     });
 
@@ -1223,6 +1233,9 @@ const deleteFarrowingRecord = async (req, res) => {
       if (reopensGestation) {
         await setSowStatus(client, current.sow_id, req.farmId, "In Gestation");
       }
+
+      // Back in gestation: after-farrowing records wait for a farrowing day again.
+      await syncVaccinationDatesToFarrowing(client, req.params.id, null);
 
       return updatedRows[0];
     });
@@ -1311,6 +1324,9 @@ const farrowMyBreeding = async (req, res) => {
       if (otherActiveRows.length === 0) {
         await setSowStatus(client, breedingRow.sow_id, caretaker.farm_id, "Open");
       }
+
+      // Same as the Owner's farrow: date after-farrowing vaccination records.
+      await syncVaccinationDatesToFarrowing(client, req.params.id, value.farrowingDate);
 
       return updatedRows[0];
     });

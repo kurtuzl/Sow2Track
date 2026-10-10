@@ -1,5 +1,7 @@
 const { pool } = require("../config/postgres");
 const { findMyActiveCaretaker, canSubmitHealthAssessment } = require("../utils/caretakerAccess");
+const { manilaToday, isRealDate } = require("../utils/gestation");
+const rules = require("../utils/vaccinationRules");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TYPES = ["sow", "piglet"];
@@ -45,6 +47,38 @@ const serializeRecord = (row) => ({
   isAdHoc: row.is_ad_hoc,
   createdAt: toISO(row.created_at),
   updatedAt: toISO(row.updated_at),
+});
+
+// Loads every breeding of a sow — the input to the lifecycle rules. Kept on
+// an object so tests can stub it without a database.
+const lifecycle = {
+  async loadSowBreedings(sowId) {
+    const { rows } = await pool.query(
+      `SELECT id, breeding_date::text AS breeding_date,
+         expected_farrowing_date::text AS expected_farrowing_date,
+         farrowing_date::text AS farrowing_date, pregnancy_status, completed
+       FROM breedings WHERE sow_id = $1`,
+      [sowId]
+    );
+    return rows;
+  },
+};
+
+// Whether a record of `type` on `breedingId` may be created or changed right
+// now (the sow's CURRENT gestation or lactation cycle only — see
+// utils/vaccinationRules.js). Returns { error: {status, message} } or
+// { refDate } for the record's timing-column windows.
+const cycleAccess = async ({ sowId, breedingId, type }) => {
+  const state = rules.sowStatusOf(await lifecycle.loadSowBreedings(sowId), manilaToday());
+  const result = rules.writableCycle({ type, breedingId }, state);
+  if (result.error) return { error: { status: 409, message: result.error } };
+  return { refDate: result.refDate, status: result.status };
+};
+
+const recordOf = (row) => ({
+  type: row.type,
+  timingKey: row.timing_key ?? null,
+  scheduledDate: row.scheduled_date ?? null,
 });
 
 // Fetch a vaccination record and confirm it belongs to the request's active farm.
@@ -145,6 +179,9 @@ const parseCreateBody = (body) => {
   if (body.scheduledDate !== undefined && body.scheduledDate !== null && !DATE_RE.test(body.scheduledDate)) {
     return { error: "scheduledDate must be a YYYY-MM-DD date." };
   }
+  if (body.scheduledDate && !isRealDate(body.scheduledDate)) {
+    return { error: "scheduledDate must be a real date (YYYY-MM-DD)." };
+  }
   const isAdHoc = body.isAdHoc === true;
   let completedDate = null;
   let completedBy = null;
@@ -183,6 +220,19 @@ const insertRecord = async (body, { ownerId, farmId, sowId, breedingId }) => {
   const parsed = parseCreateBody(body);
   if (parsed.error) return { error: { status: 400, message: parsed.error } };
   const v = parsed.value;
+
+  // Only the sow's current gestation/lactation cycle accepts new records.
+  const access = await cycleAccess({ sowId, breedingId, type: v.type });
+  if (access.error) return { error: access.error };
+  const asRecord = { type: v.type, timingKey: v.timingKey, scheduledDate: v.scheduledDate };
+  // In gestation, an after-farrowing record waits for the actual farrowing
+  // day for its date (and can't be recorded as done yet).
+  const awaitingError = rules.awaitingFarrowingError({ ...asRecord, completing: v.isAdHoc }, access.status);
+  if (awaitingError) return { error: { status: 400, message: awaitingError } };
+  const dateError = v.isAdHoc
+    ? rules.validateCompletedDate(v.completedDate, asRecord, access.refDate, manilaToday())
+    : rules.validateScheduledDate(asRecord, access.refDate, manilaToday());
+  if (dateError) return { error: { status: 400, message: dateError } };
 
   const { rows } = await pool.query(
     `INSERT INTO vaccination_records (
@@ -382,6 +432,9 @@ const createMyRecord = async (req, res) => {
 // whitelist, never from user input; only values are parameterized. Mirrors
 // applyAssessmentUpdate's shape in healthAssessmentController.js.
 const applyRecordUpdate = async (body, current) => {
+  const access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
+  if (access.error) return { error: access.error };
+
   const setClauses = ["updated_at = now()"];
   const values = [];
 
@@ -406,6 +459,18 @@ const applyRecordUpdate = async (body, current) => {
     if (body.scheduledDate !== null && !DATE_RE.test(body.scheduledDate)) {
       return { error: { status: 400, message: "scheduledDate must be a YYYY-MM-DD date." } };
     }
+    const awaitingError = rules.awaitingFarrowingError(
+      { ...recordOf(current), scheduledDate: body.scheduledDate || null },
+      access.status
+    );
+    if (awaitingError) return { error: { status: 400, message: awaitingError } };
+    const scheduleError = rules.validateScheduledDate(
+      { ...recordOf(current), scheduledDate: body.scheduledDate || null },
+      access.refDate,
+      manilaToday(),
+      current.scheduled_date ?? null
+    );
+    if (scheduleError) return { error: { status: 400, message: scheduleError } };
     values.push(body.scheduledDate || null);
     setClauses.push(`scheduled_date = $${values.length}`);
   }
@@ -417,6 +482,13 @@ const applyRecordUpdate = async (body, current) => {
       if (!body.completedDate || !DATE_RE.test(body.completedDate)) {
         return { error: { status: 400, message: "completedDate must be a YYYY-MM-DD date." } };
       }
+      const completedError = rules.validateCompletedDate(
+        body.completedDate,
+        recordOf(current),
+        access.refDate,
+        manilaToday()
+      );
+      if (completedError) return { error: { status: 400, message: completedError } };
       values.push(body.completedDate);
       setClauses.push(`completed_date = $${values.length}`);
     }
@@ -483,10 +555,16 @@ const updateMyRecord = async (req, res) => {
 // optionally override completedDate/completedBy/completionNotes (mirrors
 // MarkCompleteModal); otherwise defaults to today / the caller's own label.
 const applyComplete = async (req, current) => {
+  const access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
+  if (access.error) return { error: access.error };
+  const awaitingError = rules.awaitingFarrowingError({ ...recordOf(current), completing: true }, access.status);
+  if (awaitingError) return { error: { status: 400, message: awaitingError } };
+  const today = manilaToday();
+  // Defaults to today in Philippine time (not the server's UTC date).
   const completedDate =
-    typeof req.body?.completedDate === "string" && DATE_RE.test(req.body.completedDate)
-      ? req.body.completedDate
-      : new Date().toISOString().slice(0, 10);
+    typeof req.body?.completedDate === "string" && req.body.completedDate ? req.body.completedDate : today;
+  const completedError = rules.validateCompletedDate(completedDate, recordOf(current), access.refDate, today);
+  if (completedError) return { error: { status: 400, message: completedError } };
   const completedBy =
     typeof req.body?.completedBy === "string" && req.body.completedBy.trim()
       ? req.body.completedBy.trim()
@@ -502,19 +580,22 @@ const applyComplete = async (req, current) => {
      WHERE id = $4 RETURNING ${SELECT_COLUMNS}`,
     [completedDate, completedBy, completionNotes, current.id]
   );
-  return rows[0];
+  return { row: rows[0] };
 };
 
 // Shared Undo — reverts to planned (mirrors Figma's handleUndo exactly: all
 // three completion fields are cleared, not just `completed`).
-const applyUndo = async (id) => {
+const applyUndo = async (current) => {
+  const access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
+  if (access.error) return { error: access.error };
+  const id = current.id;
   const { rows } = await pool.query(
     `UPDATE vaccination_records
      SET completed = false, completed_date = NULL, completed_by = NULL, completion_notes = NULL, updated_at = now()
      WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
     [id]
   );
-  return rows[0];
+  return { row: rows[0] };
 };
 
 // POST /api/vaccination-records/:id/complete — Owner-scoped.
@@ -522,7 +603,8 @@ const completeRecord = async (req, res) => {
   try {
     const current = await getOwned(req.params.id, req);
     if (!current) return res.status(404).json({ success: false, message: "Record not found." });
-    const row = await applyComplete(req, current);
+    const { error, row } = await applyComplete(req, current);
+    if (error) return res.status(error.status).json({ success: false, message: error.message });
     res.json({ success: true, record: serializeRecord(row) });
   } catch (error) {
     console.error(error);
@@ -535,7 +617,8 @@ const completeMyRecord = async (req, res) => {
   try {
     const resolved = await resolveMyOwnedRecord(req, req.params.id);
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
-    const row = await applyComplete(req, resolved.current);
+    const { error, row } = await applyComplete(req, resolved.current);
+    if (error) return res.status(error.status).json({ success: false, message: error.message });
     res.json({ success: true, record: serializeRecord(row) });
   } catch (error) {
     console.error(error);
@@ -548,7 +631,8 @@ const undoRecord = async (req, res) => {
   try {
     const current = await getOwned(req.params.id, req);
     if (!current) return res.status(404).json({ success: false, message: "Record not found." });
-    const row = await applyUndo(current.id);
+    const { error, row } = await applyUndo(current);
+    if (error) return res.status(error.status).json({ success: false, message: error.message });
     res.json({ success: true, record: serializeRecord(row) });
   } catch (error) {
     console.error(error);
@@ -561,7 +645,8 @@ const undoMyRecord = async (req, res) => {
   try {
     const resolved = await resolveMyOwnedRecord(req, req.params.id);
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
-    const row = await applyUndo(resolved.current.id);
+    const { error, row } = await applyUndo(resolved.current);
+    if (error) return res.status(error.status).json({ success: false, message: error.message });
     res.json({ success: true, record: serializeRecord(row) });
   } catch (error) {
     console.error(error);
@@ -574,6 +659,10 @@ const undoMyRecord = async (req, res) => {
 // check is needed (mirrors deleteAssessment).
 const deleteRecord = async (req, res) => {
   try {
+    const current = await getOwned(req.params.id, req);
+    if (!current) return res.status(404).json({ success: false, message: "Record not found." });
+    const access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
+    if (access.error) return res.status(access.error.status).json({ success: false, message: access.error.message });
     const result = await pool.query(
       `DELETE FROM vaccination_records WHERE id = $1 AND farm_id = $2 AND owner_id = $3`,
       [req.params.id, req.farmId, req.user.uid]
@@ -593,6 +682,9 @@ const deleteMyRecord = async (req, res) => {
   try {
     const resolved = await resolveMyOwnedRecord(req, req.params.id);
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
+    const c = resolved.current;
+    const access = await cycleAccess({ sowId: c.sow_id, breedingId: c.breeding_id, type: c.type });
+    if (access.error) return res.status(access.error.status).json({ success: false, message: access.error.message });
     const result = await pool.query(`DELETE FROM vaccination_records WHERE id = $1`, [req.params.id]);
     if (result.rowCount === 0) {
       return res.status(404).json({ success: false, message: "Record not found." });
@@ -620,4 +712,6 @@ module.exports = {
   // exported for unit tests (pure/near-pure — no database call)
   parseCreateBody,
   serializeRecord,
+  // stubbed by tests (no database)
+  lifecycle,
 };

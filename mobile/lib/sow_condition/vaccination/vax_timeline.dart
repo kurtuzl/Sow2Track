@@ -48,9 +48,23 @@ class VaxTimeline extends StatefulWidget {
     required this.onEdit,
     required this.onDelete,
     this.readOnly = false,
+    this.title,
+    this.bare = false,
+    this.awaitingFarrowing = false,
   });
 
+  /// After Farrowing planned during gestation: no slot dates yet (they come
+  /// from the actual farrowing day), no Today marker, and records can't be
+  /// marked done until she farrows.
+  final bool awaitingFarrowing;
+
   final List<TimelineCol> cols;
+
+  /// Overrides the default "Vaccination Timeline" title (e.g. the stage).
+  final String? title;
+
+  /// Drop the card's own border when nested inside another card.
+  final bool bare;
 
   /// Farrowing date (expected/actual) for a sow timeline, or the litter's
   /// farrowing date for a piglet timeline.
@@ -98,7 +112,9 @@ class _VaxTimelineState extends State<VaxTimeline> {
     final busyId = widget.busyId;
     final readOnly = widget.readOnly;
     final today = todayString();
-    final todayKey = findTodayColKey(cols, refDate, today);
+    final todayKey = widget.awaitingFarrowing
+        ? null
+        : findTodayColKey(cols, refDate, today);
     final byKey = <String, List<VaccinationRecord>>{};
     for (final r in records) {
       (byKey[r.timingKey ?? '__none__'] ??= []).add(r);
@@ -107,15 +123,19 @@ class _VaxTimelineState extends State<VaxTimeline> {
 
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.neutral100),
-      ),
+      decoration: widget.bare
+          ? const BoxDecoration(color: AppColors.white)
+          : BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.neutral100),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _Header(
+            title: widget.title,
+            showTitle: !widget.bare,
             recordCount: records.length,
             onGoToToday: todayKey == null ? null : _goToToday,
           ),
@@ -127,16 +147,26 @@ class _VaxTimelineState extends State<VaxTimeline> {
                 col: group.cols[i],
                 date: vaxAddDays(refDate, group.cols[i].offsetDays),
                 isToday: group.cols[i].key == todayKey,
-                isPast: vaxDaysBetween(today,
-                        vaxAddDays(refDate, group.cols[i].offsetDays)) <
+                isPast:
+                    !widget.awaitingFarrowing &&
+                    vaxDaysBetween(
+                      today,
+                      vaxAddDays(refDate, group.cols[i].offsetDays),
+                    ) <
                     -3,
                 isLast: i == group.cols.length - 1,
                 railColor: _phaseBand[group.phase]!.fg.withValues(alpha: 0.25),
                 records: byKey[group.cols[i].key] ?? const [],
                 busyId: busyId,
                 readOnly: readOnly,
-                onAdd: () => widget.onAddToCol(group.cols[i],
-                    vaxAddDays(refDate, group.cols[i].offsetDays)),
+                refDate: refDate,
+                awaitingFarrowing: widget.awaitingFarrowing,
+                onAdd: () => widget.onAddToCol(
+                  group.cols[i],
+                  widget.awaitingFarrowing
+                      ? ''
+                      : vaxAddDays(refDate, group.cols[i].offsetDays),
+                ),
                 onComplete: widget.onComplete,
                 onUndo: widget.onUndo,
                 onEdit: widget.onEdit,
@@ -153,8 +183,18 @@ class _VaxTimelineState extends State<VaxTimeline> {
 /// Title + compact legend (same four entries as Web's) and, when today falls
 /// inside one of the slots, a "Go to Today" shortcut.
 class _Header extends StatelessWidget {
-  const _Header({required this.recordCount, required this.onGoToToday});
+  const _Header({
+    this.title,
+    this.showTitle = true,
+    required this.recordCount,
+    required this.onGoToToday,
+  });
 
+  final String? title;
+
+  /// False inside a titled section (it already names the stage): the title
+  /// row then only keeps "Go to Today", if any.
+  final bool showTitle;
   final int recordCount;
 
   /// Null when today isn't inside any slot (same visibility rule as Web's
@@ -164,78 +204,101 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget swatch(Color fill, Color border, String label) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: fill,
-                borderRadius: BorderRadius.circular(3),
-                border: Border.all(color: border, width: 1.5),
-              ),
-            ),
-            const SizedBox(width: 5),
-            Text(label,
-                style: const TextStyle(
-                    fontSize: 11, color: AppColors.neutral500)),
-          ],
-        );
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(color: border, width: 1.5),
+          ),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+        ),
+      ],
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.timeline_rounded,
-                  size: 18, color: AppColors.emerald600),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  context.t('vaxTimelineTitle'),
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.neutral800,
+          if (showTitle || onGoToToday != null) ...[
+            Row(
+              children: [
+                if (showTitle) ...[
+                  const Icon(
+                    Icons.timeline_rounded,
+                    size: 18,
+                    color: AppColors.emerald600,
                   ),
-                ),
-              ),
-              if (onGoToToday != null)
-                SizedBox(
-                  height: 36,
-                  child: TextButton.icon(
-                    onPressed: onGoToToday,
-                    icon: const Icon(Icons.my_location_rounded, size: 16),
-                    label: Text(context.t('vaxGoToToday')),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.emerald700,
-                      backgroundColor: AppColors.emerald50,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      shape: const StadiumBorder(),
-                      textStyle: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w600),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title ?? context.t('vaxTimelineTitle'),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.neutral800,
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
+                ] else
+                  const Spacer(),
+                if (onGoToToday != null)
+                  SizedBox(
+                    height: 36,
+                    child: TextButton.icon(
+                      onPressed: onGoToToday,
+                      icon: const Icon(Icons.my_location_rounded, size: 16),
+                      label: Text(context.t('vaxGoToToday')),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.emerald700,
+                        backgroundColor: AppColors.emerald50,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        shape: const StadiumBorder(),
+                        textStyle: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
           Wrap(
             spacing: 12,
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              swatch(AppColors.amber100, AppColors.amber500,
-                  context.t('vaxDueSoonStatus')),
-              swatch(AppColors.red100, AppColors.red500,
-                  context.t('vaxOverdueStatus')),
-              swatch(AppColors.emerald100, AppColors.emerald500,
-                  context.t('vaxCompletedStatus')),
+              swatch(
+                AppColors.amber100,
+                AppColors.amber500,
+                context.t('vaxDueSoonStatus'),
+              ),
+              swatch(
+                AppColors.red100,
+                AppColors.red500,
+                context.t('vaxOverdueStatus'),
+              ),
+              swatch(
+                AppColors.emerald100,
+                AppColors.emerald500,
+                context.t('vaxCompletedStatus'),
+              ),
               // Matches the Today slot's own look: tinted row + ringed dot.
-              swatch(AppColors.emerald50, AppColors.emerald600,
-                  context.t('vaxTodayLegendLabel')),
+              swatch(
+                AppColors.emerald50,
+                AppColors.emerald600,
+                context.t('vaxTodayLegendLabel'),
+              ),
             ],
           ),
           if (recordCount > 0) ...[
@@ -291,6 +354,8 @@ class _Slot extends StatelessWidget {
     required this.records,
     required this.busyId,
     required this.readOnly,
+    required this.refDate,
+    this.awaitingFarrowing = false,
     required this.onAdd,
     required this.onComplete,
     required this.onUndo,
@@ -307,6 +372,11 @@ class _Slot extends StatelessWidget {
   final List<VaccinationRecord> records;
   final String? busyId;
   final bool readOnly;
+
+  /// The cycle's farrowing date — each card's Mark Done window is measured
+  /// from it.
+  final String refDate;
+  final bool awaitingFarrowing;
   final VoidCallback onAdd;
   final ValueChanged<VaccinationRecord> onComplete;
   final ValueChanged<VaccinationRecord> onUndo;
@@ -318,13 +388,13 @@ class _Slot extends StatelessWidget {
     final titleColor = isToday
         ? AppColors.emerald700
         : isPast
-            ? AppColors.neutral400
-            : AppColors.neutral800;
+        ? AppColors.neutral400
+        : AppColors.neutral800;
     final dotColor = isToday
         ? AppColors.emerald500
         : records.isNotEmpty
-            ? AppColors.neutral500
-            : AppColors.neutral300;
+        ? AppColors.neutral500
+        : AppColors.neutral300;
 
     return Container(
       color: isToday ? AppColors.emerald50 : null,
@@ -399,11 +469,14 @@ class _Slot extends StatelessWidget {
                           ),
                           const SizedBox(height: 1),
                           Text(
-                            formatDate(date),
+                            awaitingFarrowing
+                                ? context.t('vaxDateAfterFarrowing')
+                                : formatDate(date),
                             style: TextStyle(
                               fontSize: 12,
-                              fontWeight:
-                                  isToday ? FontWeight.w600 : FontWeight.w400,
+                              fontWeight: isToday
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
                               color: isToday
                                   ? AppColors.emerald700
                                   : AppColors.neutral500,
@@ -421,11 +494,21 @@ class _Slot extends StatelessWidget {
                 for (final r in records)
                   Padding(
                     padding: const EdgeInsets.only(
-                        left: _railWidth + 8, top: 8),
+                      left: _railWidth + 8,
+                      top: 8,
+                    ),
                     child: VaxRecordCard(
                       key: ValueKey(r.id),
                       record: r,
                       busy: busyId == r.id,
+                      readOnly: readOnly,
+                      awaitingFarrowing: awaitingFarrowing && !r.completed,
+                      completableFrom: completableFromOf(
+                        type: r.type,
+                        timingKey: r.timingKey,
+                        scheduledDate: r.scheduledDate,
+                        refDate: refDate,
+                      ),
                       onComplete: () => onComplete(r),
                       onUndo: () => onUndo(r),
                       onEdit: () => onEdit(r),
@@ -489,13 +572,18 @@ class _AddChip extends StatelessWidget {
               borderRadius: BorderRadius.circular(999),
               onTap: onTap,
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.add_rounded,
-                        size: 16, color: AppColors.emerald600),
+                    const Icon(
+                      Icons.add_rounded,
+                      size: 16,
+                      color: AppColors.emerald600,
+                    ),
                     const SizedBox(width: 2),
                     Text(
                       context.t('vaxAddShort'),

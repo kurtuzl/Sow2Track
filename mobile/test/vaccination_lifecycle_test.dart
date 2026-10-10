@@ -1,0 +1,207 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/core/date_utils.dart';
+import 'package:mobile/core/vaccination_timeline.dart';
+import 'package:mobile/i18n/translations.dart';
+import 'package:mobile/models/breeding.dart';
+import 'package:mobile/models/vaccination_record.dart';
+import 'package:mobile/sow_condition/vaccination/vax_record_card.dart';
+import 'package:mobile/state/auth_controller.dart';
+import 'package:provider/provider.dart';
+
+import 'test_helpers/fake_auth.dart';
+
+// Same lifecycle rules as Web (vaccinationTimeline.ts) and the server
+// (vaccinationRules.js).
+
+Breeding _b(
+  String id, {
+  bool completed = false,
+  String pregnancyStatus = 'confirmed',
+  String? farrowingDate,
+}) =>
+    Breeding.fromJson({
+      'id': id,
+      'sowId': 's1',
+      'sowNumber': 'SW-001',
+      'breed': 'Landrace',
+      'breedingDate': '2025-12-22',
+      'gestationDays': 114,
+      'expectedFarrowingDate': '2026-04-15',
+      'boarId': 'BR-1',
+      'notes': '',
+      'pregnancyStatus': pregnancyStatus,
+      'breedingAttempts': const [],
+      'completed': completed,
+      'farrowingDate': ?farrowingDate,
+      'ownerId': 'uid-1',
+    });
+
+VaccinationRecord _rec({bool completed = false}) => VaccinationRecord.fromJson({
+      'id': 'v1',
+      'sowId': 's1',
+      'breedingId': 'b1',
+      'type': VaccinationRecord.typeSow,
+      'name': 'PRRS Vaccine',
+      'category': VaccinationRecord.categoryVaccine,
+      'timingKey': '2w-bf',
+      'scheduledDate': '2099-01-01',
+      'completed': completed,
+    });
+
+String _en(String key, [Map<String, Object>? values]) {
+  final template = kTranslations['en']![key]!;
+  return values == null ? template : formatTranslation(template, values);
+}
+
+void main() {
+  setUpAll(setUpFirebaseAuthTestMocks);
+
+  group('sowLifecycleOf', () {
+    test('a confirmed, unfinished breeding is In Gestation', () {
+      final r = sowLifecycleOf([_b('b1')], '2026-04-01');
+      expect(r.status, SowLifecycle.gestation);
+      expect(r.breeding?.id, 'b1');
+    });
+
+    test('a pending (or unsuccessful) breeding is view-only', () {
+      final r = sowLifecycleOf([_b('b1', pregnancyStatus: 'pending')], '2026-04-01');
+      expect(r.status, SowLifecycle.none);
+    });
+
+    test('farrowed within 37 days is Lactating, day 38 is not', () {
+      final farrowed = [_b('b1', completed: true, farrowingDate: '2026-04-15')];
+      expect(sowLifecycleOf(farrowed, '2026-04-15').status, SowLifecycle.lactating);
+      expect(sowLifecycleOf(farrowed, '2026-05-22').status, SowLifecycle.lactating);
+      expect(sowLifecycleOf(farrowed, '2026-05-23').status, SowLifecycle.none);
+    });
+
+    test('rebred after farrowing: the new breeding wins', () {
+      final r = sowLifecycleOf([
+        _b('b2', pregnancyStatus: 'pending'),
+        _b('b1', completed: true, farrowingDate: '2026-04-15'),
+      ], '2026-04-30');
+      expect(r.status, SowLifecycle.none);
+      expect(r.breeding?.id, 'b2');
+    });
+
+    test('no breedings: view-only', () {
+      expect(sowLifecycleOf(const [], '2026-04-01').status, SowLifecycle.none);
+    });
+  });
+
+  group('completableFromOf', () {
+    String? from(String type, String key) => completableFromOf(
+          type: type,
+          timingKey: key,
+          scheduledDate: '2099-01-01',
+          refDate: '2026-04-15',
+        );
+
+    test('a before column opens at its own offset', () {
+      expect(from(VaccinationRecord.typeSow, '2w-bf'), '2026-04-01');
+    });
+
+    test('farrowing is the day itself; an after column opens the day after the previous one', () {
+      expect(from(VaccinationRecord.typeSow, 'farrowing'), '2026-04-15');
+      expect(from(VaccinationRecord.typeSow, '1w-af'), '2026-04-16');
+      expect(from(VaccinationRecord.typePiglet, 'd7'), '2026-04-19');
+    });
+
+    test('no timing column or anchor: falls back to the scheduled date', () {
+      expect(
+        completableFromOf(
+          type: VaccinationRecord.typeSow,
+          timingKey: null,
+          scheduledDate: '2026-05-01',
+          refDate: '2026-04-15',
+        ),
+        '2026-05-01',
+      );
+      expect(
+        completableFromOf(
+          type: VaccinationRecord.typeSow,
+          timingKey: '2w-bf',
+          scheduledDate: '2026-05-01',
+          refDate: null,
+        ),
+        '2026-05-01',
+      );
+    });
+  });
+
+  group('planDateOf (planned dates are today or later)', () {
+    const ref = '2026-04-15'; // 2w-bf window 04-01..04-04, column date 04-01
+    test('column date still ahead: the column date', () {
+      expect(planDateOf(sowCols, '2w-bf', ref, '2026-03-20'), '2026-04-01');
+    });
+    test('window open but column date passed: today', () {
+      expect(planDateOf(sowCols, '2w-bf', ref, '2026-04-03'), '2026-04-03');
+    });
+    test('window fully passed: null (record it as done instead)', () {
+      expect(planDateOf(sowCols, '2w-bf', ref, '2026-04-05'), isNull);
+      expect(planDateOf(sowCols, 'farrowing', ref, '2026-04-16'), isNull);
+    });
+  });
+
+  group('VaxRecordCard', () {
+    Future<void> pumpCard(
+      WidgetTester tester, {
+      VaccinationRecord? record,
+      bool readOnly = false,
+      String? completableFrom,
+    }) async {
+      await tester.pumpWidget(ChangeNotifierProvider<AuthController>.value(
+        value: fakeAuthController(),
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: VaxRecordCard(
+                record: record ?? _rec(),
+                busy: false,
+                readOnly: readOnly,
+                completableFrom: completableFrom,
+                onComplete: () {},
+                onUndo: () {},
+                onEdit: () {},
+                onDelete: () {},
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('PRRS Vaccine'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('before its window: Mark Done disabled with "Can be done from"',
+        (tester) async {
+      final future = vaxAddDays(todayString(), 5);
+      await pumpCard(tester, completableFrom: future);
+      final button = tester.widget<ButtonStyleButton>(find.byKey(const Key('vaxMarkDone')));
+      expect(button.onPressed, isNull);
+      expect(
+        find.text(_en('vaxCompletableFromLabel', {'date': formatDate(future)})),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('window open: Mark Done enabled', (tester) async {
+      await pumpCard(tester, completableFrom: todayString());
+      final button = tester.widget<ButtonStyleButton>(find.byKey(const Key('vaxMarkDone')));
+      expect(button.onPressed, isNotNull);
+      expect(find.text(_en('markDone')), findsOneWidget);
+    });
+
+    testWidgets('read-only: no Mark Done, Undo, Edit or Delete', (tester) async {
+      await pumpCard(tester, readOnly: true);
+      expect(find.byKey(const Key('vaxMarkDone')), findsNothing);
+      expect(find.byTooltip(_en('edit')), findsNothing);
+      expect(find.byTooltip(_en('delete')), findsNothing);
+
+      await pumpCard(tester, readOnly: true, record: _rec(completed: true));
+      expect(find.text(_en('undoCompletion')), findsNothing);
+    });
+  });
+}

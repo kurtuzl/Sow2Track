@@ -13,6 +13,15 @@ interface Props {
   onUndo: () => void
   onEdit: () => void
   onDelete: () => void
+  /** View-only (sow not in gestation/lactating, or a past cycle): no Mark
+   *  Done / Undo / Edit / Delete — the server refuses them too. */
+  readOnly?: boolean
+  /** Earliest date Mark Done is allowed (the timing window's start); before
+   *  it the button is disabled with "Can be done from {date}". */
+  completableFrom?: string | null
+  /** An After Farrowing record planned during gestation: no date yet, and
+   *  it can't be marked done until she farrows. */
+  awaitingFarrowing?: boolean
 }
 
 // Planned-card urgency → compact tone tokens, same restrained-palette rule
@@ -41,7 +50,17 @@ const PLANNED_STYLES: Record<'overdue' | 'dueSoon' | 'planned', { card: string; 
  *  genuinely different layouts: a planned card leads with category, a
  *  completed card leads with a checkmark + name and shows its completion
  *  date/by-whom immediately, never hidden behind expansion. */
-export function VaxRecordCard({ record, busy, onComplete, onUndo, onEdit, onDelete }: Props) {
+export function VaxRecordCard({
+  record,
+  busy,
+  onComplete,
+  onUndo,
+  onEdit,
+  onDelete,
+  readOnly = false,
+  completableFrom = null,
+  awaitingFarrowing = false,
+}: Props) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   const cat = CATEGORY_STYLES[record.category]
@@ -51,7 +70,24 @@ export function VaxRecordCard({ record, busy, onComplete, onUndo, onEdit, onDele
     setOpen((v) => !v)
   }
 
-  const actions = open && (
+  const notYetCompletable =
+    !record.completed && (awaitingFarrowing || (completableFrom !== null && completableFrom > today))
+
+  const details = open && readOnly && (record.notes || (record.completed && record.completionNotes)) && (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      role="presentation"
+      className={`mt-3 space-y-2 border-t pt-3 ${record.completed ? 'border-emerald-200' : 'border-neutral-200'}`}
+    >
+      {record.notes && <p className="text-xs leading-relaxed text-neutral-600">{record.notes}</p>}
+      {record.completed && record.completionNotes && (
+        <p className="text-xs leading-relaxed text-neutral-500">{record.completionNotes}</p>
+      )}
+    </div>
+  )
+
+  const actions = readOnly ? details : open && (
     <div
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
@@ -77,11 +113,16 @@ export function VaxRecordCard({ record, busy, onComplete, onUndo, onEdit, onDele
         <button
           type="button"
           onClick={onComplete}
-          disabled={busy}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+          disabled={busy || notYetCompletable}
+          data-testid="vax-mark-done"
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
         >
           <Check className="size-3.5" />
-          {t('markDone')}
+          {awaitingFarrowing
+            ? t('vaxDoneAfterFarrowingLabel')
+            : notYetCompletable
+              ? t('vaxCompletableFromLabel', { date: formatDate(completableFrom) })
+              : t('markDone')}
         </button>
       )}
 
@@ -150,8 +191,9 @@ export function VaxRecordCard({ record, busy, onComplete, onUndo, onEdit, onDele
   const urgency = recordUrgency(record, today)
   const tone = PLANNED_STYLES[urgency === 'completed' ? 'planned' : urgency]
   const daysUntil = record.scheduledDate ? daysBetween(today, record.scheduledDate) : null
-  const statusText =
-    daysUntil === null
+  const statusText = awaitingFarrowing
+    ? t('vaxDateAfterFarrowing')
+    : daysUntil === null
       ? t('vaxPlannedStatus')
       : daysUntil < 0
         ? t('vaxOverdueDaysLabel', { n: -daysUntil })

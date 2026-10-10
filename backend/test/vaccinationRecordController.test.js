@@ -21,7 +21,39 @@ const {
   deleteMyRecord,
   parseCreateBody,
   serializeRecord,
+  lifecycle,
 } = require("../src/controllers/vaccinationRecordController");
+
+// Lifecycle rules (utils/vaccinationRules.js) read the sow's breedings. By
+// default sow s1 is IN GESTATION on breeding b1 (expected farrowing
+// 2026-04-15, so the "2w-bf" window is 2026-04-01..04-04) — every
+// pre-existing scenario below is a writable, current-cycle record.
+// Lifecycle-specific cases live in vaccinationLifecycle.test.js.
+const GESTATION_B1 = {
+  id: "b1",
+  breeding_date: "2025-12-22",
+  expected_farrowing_date: "2026-04-15",
+  farrowing_date: null,
+  pregnancy_status: "confirmed",
+  completed: false,
+};
+lifecycle.loadSowBreedings = async () => [GESTATION_B1];
+
+// Planned dates must be today or later, so "valid plan" cases use a cycle
+// due 30 days from today (PH time); its "2w-bf" window opens at +16.
+const { manilaToday } = require("../src/utils/gestation");
+const { addDays } = require("../src/utils/vaccinationRules");
+const FUTURE_EFD = addDays(manilaToday(), 30);
+const FUTURE_2W_BF = addDays(FUTURE_EFD, -14);
+async function withFutureCycle(fn) {
+  const saved = lifecycle.loadSowBreedings;
+  lifecycle.loadSowBreedings = async () => [{ ...GESTATION_B1, expected_farrowing_date: FUTURE_EFD }];
+  try {
+    await fn();
+  } finally {
+    lifecycle.loadSowBreedings = saved;
+  }
+}
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" }, userProfile: { displayName: "Kurt", role: "Owner" } };
 
@@ -257,19 +289,21 @@ test("createRecord — 400 on an invalid category", async () => {
 test("createRecord — 201 on a valid scheduled record, farm/owner inherited from the breeding", async () => {
   const calls = queuePool([{ rows: [BREEDING_ROW] }, { rows: [RECORD_ROW] }]);
   const res = makeRes();
-  await createRecord(
-    {
-      ...REQ,
-      body: {
-        breedingId: "b1",
-        type: "sow",
-        category: "vaccine",
-        name: "PRRS Vaccine",
-        timingKey: "2w-bf",
-        scheduledDate: "2026-04-01",
+  await withFutureCycle(() =>
+    createRecord(
+      {
+        ...REQ,
+        body: {
+          breedingId: "b1",
+          type: "sow",
+          category: "vaccine",
+          name: "PRRS Vaccine",
+          timingKey: "2w-bf",
+          scheduledDate: FUTURE_2W_BF,
+        },
       },
-    },
-    res
+      res
+    )
   );
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.record.id, "v1");
@@ -303,7 +337,9 @@ test("parseCreateBody — a piglet-type record with no breedingId is rejected (p
   assert.match(result.error, /breedingId is required for piglet records/);
 });
 
-test("createRecord — 1) sow-type, no breedingId, valid sowId — 201, breeding_id inserted as NULL", async () => {
+// A record with no breeding cycle belongs to no gestation/lactation, so it is
+// view-only under the lifecycle rules: creating one is now refused (409).
+test("createRecord — 1) sow-type, no breedingId, valid sowId — 409 view-only (no current cycle), no INSERT", async () => {
   const calls = queuePool([
     { rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1" }] }, // sow lookup
     { rows: [{ ...RECORD_ROW, breeding_id: null, timing_key: null, scheduled_date: "2026-05-01" }] },
@@ -316,11 +352,9 @@ test("createRecord — 1) sow-type, no breedingId, valid sowId — 201, breeding
     },
     res
   );
-  assert.equal(res.statusCode, 201);
-  assert.equal(res.body.record.breedingId, null);
-  const insertCall = calls.find((c) => /INSERT INTO vaccination_records/.test(c.sql));
-  assert.equal(insertCall.params[2], "s1"); // sow_id
-  assert.equal(insertCall.params[3], null); // breeding_id
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.message, /view-only/);
+  assert.equal(calls.some((c) => /INSERT INTO vaccination_records/.test(c.sql)), false);
 });
 
 test("createRecord — 2) sow-type, WITH a valid breedingId — still 201 (unchanged path)", async () => {
@@ -414,18 +448,20 @@ test("createMyRecord — 201 inherits ownerId/farmId from the breeding", async (
     { rows: [RECORD_ROW] },
   ]);
   const res = makeRes();
-  await createMyRecord(
-    {
-      user: { uid: "cg-1" },
-      userProfile: { displayName: "Ana", role: "Caretaker" },
-      body: { breedingId: "b1", type: "sow", category: "vaccine", name: "PRRS Vaccine", scheduledDate: "2026-04-01" },
-    },
-    res
+  await withFutureCycle(() =>
+    createMyRecord(
+      {
+        user: { uid: "cg-1" },
+        userProfile: { displayName: "Ana", role: "Caretaker" },
+        body: { breedingId: "b1", type: "sow", category: "vaccine", name: "PRRS Vaccine", scheduledDate: FUTURE_2W_BF },
+      },
+      res
+    )
   );
   assert.equal(res.statusCode, 201);
 });
 
-test("createMyRecord — sow-type, no breedingId, sow assigned to caller — 201, breeding_id inserted as NULL", async () => {
+test("createMyRecord — sow-type, no breedingId, sow assigned to caller — 409 view-only, no INSERT", async () => {
   const calls = queuePool([
     { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1", assigned_to: "c1" }] }, // resolveMySow's sow lookup
@@ -440,10 +476,8 @@ test("createMyRecord — sow-type, no breedingId, sow assigned to caller — 201
     },
     res
   );
-  assert.equal(res.statusCode, 201);
-  assert.equal(res.body.record.breedingId, null);
-  const insertCall = calls.find((c) => /INSERT INTO vaccination_records/.test(c.sql));
-  assert.equal(insertCall.params[3], null); // breeding_id
+  assert.equal(res.statusCode, 409);
+  assert.equal(calls.some((c) => /INSERT INTO vaccination_records/.test(c.sql)), false);
 });
 
 test("createMyRecord — sow-type, no breedingId, sow NOT assigned to caller — 404", async () => {
@@ -602,13 +636,14 @@ test("completeRecord — honors a caller-supplied completedDate/completedBy/comp
     {
       ...REQ,
       params: { id: "v1" },
-      body: { completedDate: "2026-03-18", completedBy: "Ana", completionNotes: "Given with feed" },
+      // within the record's 2w-bf window (opens 2026-04-01), not in the future
+      body: { completedDate: "2026-04-02", completedBy: "Ana", completionNotes: "Given with feed" },
     },
     res
   );
   assert.equal(res.statusCode, 200);
   const updateCall = calls.find((c) => /UPDATE vaccination_records/.test(c.sql));
-  assert.deepEqual(updateCall.params.slice(0, 3), ["2026-03-18", "Ana", "Given with feed"]);
+  assert.deepEqual(updateCall.params.slice(0, 3), ["2026-04-02", "Ana", "Given with feed"]);
 });
 
 test("undoRecord — 200 clears all three completion fields", async () => {
@@ -656,18 +691,18 @@ test("undoMyRecord — 200 when the caller is assigned the sow", async () => {
 // ── deleteRecord / deleteMyRecord ────────────────────────────────────────
 
 test("deleteRecord — 404 when not found / wrong farm", async () => {
-  queuePool([{ rowCount: 0 }]);
+  queuePool([{ rows: [] }]); // record lookup finds nothing
   const res = makeRes();
   await deleteRecord({ ...REQ, params: { id: "missing" } }, res);
   assert.equal(res.statusCode, 404);
 });
 
 test("deleteRecord — 200 on success, scoped by farm_id + owner_id", async () => {
-  const calls = queuePool([{ rowCount: 1 }]);
+  const calls = queuePool([{ rows: [RECORD_ROW] }, { rowCount: 1 }]);
   const res = makeRes();
   await deleteRecord({ ...REQ, params: { id: "v1" } }, res);
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(calls[0].params, ["v1", "farm-1", "owner-1"]);
+  assert.deepEqual(calls[1].params, ["v1", "farm-1", "owner-1"]);
 });
 
 test("deleteMyRecord — 404 when the sow isn't assigned to the caller", async () => {

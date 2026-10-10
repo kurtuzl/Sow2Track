@@ -10,7 +10,7 @@ import { vaccinationRecordApi } from '../../../lib/api/vaccinationRecords'
 import { getTodayString, formatDate, formatShortDate } from '../../../lib/dates'
 import { useAuth } from '../../../hooks/useAuth'
 import { useLanguage } from '../../../hooks/useLanguage'
-import { timingLabelOf, slotDateRangeOf, SOW_COLS, PIGLET_COLS } from '../../../lib/vaccinationTimeline'
+import { completableFromOf, timingLabelOf, slotDateRangeOf, SOW_COLS, PIGLET_COLS } from '../../../lib/vaccinationTimeline'
 import type { VaccinationCategory, VaccinationRecord, VaccinationRecordType } from '../../../lib/types'
 import { CATEGORY_ORDER, CATEGORY_STYLES } from './categoryStyles'
 
@@ -34,6 +34,9 @@ interface CreateModeProps {
    *  `slotDateRangeOf`. Omitted for a no-cycle sow record or a piglet
    *  record, which stay unconstrained. */
   cycleAnchor?: string
+  /** An After Farrowing record during gestation: no date (set from the
+   *  actual farrowing day), and it can't be recorded as done yet. */
+  awaitingFarrowing?: boolean
   /** Pre-fills Name/Category when opened from a Recommended Schedule card's
    *  own "+ Add" (see RecommendedVaxCard) — the user can still change
    *  either before saving; this only sets the initial value. */
@@ -44,6 +47,13 @@ interface CreateModeProps {
 interface EditModeProps {
   mode: 'edit'
   record: VaccinationRecord
+  /** The record's cycle farrowing date (expected while in gestation, actual
+   *  once farrowed) — lets the completion date respect the record's timing
+   *  window. Optional; the server enforces the same rule regardless. */
+  cycleAnchor?: string
+  /** An After Farrowing record during gestation: no date (set from the
+   *  actual farrowing day), and it can't be recorded as done yet. */
+  awaitingFarrowing?: boolean
 }
 
 type Props = (CreateModeProps | EditModeProps) & {
@@ -86,7 +96,7 @@ export function AddEditVaxRecordModal(props: Props) {
   // other timeline-linked case (a piglet slot, or editing an already-saved
   // linked record) falls back to the fully-fixed read-only display below.
   const slotRange =
-    props.mode === 'create' && isSlot && props.type === 'sow' && props.cycleAnchor
+    !props.awaitingFarrowing && props.mode === 'create' && isSlot && props.type === 'sow' && props.cycleAnchor
       ? slotDateRangeOf(SOW_COLS, props.timingKey!, props.cycleAnchor)
       : null
 
@@ -97,9 +107,32 @@ export function AddEditVaxRecordModal(props: Props) {
   const [notes, setNotes] = useState(existing?.notes ?? '')
   // "Planned" vs "Completed" — a new record always starts Planned.
   const [status, setStatus] = useState<'planned' | 'completed'>('planned')
-  const [scheduledDate, setScheduledDate] = useState(
-    existing?.scheduledDate ?? (props.mode === 'create' ? (props.scheduledDate ?? '') : ''),
-  )
+  // An After Farrowing record planned during gestation: no date yet — it's
+  // set from the ACTUAL farrowing day once she farrows — and it can't be
+  // recorded as done before that.
+  const awaitingFarrowing = Boolean(props.awaitingFarrowing)
+  const afterFarrowingDay = awaitingFarrowing
+    ? (SOW_COLS.find((c) => c.key === (isEdit ? existing!.timingKey : props.timingKey))?.offsetDays ?? null)
+    : null
+
+  // Planning is for today or later (Philippine time, same as the server):
+  // a slot whose window has partly passed opens its picker at today, and a
+  // slot that has fully passed (or a fixed date already behind us) can only
+  // be recorded as done.
+  const today = getTodayString()
+  const fixedSlotDate =
+    props.mode === 'create' && isSlot && !slotRange && !awaitingFarrowing ? props.scheduledDate || null : null
+  const planningClosed =
+    props.mode === 'create' &&
+    ((slotRange !== null && slotRange.maxDate < today) || (fixedSlotDate !== null && fixedSlotDate < today))
+  const planMinDate = slotRange && slotRange.minDate > today ? slotRange.minDate : today
+
+  const [scheduledDate, setScheduledDate] = useState(() => {
+    if (existing) return existing.scheduledDate ?? ''
+    const initial = props.mode === 'create' ? (props.scheduledDate ?? '') : ''
+    // A window that's already open defaults to today, not a past day.
+    return slotRange && !planningClosed && initial && initial < today ? today : initial
+  })
   const [completedDate, setCompletedDate] = useState(existing?.completedDate ?? getTodayString())
   const [completionNotes, setCompletionNotes] = useState(existing?.completionNotes ?? '')
   const [submitting, setSubmitting] = useState(false)
@@ -112,12 +145,20 @@ export function AddEditVaxRecordModal(props: Props) {
   const completedByValue = user?.displayName ?? user?.email ?? ''
 
   const isValidScheduledDate = /^\d{4}-\d{2}-\d{2}$/.test(scheduledDate)
-  // A record can't be marked completed before it's even due — "Completed"
-  // is only selectable once the Scheduled Date is today or earlier. Derived
-  // (not a separate effect) so flipping the date back into the future while
-  // Completed is selected reverts the status automatically.
-  const scheduledInFuture = isValidScheduledDate && scheduledDate > getTodayString()
-  const effectiveStatus = scheduledInFuture ? 'planned' : status
+  // A record can't be marked completed before its timing window opens (the
+  // column's start date — e.g. a "2 Wks Before" record can be done from the
+  // start of that week), else before its scheduled date. Same rule as the
+  // server. Derived, so moving the date later reverts Completed to Planned.
+  const completableFrom = completableFromOf(
+    {
+      type: isEdit ? existing!.type : props.type,
+      timingKey: isEdit ? existing!.timingKey : (props.timingKey ?? null),
+      scheduledDate: isValidScheduledDate ? scheduledDate : null,
+    },
+    props.cycleAnchor,
+  )
+  const scheduledInFuture = awaitingFarrowing || (completableFrom !== null && completableFrom > getTodayString())
+  const effectiveStatus = planningClosed ? 'completed' : scheduledInFuture ? 'planned' : status
   const isCompleted = effectiveStatus === 'completed'
   // Completion fields show in two cases: creating an already-completed
   // record (Status = Completed), or editing a record that's already
@@ -132,6 +173,13 @@ export function AddEditVaxRecordModal(props: Props) {
       return
     }
     setNameError(undefined)
+    // Backstop for the pickers' minDate (the server enforces it too). An
+    // overdue record keeps its unchanged date when only its name/notes change.
+    const plannedDate = props.mode === 'create' ? (isCompleted ? '' : scheduledDate) : props.record.completed ? '' : scheduledDate
+    if (plannedDate && plannedDate < today && plannedDate !== existing?.scheduledDate) {
+      toast.error(t('vaxPastPlanError'))
+      return
+    }
     setSubmitting(true)
     try {
       if (props.mode === 'create') {
@@ -185,7 +233,9 @@ export function AddEditVaxRecordModal(props: Props) {
       ? t('vaxModalSlotContext', {
           sow: props.sowLabel,
           timing: props.timingLabel ?? '',
-          date: slotRangeText ?? formatDate(props.scheduledDate ?? null),
+          date: props.awaitingFarrowing
+            ? t('vaxDateAfterFarrowing')
+            : (slotRangeText ?? formatDate(props.scheduledDate ?? null)),
         })
       : undefined
 
@@ -247,8 +297,23 @@ export function AddEditVaxRecordModal(props: Props) {
             the Figma prototype's AddTimelineModal, extended to Edit per
             explicit instruction: moving a linked record to another slot
             means delete + recreate, not an in-place edit. */}
-        {((!isEdit && isTimelineLinked && !slotRange) ||
-          (isEdit && !existing?.completed && isTimelineLinked)) && (
+        {awaitingFarrowing && (
+          <div data-testid="vax-date-after-farrowing">
+            <span className="mb-1.5 block text-sm font-medium text-neutral-700">{t('scheduledDateLabel')}</span>
+            <div className="flex items-center gap-2.5 rounded-xl border border-pink-100 bg-pink-50 px-4 py-3">
+              <Lock className="size-4 flex-shrink-0 text-pink-400" />
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-neutral-700">{timelineLabel}</div>
+                <div className="text-xs text-pink-700">
+                  {t('vaxDateAfterFarrowingNote', { day: afterFarrowingDay ?? '' })}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!awaitingFarrowing &&
+          ((!isEdit && isTimelineLinked && !slotRange) || (isEdit && !existing?.completed && isTimelineLinked)) && (
           <div>
             <span className="mb-1.5 block text-sm font-medium text-neutral-700">{t('scheduledDateLabel')}</span>
             <div className="flex items-center gap-2.5 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
@@ -266,17 +331,17 @@ export function AddEditVaxRecordModal(props: Props) {
             that slot (its `timingKey` is sent as-is on submit), but free to
             pick any date within the slot's own dynamically-computed
             sub-range rather than a single fixed day. */}
-        {!isEdit && isSlot && slotRange && (
+        {!isEdit && isSlot && slotRange && !planningClosed && (
           <div>
             <DateField
               label={t('scheduledDateLabel')}
               value={scheduledDate}
               onChange={setScheduledDate}
-              minDate={slotRange.minDate}
+              minDate={planMinDate}
               maxDate={slotRange.maxDate}
             />
             <p className="mt-1.5 text-[11px] text-neutral-400">
-              {t('vaxDateRangeHelper', { min: formatShortDate(slotRange.minDate), max: formatShortDate(slotRange.maxDate) })}
+              {t('vaxDateRangeHelper', { min: formatShortDate(planMinDate), max: formatShortDate(slotRange.maxDate) })}
             </p>
           </div>
         )}
@@ -286,7 +351,12 @@ export function AddEditVaxRecordModal(props: Props) {
             no-cycle sow's "Add Record"/Edit, which never has a cycle to
             constrain against. */}
         {((!isEdit && !isTimelineLinked) || (isEdit && !existing?.completed && !isTimelineLinked)) && (
-          <DateField label={t('scheduledDateLabel')} value={scheduledDate} onChange={setScheduledDate} />
+          <DateField
+            label={t('scheduledDateLabel')}
+            value={scheduledDate}
+            onChange={setScheduledDate}
+            minDate={isEdit && existing?.scheduledDate && existing.scheduledDate < today ? existing.scheduledDate : today}
+          />
         )}
 
         {/* 4. Status (create-only — editing an existing record's completion
@@ -297,8 +367,10 @@ export function AddEditVaxRecordModal(props: Props) {
             <div className="flex gap-2">
               <button
                 type="button"
+                data-testid="vax-status-planned"
+                disabled={planningClosed}
                 onClick={() => setStatus('planned')}
-                className={`flex-1 rounded-xl border py-2 text-sm font-semibold transition-colors ${
+                className={`flex-1 rounded-xl border py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                   effectiveStatus === 'planned'
                     ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
                     : 'border-neutral-200 bg-white text-neutral-500 hover:bg-neutral-50'
@@ -320,7 +392,14 @@ export function AddEditVaxRecordModal(props: Props) {
               </button>
             </div>
             {scheduledInFuture && (
-              <p className="mt-1.5 text-[11px] text-neutral-500">{t('vaxCannotCompleteBeforeScheduledNote')}</p>
+              <p className="mt-1.5 text-[11px] text-neutral-500">
+                {t(awaitingFarrowing ? 'vaxDoneAfterFarrowingLabel' : 'vaxCannotCompleteBeforeScheduledNote')}
+              </p>
+            )}
+            {planningClosed && (
+              <p data-testid="vax-planning-closed" className="mt-1.5 text-[11px] text-amber-700">
+                {t('vaxPlanningClosedNote')}
+              </p>
             )}
           </div>
         )}
@@ -336,12 +415,12 @@ export function AddEditVaxRecordModal(props: Props) {
                 label={t('vaxCompletedDateLabel')}
                 value={completedDate}
                 onChange={setCompletedDate}
-                minDate={isValidScheduledDate ? scheduledDate : undefined}
+                minDate={completableFrom ?? undefined}
                 maxDate={getTodayString()}
               />
-              {isValidScheduledDate && (
+              {completableFrom && (
                 <p className="mt-1.5 text-[11px] text-neutral-400">
-                  {t('vaxDateRangeHelper', { min: formatShortDate(scheduledDate), max: formatShortDate(getTodayString()) })}
+                  {t('vaxDateRangeHelper', { min: formatShortDate(completableFrom), max: formatShortDate(getTodayString()) })}
                 </p>
               )}
             </div>

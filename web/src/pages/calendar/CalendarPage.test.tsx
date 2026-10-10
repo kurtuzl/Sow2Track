@@ -173,6 +173,22 @@ function renderPage() {
 }
 
 /** The event-detail modal's unique wrapper — see file header comment. */
+/** Completed items are hidden from the month grid; open one through its
+ *  day's "N done" marker, which selects the day — the Selected Day panel
+ *  still lists completed items. */
+async function openCompleted(dateStr: string, name: string) {
+  fireEvent.click(await screen.findByTestId(`day-done-${dateStr}`))
+  // The panel card shows the event's primary line (the sow tag for a
+  // sow-linked task) with a "Completed" badge — match by name, else take
+  // the day's completed card.
+  const cards = within(screen.getByTestId('upcoming-panel')).getAllByRole('button')
+  const card =
+    cards.find((c) => c.textContent?.includes(name)) ??
+    cards.find((c) => c.textContent?.includes(translations.en.filterCompleted))
+  if (!card) throw new Error(`no completed card for ${name} on ${dateStr}`)
+  fireEvent.click(card)
+}
+
 function findEventModal(): HTMLElement {
   const modal = document.querySelector('.z-50')
   if (!modal) throw new Error('Event detail modal not found')
@@ -324,9 +340,9 @@ describe('CalendarPage — vaccination detail modal', () => {
     renderPage()
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
 
-    // Completed vaccination events are excluded from Upcoming/All Events —
-    // only the day-grid chip renders it.
-    fireEvent.click((await screen.findAllByText('Deworming'))[0])
+    // Completed: hidden from the grid and from Upcoming/All Events — opened
+    // via the day's "done" marker → Selected Day panel.
+    await openCompleted(TODAY, 'Deworming')
 
     const modal = findEventModal()
     expect(within(modal).getByText(translations.en.vaxStatusCompleted)).toBeTruthy()
@@ -362,8 +378,9 @@ describe('CalendarPage — completed vaccination records', () => {
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
     await waitFor(() => expect(screen.getByText(translations.en.noEventsToShow)).toBeTruthy())
 
-    // Still on the day grid (muted), just never in the sidebar list.
-    expect(screen.getAllByText('Completed Vaccine').length).toBe(1)
+    // Hidden from the grid too — the day shows a "1 done" marker instead.
+    expect(screen.queryAllByText('Completed Vaccine').length).toBe(0)
+    expect(screen.getByTestId(`day-done-${TODAY}`).textContent).toBe('1 done')
   })
 })
 
@@ -432,7 +449,8 @@ describe('CalendarPage — caretaker-created / caretaker-assigned task details',
     vi.mocked(tasksApi.taskApi.listCaretakerManagement).mockResolvedValue([t])
     vi.mocked(caretakersApi.caretakerApi.list).mockResolvedValue([CARETAKER])
     renderPage()
-    fireEvent.click((await screen.findAllByText(t.title))[0])
+    if (t.completed) await openCompleted(t.dueDate, t.title)
+    else fireEvent.click((await screen.findAllByText(t.title))[0])
     return findEventModal()
   }
 
@@ -540,9 +558,10 @@ describe('CalendarPage — caretaker-created / caretaker-assigned task details',
     fireEvent.click(within(modal).getByRole('button', { name: translations.en.markDone }))
     await waitFor(() => expect(tasksApi.taskApi.complete).toHaveBeenCalledWith('t11'))
 
-    // Re-open it: still assigned to Juan, completed by "You", and the Owner
-    // (the actual completer) can Undo.
-    fireEvent.click((await screen.findAllByText('Clean feeders'))[0])
+    // Re-open it (now hidden from the grid → via the day's "done" marker):
+    // still assigned to Juan, completed by "You", and the Owner (the actual
+    // completer) can Undo.
+    await openCompleted(open.dueDate, 'Clean feeders')
     const reopened = findEventModal()
     const assignedBox = within(reopened).getByText(translations.en.assignedToHeading).parentElement as HTMLElement
     expect(within(assignedBox).getByText('Juan')).toBeTruthy()
@@ -801,7 +820,7 @@ describe('CalendarPage — vaccination modal actions', () => {
     renderPage()
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
 
-    fireEvent.click((await screen.findAllByText('E. coli Vaccine'))[0])
+    await openCompleted(TODAY, 'E. coli Vaccine')
     fireEvent.click(within(findEventModal()).getByRole('button', { name: translations.en.undoCompletion }))
 
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.undo).toHaveBeenCalledWith('v1'))
@@ -829,5 +848,79 @@ describe('CalendarPage — vaccination modal actions', () => {
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.remove).toHaveBeenCalledWith('v1'))
     expect(document.querySelector('.z-50')).not.toBeTruthy()
     expect(screen.queryByText('E. coli Vaccine')).not.toBeTruthy()
+  })
+})
+
+describe('CalendarPage — completed items in the month grid', () => {
+  it('hides completed tasks from the day cell, keeps open ones, and shows a "N done" marker', async () => {
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([
+      task({ id: 'open', title: 'Open chore' }),
+      task({ id: 'd1', title: 'Done chore A', completed: true, completedAt: `${TODAY}T08:00:00.000Z` }),
+      task({ id: 'd2', title: 'Done chore B', completed: true, completedAt: `${TODAY}T09:00:00.000Z` }),
+    ])
+    renderPage()
+    const marker = await screen.findByTestId(`day-done-${TODAY}`)
+    expect(marker.textContent).toBe('2 done')
+    expect(screen.queryByText('Done chore A')).toBeNull()
+    expect(screen.queryByText('Done chore B')).toBeNull()
+    expect(screen.getAllByText('Open chore').length).toBeGreaterThan(0)
+  })
+
+  it('the marker selects the day; the Selected Day panel still lists the completed tasks', async () => {
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([
+      task({ id: 'd1', title: 'Done chore A', completed: true, completedAt: `${TODAY}T08:00:00.000Z` }),
+    ])
+    renderPage()
+    fireEvent.click(await screen.findByTestId(`day-done-${TODAY}`))
+    const panel = screen.getByTestId('upcoming-panel')
+    expect(within(panel).getByText(translations.en.selectedDayLabel)).toBeTruthy()
+    expect(within(panel).getByText('Done chore A')).toBeTruthy()
+    expect(within(panel).getByText(translations.en.filterCompleted)).toBeTruthy()
+  })
+
+  it('a day with no completed items has no marker', async () => {
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([task({ id: 'open', title: 'Open chore' })])
+    renderPage()
+    await screen.findAllByText('Open chore')
+    expect(screen.queryByTestId(`day-done-${TODAY}`)).toBeNull()
+  })
+})
+
+describe('CalendarPage — Upcoming Events panel size', () => {
+  it('always matches the calendar card height (stretched row, panel fills its slot, list scrolls)', async () => {
+    renderPage()
+    const panel = await screen.findByTestId('upcoming-panel')
+    expect(panel.className).toContain('absolute')
+    expect(panel.className).toContain('inset-0')
+    expect(panel.getAttribute('style')).toBeNull() // no fixed max-height any more
+    const slot = panel.parentElement as HTMLElement
+    expect(slot.className).toContain('relative')
+    expect((slot.parentElement as HTMLElement).className).toContain('items-stretch')
+    expect(panel.querySelector('.overflow-y-auto')).toBeTruthy()
+  })
+})
+
+describe('CalendarPage — Upcoming Events panel switching', () => {
+  it('a selected day with no events shows only the empty message — nothing from the previous list', async () => {
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([
+      task({ id: 'd1', title: 'Done chore A', completed: true, completedAt: `${TODAY}T08:00:00.000Z` }),
+      task({ id: 'o1', title: 'Later chore', dueDate: '2099-01-01' }),
+    ])
+    renderPage()
+    // First the day with a completed task, then an empty day.
+    fireEvent.click(await screen.findByTestId(`day-done-${TODAY}`))
+    const firstBody = screen.getByTestId('upcoming-panel-body')
+    expect(within(firstBody).getByText('Done chore A')).toBeTruthy()
+
+    const emptyDay = Array.from(document.querySelectorAll('.grid.grid-cols-7 > div')).find(
+      (cell) => cell.className.includes('cursor-pointer') && !cell.textContent?.match(/chore|done/i),
+    ) as HTMLElement
+    fireEvent.click(emptyDay)
+
+    const body = screen.getByTestId('upcoming-panel-body')
+    expect(body).not.toBe(firstBody) // a fresh scroll box, not the reused one
+    expect(within(body).getByText(translations.en.noEventsForDayFull)).toBeTruthy()
+    expect(within(body).queryByText('Done chore A')).toBeNull()
+    expect(within(body).queryAllByRole('button')).toHaveLength(0)
   })
 })

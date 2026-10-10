@@ -20,6 +20,7 @@ class CaretakerMonthGrid extends StatelessWidget {
     required this.todayDay,
     required this.selectedDay,
     required this.dotsForDay,
+    this.doneForDay,
     required this.onDayTap,
   });
 
@@ -35,6 +36,10 @@ class CaretakerMonthGrid extends StatelessWidget {
 
   /// Up to two dot colours for [day] (unfiltered — all categories).
   final List<Color> Function(int day) dotsForDay;
+
+  /// True when [day] had tasks completed — they're hidden from the dots,
+  /// and a small ✓ marks the day instead (tap it to see them in the list).
+  final bool Function(int day)? doneForDay;
 
   final ValueChanged<int> onDayTap;
 
@@ -58,6 +63,7 @@ class CaretakerMonthGrid extends StatelessWidget {
                       isToday: day == todayDay,
                       isSelected: day == selectedDay,
                       dots: dotsForDay(day),
+                      done: doneForDay?.call(day) ?? false,
                       onTap: () => onDayTap(day),
                     ),
             ),
@@ -107,6 +113,7 @@ class _CaretakerDayCell extends StatelessWidget {
     required this.isToday,
     required this.isSelected,
     required this.dots,
+    this.done = false,
     required this.onTap,
   });
 
@@ -114,6 +121,9 @@ class _CaretakerDayCell extends StatelessWidget {
   final bool isToday;
   final bool isSelected;
   final List<Color> dots;
+
+  /// The day had completed tasks — shown as a tiny ✓ after the dots.
+  final bool done;
   final VoidCallback onTap;
 
   /// Tailwind `emerald-400` — Figma's selected-day ring colour. Not part of
@@ -154,7 +164,7 @@ class _CaretakerDayCell extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             SizedBox(
-              height: 6,
+              height: 9,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -168,6 +178,16 @@ class _CaretakerDayCell extends StatelessWidget {
                           color: isToday ? color.withValues(alpha: 0.8) : color,
                           shape: BoxShape.circle,
                         ),
+                      ),
+                    ),
+                  if (done)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 1),
+                      child: Icon(
+                        Icons.check_rounded,
+                        key: ValueKey('dayDone-$day'),
+                        size: 9,
+                        color: isToday ? AppColors.white : AppColors.emerald600,
                       ),
                     ),
                 ],

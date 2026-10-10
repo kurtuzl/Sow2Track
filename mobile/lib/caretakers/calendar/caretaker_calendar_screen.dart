@@ -169,13 +169,20 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
         ? now.day
         : null;
 
+    // Completed tasks don't add dots; the day gets a ✓ instead (they stay
+    // listed under the day's events below).
     List<Color> dotsForDay(int day) {
       final iso = dateString(DateTime(_current.year, _current.month, day));
       final cats = <CalCategory>[];
       for (final e in allEvents) {
-        if (e.date == iso && !cats.contains(e.category)) cats.add(e.category);
+        if (e.date == iso && !e.completed && !cats.contains(e.category)) cats.add(e.category);
       }
       return [for (final c in cats.take(2)) calCategoryConfig(c).dot];
+    }
+
+    bool doneForDay(int day) {
+      final iso = dateString(DateTime(_current.year, _current.month, day));
+      return allEvents.any((e) => e.date == iso && e.completed);
     }
 
     final categoryLabel = switch (_filter) {
@@ -212,6 +219,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
               todayDay: todayDay,
               selectedDay: _selectedDay,
               dotsForDay: dotsForDay,
+              doneForDay: doneForDay,
               onPrev: () => _navigateMonth(-1),
               onNext: () => _navigateMonth(1),
               onMonthLabelTap: _openMonthYearPicker,
@@ -319,6 +327,7 @@ class _CalendarHeader extends StatelessWidget {
     required this.todayDay,
     required this.selectedDay,
     required this.dotsForDay,
+    required this.doneForDay,
     required this.onPrev,
     required this.onNext,
     required this.onMonthLabelTap,
@@ -331,6 +340,7 @@ class _CalendarHeader extends StatelessWidget {
   final int? todayDay;
   final int? selectedDay;
   final List<Color> Function(int day) dotsForDay;
+  final bool Function(int day) doneForDay;
   final VoidCallback onPrev;
   final VoidCallback onNext;
   final VoidCallback onMonthLabelTap;
@@ -394,6 +404,7 @@ class _CalendarHeader extends StatelessWidget {
             todayDay: todayDay,
             selectedDay: selectedDay,
             dotsForDay: dotsForDay,
+            doneForDay: doneForDay,
             onDayTap: onDayTap,
           ),
         ],

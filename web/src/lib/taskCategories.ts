@@ -76,7 +76,7 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
   'health-monitoring': {
     labelKey: 'categoryHealthMonitoring',
     Icon: Thermometer,
-    textClass: 'text-amber-500',
+    textClass: 'text-amber-600',
     bgClass: 'bg-amber-50',
     dotClass: 'bg-amber-400',
     badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',

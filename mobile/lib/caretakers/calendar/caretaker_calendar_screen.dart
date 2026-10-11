@@ -15,6 +15,8 @@ import '../../shared/widgets/snack.dart';
 import '../../state/my_caretaker_controller.dart';
 import '../../state/my_home_controller.dart';
 import '../../state/my_task_controller.dart';
+import '../../state/vaccination_controller.dart';
+import '../../calendar/widgets/event_detail_sheet.dart';
 import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
 import '../tasks/sheets/complete_task_sheet.dart';
@@ -124,6 +126,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
           value: CalCategory.healthMonitoring
         ),
         (label: context.t(calCategoryConfig(CalCategory.farrowing).labelKey), value: CalCategory.farrowing),
+        (label: context.t(calCategoryConfig(CalCategory.vaccination).labelKey), value: CalCategory.vaccination),
       ];
 
   @override
@@ -140,6 +143,12 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
 
     final taskC = context.watch<MyTaskController>();
     final homeC = context.watch<MyHomeController>();
+    final planC = context.watch<MyVaccinationController>();
+    if (!planC.initialised && planC.status == VaxLoadStatus.idle) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && planC.status == VaxLoadStatus.idle) planC.load(silent: true);
+      });
+    }
 
     final loading =
         (!taskC.initialised && taskC.status == MyTaskLoadStatus.loading) ||
@@ -152,6 +161,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       tasks: taskC.tasks,
       sows: homeC.sows,
       includeCompletedTasks: true,
+      plans: planC.records,
     );
     // Overdue, then upcoming, then farrowing/other active events, with
     // completed tasks sinking to their own group at the bottom — see
@@ -278,9 +288,29 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       return;
     }
 
+    // A plan: open its task when it's this caretaker's (doing the task does
+    // the plan), else the plan itself, read-only.
+    var taskId = event.sourceId;
+    if (event.type == CalEventType.vaccination) {
+      final plan = context.read<MyVaccinationController>().records.where((r) => r.id == event.sourceId).firstOrNull;
+      if (plan == null) return;
+      final planTask = plan.task;
+      final known = planTask != null && taskC.tasks.any((t) => t.id == planTask.id);
+      if (!known) {
+        openPlanDetailSheet(
+          context,
+          plan: plan,
+          sowLabel: taskC.sowById(plan.sowId)?.tagId,
+          assigneeName: planTask?.assigneeName,
+        );
+        return;
+      }
+      taskId = planTask.id;
+    }
+
     Task? task;
     for (final t in taskC.tasks) {
-      if (t.id == event.sourceId) {
+      if (t.id == taskId) {
         task = t;
         break;
       }

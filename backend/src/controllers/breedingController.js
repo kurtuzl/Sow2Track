@@ -1,5 +1,11 @@
 const { pool } = require("../config/postgres");
-const { syncVaccinationDatesToFarrowing } = require("../utils/vaccinationRules");
+const {
+  syncVaccinationDatesToFarrowing,
+  completeFarrowingDayPlan,
+  autoPlanPenTransfer,
+  shiftBeforeFarrowingDates,
+  daysBetween,
+} = require("../utils/vaccinationRules");
 const {
   DEFAULT_GESTATION_DAYS,
   MIN_GESTATION_DAYS,
@@ -713,8 +719,10 @@ const updateBreeding = async (req, res) => {
       values.push(farrowingValue.farrowingNotes);
       setClauses.push(`farrowing_notes = $${values.length}`);
     }
+    let nextExpectedFarrowing = null;
     if (body.breedingDate !== undefined || days !== undefined) {
-      values.push(computeEFD(body.breedingDate ?? current.breeding_date, days ?? current.gestation_days));
+      nextExpectedFarrowing = computeEFD(body.breedingDate ?? current.breeding_date, days ?? current.gestation_days);
+      values.push(nextExpectedFarrowing);
       setClauses.push(`expected_farrowing_date = $${values.length}`);
     }
 
@@ -744,6 +752,20 @@ const updateBreeding = async (req, res) => {
         `UPDATE breedings SET ${setClauses.join(", ")} WHERE id = $${values.length} RETURNING ${SELECT_COLUMNS}`,
         values
       );
+      // A corrected breeding date / gestation length moves the expected
+      // farrowing — open before-farrowing plans move with it.
+      if (
+        !current.completed &&
+        nextExpectedFarrowing &&
+        current.expected_farrowing_date &&
+        nextExpectedFarrowing !== current.expected_farrowing_date
+      ) {
+        await shiftBeforeFarrowingDates(
+          client,
+          req.params.id,
+          daysBetween(current.expected_farrowing_date, nextExpectedFarrowing)
+        );
+      }
       if (isFarrowingEdit) {
         // A farrowing-record edit can change which cycle is "most recent completed".
         await syncPreviousGestationDays(client, current.sow_id, req.farmId);
@@ -822,6 +844,8 @@ const confirmPregnancy = async (req, res) => {
         [JSON.stringify(nextAttempts), req.params.id]
       );
       await setSowStatus(client, current.sow_id, req.farmId, "In Gestation");
+      // Every pregnant sow is moved to a farrowing pen — plan it now.
+      if (!wasAlreadyConfirmed) await autoPlanPenTransfer(client, updatedRows[0]);
       return updatedRows[0];
     });
 
@@ -1156,9 +1180,18 @@ const farrowBreeding = async (req, res) => {
         await setSowStatus(client, current.sow_id, req.farmId, "Open");
       }
 
-      // After-farrowing vaccination records planned during gestation get
-      // their dates from the actual farrowing day.
+      // Farrowing-day / after-farrowing vaccination records planned during
+      // gestation get their dates from the actual farrowing day; any
+      // farrowing-day plan ticked on the form is marked done on that day.
       await syncVaccinationDatesToFarrowing(client, req.params.id, value.farrowingDate);
+      await completeFarrowingDayPlan(
+        client,
+        req.params.id,
+        req.body?.completeVaccinationIds,
+        value.farrowingDate,
+        `${farrowedBy.name} • Owner`,
+        req.user.uid
+      );
 
       return updatedRows[0];
     });
@@ -1325,8 +1358,17 @@ const farrowMyBreeding = async (req, res) => {
         await setSowStatus(client, breedingRow.sow_id, caretaker.farm_id, "Open");
       }
 
-      // Same as the Owner's farrow: date after-farrowing vaccination records.
+      // Same as the Owner's farrow: date the vaccination plan, tick off the
+      // farrowing-day items given at farrowing.
       await syncVaccinationDatesToFarrowing(client, req.params.id, value.farrowingDate);
+      await completeFarrowingDayPlan(
+        client,
+        req.params.id,
+        req.body?.completeVaccinationIds,
+        value.farrowingDate,
+        `${farrowedBy.name} • Caretaker`,
+        req.user.uid
+      );
 
       return updatedRows[0];
     });

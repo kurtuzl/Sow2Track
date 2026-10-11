@@ -10,6 +10,7 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/snack.dart';
 import '../../../shared/widgets/time_field.dart';
 import '../../../state/my_task_controller.dart';
+import '../../../core/task_categories.dart';
 import '../../../tasks/widgets/task_form_fields.dart';
 
 /// The Caretaker's own "Edit Task" sheet — `PATCH /api/tasks/mine/:id`.
@@ -99,7 +100,7 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
             decoration: InputDecoration(
                 hintText: context.t('taskTitleExamplePlaceholder')),
             validator: (v) => (v == null || v.trim().isEmpty)
-                ? context.t('taskTitleRequired')
+                ? context.tRead('taskTitleRequired')
                 : null,
           ),
           const SizedBox(height: 16),
@@ -142,6 +143,7 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
           TaskCategoryDropdown(
             value: _category,
             enabled: !_saving,
+            categories: ordinaryTaskCategories,
             onChanged: (v) => setState(() => _category = v),
           ),
           const SizedBox(height: 16),

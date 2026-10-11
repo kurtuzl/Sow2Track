@@ -1,7 +1,17 @@
 const { pool } = require("../config/postgres");
 const { findMyActiveCaretaker, canSubmitHealthAssessment } = require("../utils/caretakerAccess");
 const { manilaToday, isRealDate } = require("../utils/gestation");
+const careRules = require("../utils/caretakerCare");
 const rules = require("../utils/vaccinationRules");
+const {
+  completeLinkedTask,
+  reopenLinkedTask,
+  syncLinkedTaskDueDates,
+} = require("../utils/vaccinationRecordTasks");
+
+// Task notifications live in taskController (which itself requires this
+// file for cycleAccess) — loaded lazily to keep the require graph acyclic.
+const taskNotify = () => require("./taskController");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TYPES = ["sow", "piglet"];
@@ -11,10 +21,26 @@ const CATEGORIES = ["vaccine", "medication", "practice"];
 // text so they always come back as plain "YYYY-MM-DD" strings, independent
 // of node-postgres's DATE type parsing (mirrors healthAssessmentController's
 // SELECT_COLUMNS).
+// linked_task: the caretaker task for this plan, if the Owner made one
+// (tasks.vaccination_record_id) — shown as "Assigned to …" on the plan.
 const SELECT_COLUMNS = `id, farm_id, owner_id, sow_id, breeding_id, type, name, category, notes,
   timing_key, scheduled_date::text AS scheduled_date, completed,
   completed_date::text AS completed_date, completed_by, completion_notes, is_ad_hoc,
-  created_at, updated_at`;
+  created_at, updated_at, created_by_uid, completed_by_uid,
+  (SELECT COALESCE(NULLIF(cu.display_name, ''), cc.email)
+     FROM caretakers cc JOIN users cu ON cu.uid = cc.caretaker_uid
+     WHERE cc.caretaker_uid = vaccination_records.created_by_uid
+       AND cc.farm_id = vaccination_records.farm_id
+     LIMIT 1) AS created_by_caretaker_name,
+  (SELECT row_to_json(lt) FROM (
+     SELECT t.id, t.assigned_to, t.completed, t.title, t.due_date::text AS due_date,
+       COALESCE(NULLIF(u.display_name, ''), c.email) AS assignee_name
+     FROM tasks t
+     LEFT JOIN caretakers c ON c.id = t.assigned_to
+     LEFT JOIN users u ON u.uid = c.caretaker_uid
+     WHERE t.vaccination_record_id = vaccination_records.id
+     LIMIT 1
+   ) lt) AS linked_task`;
 
 const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
 
@@ -45,9 +71,35 @@ const serializeRecord = (row) => ({
   completedBy: row.completed_by ?? null,
   completionNotes: row.completion_notes ?? null,
   isAdHoc: row.is_ad_hoc,
+  // Who added it / who marked it done (null = unknown, before 2026-10-11).
+  createdByUid: row.created_by_uid ?? null,
+  completedByUid: row.completed_by_uid ?? null,
+  // Set when a caretaker added it — "Added by Kurtaker".
+  createdByCaretakerName: row.created_by_caretaker_name ?? null,
   createdAt: toISO(row.created_at),
   updatedAt: toISO(row.updated_at),
+  // The caretaker task made for this plan, or null.
+  task: row.linked_task
+    ? {
+        id: row.linked_task.id,
+        assignedTo: row.linked_task.assigned_to ?? null,
+        assigneeName: row.linked_task.assignee_name ?? null,
+        completed: Boolean(row.linked_task.completed),
+        dueDate: row.linked_task.due_date ?? null,
+        title: row.linked_task.title ?? "",
+      }
+    : null,
 });
+
+// A plan's task follows it (best effort — the plan change itself already
+// succeeded; a notification failure never fails the request).
+const notifySafely = async (fn) => {
+  try {
+    await fn();
+  } catch (error) {
+    console.error(error);
+  }
+};
 
 // Loads every breeding of a sow — the input to the lifecycle rules. Kept on
 // an object so tests can stub it without a database.
@@ -72,11 +124,12 @@ const cycleAccess = async ({ sowId, breedingId, type }) => {
   const state = rules.sowStatusOf(await lifecycle.loadSowBreedings(sowId), manilaToday());
   const result = rules.writableCycle({ type, breedingId }, state);
   if (result.error) return { error: { status: 409, message: result.error } };
-  return { refDate: result.refDate, status: result.status };
+  return { refDate: result.refDate, status: result.status, cycle: state };
 };
 
 const recordOf = (row) => ({
   type: row.type,
+  name: row.name,
   timingKey: row.timing_key ?? null,
   scheduledDate: row.scheduled_date ?? null,
 });
@@ -216,7 +269,7 @@ const parseCreateBody = (body) => {
 };
 
 // Shared insert used by both createRecord and createMyRecord.
-const insertRecord = async (body, { ownerId, farmId, sowId, breedingId }) => {
+const insertRecord = async (body, { ownerId, farmId, sowId, breedingId, createdByUid = null }) => {
   const parsed = parseCreateBody(body);
   if (parsed.error) return { error: { status: 400, message: parsed.error } };
   const v = parsed.value;
@@ -224,7 +277,7 @@ const insertRecord = async (body, { ownerId, farmId, sowId, breedingId }) => {
   // Only the sow's current gestation/lactation cycle accepts new records.
   const access = await cycleAccess({ sowId, breedingId, type: v.type });
   if (access.error) return { error: access.error };
-  const asRecord = { type: v.type, timingKey: v.timingKey, scheduledDate: v.scheduledDate };
+  const asRecord = { type: v.type, name: v.name, timingKey: v.timingKey, scheduledDate: v.scheduledDate };
   // In gestation, an after-farrowing record waits for the actual farrowing
   // day for its date (and can't be recorded as done yet).
   const awaitingError = rules.awaitingFarrowingError({ ...asRecord, completing: v.isAdHoc }, access.status);
@@ -233,13 +286,19 @@ const insertRecord = async (body, { ownerId, farmId, sowId, breedingId }) => {
     ? rules.validateCompletedDate(v.completedDate, asRecord, access.refDate, manilaToday())
     : rules.validateScheduledDate(asRecord, access.refDate, manilaToday());
   if (dateError) return { error: { status: 400, message: dateError } };
+  // Care given that isn't on the schedule: dated within her current stage.
+  if (v.isAdHoc && !v.timingKey) {
+    const givenError = rules.validateRecordGivenDate(v.completedDate, v.type, access.cycle, manilaToday());
+    if (givenError) return { error: { status: 400, message: givenError } };
+  }
 
   const { rows } = await pool.query(
     `INSERT INTO vaccination_records (
        farm_id, owner_id, sow_id, breeding_id, type, name, category, notes, timing_key,
-       scheduled_date, completed, completed_date, completed_by, completion_notes, is_ad_hoc
+       scheduled_date, completed, completed_date, completed_by, completion_notes, is_ad_hoc,
+       created_by_uid, completed_by_uid
      )
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
      RETURNING ${SELECT_COLUMNS}`,
     [
       farmId,
@@ -257,10 +316,60 @@ const insertRecord = async (body, { ownerId, farmId, sowId, breedingId }) => {
       v.completedBy,
       v.completionNotes,
       v.isAdHoc,
+      createdByUid,
+      // An already-done entry was done by whoever recorded it.
+      v.isAdHoc ? createdByUid : null,
     ]
   );
   return { row: rows[0] };
 };
+
+// ── Owner notification: a caretaker recorded / planned / changed / removed
+// care ("careUpdatedByCaretaker", action in data). Several plans added in a
+// row (e.g. "Apply all") collapse into one unread notification with a count.
+
+/** Pure: the notification payload. Exported for tests. */
+const buildCareNotification = ({ action, caretakerName, caretakerUid, record, sowNumber }) => ({
+  type: "careUpdatedByCaretaker",
+  sowId: record.sow_id,
+  data: {
+    action,
+    caretakerName: caretakerName || "",
+    caretakerUid: caretakerUid || "",
+    name: record.name || "",
+    sowNumber: sowNumber || "",
+    count: 1,
+  },
+});
+
+const notifyCareChange = (req, caretaker, record, action) =>
+  notifySafely(async () => {
+    if (!caretaker?.owner_id || !record) return;
+    const { rows: sowRows } = await pool.query(`SELECT tag_id FROM sows WHERE id = $1`, [record.sow_id]);
+    const n = buildCareNotification({
+      action,
+      caretakerName: taskNotify().actingCaretakerName(req),
+      caretakerUid: req.user.uid,
+      record,
+      sowNumber: sowRows?.[0]?.tag_id,
+    });
+    if (action === "planned") {
+      const merged = await pool.query(
+        `UPDATE notifications
+         SET data = jsonb_set(data, '{count}', to_jsonb(COALESCE((data->>'count')::int, 1) + 1)), created_at = now()
+         WHERE type = $1 AND owner_id = $2 AND sow_id = $3 AND NOT read
+           AND data->>'action' = 'planned' AND data->>'caretakerUid' = $4
+           AND created_at > now() - interval '10 minutes'
+         RETURNING id`,
+        [n.type, caretaker.owner_id, n.sowId, req.user.uid]
+      );
+      if (merged?.rowCount) return;
+    }
+    await pool.query(
+      `INSERT INTO notifications (type, farm_id, owner_id, sow_id, data) VALUES ($1, $2, $3, $4, $5)`,
+      [n.type, record.farm_id ?? caretaker.farm_id, caretaker.owner_id, n.sowId, JSON.stringify(n.data)]
+    );
+  });
 
 // GET /api/vaccination-records — Owner-scoped, whole farm. Mirrors
 // listAssessments: the frontend filters by breedingId/sowId/type client-side,
@@ -340,6 +449,7 @@ const createRecord = async (req, res) => {
         farmId: breeding.farm_id ?? req.farmId,
         sowId: breeding.sow_id,
         breedingId: breeding.id,
+        createdByUid: req.user.uid,
       });
       if (error) return res.status(error.status).json({ success: false, message: error.message });
       return res.status(201).json({ success: true, record: serializeRecord(row) });
@@ -363,6 +473,7 @@ const createRecord = async (req, res) => {
       farmId: sow.farm_id ?? req.farmId,
       sowId: sow.id,
       breedingId: null,
+      createdByUid: req.user.uid,
     });
     if (error) return res.status(error.status).json({ success: false, message: error.message });
     res.status(201).json({ success: true, record: serializeRecord(row) });
@@ -391,14 +502,20 @@ const createMyRecord = async (req, res) => {
       if (body.sowId && body.sowId !== breeding.sow_id) {
         return res.status(400).json({ success: false, message: "sowId does not match breedingId." });
       }
+      // Planning needs the Owner's Care Planning switch; recording care
+      // given never does.
+      const denied = careRules.createCareError(resolved.caretaker, body);
+      if (denied) return res.status(403).json({ success: false, message: denied });
 
       const { error, row } = await insertRecord(body, {
         ownerId: breeding.owner_id,
         farmId: breeding.farm_id,
         sowId: breeding.sow_id,
         breedingId: breeding.id,
+        createdByUid: req.user.uid,
       });
       if (error) return res.status(error.status).json({ success: false, message: error.message });
+      await notifyCareChange(req, resolved.caretaker, row, row.is_ad_hoc ? "recorded" : "planned");
       return res.status(201).json({ success: true, record: serializeRecord(row) });
     }
 
@@ -412,14 +529,18 @@ const createMyRecord = async (req, res) => {
       return res.status(404).json({ success: false, message: "Sow not found." });
     }
     const { sow } = resolved;
+    const denied = careRules.createCareError(resolved.caretaker, body);
+    if (denied) return res.status(403).json({ success: false, message: denied });
 
     const { error, row } = await insertRecord(body, {
       ownerId: sow.owner_id,
       farmId: sow.farm_id,
       sowId: sow.id,
       breedingId: null,
+      createdByUid: req.user.uid,
     });
     if (error) return res.status(error.status).json({ success: false, message: error.message });
+    await notifyCareChange(req, resolved.caretaker, row, row.is_ad_hoc ? "recorded" : "planned");
     res.status(201).json({ success: true, record: serializeRecord(row) });
   } catch (error) {
     console.error(error);
@@ -482,12 +603,12 @@ const applyRecordUpdate = async (body, current) => {
       if (!body.completedDate || !DATE_RE.test(body.completedDate)) {
         return { error: { status: 400, message: "completedDate must be a YYYY-MM-DD date." } };
       }
-      const completedError = rules.validateCompletedDate(
-        body.completedDate,
-        recordOf(current),
-        access.refDate,
-        manilaToday()
-      );
+      const completedError =
+        rules.validateCompletedDate(body.completedDate, recordOf(current), access.refDate, manilaToday()) ||
+        // Not on the schedule: dated within her current stage.
+        (current.timing_key
+          ? null
+          : rules.validateRecordGivenDate(body.completedDate, current.type, access.cycle, manilaToday()));
       if (completedError) return { error: { status: 400, message: completedError } };
       values.push(body.completedDate);
       setClauses.push(`completed_date = $${values.length}`);
@@ -516,6 +637,12 @@ const applyRecordUpdate = async (body, current) => {
     `UPDATE vaccination_records SET ${setClauses.join(", ")} WHERE id = $${values.length} RETURNING ${SELECT_COLUMNS}`,
     values
   );
+  if (body.scheduledDate !== undefined && current.linked_task) {
+    // The task linked to this plan keeps the plan's date.
+    await syncLinkedTaskDueDates(pool, { recordId: current.id });
+    const refreshed = await pool.query(`SELECT ${SELECT_COLUMNS} FROM vaccination_records WHERE id = $1`, [current.id]);
+    return { row: refreshed?.rows?.[0] ?? rows[0] };
+  }
   return { row: rows[0] };
 };
 
@@ -542,8 +669,13 @@ const updateMyRecord = async (req, res) => {
     if (!resolved) {
       return res.status(404).json({ success: false, message: "Record not found." });
     }
+    // A plan the Owner gave as a task, or (without Care Planning) anyone
+    // else's plan: only the Owner may change it.
+    const denied = careRules.changeCareError(resolved.caretaker, req.user.uid, resolved.current);
+    if (denied) return res.status(403).json({ success: false, message: denied });
     const { error, row } = await applyRecordUpdate(req.body || {}, resolved.current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
+    await notifyCareChange(req, resolved.caretaker, row, "changed");
     res.json({ success: true, record: serializeRecord(row) });
   } catch (error) {
     console.error(error);
@@ -554,7 +686,8 @@ const updateMyRecord = async (req, res) => {
 // Shared Mark Done — sets completed=true + completion fields. `body` may
 // optionally override completedDate/completedBy/completionNotes (mirrors
 // MarkCompleteModal); otherwise defaults to today / the caller's own label.
-const applyComplete = async (req, current) => {
+// `exec` lets a task completion run it inside its own transaction.
+const applyComplete = async (req, current, exec = pool) => {
   const access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
   if (access.error) return { error: access.error };
   const awaitingError = rules.awaitingFarrowingError({ ...recordOf(current), completing: true }, access.status);
@@ -574,24 +707,26 @@ const applyComplete = async (req, current) => {
       ? req.body.completionNotes.trim()
       : null;
 
-  const { rows } = await pool.query(
+  const { rows } = await exec.query(
     `UPDATE vaccination_records
-     SET completed = true, completed_date = $1, completed_by = $2, completion_notes = $3, updated_at = now()
+     SET completed = true, completed_date = $1, completed_by = $2, completion_notes = $3,
+       completed_by_uid = $5, updated_at = now()
      WHERE id = $4 RETURNING ${SELECT_COLUMNS}`,
-    [completedDate, completedBy, completionNotes, current.id]
+    [completedDate, completedBy, completionNotes, current.id, req.user?.uid ?? null]
   );
   return { row: rows[0] };
 };
 
 // Shared Undo — reverts to planned (mirrors Figma's handleUndo exactly: all
 // three completion fields are cleared, not just `completed`).
-const applyUndo = async (current) => {
+const applyUndo = async (current, exec = pool) => {
   const access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
   if (access.error) return { error: access.error };
   const id = current.id;
-  const { rows } = await pool.query(
+  const { rows } = await exec.query(
     `UPDATE vaccination_records
-     SET completed = false, completed_date = NULL, completed_by = NULL, completion_notes = NULL, updated_at = now()
+     SET completed = false, completed_date = NULL, completed_by = NULL, completion_notes = NULL,
+       completed_by_uid = NULL, updated_at = now()
      WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
     [id]
   );
@@ -605,7 +740,22 @@ const completeRecord = async (req, res) => {
     if (!current) return res.status(404).json({ success: false, message: "Record not found." });
     const { error, row } = await applyComplete(req, current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
-    res.json({ success: true, record: serializeRecord(row) });
+    let saved = row;
+    if (current.linked_task && !current.linked_task.completed) {
+      // The Owner did it: the caretaker's task for this plan is done too.
+      const task = await completeLinkedTask(pool, current.id, null);
+      saved = { ...row, linked_task: { ...current.linked_task, completed: true } };
+      if (task?.assigned_to) {
+        await notifySafely(() =>
+          taskNotify().notifyCaretaker(task.assigned_to, task.farm_id, "taskCompletedByOwner", {
+            taskTitle: task.title,
+            sowId: task.sow_id,
+            taskId: task.id,
+          })
+        );
+      }
+    }
+    res.json({ success: true, record: serializeRecord(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to mark the record as done." });
@@ -619,7 +769,24 @@ const completeMyRecord = async (req, res) => {
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
     const { error, row } = await applyComplete(req, resolved.current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
-    res.json({ success: true, record: serializeRecord(row) });
+    const current = resolved.current;
+    let saved = row;
+    if (current.linked_task && !current.linked_task.completed) {
+      // Done from the Health page: the task for this plan is done too.
+      const task = await completeLinkedTask(pool, current.id, req.user.uid);
+      saved = { ...row, linked_task: { ...current.linked_task, completed: true } };
+      if (task) {
+        await notifySafely(() =>
+          taskNotify().notifyOwner(task.owner_id, task.farm_id, "taskCompleted", {
+            caretakerName: taskNotify().actingCaretakerName(req),
+            taskTitle: task.title,
+            sowId: task.sow_id,
+            taskId: task.id,
+          })
+        );
+      }
+    }
+    res.json({ success: true, record: serializeRecord(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to mark the record as done." });
@@ -633,7 +800,22 @@ const undoRecord = async (req, res) => {
     if (!current) return res.status(404).json({ success: false, message: "Record not found." });
     const { error, row } = await applyUndo(current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
-    res.json({ success: true, record: serializeRecord(row) });
+    let saved = row;
+    if (current.linked_task?.completed) {
+      // Undone: the task for this plan is open again.
+      const task = await reopenLinkedTask(pool, current.id);
+      saved = { ...row, linked_task: { ...current.linked_task, completed: false } };
+      if (task?.assigned_to) {
+        await notifySafely(() =>
+          taskNotify().notifyCaretaker(task.assigned_to, task.farm_id, "taskReopenedByOwner", {
+            taskTitle: task.title,
+            sowId: task.sow_id,
+            taskId: task.id,
+          })
+        );
+      }
+    }
+    res.json({ success: true, record: serializeRecord(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to undo completion." });
@@ -645,9 +827,28 @@ const undoMyRecord = async (req, res) => {
   try {
     const resolved = await resolveMyOwnedRecord(req, req.params.id);
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
+    // Only their own completion (the Owner can undo anyone's).
+    const denied = careRules.undoCareError(req.user.uid, resolved.current);
+    if (denied) return res.status(403).json({ success: false, message: denied });
     const { error, row } = await applyUndo(resolved.current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
-    res.json({ success: true, record: serializeRecord(row) });
+    const current = resolved.current;
+    let saved = row;
+    if (current.linked_task?.completed) {
+      const task = await reopenLinkedTask(pool, current.id);
+      saved = { ...row, linked_task: { ...current.linked_task, completed: false } };
+      if (task) {
+        await notifySafely(() =>
+          taskNotify().notifyOwner(task.owner_id, task.farm_id, "taskReopened", {
+            caretakerName: taskNotify().actingCaretakerName(req),
+            taskTitle: task.title,
+            sowId: task.sow_id,
+            taskId: task.id,
+          })
+        );
+      }
+    }
+    res.json({ success: true, record: serializeRecord(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to undo completion." });
@@ -670,6 +871,16 @@ const deleteRecord = async (req, res) => {
     if (result.rowCount === 0) {
       return res.status(404).json({ success: false, message: "Record not found." });
     }
+    // Its task was deleted with it (ON DELETE CASCADE): tell the caretaker.
+    const task = current.linked_task;
+    if (task?.assigned_to) {
+      await notifySafely(() =>
+        taskNotify().notifyCaretaker(task.assigned_to, current.farm_id, "taskDeletedByOwner", {
+          taskTitle: task.title,
+          sowId: current.sow_id,
+        })
+      );
+    }
     res.json({ success: true, message: "Record deleted." });
   } catch (error) {
     console.error(error);
@@ -682,12 +893,27 @@ const deleteMyRecord = async (req, res) => {
   try {
     const resolved = await resolveMyOwnedRecord(req, req.params.id);
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
+    // A plan the Owner gave as a task, or (without Care Planning) anyone
+    // else's plan: only the Owner may delete it.
+    const denied = careRules.changeCareError(resolved.caretaker, req.user.uid, resolved.current);
+    if (denied) return res.status(403).json({ success: false, message: denied });
     const c = resolved.current;
     const access = await cycleAccess({ sowId: c.sow_id, breedingId: c.breeding_id, type: c.type });
     if (access.error) return res.status(access.error.status).json({ success: false, message: access.error.message });
     const result = await pool.query(`DELETE FROM vaccination_records WHERE id = $1`, [req.params.id]);
     if (result.rowCount === 0) {
       return res.status(404).json({ success: false, message: "Record not found." });
+    }
+    await notifyCareChange(req, resolved.caretaker, c, "deleted");
+    const task = c.linked_task;
+    if (task) {
+      await notifySafely(() =>
+        taskNotify().notifyOwner(resolved.caretaker.owner_id, c.farm_id, "taskDeleted", {
+          caretakerName: taskNotify().actingCaretakerName(req),
+          taskTitle: task.title,
+          sowId: c.sow_id,
+        })
+      );
     }
     res.json({ success: true, message: "Record deleted." });
   } catch (error) {
@@ -696,7 +922,60 @@ const deleteMyRecord = async (req, res) => {
   }
 };
 
+// GET /api/vaccination-records/linkable[?sowId=…][&taskId=…] — Owner-scoped.
+// The plans a caretaker task can be made for — one sow's, or (no sowId) the
+// whole farm's: open, in the sow's current gestation/lactation cycle, and
+// without a task yet (`taskId` = the task being edited keeps its own plan
+// listed). Plans still waiting for farrowing (no date yet) are included so
+// Create Task can show them as "after she farrows"; a task needs a dated one
+// (createTask checks).
+const listLinkableRecords = async (req, res) => {
+  try {
+    const sowId = typeof req.query?.sowId === "string" && req.query.sowId ? req.query.sowId : null;
+    const taskId = typeof req.query?.taskId === "string" ? req.query.taskId : null;
+    if (sowId) {
+      const { rows: sowRows } = await pool.query(`SELECT id, farm_id, owner_id FROM sows WHERE id = $1`, [sowId]);
+      const sow = sowRows[0];
+      if (!sow || !inFarm(sow, req)) return res.status(404).json({ success: false, message: "Sow not found." });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT ${SELECT_COLUMNS} FROM vaccination_records
+       WHERE farm_id = $1 AND NOT completed
+         ${sowId ? "AND sow_id = $2" : ""}
+       ORDER BY scheduled_date ASC NULLS LAST, created_at ASC`,
+      sowId ? [req.farmId, sowId] : [req.farmId]
+    );
+    // Each sow's own lifecycle decides which of her cycles is current.
+    const states = new Map();
+    for (const id of new Set(rows.map((row) => row.sow_id))) {
+      states.set(id, rules.sowStatusOf(await lifecycle.loadSowBreedings(id), manilaToday()));
+    }
+    const records = rows.filter(
+      (row) =>
+        !rules.writableCycle({ type: row.type, breedingId: row.breeding_id }, states.get(row.sow_id)).error &&
+        (!row.linked_task || row.linked_task.id === taskId)
+    );
+    res.json({ success: true, records: records.map(serializeRecord) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load the sow's plans." });
+  }
+};
+
+/** A record row (same columns as every read) by id, locked for the caller's
+ *  transaction — used by a linked task's complete / undo. */
+const loadRecordForUpdate = async (exec, id) => {
+  const result = await exec.query(`SELECT ${SELECT_COLUMNS} FROM vaccination_records WHERE id = $1 FOR UPDATE`, [id]);
+  return result?.rows?.[0] ?? null;
+};
+
 module.exports = {
+  listLinkableRecords,
+  cycleAccess,
+  applyComplete,
+  applyUndo,
+  loadRecordForUpdate,
   listRecords,
   getMyRecords,
   createRecord,
@@ -711,6 +990,7 @@ module.exports = {
   deleteMyRecord,
   // exported for unit tests (pure/near-pure — no database call)
   parseCreateBody,
+  buildCareNotification,
   serializeRecord,
   // stubbed by tests (no database)
   lifecycle,

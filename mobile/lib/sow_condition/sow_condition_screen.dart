@@ -22,7 +22,17 @@ import 'widgets/health_page_header.dart';
 /// `GET /api/health-assessments`, `GET /api/breedings`, `GET /api/sows`,
 /// `GET /api/vaccination-records` (Owner-only). No separate mobile store.
 class SowConditionScreen extends StatefulWidget {
-  const SowConditionScreen({super.key, this.focusSowId, this.viewAssessmentId});
+  const SowConditionScreen({
+    super.key,
+    this.focusSowId,
+    this.viewAssessmentId,
+    this.vaxSowId,
+    this.care = false,
+  });
+
+  /// Vaccination & Care (its own menu item): the vaccination, medication &
+  /// practice planner instead of Health Risk Assessment.
+  final bool care;
 
   /// Set from a health notification (via `HealthNotificationLaunch`): shows
   /// only this sow's card, with "View All Sows" to clear the focus — the same
@@ -33,13 +43,17 @@ class SowConditionScreen extends StatefulWidget {
   /// sheet once the data has loaded (or a message if it was undone/deleted).
   final String? viewAssessmentId;
 
+  /// Set from Sow Details' care card: opens on the Vaccination tab for this
+  /// sow.
+  final String? vaxSowId;
+
   @override
   State<SowConditionScreen> createState() => _SowConditionScreenState();
 }
 
 class _SowConditionScreenState extends State<SowConditionScreen> {
   HealthRiskFilter _filter = HealthRiskFilter.all;
-  HealthTab _tab = HealthTab.assessment;
+  HealthTab get _tab => widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late String? _focusSowId = widget.focusSowId;
 
   @override
@@ -91,7 +105,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
     final onVaccination = _tab == HealthTab.vaccination;
 
     return AppScaffold(
-      currentRoute: '/sow-condition',
+      currentRoute: widget.care ? '/care' : '/sow-condition',
       body: RefreshIndicator(
         onRefresh: () => onVaccination
             ? Future.wait([
@@ -104,7 +118,6 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
           children: [
             HealthPageHeader(
               tab: _tab,
-              onTab: (t) => setState(() => _tab = t),
               counts: c.counts,
               filter: _filter,
               showAssessmentControls: _focusSowId == null,
@@ -138,7 +151,11 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    return VaccinationTab(sows: c.sows, breedings: c.breedings);
+    return VaccinationTab(
+      sows: c.sows,
+      breedings: c.breedings,
+      initialSowId: widget.vaxSowId,
+    );
   }
 
   Widget _body(HealthAssessmentController c) {

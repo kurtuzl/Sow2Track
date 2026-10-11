@@ -3,10 +3,11 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
-import '../core/date_utils.dart';
 import '../core/errors.dart';
 import '../i18n/t.dart';
 import '../models/breeding.dart';
+import '../models/notification.dart';
+import '../models/vaccination_record.dart';
 import '../models/sow.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
@@ -16,8 +17,14 @@ import '../state/boar_controller.dart';
 import '../state/farm_controller.dart';
 import '../state/health_assessment_controller.dart';
 import '../state/sow_controller.dart';
+import '../state/vaccination_controller.dart';
+import '../core/care_summary.dart';
+import 'widgets/stage_care_card.dart';
 import 'sheets/edit_sow_sheet.dart';
 import 'widgets/reproductive_history.dart';
+import '../core/date_utils.dart';
+import '../core/vaccination_timeline.dart';
+import '../shared/widgets/sow_stage_chip.dart';
 
 /// Sow Details — Figma `pages/SowDetails.tsx`. Sow Information + Reproductive
 /// History, with Edit / Archive / Restore / Delete (Owner-only).
@@ -38,6 +45,13 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
   @override
   void initState() {
     super.initState();
+    // Her care (vaccines / medications / practices) — fresh, but extra: the
+    // page still loads without it. After the first frame: it notifies.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final vax = context.read<VaccinationController?>();
+      vax?.load(silent: vax.initialised).ignore();
+    });
     _farmId = context.read<FarmController>().currentFarmId;
     _future = _load();
   }
@@ -175,6 +189,12 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
 
           final history = snapshot.data ?? const <Breeding>[];
           final isOwner = context.watch<AuthController>().isOwner;
+          final vax = context.watch<VaccinationController?>();
+          final care = [
+            for (final r in vax?.records ?? const <VaccinationRecord>[])
+              if (r.sowId == sow.id) r,
+          ];
+          final currentCareId = currentCareBreedingId(history);
 
           return CustomScrollView(
             slivers: [
@@ -200,8 +220,21 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                           sow: sow,
                           totalFarrowings:
                               history.where((b) => b.completed).length,
+                          stage: sowStageOf(history, todayString()),
                         ),
                         const SizedBox(height: 24),
+                        // Her care for the stage she's in now.
+                        if (vax != null)
+                          SowStageCare(
+                          sowBreedings: history,
+                          records: care,
+                          controller: vax,
+                          dayOf: c.gestationDay,
+                          onOpenHealth: () => context.push(
+                            '/care',
+                            extra: HealthVaccinationLaunch(sowId: sow.id),
+                          ),
+                        ),
                         ReproductiveHistory(
                           breedings: history,
                           dayOf: c.gestationDay,
@@ -213,6 +246,22 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                             context,
                             breeding: breeding,
                             cycleNumber: cycleNumber,
+                          ),
+                          careOf: (b) => careItemsOf(
+                            care,
+                            b,
+                            todayString(),
+                            past: b.id != currentCareId,
+                          ),
+                          onViewCare: (b, n) => openCareRecordsSheet(
+                            context,
+                            cycleNumber: n,
+                            items: careItemsOf(
+                              care,
+                              b,
+                              todayString(),
+                              past: b.id != currentCareId,
+                            ),
                           ),
                         ),
                       ],
@@ -375,7 +424,7 @@ class _Header extends StatelessWidget {
                   child: Text(
                     context.t('thisSowIsArchived') +
                         (sow.archivedAt != null
-                            ? ' · ${formatDate(sow.archivedAt!.toIso8601String())}'
+                            ? ' · ${context.fmtDate(sow.archivedAt!.toIso8601String())}'
                             : ''),
                     style: const TextStyle(
                       fontSize: 14,
@@ -507,16 +556,21 @@ class _PillButton extends StatelessWidget {
 }
 
 class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.sow, required this.totalFarrowings});
+  const _InfoCard({
+    required this.sow,
+    required this.totalFarrowings,
+    required this.stage,
+  });
 
   final Sow sow;
   final int totalFarrowings;
+  final SowStage stage;
 
   @override
   Widget build(BuildContext context) {
     final registered = sow.createdAt == null
         ? '—'
-        : formatDate(sow.createdAt!.toIso8601String());
+        : context.fmtDate(sow.createdAt!.toIso8601String());
 
     return Container(
       width: double.infinity,
@@ -559,11 +613,8 @@ class _InfoCard extends StatelessWidget {
               Expanded(
                 child: _Kv(
                   label: context.t('status'),
-                  value: sow.status == Sow.statusInGestation
-                      ? context.t('inGestation')
-                      : sow.status == Sow.statusOpen
-                          ? context.t('openStatus')
-                          : sow.status,
+                  // Same stage words as the sow card chip.
+                  value: context.t(sowStageLabelKey(stage)),
                 ),
               ),
               Expanded(

@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../../breeding/sheets/edit_breeding_sheet.dart';
 import '../../breeding/sheets/farrowing_result_sheet.dart';
 import '../../core/app_colors.dart';
-import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../core/gestation.dart';
 import '../../i18n/t.dart';
@@ -13,7 +12,9 @@ import '../../shared/widgets/card_icon_button.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/pill.dart';
 import '../../shared/widgets/snack.dart';
+import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
+import '../../state/vaccination_controller.dart';
 
 /// A confirmed-gestation card — Figma `Home.tsx` confirmed section.
 class GestationCard extends StatelessWidget {
@@ -127,7 +128,7 @@ class GestationCard extends StatelessWidget {
             icon: Icons.calendar_today_rounded,
             text: context.t(
               'expectedShort',
-              {'date': formatDate(breeding.expectedFarrowingDate)},
+              {'date': context.fmtDate(breeding.expectedFarrowingDate)},
             ),
           ),
           const SizedBox(height: 8),
@@ -169,6 +170,16 @@ class GestationCard extends StatelessWidget {
               ),
             ),
           ],
+          PenTransferLine(
+            vax: watchVaxController<VaccinationController>(context),
+            breeding: breeding,
+          ),
+          FarrowingDayPlanLine(
+            plan: farrowingDayPlanFrom(
+              watchVaxController<VaccinationController>(context),
+              breeding.id,
+            ),
+          ),
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_colors.dart';
 import '../../core/errors.dart';
+import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
@@ -9,9 +11,13 @@ import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../shared/widgets/time_field.dart';
+import '../../state/breeding_controller.dart';
 import '../../state/caretaker_controller.dart';
+import '../../core/date_utils.dart';
+import '../../core/vaccination_timeline.dart';
 import '../../state/task_controller.dart';
 import '../widgets/task_form_fields.dart';
+import '../widgets/vax_plan_task.dart';
 
 /// Figma Make `EditTaskModal` → `PATCH /api/tasks/:id`. Same fields as Create,
 /// but a single Related Sow dropdown (an edit applies to one task record).
@@ -40,6 +46,10 @@ class _EditTaskFormState extends State<_EditTaskForm> {
       TextEditingController(text: widget.task.description);
 
   late TaskCategory _category = widget.task.category;
+
+  /// A task made for a planned vaccine / medicine / practice: its sow,
+  /// category and due date come from the plan (the server enforces it).
+  bool get _forPlan => widget.task.isVaccinationRecordTask;
   late String? _sowId = widget.task.sowId;
   late String? _assignedTo = widget.task.assignedTo;
   late String _dueDate = widget.task.dueDate;
@@ -97,6 +107,19 @@ class _EditTaskFormState extends State<_EditTaskForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_forPlan && widget.task.vaccinationRecord != null) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: VaxPlanTaskChip(plan: widget.task.vaccinationRecord!),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              context.t('vaxTaskEditLocked'),
+              key: const Key('vaxTaskEditLocked'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+            ),
+            const SizedBox(height: 12),
+          ],
           TaskFormLabel(context.t('taskTitleLabel')),
           const SizedBox(height: 6),
           TextFormField(
@@ -106,7 +129,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             decoration: InputDecoration(
                 hintText: context.t('taskTitleExamplePlaceholder')),
             validator: (v) => (v == null || v.trim().isEmpty)
-                ? context.t('taskTitleRequired')
+                ? context.tRead('taskTitleRequired')
                 : null,
           ),
           const SizedBox(height: 16),
@@ -125,12 +148,14 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: DateField(
-                  label: context.t('dueDate'),
-                  value: _dueDate,
-                  enabled: !_saving,
-                  onChanged: (v) => setState(() => _dueDate = v),
-                ),
+                child: _forPlan
+                    ? PlanDueDate(label: context.t('dueDate'), date: _dueDate)
+                    : DateField(
+                        label: context.t('dueDate'),
+                        value: _dueDate,
+                        enabled: !_saving,
+                        onChanged: (v) => setState(() => _dueDate = v),
+                      ),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -148,7 +173,8 @@ class _EditTaskFormState extends State<_EditTaskForm> {
           const SizedBox(height: 6),
           TaskCategoryDropdown(
             value: _category,
-            enabled: !_saving,
+            enabled: !_saving && !_forPlan,
+            categories: _forPlan ? const [TaskCategory.vaccination] : ordinaryTaskCategories,
             onChanged: (v) => setState(() => _category = v),
           ),
           const SizedBox(height: 16),
@@ -157,7 +183,16 @@ class _EditTaskFormState extends State<_EditTaskForm> {
           SowSingleSelect(
             sows: sows,
             value: _sowId,
-            enabled: !_saving,
+            enabled: !_saving && !_forPlan,
+            stageOf: (id) {
+              final b = context.read<BreedingController>();
+              return b.initialised
+                  ? sowStageOf([
+                      for (final x in b.breedings)
+                        if (x.sowId == id) x,
+                    ], todayString())
+                  : null;
+            },
             onChanged: (v) => setState(() => _sowId = v),
           ),
           const SizedBox(height: 16),

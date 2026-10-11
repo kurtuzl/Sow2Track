@@ -5,6 +5,10 @@ import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
+import { PlanDueDate, VaxPlanTaskChip } from './VaxPlanTaskPicker'
+import { isVaccinationRecordTask } from '../../lib/vaccinationRecordTasks'
+import { useSowStages } from '../../hooks/useSowStages'
+import { sowStageLabelKey } from '../../lib/sowStageLabels'
 import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -58,6 +62,11 @@ export function EditTaskModal({
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<{ title?: string; dueDate?: string }>({})
 
+  // A task made for a planned vaccine / medicine / practice: its sow,
+  // category and due date come from the plan (the server enforces it).
+  const forPlan = isVaccinationRecordTask(task)
+  const stageOf = useSowStages()
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const nextErrors: { title?: string; dueDate?: string } = {}
@@ -93,6 +102,12 @@ export function EditTaskModal({
   return (
     <Modal open onClose={onClose} title={t('editTaskModalTitle')}>
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
+        {forPlan && task.vaccinationRecord && (
+          <div data-testid="vax-plan-task-locked" className="space-y-1">
+            <VaxPlanTaskChip plan={task.vaccinationRecord} />
+            <p className="text-xs text-neutral-500">{t('vaxTaskEditLocked')}</p>
+          </div>
+        )}
         <TextField
           label={
             <>
@@ -118,16 +133,20 @@ export function EditTaskModal({
         />
 
         <div className="grid grid-cols-2 gap-4">
-          <DateField
-            label={t('dueDateStar')}
-            required
-            error={errors.dueDate}
-            value={dueDate}
-            onChange={(value) => {
-              setDueDate(value)
-              setErrors((p) => ({ ...p, dueDate: undefined }))
-            }}
-          />
+          {forPlan ? (
+            <PlanDueDate date={dueDate} label={t('dueDateStar')} />
+          ) : (
+            <DateField
+              label={t('dueDateStar')}
+              required
+              error={errors.dueDate}
+              value={dueDate}
+              onChange={(value) => {
+                setDueDate(value)
+                setErrors((p) => ({ ...p, dueDate: undefined }))
+              }}
+            />
+          )}
           <div>
             <label
               htmlFor="edit-task-due-time"
@@ -156,10 +175,11 @@ export function EditTaskModal({
           <select
             id="edit-task-category"
             value={category}
+            disabled={forPlan}
             onChange={(e) => setCategory(e.target.value as TaskCategory)}
             className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
-            {TASK_CATEGORY_OPTIONS.map((option) => (
+            {TASK_CATEGORY_OPTIONS.filter((option) => forPlan || option.value !== 'vaccination').map((option) => (
               <option key={option.value} value={option.value}>
                 {t(option.labelKey)}
               </option>
@@ -177,6 +197,7 @@ export function EditTaskModal({
           <select
             id="edit-task-sow"
             value={sowId}
+            disabled={forPlan}
             onChange={(e) => setSowId(e.target.value)}
             className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
@@ -184,6 +205,7 @@ export function EditTaskModal({
             {activeSows.map((sow) => (
               <option key={sow.id} value={sow.id}>
                 {sow.tagId} — {sow.breed || '—'}
+                {stageOf(sow.id) ? ` · ${t(sowStageLabelKey(stageOf(sow.id)!))}` : ''}
               </option>
             ))}
           </select>

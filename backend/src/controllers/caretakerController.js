@@ -95,6 +95,9 @@ const serializeCaretaker = async (row, assignedSows) => {
     // utils/caretakerAccess.js). caretakers.can_record_farrowing is left in
     // the schema, unread.
     ...(assignedSows !== undefined ? { assignedSows } : {}),
+    // Care Planning (Responsibilities): may also plan, change and remove
+    // vaccination / medication / practice care for assigned sows.
+    canManageCare: row.can_manage_care === true,
     leaveRequest: row.leave_request_status
       ? { status: row.leave_request_status, requestedAt: toISO(row.leave_request_at) }
       : null,
@@ -284,6 +287,47 @@ const resendInvitation = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to resend invitation." });
+  }
+};
+
+// PATCH /api/caretakers/:id/care-permission — Owner-only. Turns a
+// caretaker's Care Planning on or off ({ canManageCare: boolean }) and tells
+// them (carePlanningChanged). Off, they still mark planned care done and
+// record care they gave; on, they can also plan, change and remove care for
+// their assigned sows.
+const setCarePermission = async (req, res) => {
+  try {
+    const value = req.body?.canManageCare;
+    if (typeof value !== "boolean") {
+      return res.status(400).json({ success: false, message: "canManageCare must be true or false." });
+    }
+    const { rows } = await pool.query(`SELECT * FROM caretakers WHERE id = $1`, [req.params.id]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Caretaker not found." });
+    }
+    if (current.status !== "active") {
+      return res.status(409).json({ success: false, message: "Only an active caretaker can be given Care Planning." });
+    }
+    const { rows: updatedRows } = await pool.query(
+      `UPDATE caretakers SET can_manage_care = $1, updated_at = now() WHERE id = $2 RETURNING *`,
+      [value, req.params.id]
+    );
+    const saved = updatedRows[0];
+    if (current.can_manage_care !== value) {
+      try {
+        await pool.query(
+          `INSERT INTO notifications (type, farm_id, caretaker_id, data) VALUES ($1, $2, $3, $4)`,
+          ["carePlanningChanged", saved.farm_id, saved.id, JSON.stringify({ allowed: value })]
+        );
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+    res.json({ success: true, caretaker: await serializeCaretaker(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to update Care Planning." });
   }
 };
 
@@ -873,6 +917,7 @@ module.exports = {
   listCaretakers,
   inviteCaretaker,
   resendInvitation,
+  setCarePermission,
   removeCaretaker,
   declineLeaveRequest,
   getMyCaretakerRecord,

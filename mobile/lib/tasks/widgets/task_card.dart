@@ -7,6 +7,7 @@ import '../../i18n/t.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
 import 'task_due_line.dart';
+import 'vax_plan_task.dart';
 
 /// One task row on the Tasks screen — Figma Make `Tasks.tsx` card (same
 /// design as Web's Tasks page). Checkbox toggles complete/reopen; edit is
@@ -67,6 +68,8 @@ class TaskCard extends StatelessWidget {
                 : (AppColors.white, AppColors.neutral200);
 
     final chips = <Widget>[
+      // A task for a planned vaccine / medicine / practice.
+      if (task.vaccinationRecord != null) VaxPlanTaskChip(plan: task.vaccinationRecord!),
       // Figma: no chip for the default General category.
       if (task.category != TaskCategory.general)
         _Chip(

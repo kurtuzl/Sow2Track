@@ -30,6 +30,12 @@ import '../calendar_event.dart';
           idleFg: AppColors.emerald600,
           idleBorder: AppColors.emerald200,
         ),
+      CalCategory.vaccination => (
+          activeBg: AppColors.teal600,
+          idleBg: AppColors.teal50,
+          idleFg: AppColors.teal700,
+          idleBorder: AppColors.teal200,
+        ),
       CalCategory.feeding => (
           activeBg: AppColors.blue600,
           idleBg: AppColors.blue50,
@@ -145,6 +151,7 @@ class CalendarLegend extends StatelessWidget {
     CalCategory.healthMonitoring,
     CalCategory.farrowing,
     CalCategory.general,
+    CalCategory.vaccination,
   ];
 
   @override

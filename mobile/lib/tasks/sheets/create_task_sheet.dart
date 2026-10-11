@@ -5,7 +5,9 @@ import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../i18n/t.dart';
+import '../../core/task_categories.dart';
 import '../../core/task_sow_eligibility.dart';
+import '../../core/vaccination_timeline.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
@@ -13,6 +15,7 @@ import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../shared/widgets/time_field.dart';
+import '../../state/breeding_controller.dart';
 import '../../state/caretaker_controller.dart';
 import '../../state/task_controller.dart';
 import '../widgets/task_form_fields.dart';
@@ -56,6 +59,8 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final c = context.read<CaretakerController>();
       if (!c.initialised) c.load();
+      final b = context.read<BreedingController>();
+      if (!b.initialised) b.load();
     });
   }
 
@@ -124,6 +129,8 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
   Widget build(BuildContext context) {
     final sows = context.watch<TaskController>().activeSows;
     final caretakers = context.watch<CaretakerController>().caretakers;
+    // Each sow's stage tag (In Gestation / Lactating / Open).
+    final breedingC = context.watch<BreedingController>();
 
     return Form(
       key: _formKey,
@@ -140,7 +147,7 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             // A Health Assessment task may leave the title blank — it then
             // defaults to "Health Assessment - <sow tag>".
             validator: (v) => (v == null || v.trim().isEmpty) && !_healthAssessment
-                ? context.t('taskTitleRequired')
+                ? context.tRead('taskTitleRequired')
                 : null,
           ),
           const SizedBox(height: 16),
@@ -149,6 +156,9 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
           TaskCategoryDropdown(
             value: _category,
             enabled: !_saving,
+            // Vaccination, Medication & Practice is only for a caretaker
+            // task (Caretaker → New Task).
+            categories: ordinaryTaskCategories,
             onChanged: (v) => setState(() {
               _category = v;
               _pruneSows(sows);
@@ -186,6 +196,12 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             category: _category,
             caretakerId: _assignedTo,
             caretakers: caretakers,
+            stageOf: (id) => breedingC.initialised
+                ? sowStageOf([
+                    for (final b in breedingC.breedings)
+                      if (b.sowId == id) b,
+                  ], todayString())
+                : null,
           ),
           if (_healthTaskError != null) ...[
             const SizedBox(height: 6),

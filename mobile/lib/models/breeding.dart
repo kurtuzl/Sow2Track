@@ -112,21 +112,28 @@ class Breeding {
 
   bool get isConfirmed => pregnancyStatus == statusConfirmed;
 
-  /// Orders two records oldest -> newest by the actual sequence of the sow's
-  /// reproductive cycles: primarily the record's creation time ([createdAt]),
-  /// which reflects the order the cycles were entered, with [breedingDate] only
-  /// as a tie-breaker. [breedingDate] is intentionally NOT the primary key — it
-  /// can be back-dated, so it does not reliably reflect cycle order. Used only
-  /// to assign the chronological cycle number (Cycle #1 = the sow's first
-  /// reproductive cycle, highest number = most recent). The Reproductive History
-  /// list is then displayed strictly by that cycle number, highest first.
+  /// Orders two records oldest -> newest by the sow's own timeline, not the
+  /// order they were typed in (old cycles entered later still land in the
+  /// right place) — same rule as Web's lib/cycles.ts:
+  ///  1. the current, unfinished cycle is always the newest;
+  ///  2. then by [breedingDate];
+  ///  3. then by [farrowingDate];
+  ///  4. then by [createdAt] (only so the order never changes).
+  /// Used to assign the cycle number (Cycle #1 = her first, highest = most
+  /// recent); lists are then displayed strictly by that number, highest first.
   static int compareChronology(Breeding a, Breeding b) {
-    final byCreated = _compareNullableDates(a.createdAt, b.createdAt);
-    if (byCreated != 0) return byCreated;
-    return _compareNullableDates(
+    if (a.completed != b.completed) return a.completed ? -1 : 1;
+    final byBred = _compareNullableDates(
       parseDate(a.breedingDate),
       parseDate(b.breedingDate),
     );
+    if (byBred != 0) return byBred;
+    final byFarrowed = _compareNullableDates(
+      parseDate(a.farrowingDate),
+      parseDate(b.farrowingDate),
+    );
+    if (byFarrowed != 0) return byFarrowed;
+    return _compareNullableDates(a.createdAt, b.createdAt);
   }
 
   static int _compareNullableDates(DateTime? a, DateTime? b) {

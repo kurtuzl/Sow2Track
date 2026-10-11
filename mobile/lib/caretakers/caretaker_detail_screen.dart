@@ -21,6 +21,7 @@ import '../tasks/sheets/edit_task_sheet.dart';
 import 'sheets/assign_existing_task_sheet.dart';
 import 'sheets/assign_sows_sheet.dart';
 import 'sheets/create_task_for_caretaker_sheet.dart';
+import '../tasks/widgets/vax_plan_task.dart';
 
 /// Figma `Caretaker.tsx`'s "Caretaker Details" — pushed (not a modal, per
 /// Figma Mobile's own full-screen detail view): profile summary, a 3-stat
@@ -213,7 +214,7 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
           // MANAGEMENT stay separate concepts: sow assignment (above) never
           // implies Farrowing permission, and this section never
           // assigns/unassigns a sow.
-          const _ResponsibilitiesSection(),
+          _ResponsibilitiesSection(caretaker: caretaker),
 
           const SizedBox(height: 20),
           Row(
@@ -521,7 +522,9 @@ class _SowTile extends StatelessWidget {
 /// Permission toggle anymore). Tasks are assigned independently. Same
 /// content as Web's CaretakerDetailModal panel.
 class _ResponsibilitiesSection extends StatelessWidget {
-  const _ResponsibilitiesSection();
+  const _ResponsibilitiesSection({required this.caretaker});
+
+  final Caretaker caretaker;
 
   @override
   Widget build(BuildContext context) {
@@ -592,12 +595,86 @@ class _ResponsibilitiesSection extends StatelessWidget {
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Divider(height: 1, color: AppColors.neutral100),
               ),
+              // Care Planning — the one Owner switch: lets this caretaker
+              // also plan, change and remove care for their sows (e.g.
+              // while the Owner is away).
+              _CarePlanningSwitch(caretaker: caretaker),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Divider(height: 1, color: AppColors.neutral100),
+              ),
               Text(
                 context.t('tasksIndependentNote'),
                 style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CarePlanningSwitch extends StatefulWidget {
+  const _CarePlanningSwitch({required this.caretaker});
+
+  final Caretaker caretaker;
+
+  @override
+  State<_CarePlanningSwitch> createState() => _CarePlanningSwitchState();
+}
+
+class _CarePlanningSwitchState extends State<_CarePlanningSwitch> {
+  /// Shown flipped while saving; otherwise the caretaker's saved value.
+  bool? _pending;
+
+  Future<void> _toggle(bool next) async {
+    setState(() => _pending = next);
+    try {
+      await context.read<CaretakerController>().setCarePermission(widget.caretaker.id, next);
+      if (!mounted) return;
+      showSnack(
+        context,
+        context.tRead(next ? 'carePlanningOnToast' : 'carePlanningOffToast', {'name': widget.caretaker.name}),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final message = describeError(error);
+      showSnack(context, message.isEmpty ? context.tRead('carePlanningSaveError') : message, isError: true);
+    } finally {
+      if (mounted) setState(() => _pending = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = _pending ?? widget.caretaker.canManageCare;
+    final active = widget.caretaker.status == CaretakerStatus.active;
+    return Row(
+      key: const Key('carePlanningRow'),
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.t('carePlanningLabel'),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                context.t(on ? 'carePlanningOnHelp' : 'carePlanningOffHelp'),
+                style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Switch(
+          key: const Key('carePlanningSwitch'),
+          value: on,
+          activeTrackColor: AppColors.emerald600,
+          onChanged: _pending != null || !active ? null : _toggle,
         ),
       ],
     );
@@ -662,6 +739,11 @@ class _ActiveTaskTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(task.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral900)),
+                    // A task for a planned vaccine / medicine / practice.
+                    if (task.vaccinationRecord != null) ...[
+                      const SizedBox(height: 4),
+                      VaxPlanTaskChip(plan: task.vaccinationRecord!),
+                    ],
                     if (task.description.trim().isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(task.description, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),

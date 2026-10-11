@@ -8,11 +8,13 @@ import { GestationCard } from '../../components/gestation/GestationCard'
 import { PendingBreedingCard } from '../../components/gestation/PendingBreedingCard'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { breedingApi, type RebreedInput } from '../../lib/api/breedings'
+import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { farrowingDayPlanOf, penTransferOf } from '../../lib/vaccinationTimeline'
 import { sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
 import { daysUntilFarrowing } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding, Sow } from '../../lib/types'
+import type { Boar, Breeding, Sow, VaccinationRecord } from '../../lib/types'
 
 export function GestationPage() {
   const { t } = useLanguage()
@@ -30,6 +32,43 @@ export function GestationPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [farrowingFor, setFarrowingFor] = useState<Breeding | null>(null)
+  // Only for each card's Farrowing Day plan — never blocks the page.
+  const [vaccinationRecords, setVaccinationRecords] = useState<VaccinationRecord[]>([])
+  const [markingMovedId, setMarkingMovedId] = useState<string | null>(null)
+
+  async function handleMarkMoved(record: VaccinationRecord) {
+    setMarkingMovedId(record.id)
+    try {
+      const updated = await vaccinationRecordApi.complete(record.id)
+      setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      toast.success(t('penTransferMovedToast'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotSaveRecordGeneric'))
+    } finally {
+      setMarkingMovedId(null)
+    }
+  }
+
+  // Undo an accidental "Mark as moved" — the same Undo as on the Vaccination page.
+  async function handleUndoMoved(record: VaccinationRecord) {
+    setMarkingMovedId(record.id)
+    try {
+      const updated = await vaccinationRecordApi.undo(record.id)
+      setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      toast.success(t('penUndoneToast'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotSaveRecordGeneric'))
+    } finally {
+      setMarkingMovedId(null)
+    }
+  }
+
+  const loadVaccinationRecords = useCallback(() => {
+    void vaccinationRecordApi
+      .list()
+      .then(setVaccinationRecords)
+      .catch(() => setVaccinationRecords([]))
+  }, [])
 
   const loadData = useCallback(async () => {
     try {
@@ -53,7 +92,8 @@ export function GestationPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
-  }, [loadData])
+    loadVaccinationRecords()
+  }, [loadData, loadVaccinationRecords])
 
   const activeBreedings = useMemo(
     () => breedings.filter((b) => !b.completed),
@@ -137,6 +177,8 @@ export function GestationPage() {
     // Best-effort: the farrowing itself already succeeded, so a refresh failure
     // here shouldn't surface as an error to the user.
     void sowApi.list().then(setSows).catch(() => {})
+    // The farrowing dated (and may have ticked off) this cycle's plan.
+    loadVaccinationRecords()
   }
 
   async function runAction(
@@ -159,7 +201,11 @@ export function GestationPage() {
   }
 
   function handleConfirm(id: string) {
-    void runAction(id, () => breedingApi.confirm(id), t('pregnancyConfirmedMessage'))
+    // Confirming plans "Transfer to Farrowing Pen" on the server — reload the
+    // plans so the card shows it straight away (no page refresh needed).
+    void runAction(id, () => breedingApi.confirm(id), t('pregnancyConfirmedMessage')).then(
+      loadVaccinationRecords,
+    )
   }
 
   function handleUnsuccessful(id: string) {
@@ -382,6 +428,17 @@ export function GestationPage() {
                         onEdit={() => setEditing(breeding)}
                         onDelete={() => setDeletingId(breeding.id)}
                         onFarrowed={() => setFarrowingFor(breeding)}
+                        farrowingDayPlan={farrowingDayPlanOf(vaccinationRecords, breeding.id)}
+                        penTransfer={penTransferOf(vaccinationRecords, breeding.id)}
+                        onMarkMoved={() => {
+                          const pen = penTransferOf(vaccinationRecords, breeding.id)
+                          if (pen) void handleMarkMoved(pen)
+                        }}
+                        onUndoMoved={() => {
+                          const pen = penTransferOf(vaccinationRecords, breeding.id)
+                          if (pen) void handleUndoMoved(pen)
+                        }}
+                        markingMoved={markingMovedId !== null && markingMovedId === penTransferOf(vaccinationRecords, breeding.id)?.id}
                       />
                     ))}
                   </div>
@@ -412,6 +469,7 @@ export function GestationPage() {
       {farrowingFor && (
         <FarrowingResultModal
           breeding={farrowingFor}
+          farrowingDayPlan={farrowingDayPlanOf(vaccinationRecords, farrowingFor.id)}
           onClose={() => setFarrowingFor(null)}
           onSaved={handleFarrowed}
         />

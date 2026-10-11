@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { getMyProfile, updateMyProfile } from '../lib/api/users'
 import { formatTranslation, translations, type Language } from '../lib/i18n/translations'
+import { setDateDisplayLanguage } from '../lib/dates'
 import { LanguageContext, type LanguageContextValue } from './language-context'
 
 const STORAGE_KEY = 'sow2track_language'
@@ -37,6 +38,8 @@ function writeStoredLanguage(language: Language) {
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const { user, initializing } = useAuth()
   const [language, setLanguageState] = useState<Language>(() => readStoredLanguage())
+  // Displayed dates follow the app language (set before children render).
+  setDateDisplayLanguage(language)
   // Tracks which uid's Firestore preference has already been loaded this
   // session, so switching accounts (or a token refresh) re-syncs correctly
   // without re-fetching on every unrelated re-render.

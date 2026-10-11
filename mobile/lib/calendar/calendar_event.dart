@@ -5,8 +5,12 @@ import '../core/date_utils.dart';
 import '../models/breeding.dart';
 import '../models/sow.dart';
 import '../models/task.dart';
+import '../models/vaccination_record.dart';
+import '../core/vaccination_timeline.dart';
 
-enum CalEventType { farrowing, task }
+/// [vaccination]: a planned vaccine / medication / practice (a
+/// `vaccination_records` row) on its scheduled date.
+enum CalEventType { farrowing, task, vaccination }
 
 /// Calendar-only category set — Figma `Calendar.tsx` `CAT_CONFIG`. Distinct from
 /// [TaskCategory]: breeding-derived events are `expectedFarrowing` (emerald),
@@ -18,6 +22,10 @@ enum CalCategory {
   cleaning,
   healthMonitoring,
   general,
+
+  /// Vaccination, Medication & Practice — every planned vaccine / medication
+  /// / practice, and the task made for one (one category, same as Web).
+  vaccination,
 }
 
 /// Pill / dot styling for a [CalCategory] — mirrors `Calendar.tsx` `CAT_CONFIG`.
@@ -74,6 +82,13 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
     pillForeground: AppColors.amber700,
     dot: AppColors.amber500,
   ),
+  CalCategory.vaccination: CalCategoryConfig(
+    labelKey: 'categoryVaccination',
+    icon: Icons.vaccines_rounded,
+    pillBackground: AppColors.teal50,
+    pillForeground: AppColors.teal700,
+    dot: AppColors.teal500,
+  ),
   CalCategory.general: CalCategoryConfig(
     labelKey: 'categoryGeneral',
     icon: Icons.checklist_rounded,
@@ -91,6 +106,7 @@ CalCategory calCategoryFromTask(TaskCategory category) => switch (category) {
       TaskCategory.feeding => CalCategory.feeding,
       TaskCategory.cleaning => CalCategory.cleaning,
       TaskCategory.healthMonitoring => CalCategory.healthMonitoring,
+      TaskCategory.vaccination => CalCategory.vaccination,
       TaskCategory.general => CalCategory.general,
     };
 
@@ -108,7 +124,12 @@ class CalEvent {
     this.sowId,
     this.assignedTo,
     this.completed = false,
+    this.planCategory,
   });
+
+  /// A plan event's own type — `vaccine` / `medication` / `practice` —
+  /// for its icon and label (its [category] is always [CalCategory.vaccination]).
+  final String? planCategory;
 
   final String id;
   final CalEventType type;
@@ -148,6 +169,9 @@ class CalEvent {
   final bool completed;
 
   bool get isTask => type == CalEventType.task;
+
+  /// A task or a plan — something to do, that can be overdue or done.
+  bool get isToDo => type != CalEventType.farrowing;
 }
 
 /// Builds the merged event list exactly as Figma `Calendar.tsx` does:
@@ -162,11 +186,17 @@ class CalEvent {
 ///
 /// No separate calendar-events collection — a pure projection of the live
 /// `/api/breedings` and `/api/tasks` data. Sorted by date ascending.
+///
+/// [plans]: the farm's planned vaccines / medications / practices — one event
+/// each on its scheduled date (none for an undated one, or a before-farrowing
+/// plan she never reached). A task made for a plan isn't shown again: the
+/// plan is the one entry (same as Web).
 List<CalEvent> buildCalendarEvents({
   required List<Breeding> breedings,
   required List<Task> tasks,
   required List<Sow> sows,
   bool includeCompletedTasks = false,
+  List<VaccinationRecord> plans = const [],
 }) {
   final events = <CalEvent>[];
 
@@ -191,8 +221,37 @@ List<CalEvent> buildCalendarEvents({
     return null;
   }
 
+  final shownPlans = <String>{};
+  for (final r in plans) {
+    final date = r.scheduledDate;
+    if (date == null || date.isEmpty) continue;
+    Breeding? breeding;
+    for (final b in breedings) {
+      if (b.id == r.breedingId) breeding = b;
+    }
+    if (isMissedBeforeFarrowing(r, breeding)) continue;
+    shownPlans.add(r.id);
+    if (r.completed && !includeCompletedTasks) continue;
+    events.add(CalEvent(
+      id: 'plan-${r.id}',
+      type: CalEventType.vaccination,
+      category: CalCategory.vaccination,
+      title: r.name,
+      sowNumber: sowById(r.sowId)?.tagId,
+      date: date,
+      sourceId: r.id,
+      completed: r.completed,
+      sowId: r.sowId,
+      assignedTo: r.task?.assignedTo,
+      planCategory: r.category,
+    ));
+  }
+
   for (final t in tasks) {
     if (t.completed && !includeCompletedTasks) continue;
+    // Shown once — as its plan.
+    final planId = t.vaccinationRecordId;
+    if (planId != null && shownPlans.contains(planId)) continue;
     final sow = sowById(t.sowId);
     events.add(CalEvent(
       id: 'task-${t.id}',
@@ -225,7 +284,7 @@ bool eventMatchesFilter(CalEvent event, CalCategory? filter) =>
 /// already use — rather than a separate Calendar-only calculation. Shared by
 /// both calendar_screen.dart (Owner) and caretaker_calendar_screen.dart.
 int calendarEventTier(CalEvent event) {
-  if (event.type == CalEventType.task) {
+  if (event.isToDo) {
     switch (taskStatus(completed: event.completed, dueDate: event.date)) {
       case TaskStatus.overdue:
         return 0;

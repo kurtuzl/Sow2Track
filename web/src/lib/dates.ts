@@ -1,18 +1,19 @@
+// The app language for displayed dates — kept in sync by LanguageProvider,
+// so every formatDate() call follows English / Tagalog without each caller
+// passing it.
+let dateDisplayLanguage: 'en' | 'tl' = 'en'
+export function setDateDisplayLanguage(language: 'en' | 'tl') {
+  dateDisplayLanguage = language
+}
+
 /**
- * Format a date as MM/DD/YYYY — matches the Figma Make prototype's
- * `formatDate` (src/app/utils/dateUtils.ts). Returns "—" for missing/invalid
- * values.
+ * Format a date for display: "Dec 25, 2026" (month name, so it can't be
+ * misread as day/month), in the app language. Accepts `YYYY-MM-DD` or an
+ * ISO timestamp (its local calendar day). Returns "—" for missing/invalid
+ * values. Date INPUTS keep their own MM/DD/YYYY entry mask.
  */
 export function formatDate(value: string | null | undefined): string {
-  if (!value) return '—'
-
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '—'
-
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${month}/${day}/${date.getFullYear()}`
+  return formatDisplayDate(value, dateDisplayLanguage)
 }
 
 /** A Date's time-of-day as 12-hour clock with AM/PM, e.g. "2:05 PM". Shared
@@ -94,7 +95,7 @@ export function parseISODate(value: string): Date {
   return new Date(`${value}T00:00:00`)
 }
 
-/** "10/08/2026 · 2:35 PM" — date + time of day from an ISO timestamp. */
+/** "Oct 8, 2026 · 2:35 PM" — date + time of day from an ISO timestamp. */
 /** Like formatDateTime, but "Today · 9:30 AM" for today (label passed in,
  *  already translated). */
 export function formatRecentDateTime(iso: string | null | undefined, todayLabel: string): string {
@@ -122,6 +123,18 @@ export function daysFromToday(isoDate: string): number {
   const [y, m, d] = isoDate.split('-').map(Number)
   const [ty, tm, td] = getTodayString().split('-').map(Number)
   return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86_400_000)
+}
+
+/** "Dec 25, 2026" (app language) for a `YYYY-MM-DD` date or an ISO
+ *  timestamp (its local calendar day, like formatDate); "—" when missing.
+ *  Used wherever a date is shown on Sow in Gestation and Sow & Boar
+ *  Management, so it can't be misread as day/month. */
+export function formatDisplayDate(value: string | null | undefined, language: 'en' | 'tl'): string {
+  if (!value) return '—'
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return formatReadableDate(toISODate(date), language)
 }
 
 /** Month-name date for a `YYYY-MM-DD` value in the app language —

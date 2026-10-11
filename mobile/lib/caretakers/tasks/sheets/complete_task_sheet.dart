@@ -10,16 +10,24 @@ import '../../../shared/widgets/primary_button.dart';
 /// Complete". Returns the trimmed notes (possibly empty) on confirm, or null
 /// when cancelled — the caller distinguishes "confirmed with no notes" from
 /// "cancelled" by null-ness.
-Future<String?> openCompleteTaskSheet(BuildContext context) {
+///
+/// [planName]: the task is for a planned vaccine / medicine / practice —
+/// completing it also marks that plan done (today), so the sheet says so.
+Future<String?> openCompleteTaskSheet(
+  BuildContext context, {
+  String? planName,
+}) {
   return showAppBottomSheet<String?>(
     context,
     title: context.tRead('completeTaskTitle'),
-    child: const _CompleteTaskForm(),
+    child: _CompleteTaskForm(planName: planName),
   );
 }
 
 class _CompleteTaskForm extends StatefulWidget {
-  const _CompleteTaskForm();
+  const _CompleteTaskForm({this.planName});
+
+  final String? planName;
 
   @override
   State<_CompleteTaskForm> createState() => _CompleteTaskFormState();
@@ -40,6 +48,41 @@ class _CompleteTaskFormState extends State<_CompleteTaskForm> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (widget.planName != null) ...[
+          Container(
+            key: const Key('vaxTaskCompleteNote'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppColors.emerald50,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.emerald200),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.vaccines_rounded,
+                  size: 16,
+                  color: AppColors.emerald700,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    context.t('vaxTaskCompleteNote', {
+                      'name': widget.planName!,
+                    }),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.emerald800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Text(
           context.t('completionNotesPrompt'),
           style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
@@ -57,7 +100,9 @@ class _CompleteTaskFormState extends State<_CompleteTaskForm> {
         TextField(
           controller: _notes,
           maxLines: 4,
-          decoration: InputDecoration(hintText: context.t('completionNotesHint')),
+          decoration: InputDecoration(
+            hintText: context.t('completionNotesHint'),
+          ),
         ),
         const SizedBox(height: 20),
         Row(

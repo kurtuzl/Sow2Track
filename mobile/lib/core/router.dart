@@ -77,10 +77,25 @@ GoRouter createRouter(AuthController auth) {
           );
         },
       ),
+      // Vaccination & Care — the vaccination, medication & practice planner
+      // (its own menu item; it used to be a tab on Health).
+      GoRoute(
+        path: '/care',
+        builder: (context, state) {
+          final extra = state.extra;
+          return extra is HealthVaccinationLaunch
+              ? SowConditionScreen(key: ObjectKey(extra), care: true, vaxSowId: extra.sowId)
+              : const SowConditionScreen(care: true);
+        },
+      ),
       GoRoute(
         path: '/sow-condition',
         builder: (context, state) {
           final extra = state.extra;
+          // An old link to the former Vaccination tab: its own page now.
+          if (extra is HealthVaccinationLaunch) {
+            return SowConditionScreen(key: ObjectKey(extra), care: true, vaxSowId: extra.sowId);
+          }
           return extra is HealthNotificationLaunch
               ? SowConditionScreen(
                   key: ObjectKey(extra),

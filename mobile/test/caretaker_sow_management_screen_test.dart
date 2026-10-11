@@ -10,7 +10,9 @@ import 'package:provider/provider.dart';
 import 'package:mobile/caretakers/sows/caretaker_sow_detail_screen.dart';
 import 'package:mobile/caretakers/sows/caretaker_sow_management_screen.dart';
 import 'package:mobile/core/api_client.dart';
+import 'package:mobile/core/date_utils.dart';
 import 'package:mobile/core/route_observer.dart';
+import 'package:mobile/core/vaccination_timeline.dart';
 import 'package:mobile/models/breeding.dart';
 import 'package:mobile/models/caretaker.dart';
 import 'package:mobile/models/health_assessment.dart';
@@ -155,6 +157,41 @@ void main() {
     expect(find.text('My Assigned Sows'), findsNothing);
     expect(find.text('Not Assigned Sows'), findsNothing);
     expect(find.text('Not Assigned'), findsNothing);
+  });
+
+  testWidgets('a sow nursing her litter is under Lactating (not Open), with her lactation day', (tester) async {
+    final farrowed = vaxAddDays(todayString(), -20);
+    await _pump(
+      tester,
+      mine: [
+        _sow(id: 's1', tagId: 'NURSING', status: 'Open'), // saved status after farrowing
+        _sow(id: 's2', tagId: 'OPEN-SOW', status: 'Open'),
+      ],
+      breedings: [
+        Breeding.fromJson({
+          'id': 'b1',
+          'sowId': 's1',
+          'sowNumber': 'NURSING',
+          'breed': 'Yorkshire',
+          'breedingDate': vaxAddDays(farrowed, -114),
+          'gestationDays': 114,
+          'expectedFarrowingDate': farrowed,
+          'farrowingDate': farrowed,
+          'boarId': 'boar-1',
+          'pregnancyStatus': 'confirmed',
+          'completed': true,
+          'ownerId': 'owner-1',
+          'farmId': 'farm-1',
+        }),
+      ],
+    );
+
+    expect(find.byKey(const Key('sowStatLactating')), findsOneWidget);
+    await tester.tap(find.text('After Farrowing').last);
+    await tester.pumpAndSettle();
+    expect(find.text('NURSING'), findsOneWidget);
+    expect(find.text('OPEN-SOW'), findsNothing);
+    expect(find.byKey(const Key('sowStage-lactating')), findsOneWidget);
   });
 
   testWidgets('shows gestation day and expected farrowing date for an assigned sow with an active breeding', (tester) async {

@@ -2,13 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../core/task_categories.dart';
+import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
+import '../../shared/widgets/sow_stage_chip.dart';
+import '../../state/breeding_controller.dart';
 import '../../state/task_controller.dart';
 
 /// Assigns one or more already-existing, unassigned tasks to [caretaker] by
@@ -113,9 +118,28 @@ class _AssignExistingTaskFormState extends State<_AssignExistingTaskForm> {
       );
     }
 
+    // Each task's sow and her stage (In Gestation / Lactating / Open).
+    final breedingC = context.watch<BreedingController>();
+    String? sowLine(Task task) {
+      final sow = c.sowById(task.sowId);
+      if (sow == null) return null;
+      if (!breedingC.initialised) return sow.tagId;
+      final stage = sowStageOf([
+        for (final b in breedingC.breedings)
+          if (b.sowId == sow.id) b,
+      ], todayString());
+      return '${sow.tagId} · ${context.t(sowStageLabelKey(stage))}';
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Text(
+          context.t('giveTasksHint'),
+          key: const Key('giveTasksHint'),
+          style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+        ),
+        const SizedBox(height: 8),
         for (final task in assignable)
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
@@ -138,7 +162,11 @@ class _AssignExistingTaskFormState extends State<_AssignExistingTaskForm> {
               ),
             ),
             subtitle: Text(
-              task.dueDate,
+              [
+                context.fmtDate(task.dueDate),
+                context.t(categoryConfig(task.category).labelKey),
+                ?sowLine(task),
+              ].join(' · '),
               style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
             ),
           ),

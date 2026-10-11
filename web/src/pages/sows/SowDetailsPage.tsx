@@ -10,6 +10,7 @@ import {
   MoreVertical,
   Pencil,
   RotateCcw,
+  Syringe,
   Trash2,
   XCircle,
 } from 'lucide-react'
@@ -19,33 +20,23 @@ import { breedingApi } from '../../lib/api/breedings'
 import { boarApi } from '../../lib/api/boars'
 import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
-import { formatDate } from '../../lib/dates'
+import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { careCountsOf, careItemsOf } from '../../lib/careSummary'
+import { StageCareCard } from '../../components/sows/StageCareCard'
+import { CareRecordsModal } from '../../components/sows/CareRecordsModal'
+import { formatDisplayDate, getTodayString } from '../../lib/dates'
+import { lactationOf, sowLifecycleOf, sowStageOf } from '../../lib/vaccinationTimeline'
+import { SowStageChip } from '../../components/sows/SowStageChip'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import { useAuth } from '../../hooks/useAuth'
 import type { TranslationKey } from '../../lib/i18n/translations'
-import type { Boar, Breeding, HealthAssessment, Sow } from '../../lib/types'
+import type { Boar, Breeding, HealthAssessment, Sow, VaccinationRecord } from '../../lib/types'
+import { compareChronology } from '../../lib/cycles'
 
-// Parse a date string to a comparable epoch; unparseable / missing values sort
-// as the oldest possible (epoch 0), matching the mobile client.
-function timeValue(value: string | null | undefined): number {
-  const t = value ? new Date(value).getTime() : Number.NaN
-  return Number.isNaN(t) ? 0 : t
-}
-
-// Orders two breeding records oldest -> newest by the actual sequence of the
-// sow's reproductive cycles: primarily the record's creation time (`createdAt`),
-// which reflects the order the cycles were entered, with `breedingDate` only as
-// a tie-breaker. `breedingDate` is intentionally NOT the primary key — it can be
-// back-dated, so it does not reliably reflect cycle order. Used only to assign
-// the chronological cycle number (Cycle #1 = the sow's first reproductive cycle,
-// highest number = most recent). The list is then displayed strictly by that
-// cycle number, highest first.
-function compareChronology(a: Breeding, b: Breeding): number {
-  const byCreated = timeValue(a.createdAt) - timeValue(b.createdAt)
-  if (byCreated !== 0) return byCreated
-  return timeValue(a.breedingDate) - timeValue(b.breedingDate)
-}
+// Cycle numbers: lib/cycles.ts compareChronology (when each cycle was entered,
+// breeding date as tie-breaker) — the same rule on every page. The list is
+// displayed strictly by that number, highest first.
 
 // Active cycles carry a status badge; completed cycles show their farrowing
 // result instead (matches the Figma `SowDetails` Reproductive History).
@@ -61,13 +52,16 @@ function cycleBadge(breeding: Breeding): { labelKey: TranslationKey; cls: string
 export function SowDetailsPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const { user } = useAuth()
 
   const [sow, setSow] = useState<Sow | null>(null)
   const [breedings, setBreedings] = useState<Breeding[]>([])
   const [boars, setBoars] = useState<Boar[]>([])
   const [assessments, setAssessments] = useState<HealthAssessment[]>([])
+  // Her vaccination / medication / practice records (all cycles).
+  const [careRecords, setCareRecords] = useState<VaccinationRecord[]>([])
+  const [viewCareFor, setViewCareFor] = useState<{ breeding: Breeding; cycleNumber: number } | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
@@ -83,12 +77,15 @@ export function SowDetailsPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [sowData, breedingList, assessmentList, boarList] = await Promise.all([
+      const [sowData, breedingList, assessmentList, boarList, careList] = await Promise.all([
         sowApi.get(id),
         breedingApi.list(),
         healthAssessmentApi.list(),
         boarApi.list(),
+        // Care is extra: the page still loads if it can't be read.
+        vaccinationRecordApi.list().catch(() => [] as VaccinationRecord[]),
       ])
+      setCareRecords(careList.filter((r) => r.sowId === id))
       setSow(sowData)
       setBreedings(breedingList.filter((b) => b.sowId === id))
       setAssessments(assessmentList.filter((a) => a.sowId === id))
@@ -118,6 +115,37 @@ export function SowDetailsPage() {
     return () => document.removeEventListener('mousedown', onClick)
   }, [showMoreMenu])
 
+  const today = getTodayString()
+  // The cycle whose care is still to do: her confirmed pregnancy (In
+  // Gestation) or her litter (After Farrowing). Every other cycle is history.
+  const lifecycle = sowLifecycleOf(breedings, today)
+  const currentCareBreedingId = lifecycle.status === 'none' ? null : (lifecycle.breeding?.id ?? null)
+  const stageCare = useMemo(() => {
+    const stage = sowStageOf(breedings, today)
+    if (stage === 'awaiting') return { kind: 'awaiting' as const }
+    const breeding = lifecycle.breeding
+    if ((stage !== 'gestation' && stage !== 'lactating') || !breeding) return null
+    const all = careItemsOf(careRecords, breeding, today)
+    if (stage === 'gestation') {
+      const day = gestationDay(breeding.breedingDate)
+      return {
+        kind: 'card' as const,
+        stage,
+        items: all.filter((i) => i.group === 'before'),
+        line: `${t('dayXofY', { day, total: breeding.gestationDays })} · ${t('expectedFarrowingLabel')} ${formatDisplayDate(breeding.expectedFarrowingDate, language)}`,
+      }
+    }
+    const lactation = lactationOf(breedings, today)
+    return {
+      kind: 'card' as const,
+      stage,
+      items: all.filter((i) => i.group !== 'before'),
+      line: lactation
+        ? `${t('dayXofY', { day: lactation.day, total: lactation.total })} · ${t('weaningOnLabel', { date: formatDisplayDate(lactation.weaningDate, language) })}`
+        : '',
+    }
+  }, [breedings, careRecords, today, lifecycle.breeding, t, language])
+
   const reproductiveHistory = useMemo(() => {
     // Chronological cycle numbers (Cycle #1 = the sow's first breeding),
     // computed independently of the display order.
@@ -134,12 +162,6 @@ export function SowDetailsPage() {
       .sort((a, b) => b.cycleNumber - a.cycleNumber)
   }, [breedings])
 
-  const activeBreeding = useMemo(
-    () => breedings.find((b) => !b.completed),
-    [breedings],
-  )
-  const derivedStatus =
-    activeBreeding?.pregnancyStatus === 'confirmed' ? 'In Gestation' : 'Open'
   const totalFarrowings = breedings.filter((b) => b.completed).length
 
   // Resolve a stored boarId (the boar's document id) to its human-readable
@@ -317,7 +339,7 @@ export function SowDetailsPage() {
           <Archive className="size-4 flex-shrink-0 text-amber-600" />
           <p className="text-sm font-medium text-amber-800">
             {t('thisSowIsArchived')}
-            {sow.archivedAt ? ` · ${formatDate(sow.archivedAt)}` : ''}
+            {sow.archivedAt ? ` · ${formatDisplayDate(sow.archivedAt, language)}` : ''}
           </p>
         </div>
       )}
@@ -330,7 +352,7 @@ export function SowDetailsPage() {
             <div>
               <div className="mb-1 text-sm text-neutral-500">{t('registrationDate')}</div>
               <div className="font-medium text-neutral-900">
-                {formatDate(sow.createdAt)}
+                {formatDisplayDate(sow.createdAt, language)}
               </div>
             </div>
             <div>
@@ -342,7 +364,7 @@ export function SowDetailsPage() {
             <div>
               <div className="mb-1 text-sm text-neutral-500">{t('status')}</div>
               <div className="font-medium text-neutral-900">
-                {t(derivedStatus === 'In Gestation' ? 'inGestation' : 'openStatus')}
+                <SowStageChip stage={sowStageOf(breedings, getTodayString())} />
               </div>
             </div>
             <div>
@@ -366,6 +388,25 @@ export function SowDetailsPage() {
           )}
         </div>
 
+        {/* Her care for the stage she's in now (In Gestation / After
+            Farrowing); bred and awaiting her check → a note; Open → nothing. */}
+        {stageCare?.kind === 'card' && (
+          <StageCareCard
+            sowId={sow.id}
+            stage={stageCare.stage}
+            stageLine={stageCare.line}
+            items={stageCare.items}
+            onRecordChanged={(record) =>
+              setCareRecords((prev) => prev.map((r) => (r.id === record.id ? { ...record, task: record.task ?? r.task } : r)))
+            }
+          />
+        )}
+        {stageCare?.kind === 'awaiting' && (
+          <div data-testid="care-awaiting-note" className="rounded-2xl border border-amber-100 bg-amber-50/60 p-4 text-sm text-amber-800">
+            {t('careAwaitingNote')}
+          </div>
+        )}
+
         {/* Reproductive History */}
         <div className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
           <h2 className="mb-4 font-semibold text-neutral-900">{t('reproductiveHistory')}</h2>
@@ -376,6 +417,11 @@ export function SowDetailsPage() {
               {reproductiveHistory.map(({ breeding, cycleNumber }) => {
                 const badge = cycleBadge(breeding)
                 const isActive = !breeding.completed
+                // This cycle's care — view only once it's no longer her current one.
+                const cycleCare = careItemsOf(careRecords, breeding, today, {
+                  past: breeding.id !== currentCareBreedingId,
+                })
+                const cycleCounts = careCountsOf(cycleCare)
                 const day = gestationDay(breeding.breedingDate)
                 const progress = gestationProgress(day, breeding.gestationDays)
 
@@ -405,7 +451,7 @@ export function SowDetailsPage() {
                       <div>
                         <div className="text-xs text-neutral-500">{t('breedingDate')}</div>
                         <div className="text-sm font-medium text-neutral-900">
-                          {formatDate(breeding.breedingDate)}
+                          {formatDisplayDate(breeding.breedingDate, language)}
                         </div>
                       </div>
                       <div>
@@ -413,7 +459,7 @@ export function SowDetailsPage() {
                           {t('expectedFarrowingLabel')}
                         </div>
                         <div className="text-sm font-medium text-neutral-900">
-                          {formatDate(breeding.expectedFarrowingDate)}
+                          {formatDisplayDate(breeding.expectedFarrowingDate, language)}
                         </div>
                       </div>
                       <div>
@@ -433,7 +479,7 @@ export function SowDetailsPage() {
                             </div>
                             <div className="text-sm font-semibold text-neutral-900">
                               {breeding.farrowingDate
-                                ? formatDate(breeding.farrowingDate)
+                                ? formatDisplayDate(breeding.farrowingDate, language)
                                 : '—'}
                             </div>
                           </div>
@@ -524,7 +570,7 @@ export function SowDetailsPage() {
                               <span className="text-neutral-700">
                                 {t('attemptLabel', {
                                   n: i + 1,
-                                  date: formatDate(attempt.date),
+                                  date: formatDisplayDate(attempt.date, language),
                                 })}
                                 {attempt.boarId
                                   ? ` — ${boarLabel(attempt.boarId)}`
@@ -556,8 +602,17 @@ export function SowDetailsPage() {
                       </div>
                     )}
 
-                    {/* View Health Assessments — links to this specific cycle */}
-                    <div className="mt-1 border-t border-neutral-100 pt-3">
+                    {/* This cycle's care, at a glance */}
+                    {cycleCounts.total > 0 && (
+                      <p data-testid={`cycle-care-${breeding.id}`} className="mt-1 text-xs text-neutral-600">
+                        <Syringe className="mr-1 inline size-3.5 text-neutral-400" />
+                        {t('careCycleSummary', { done: cycleCounts.done, total: cycleCounts.total })}
+                        {cycleCounts.missed > 0 && ` · ${t('careMissedCount', { n: cycleCounts.missed })}`}
+                      </p>
+                    )}
+
+                    {/* View Health Assessments / Care Records — this cycle only */}
+                    <div className="mt-1 grid grid-cols-1 gap-2 border-t border-neutral-100 pt-3 sm:grid-cols-2">
                       <button
                         type="button"
                         onClick={() => setViewAssessmentsFor(breeding)}
@@ -565,6 +620,15 @@ export function SowDetailsPage() {
                       >
                         <ClipboardList className="size-3.5 flex-shrink-0 text-neutral-500" />
                         {t('viewHealthAssessments')}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`view-care-${breeding.id}`}
+                        onClick={() => setViewCareFor({ breeding, cycleNumber })}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:bg-neutral-50"
+                      >
+                        <Syringe className="size-3.5 flex-shrink-0 text-neutral-500" />
+                        {t('viewCareRecords')}
                       </button>
                     </div>
                   </div>
@@ -580,6 +644,16 @@ export function SowDetailsPage() {
           sow={sow}
           onClose={() => setShowEdit(false)}
           onUpdated={handleUpdated}
+        />
+      )}
+
+      {viewCareFor && (
+        <CareRecordsModal
+          cycleNumber={viewCareFor.cycleNumber}
+          items={careItemsOf(careRecords, viewCareFor.breeding, today, {
+            past: viewCareFor.breeding.id !== currentCareBreedingId,
+          })}
+          onClose={() => setViewCareFor(null)}
         />
       )}
 

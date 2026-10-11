@@ -16,7 +16,9 @@ import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/auth_controller.dart';
 import '../../state/boar_controller.dart';
+import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
+import '../../state/vaccination_controller.dart';
 
 /// Figma `Home.tsx` "Awaiting Confirmation" card: pending → Confirm Pregnant /
 /// Unsuccessful; unsuccessful → Rebreed Sow (inline form).
@@ -214,7 +216,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                         size: 16, color: AppColors.neutral600),
                     const SizedBox(width: 8),
                     Text(
-                      context.t('bredOn', {'date': formatDate(b.breedingDate)}),
+                      context.t('bredOn', {'date': context.fmtDate(b.breedingDate)}),
                       style: const TextStyle(
                         fontSize: 14,
                         color: AppColors.neutral600,
@@ -255,7 +257,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                     children: [
                       if (_breedingInFuture) ...[
                         Text(
-                          context.t('confirmAvailableFrom', {'date': formatDate(b.breedingDate)}),
+                          context.t('confirmAvailableFrom', {'date': context.fmtDate(b.breedingDate)}),
                           key: const Key('confirmAvailableFrom'),
                           style: const TextStyle(fontSize: 12, color: AppColors.amber700),
                         ),
@@ -269,13 +271,23 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                               icon: Icons.check_circle_rounded,
                               onPressed: _busy || _breedingInFuture
                                   ? null
-                                  : () => _run(
-                                        () => c.confirmPregnancy(b.id),
+                                  : () {
+                                      // Confirming plans "Transfer to
+                                      // Farrowing Pen" on the server — reload
+                                      // the plans so the card shows it.
+                                      final vax = readVaxController<
+                                          VaccinationController>(context);
+                                      _run(
+                                        () async {
+                                          await c.confirmPregnancy(b.id);
+                                          await vax?.load(silent: true);
+                                        },
                                         context.tRead(
                                           'pregnancyConfirmedFor',
                                           {'sow': b.sowNumber},
                                         ),
-                                      ),
+                                      );
+                                    },
                             ),
                           ),
                           const SizedBox(width: 8),

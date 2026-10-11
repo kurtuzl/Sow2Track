@@ -19,7 +19,14 @@ class VaccinationRecord {
     required this.completedBy,
     required this.completionNotes,
     required this.isAdHoc,
+    this.task,
+    this.createdByUid,
+    this.completedByUid,
+    this.createdByCaretakerName,
   });
+
+  /// The caretaker task the Owner made for this plan, if any.
+  final VaccinationRecordTask? task;
 
   static const String typeSow = 'sow';
   static const String typePiglet = 'piglet';
@@ -51,6 +58,13 @@ class VaccinationRecord {
   final String? completionNotes;
   final bool isAdHoc;
 
+  /// Who added it / who marked it done (null = unknown, before 2026-10-11).
+  final String? createdByUid;
+  final String? completedByUid;
+
+  /// Set when a caretaker added it — "Added by Kurtaker".
+  final String? createdByCaretakerName;
+
   factory VaccinationRecord.fromJson(Map<String, dynamic> json) =>
       VaccinationRecord(
         id: json['id'] as String? ?? '',
@@ -67,5 +81,39 @@ class VaccinationRecord {
         completedBy: json['completedBy'] as String?,
         completionNotes: json['completionNotes'] as String?,
         isAdHoc: json['isAdHoc'] as bool? ?? false,
+        createdByUid: json['createdByUid'] as String?,
+        completedByUid: json['completedByUid'] as String?,
+        createdByCaretakerName: json['createdByCaretakerName'] as String?,
+        task: json['task'] is Map<String, dynamic>
+            ? VaccinationRecordTask.fromJson(
+                json['task'] as Map<String, dynamic>,
+              )
+            : null,
+      );
+}
+
+/// A plan's caretaker task, as shown on the plan ("Assigned to …").
+class VaccinationRecordTask {
+  const VaccinationRecordTask({
+    required this.id,
+    required this.assignedTo,
+    required this.assigneeName,
+    required this.completed,
+    required this.dueDate,
+  });
+
+  final String id;
+  final String? assignedTo;
+  final String? assigneeName;
+  final bool completed;
+  final String? dueDate;
+
+  factory VaccinationRecordTask.fromJson(Map<String, dynamic> json) =>
+      VaccinationRecordTask(
+        id: json['id'] as String? ?? '',
+        assignedTo: json['assignedTo'] as String?,
+        assigneeName: json['assigneeName'] as String?,
+        completed: json['completed'] as bool? ?? false,
+        dueDate: json['dueDate'] as String?,
       );
 }

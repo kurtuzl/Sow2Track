@@ -10,11 +10,16 @@ import '../../models/sow.dart';
 import '../../sow/widgets/sow_stat_card.dart';
 import '../../state/my_caretaker_controller.dart';
 import '../../state/my_home_controller.dart';
+import '../../state/vaccination_controller.dart';
+import '../../models/vaccination_record.dart';
+import '../../core/care_summary.dart';
 import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
 import '../widgets/not_joined_farm_view.dart';
 import 'caretaker_sow_detail_screen.dart';
 import 'widgets/caretaker_sow_list_card.dart';
+import '../../core/date_utils.dart';
+import '../../core/vaccination_timeline.dart';
 
 /// Caretaker Sow Management — replaces the earlier "All Sows / My Assigned
 /// Sows" tabbed screen (Phase 4), which user testing found confusing: a
@@ -41,7 +46,7 @@ class CaretakerSowManagementScreen extends StatefulWidget {
   State<CaretakerSowManagementScreen> createState() => _CaretakerSowManagementScreenState();
 }
 
-enum _StatusTab { inGestation, open }
+enum _StatusTab { inGestation, lactating, open }
 
 class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScreen> with RouteAware {
   final _search = TextEditingController();
@@ -56,6 +61,9 @@ class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScr
           context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
       if (!isActive) return;
       context.read<MyHomeController>().ensureLoaded();
+      // For each card's "Next" care line — extra.
+      final vax = context.read<MyVaccinationController?>();
+      if (vax != null && !vax.initialised) vax.load().ignore();
     });
   }
 
@@ -170,18 +178,41 @@ class _Body extends StatelessWidget {
 
     final sows = home.sows;
     final count = sows.length;
-    final inGestation = sows.where((s) => s.status == Sow.statusInGestation).length;
-    final open = sows.where((s) => s.status == Sow.statusOpen).length;
+    // In Gestation / Lactating / Open — from her breeding records (same as
+    // the Owner's Sow & Boar Management).
+    final today = todayString();
+    SowStageGroup groupOf(Sow s) =>
+        sowStageGroupFor(s.id, home.breedings, today, savedInGestation: s.isInGestation);
+    final inGestation = sows.where((s) => groupOf(s) == SowStageGroup.gestation).length;
+    final lactating = sows.where((s) => groupOf(s) == SowStageGroup.lactating).length;
+    final open = sows.where((s) => groupOf(s) == SowStageGroup.open).length;
     final searched = sows.where((s) => _matches(s, query)).toList();
-    final statusOfTab = tab == _StatusTab.inGestation ? Sow.statusInGestation : Sow.statusOpen;
-    final filtered = searched.where((s) => s.status == statusOfTab).toList();
+    final wanted = switch (tab) {
+      _StatusTab.inGestation => SowStageGroup.gestation,
+      _StatusTab.lactating => SowStageGroup.lactating,
+      _StatusTab.open => SowStageGroup.open,
+    };
+    final filtered = searched.where((s) => groupOf(s) == wanted).toList();
+
+    final careRecords =
+        context.watch<MyVaccinationController?>()?.records ?? const <VaccinationRecord>[];
 
     Widget buildCard(Sow sow) {
       final breeding = _activeBreedingForSow(home, sow.id);
       return CaretakerSowListCard(
         sow: sow,
+        careItems: stageCareItems(
+          [for (final r in careRecords) if (r.sowId == sow.id) r],
+          [for (final b in home.breedings) if (b.sowId == sow.id) b],
+          todayString(),
+        ),
         gestationDay: breeding != null ? home.gestationDay(breeding) : null,
         expectedFarrowingDate: breeding?.expectedFarrowingDate,
+        stage: sowStageOrSaved(
+          [for (final b in home.breedings) if (b.sowId == sow.id) b],
+          todayString(),
+          savedInGestation: sow.isInGestation,
+        ),
         onTap: () => onOpen(sow.id),
       );
     }
@@ -197,7 +228,7 @@ class _Body extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
             child: Column(
               children: [
-                SowStatCards(inGestation: inGestation, open: open),
+                SowStatCards(inGestation: inGestation, lactating: lactating, open: open),
                 const SizedBox(height: 16),
                 TextField(
                   controller: search,
@@ -232,6 +263,8 @@ class _Body extends StatelessWidget {
                             ? context.t('noSowsFoundSearch')
                             : tab == _StatusTab.inGestation
                                 ? context.t('noSowsInGestationMessage')
+                                : tab == _StatusTab.lactating
+                                ? context.t('noLactatingSowsMessage')
                                 : context.t('noOpenSowsMessage'),
                         style: const TextStyle(color: AppColors.neutral500),
                       ),
@@ -276,6 +309,11 @@ class _StatusTabSwitch extends StatelessWidget {
             label: context.t('inGestation'),
             active: tab == _StatusTab.inGestation,
             onTap: () => onTab(_StatusTab.inGestation),
+          ),
+          _StatusTabButton(
+            label: context.t('lactatingSectionTitle'),
+            active: tab == _StatusTab.lactating,
+            onTap: () => onTab(_StatusTab.lactating),
           ),
           _StatusTabButton(
             label: context.t('openStatus'),

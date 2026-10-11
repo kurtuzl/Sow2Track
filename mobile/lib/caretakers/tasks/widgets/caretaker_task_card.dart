@@ -7,6 +7,7 @@ import '../../../i18n/t.dart';
 import '../../../models/sow.dart';
 import '../../../models/task.dart';
 import '../../../tasks/widgets/task_due_line.dart';
+import '../../../tasks/widgets/vax_plan_task.dart';
 
 /// One task row on the Caretaker Tasks screen — the same Figma card design
 /// as the Owner `TaskCard` (`tasks/widgets/task_card.dart`): Overdue (red),
@@ -104,6 +105,8 @@ class CaretakerTaskCard extends StatelessWidget {
                 : (AppColors.white, AppColors.neutral200);
 
     final chips = <Widget>[
+      // A task for a planned vaccine / medicine / practice.
+      if (task.vaccinationRecord != null) VaxPlanTaskChip(plan: task.vaccinationRecord!),
       // Figma: no chip for the default General category.
       if (task.category != TaskCategory.general)
         _Chip(

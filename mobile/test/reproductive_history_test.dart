@@ -103,22 +103,22 @@ void main() {
   });
 
   testWidgets(
-      'the most recently CREATED record is Cycle #4 and appears first, even '
-      'when it is the active cycle with the oldest breedingDate', (tester) async {
+      'the current cycle is Cycle #4 and appears first, even with the oldest '
+      'breedingDate; finished cycles go by breeding date', (tester) async {
     // Reported real "firebase test" data shape.
     final breedings = [
       _breeding(
           id: 'first',
           breedingDate: '2026-08-28',
-          createdAt: '2026-08-28T12:55:00.000Z'), // -> Cycle #1
+          createdAt: '2026-08-28T12:55:00.000Z'), // -> Cycle #2
       _breeding(
           id: 'second',
           breedingDate: '2026-08-28',
-          createdAt: '2026-08-28T14:37:00.000Z'), // -> Cycle #2
+          createdAt: '2026-08-28T14:37:00.000Z'), // -> Cycle #3
       _breeding(
           id: 'third',
           breedingDate: '2026-08-07',
-          createdAt: '2026-08-30T09:56:00.000Z'), // -> Cycle #3
+          createdAt: '2026-08-30T09:56:00.000Z'), // bred earliest -> Cycle #1
       _breeding(
           id: 'active',
           breedingDate: '2026-07-15',
@@ -138,29 +138,29 @@ void main() {
     expect(y3, lessThan(y2));
     expect(y2, lessThan(y1));
 
-    // The In Gestation badge is on the TOP card (Cycle #4) — because that
-    // record was created most recently, NOT because it is active.
+    // The In Gestation badge is on the TOP card (Cycle #4) — the current
+    // cycle is always the newest.
     final yBadge = tester.getTopLeft(find.text('In Gestation')).dy;
     expect((yBadge - y4).abs(), lessThan(90)); // same card as the #4 label
     expect(yBadge, lessThan(y3));
   });
 
-  testWidgets('active status does not special-case position — a middle cycle '
-      'stays at its number', (tester) async {
+  testWidgets('cycles go by breeding date, not entry order; the current one '
+      'is always the newest', (tester) async {
     final breedings = [
       _breeding(
           id: 'c1',
-          breedingDate: '2026-01-01',
-          createdAt: '2026-01-02T00:00:00.000Z'),
+          breedingDate: '2026-07-01',
+          createdAt: '2026-01-02T00:00:00.000Z'), // entered first, bred last
       _breeding(
           id: 'c2',
           breedingDate: '2026-04-01',
           createdAt: '2026-04-02T00:00:00.000Z',
-          completed: false), // ACTIVE, but Cycle #2 by createdAt
+          completed: false), // ACTIVE -> always the newest (#3)
       _breeding(
           id: 'c3',
-          breedingDate: '2026-07-01',
-          createdAt: '2026-07-02T00:00:00.000Z'),
+          breedingDate: '2026-01-01',
+          createdAt: '2026-07-02T00:00:00.000Z'), // entered last, bred first
     ];
 
     await _pump(tester, breedings);
@@ -169,11 +169,12 @@ void main() {
     final y2 = tester.getTopLeft(find.text('Cycle #2')).dy;
     final y1 = tester.getTopLeft(find.text('Cycle #1')).dy;
 
-    expect(y3, lessThan(y2)); // #3 above the active #2
-    expect(y2, lessThan(y1)); // active #2 above #1 — not pulled to the top
+    expect(y3, lessThan(y2));
+    expect(y2, lessThan(y1));
 
+    // The current cycle is #3, on top.
     final yBadge = tester.getTopLeft(find.text('In Gestation')).dy;
-    expect((yBadge - y2).abs(), lessThan(90)); // badge is on the #2 card
+    expect((yBadge - y3).abs(), lessThan(90));
   });
 
   testWidgets('renders the empty state when there is no history',

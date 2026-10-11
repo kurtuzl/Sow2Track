@@ -10,6 +10,16 @@ const {
   validateHealthAssessmentTask,
 } = require("../utils/healthAssessmentTasks");
 const { recordHealthActivity } = require("../utils/healthActivity");
+const {
+  VACCINATION_RECORD_ACTION,
+  VACCINATION_CATEGORY,
+  isVaccinationRecordTask,
+  validateVaccinationRecordTask,
+  vaccinationRecordTaskEditError,
+  loadLinkableRecord,
+  summarizeRecord,
+} = require("../utils/vaccinationRecordTasks");
+const vaccinationRecords = require("./vaccinationRecordController");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -20,6 +30,9 @@ const CATEGORIES = [
   "health-monitoring",
   "farrowing",
   "assisted-farrowing",
+  // Vaccination, Medication & Practice — always a task for one planned
+  // record (tasks.action = 'vaccination_record'); Owner-created only.
+  "vaccination",
 ];
 
 const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
@@ -35,7 +48,7 @@ const toISO = (value) => (value instanceof Date ? value.toISOString() : value ??
 // completed-task/history list sorts by.
 const SELECT_COLUMNS = `id, farm_id, owner_id, sow_id, assigned_to, created_by, completed_by,
   title, description, category, due_date::text AS due_date, due_time, completed,
-  completed_at, completion_notes, created_at, updated_at, action`;
+  completed_at, completion_notes, created_at, updated_at, action, vaccination_record_id`;
 
 // Runs `fn(client)` inside BEGIN/COMMIT, rolling back and rethrowing on any
 // failure — same helper as breedingController.js. Used where a task change
@@ -150,10 +163,35 @@ const serializeTask = async (row, nameCache = new Map()) => {
     assignedTo: row.assigned_to ?? null,
     createdAt: toISO(row.created_at),
     // 'health_assessment' for a Health Assessment task (completed by
-    // submitting the sow's Health Risk Assessment), null for every other task.
+    // submitting the sow's Health Risk Assessment), 'vaccination_record' for a
+    // task done by giving its planned vaccine/medication/practice, null for
+    // every other task.
     action: row.action ?? null,
+    // The plan a 'vaccination_record' task is for (summary for its chip).
+    vaccinationRecordId: row.vaccination_record_id ?? null,
+    vaccinationRecord: row.vaccination_record_id
+      ? await resolveRecordSummary(row.vaccination_record_id, nameCache)
+      : null,
   };
 };
+
+// The plan summary shown on a 'vaccination_record' task — shares the
+// caller's per-list cache (keyed apart from user names).
+const resolveRecordSummary = async (recordId, cache) => {
+  const key = `vax:${recordId}`;
+  if (cache.has(key)) return cache.get(key);
+  const summary = summarizeRecord(await loadLinkableRecord(pool, recordId));
+  cache.set(key, summary);
+  return summary;
+};
+
+const OWNER_ONLY_PLAN_TASK =
+  "Only the farm owner can make a task for a planned vaccine, medicine or practice.";
+
+// An error carrying an HTTP status, thrown out of a transaction.
+const httpError = (status, message) => Object.assign(new Error(message), { httpStatus: status });
+const sendHttpError = (res, error) =>
+  res.status(error.httpStatus).json({ success: false, message: error.message });
 
 // Confirm a sowId belongs to the same farm before attaching it to a task.
 // sows are already PostgreSQL (sowController.js).
@@ -225,6 +263,24 @@ const isOwnerTask = (row) => {
   if (!row.assigned_to) return true;
   const completedBy = resolveCompletedByIdentity(row);
   return Boolean(completedBy) && completedBy.role === "owner";
+};
+
+// A plan's task done: mark its plan done too (same rules as Mark Done on
+// the Health page — her current cycle, from the plan's window). Run inside
+// the task's transaction; throws an httpError the caller sends back.
+const completeLinkedPlan = async (client, req, taskRow) => {
+  const record = await vaccinationRecords.loadRecordForUpdate(client, taskRow.vaccination_record_id);
+  if (!record || record.completed) return;
+  const { error } = await vaccinationRecords.applyComplete(req, record, client);
+  if (error) throw httpError(error.status, error.message);
+};
+
+// A plan's task undone: undo its plan too (still her current cycle only).
+const undoLinkedPlan = async (client, taskRow) => {
+  const record = await vaccinationRecords.loadRecordForUpdate(client, taskRow.vaccination_record_id);
+  if (!record || !record.completed) return;
+  const { error } = await vaccinationRecords.applyUndo(record, client);
+  if (error) throw httpError(error.status, error.message);
 };
 
 // GET /api/tasks — every task in the request's active farm that is NOT
@@ -389,16 +445,19 @@ const createTask = async (req, res) => {
   try {
     const body = req.body || {};
     const title = typeof body.title === "string" ? body.title.trim() : "";
-    const dueDate = body.dueDate;
+    let dueDate = body.dueDate;
+    // A task for a planned vaccine/medication/practice (its own category)
+    // takes the plan's sow, date and caretaker.
+    const forPlan = body.action === VACCINATION_RECORD_ACTION || body.category === VACCINATION_CATEGORY;
 
     if (!title) {
       return res.status(400).json({ success: false, message: "title is required." });
     }
-    if (!dueDate || !DATE_RE.test(dueDate)) {
+    if (!forPlan && (!dueDate || !DATE_RE.test(dueDate))) {
       return res.status(400).json({ success: false, message: "dueDate must be in YYYY-MM-DD format." });
     }
 
-    const category =
+    let category =
       typeof body.category === "string" && CATEGORIES.includes(body.category) ? body.category : "general";
     const dueTime =
       typeof body.dueTime === "string" && TIME_RE.test(body.dueTime) ? body.dueTime : "09:00";
@@ -424,7 +483,46 @@ const createTask = async (req, res) => {
     // Health Assessment task — an explicit subtype, never inferred from the
     // title or category alone.
     let action = null;
-    if (body.action !== undefined && body.action !== null) {
+    let vaccinationRecordId = null;
+    if (forPlan) {
+      // Vaccination / medication / practice task — one planned record of the
+      // sow, done by its caretaker; the task's due date is the plan's date.
+      if (!body.vaccinationRecordId) {
+        return res.status(400).json({
+          success: false,
+          message: "Choose the planned vaccine, medicine or practice for this task.",
+        });
+      }
+      const record = await loadLinkableRecord(pool, body.vaccinationRecordId);
+      if (!record || record.farm_id !== req.farmId || record.owner_id !== req.user.uid) {
+        return res.status(400).json({ success: false, message: "Planned record not found." });
+      }
+      if (!sowId) sowId = record.sow_id;
+      const sowCaretaker = await sowAssignedTo(sowId);
+      // No assignee chosen: it goes to the sow's own (active) caretaker.
+      if (!assignedTo && sowCaretaker && (await assertCaretakerInFarm(sowCaretaker, req))) {
+        assignedTo = sowCaretaker;
+      }
+      const invalid = validateVaccinationRecordTask({
+        category: body.category === undefined ? VACCINATION_CATEGORY : category,
+        sowId,
+        assignedTo,
+        sowAssignedTo: sowCaretaker,
+        record,
+      });
+      if (invalid) return res.status(400).json({ success: false, message: invalid });
+      // Only plans of her current gestation / lactation cycle.
+      const access = await vaccinationRecords.cycleAccess({
+        sowId: record.sow_id,
+        breedingId: record.breeding_id,
+        type: record.type,
+      });
+      if (access.error) return res.status(access.error.status).json({ success: false, message: access.error.message });
+      action = VACCINATION_RECORD_ACTION;
+      vaccinationRecordId = record.id;
+      dueDate = record.scheduled_date;
+      category = VACCINATION_CATEGORY;
+    } else if (body.action !== undefined && body.action !== null) {
       if (body.action !== HEALTH_ASSESSMENT_ACTION) {
         return res.status(400).json({ success: false, message: "Invalid task action." });
       }
@@ -438,26 +536,36 @@ const createTask = async (req, res) => {
       action = HEALTH_ASSESSMENT_ACTION;
     }
 
-    const { rows } = await pool.query(
-      `INSERT INTO tasks (
-         farm_id, owner_id, sow_id, assigned_to, created_by, title, description, category,
-         due_date, due_time, completed, action
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,$11)
-       RETURNING ${SELECT_COLUMNS}`,
-      [
-        req.farmId,
-        req.user.uid,
-        sowId,
-        assignedTo,
-        req.user.uid,
-        title,
-        typeof body.description === "string" ? body.description.trim() : "",
-        category,
-        dueDate,
-        dueTime,
-        action,
-      ]
-    );
+    let rows;
+    try {
+      ({ rows } = await pool.query(
+        `INSERT INTO tasks (
+           farm_id, owner_id, sow_id, assigned_to, created_by, title, description, category,
+           due_date, due_time, completed, action, vaccination_record_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,$11,$12)
+         RETURNING ${SELECT_COLUMNS}`,
+        [
+          req.farmId,
+          req.user.uid,
+          sowId,
+          assignedTo,
+          req.user.uid,
+          title,
+          typeof body.description === "string" ? body.description.trim() : "",
+          category,
+          dueDate,
+          dueTime,
+          action,
+          vaccinationRecordId,
+        ]
+      ));
+    } catch (insertError) {
+      // uq_tasks_vaccination_record — someone made a task for this plan first.
+      if (insertError?.code === "23505") {
+        return res.status(409).json({ success: false, message: "This plan already has a task." });
+      }
+      throw insertError;
+    }
     const saved = rows[0];
 
     // Notify the newly assigned Caretaker, if any. Never blocks the Owner's
@@ -495,6 +603,18 @@ const updateTask = async (req, res) => {
     }
 
     const body = req.body || {};
+    // A plan's task: its sow, category and due date come from the plan.
+    const forPlan = isVaccinationRecordTask(current);
+    if (forPlan) {
+      const invalid = vaccinationRecordTaskEditError(body, current, await sowAssignedTo(current.sow_id));
+      if (invalid) return res.status(400).json({ success: false, message: invalid });
+    } else if (body.category === VACCINATION_CATEGORY) {
+      // That category is only for a task made for a plan.
+      return res.status(400).json({
+        success: false,
+        message: "To give a planned vaccine, medicine or practice, create a new task for it.",
+      });
+    }
     const setClauses = ["updated_at = now()"];
     const values = [];
     const changedKeys = [];
@@ -513,7 +633,7 @@ const updateTask = async (req, res) => {
       setClauses.push(`description = $${values.length}`);
       changedKeys.push("description");
     }
-    if (body.category !== undefined) {
+    if (body.category !== undefined && !(forPlan && body.category === current.category)) {
       if (!CATEGORIES.includes(body.category)) {
         return res.status(400).json({ success: false, message: "Invalid category." });
       }
@@ -521,7 +641,7 @@ const updateTask = async (req, res) => {
       setClauses.push(`category = $${values.length}`);
       changedKeys.push("category");
     }
-    if (body.dueDate !== undefined) {
+    if (body.dueDate !== undefined && !(forPlan && body.dueDate === current.due_date)) {
       if (!DATE_RE.test(body.dueDate)) {
         return res.status(400).json({ success: false, message: "dueDate must be in YYYY-MM-DD format." });
       }
@@ -538,7 +658,7 @@ const updateTask = async (req, res) => {
       changedKeys.push("dueTime");
     }
     let nextSowId; // undefined = untouched this request
-    if (body.sowId !== undefined) {
+    if (body.sowId !== undefined && !(forPlan && body.sowId === current.sow_id)) {
       if (body.sowId === null || body.sowId === "") {
         nextSowId = null;
       } else {
@@ -571,7 +691,8 @@ const updateTask = async (req, res) => {
     // Health Assessment task subtype. Explicit body.action sets/clears it; an
     // edit that takes the task out of shape (category no longer Health
     // Monitoring, or no related sow) turns it back into an ordinary task.
-    {
+    // (A plan's task keeps its own subtype — checked above.)
+    if (!forPlan) {
       const finalCategory = body.category !== undefined ? body.category : current.category;
       const finalSowId = nextSowId !== undefined ? nextSowId : current.sow_id ?? null;
       const finalAssignedTo = nextAssignedTo !== undefined ? nextAssignedTo : current.assigned_to ?? null;
@@ -733,11 +854,24 @@ const completeTask = async (req, res) => {
     // comment on that column: completed-task/history lists sort by exact
     // completion time, and same-day completions need a real order between
     // them.
-    const { rows: updatedRows } = await pool.query(
-      `UPDATE tasks SET completed = true, completed_at = now(), updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
-      [req.params.id]
-    );
-    const saved = updatedRows[0];
+    const completeSql = `UPDATE tasks SET completed = true, completed_at = now(), updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`;
+    let saved;
+    if (isVaccinationRecordTask(current)) {
+      // The plan is marked done in the same transaction.
+      try {
+        saved = await withTransaction(async (client) => {
+          await completeLinkedPlan(client, req, current);
+          const { rows: done } = await client.query(completeSql, [req.params.id]);
+          return done[0];
+        });
+      } catch (error) {
+        if (error.httpStatus) return sendHttpError(res, error);
+        throw error;
+      }
+    } else {
+      const { rows: updatedRows } = await pool.query(completeSql, [req.params.id]);
+      saved = updatedRows[0];
+    }
 
     // The inverse of completeMyTask's notifyOwner call below — only fires
     // when the Owner completes a task actually assigned to a Caretaker.
@@ -778,12 +912,25 @@ const reopenTask = async (req, res) => {
       });
     }
 
-    const { rows: updatedRows } = await pool.query(
-      `UPDATE tasks SET completed = false, completed_at = NULL, completion_notes = NULL, completed_by = NULL,
-         updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
-      [req.params.id]
-    );
-    const saved = updatedRows[0];
+    const reopenSql = `UPDATE tasks SET completed = false, completed_at = NULL, completion_notes = NULL, completed_by = NULL,
+         updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`;
+    let saved;
+    if (isVaccinationRecordTask(current)) {
+      // The plan is undone in the same transaction.
+      try {
+        saved = await withTransaction(async (client) => {
+          await undoLinkedPlan(client, current);
+          const { rows: reopened } = await client.query(reopenSql, [req.params.id]);
+          return reopened[0];
+        });
+      } catch (error) {
+        if (error.httpStatus) return sendHttpError(res, error);
+        throw error;
+      }
+    } else {
+      const { rows: updatedRows } = await pool.query(reopenSql, [req.params.id]);
+      saved = updatedRows[0];
+    }
 
     // The inverse of completeMyTask's notifyOwner call — only fires when the
     // Owner undoes a task actually assigned to a Caretaker. The Owner is the
@@ -903,12 +1050,29 @@ const completeMyTask = async (req, res) => {
     const notes = typeof body.completionNotes === "string" ? body.completionNotes.trim() : "";
 
     // completed_at = now() — see completeTask's identical comment above.
-    const { rows } = await pool.query(
-      `UPDATE tasks SET completed = true, completed_at = now(), completion_notes = $1, completed_by = $2,
-         updated_at = now() WHERE id = $3 RETURNING ${SELECT_COLUMNS}`,
-      [notes || null, req.user.uid, req.params.id]
-    );
-    const saved = rows[0];
+    const completeSql = `UPDATE tasks SET completed = true, completed_at = now(), completion_notes = $1, completed_by = $2,
+         updated_at = now() WHERE id = $3 RETURNING ${SELECT_COLUMNS}`;
+    let saved;
+    if (isVaccinationRecordTask(row)) {
+      // Giving the planned vaccine / medication / practice: the plan is marked
+      // done (by this caretaker, with these notes) in the same transaction.
+      if ((await sowAssignedTo(row.sow_id)) !== caretaker.id) {
+        return res.status(403).json({ success: false, message: "This sow is no longer assigned to you." });
+      }
+      try {
+        saved = await withTransaction(async (client) => {
+          await completeLinkedPlan(client, req, row);
+          const { rows: done } = await client.query(completeSql, [notes || null, req.user.uid, req.params.id]);
+          return done[0];
+        });
+      } catch (error) {
+        if (error.httpStatus) return sendHttpError(res, error);
+        throw error;
+      }
+    } else {
+      const { rows } = await pool.query(completeSql, [notes || null, req.user.uid, req.params.id]);
+      saved = rows[0];
+    }
 
     try {
       await notifyOwner(caretaker.owner_id, caretaker.farm_id, "taskCompleted", {
@@ -998,6 +1162,25 @@ const reopenMyTask = async (req, res) => {
         );
         return reopened[0];
       });
+    } else if (isVaccinationRecordTask(row)) {
+      // Undo: the plan is undone too, in the same transaction.
+      if ((await sowAssignedTo(row.sow_id)) !== caretaker.id) {
+        return res.status(403).json({ success: false, message: "This sow is no longer assigned to you." });
+      }
+      try {
+        saved = await withTransaction(async (client) => {
+          await undoLinkedPlan(client, row);
+          const { rows: reopened } = await client.query(
+            `UPDATE tasks SET completed = false, completed_at = NULL, completion_notes = NULL, completed_by = NULL,
+               updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+            [req.params.id]
+          );
+          return reopened[0];
+        });
+      } catch (error) {
+        if (error.httpStatus) return sendHttpError(res, error);
+        throw error;
+      }
     } else {
       const { rows } = await pool.query(
         `UPDATE tasks SET completed = false, completed_at = NULL, completion_notes = NULL, completed_by = NULL,
@@ -1053,6 +1236,9 @@ const createMyTask = async (req, res) => {
       typeof body.category === "string" && CATEGORIES.includes(body.category) ? body.category : "general";
     const dueTime =
       typeof body.dueTime === "string" && TIME_RE.test(body.dueTime) ? body.dueTime : "09:00";
+    if (category === VACCINATION_CATEGORY) {
+      return res.status(400).json({ success: false, message: OWNER_ONLY_PLAN_TASK });
+    }
 
     let sowId = null;
     if (body.sowId) {
@@ -1155,6 +1341,9 @@ const updateMyTask = async (req, res) => {
     if (body.category !== undefined) {
       if (!CATEGORIES.includes(body.category)) {
         return res.status(400).json({ success: false, message: "Invalid category." });
+      }
+      if (body.category === VACCINATION_CATEGORY && current.category !== VACCINATION_CATEGORY) {
+        return res.status(400).json({ success: false, message: OWNER_ONLY_PLAN_TASK });
       }
       values.push(body.category);
       setClauses.push(`category = $${values.length}`);
@@ -1279,6 +1468,10 @@ module.exports = {
   updateMyTask,
   deleteMyTask,
   listCaretakerManagementTasks,
+  // used by vaccinationRecordController (a plan's task follows its plan)
+  notifyOwner,
+  notifyCaretaker,
+  actingCaretakerName,
   // exported for unit tests (pure functions — no database call)
   isTaskVisibleToCaretaker,
   isOwnerTask,

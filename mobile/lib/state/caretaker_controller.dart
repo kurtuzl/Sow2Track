@@ -94,6 +94,12 @@ class CaretakerController extends ChangeNotifier {
     await load(silent: true);
   }
 
+  /// Turns a caretaker's Care Planning on or off.
+  Future<void> setCarePermission(String id, bool canManageCare) async {
+    await caretakerApi.setCarePermission(id, canManageCare);
+    await load(silent: true);
+  }
+
   Future<void> resend(String id) async {
     await caretakerApi.resend(id);
     await load(silent: true);

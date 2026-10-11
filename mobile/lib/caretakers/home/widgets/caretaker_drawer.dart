@@ -19,7 +19,7 @@ import '../../tasks/caretaker_tasks_screen.dart';
 /// own `CaretakerAppBar`/drawer, per Figma's persistent `Layout` shell —
 /// there is no single shared parent widget in this app's Navigator-based,
 /// GoRouter-less Caretaker shell).
-enum CaretakerDestination { home, sowManagement, calendar, tasks, health, settings }
+enum CaretakerDestination { home, sowManagement, calendar, tasks, health, care, settings }
 
 /// Caretaker's own nav drawer — visually matches the Figma `Layout.tsx`
 /// Caretaker branch (and, by extension, Owner's `_AppDrawer` in
@@ -221,6 +221,16 @@ class CaretakerDrawer extends StatelessWidget {
                   enabled: true,
                   active: current == CaretakerDestination.health,
                   onTap: () => _goTo(context, const CaretakerHealthScreen()),
+                ),
+                _CaretakerDrawerRow(
+                  item: const _CaretakerNavItem(
+                    icon: Icons.vaccines_rounded,
+                    labelKey: 'navCare',
+                    subtitleKey: 'navCareSubtitle',
+                  ),
+                  enabled: true,
+                  active: current == CaretakerDestination.care,
+                  onTap: () => _goTo(context, const CaretakerHealthScreen(care: true)),
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(

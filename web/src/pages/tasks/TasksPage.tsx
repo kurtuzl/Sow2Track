@@ -36,6 +36,7 @@ import {
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
+import { VaxPlanTaskChip } from '../../components/tasks/VaxPlanTaskPicker'
 
 type Filter = 'all' | 'due-today' | 'missing' | 'upcoming' | 'completed'
 
@@ -375,7 +376,7 @@ export function TasksPage() {
               }`}
             >
               <option value="all">{t('allCategories')}</option>
-              {TASK_CATEGORY_OPTIONS.map((option) => (
+              {TASK_CATEGORY_OPTIONS.filter((option) => option.value !== 'vaccination').map((option) => (
                 <option key={option.value} value={option.value}>
                   {t(option.labelKey)}
                 </option>
@@ -563,6 +564,7 @@ export function TasksPage() {
                               {t(cfg.labelKey)}
                             </span>
                           )}
+                          {task.vaccinationRecord && <VaxPlanTaskChip plan={task.vaccinationRecord} />}
                           {sow && (
                             <span className="rounded-full border border-pink-300 bg-pink-50 px-2 py-1 text-xs text-pink-500">
                               {sow.tagId}

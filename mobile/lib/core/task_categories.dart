@@ -75,6 +75,15 @@ const Map<TaskCategory, CategoryConfig> _config = {
     dot: AppColors.amber500,
     activeColor: AppColors.amber500,
   ),
+  TaskCategory.vaccination: CategoryConfig(
+    labelKey: 'categoryVaccination',
+    icon: Icons.vaccines_rounded,
+    foreground: AppColors.teal700,
+    background: AppColors.teal50,
+    border: AppColors.teal200,
+    dot: AppColors.teal500,
+    activeColor: AppColors.teal600,
+  ),
   TaskCategory.general: CategoryConfig(
     labelKey: 'categoryGeneral',
     icon: Icons.checklist_rounded,
@@ -97,4 +106,12 @@ const List<TaskCategory> taskCategoryOrder = [
   TaskCategory.cleaning,
   TaskCategory.healthMonitoring,
   TaskCategory.farrowing,
+  TaskCategory.vaccination,
+];
+
+/// Every category except Vaccination, Medication & Practice — that one is
+/// only for a task made for a plan (Owner, from Create Task).
+final List<TaskCategory> ordinaryTaskCategories = [
+  for (final c in taskCategoryOrder)
+    if (c != TaskCategory.vaccination) c,
 ];

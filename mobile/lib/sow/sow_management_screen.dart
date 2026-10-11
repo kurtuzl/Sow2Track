@@ -5,9 +5,13 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/date_utils.dart';
 import '../core/errors.dart';
+import '../core/vaccination_timeline.dart';
 import '../i18n/t.dart';
 import '../models/boar.dart';
 import '../models/breeding.dart';
+import '../models/sow.dart';
+import '../models/vaccination_record.dart';
+import '../state/vaccination_controller.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
@@ -34,7 +38,7 @@ class SowManagementScreen extends StatefulWidget {
 
 enum _Tab { sows, boars }
 
-enum _StatusTab { inGestation, open }
+enum _StatusTab { inGestation, lactating, open }
 
 class _SowManagementScreenState extends State<SowManagementScreen> {
   final _search = TextEditingController();
@@ -51,6 +55,9 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
       if (!sows.initialised) sows.load();
       final boars = context.read<BoarController>();
       if (!boars.initialised) boars.load();
+      // For each card's "Next" care line — extra.
+      final vax = context.read<VaccinationController?>();
+      if (vax != null && !vax.initialised) vax.load().ignore();
     });
   }
 
@@ -329,12 +336,23 @@ class _SowsSection extends StatelessWidget {
       );
     }
 
+    // In Gestation / Lactating / Open — from her breeding records (a sow
+    // nursing her litter is Lactating, not Open). Same as Web.
+    final today = todayString();
+    SowStageGroup groupOf(Sow s) =>
+        sowStageGroupFor(s.id, c.breedings, today, savedInGestation: s.isInGestation);
+    final wanted = switch (statusTab) {
+      _StatusTab.inGestation => SowStageGroup.gestation,
+      _StatusTab.lactating => SowStageGroup.lactating,
+      _StatusTab.open => SowStageGroup.open,
+    };
     final active = c.filterActive(query);
-    final statusFiltered = active
-        .where((s) => s.isInGestation == (statusTab == _StatusTab.inGestation))
-        .toList();
+    final statusFiltered = active.where((s) => groupOf(s) == wanted).toList();
+    int countOf(SowStageGroup g) => c.activeSows.where((s) => groupOf(s) == g).length;
     final archived = c.archivedSows;
     final isOwner = context.watch<AuthController>().isOwner;
+    final careRecords =
+        context.watch<VaccinationController?>()?.records ?? const <VaccinationRecord>[];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -344,7 +362,11 @@ class _SowsSection extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
           child: Column(
             children: [
-              SowStatCards(inGestation: c.inGestationCount, open: c.openCount),
+              SowStatCards(
+                inGestation: countOf(SowStageGroup.gestation),
+                lactating: countOf(SowStageGroup.lactating),
+                open: countOf(SowStageGroup.open),
+              ),
               const SizedBox(height: 16),
               TextField(
                 controller: search,
@@ -371,6 +393,11 @@ class _SowsSection extends StatelessWidget {
                       label: context.t('inGestation'),
                       active: statusTab == _StatusTab.inGestation,
                       onTap: () => onStatusTab(_StatusTab.inGestation),
+                    ),
+                    _TabButton(
+                      label: context.t('lactatingSectionTitle'),
+                      active: statusTab == _StatusTab.lactating,
+                      onTap: () => onStatusTab(_StatusTab.lactating),
                     ),
                     _TabButton(
                       label: context.t('openStatus'),
@@ -413,6 +440,8 @@ class _SowsSection extends StatelessWidget {
                           ? context.t('noSowsFoundSearch')
                           : statusTab == _StatusTab.inGestation
                           ? context.t('noSowsInGestationMessage')
+                          : statusTab == _StatusTab.lactating
+                          ? context.t('noLactatingSowsMessage')
                           : context.t('noOpenSowsMessage'),
                       style: const TextStyle(color: AppColors.neutral500),
                     ),
@@ -423,6 +452,7 @@ class _SowsSection extends StatelessWidget {
                   SowListCard(
                     sow: sow,
                     breedings: c.breedings,
+                    careRecords: careRecords,
                     onTap: () => context.push('/sow/${sow.id}', extra: sow),
                   ),
                   const SizedBox(height: 12),
@@ -982,7 +1012,7 @@ class _BoarDetailBodyState extends State<_BoarDetailBody> {
                   child: Text(
                     context.t('thisBoarIsArchived') +
                         (boar.archivedAt != null
-                            ? ' · ${formatDate(boar.archivedAt!.toIso8601String())}'
+                            ? ' · ${context.fmtDate(boar.archivedAt!.toIso8601String())}'
                             : ''),
                     style: const TextStyle(
                       fontSize: 13,
@@ -1015,7 +1045,7 @@ class _BoarDetailBodyState extends State<_BoarDetailBody> {
                         Expanded(
                           child: _KV(
                             label: context.t('registrationDate'),
-                            value: formatDate(boar.registrationDate),
+                            value: context.fmtDate(boar.registrationDate),
                           ),
                         ),
                       ],
@@ -1394,13 +1424,13 @@ class _BoarHistoryEntry extends StatelessWidget {
               Expanded(
                 child: _KV(
                   label: context.t('breedingDate'),
-                  value: formatDate(b.breedingDate),
+                  value: context.fmtDate(b.breedingDate),
                 ),
               ),
               Expanded(
                 child: _KV(
                   label: context.t('expectedFarrowingLabel'),
-                  value: formatDate(b.expectedFarrowingDate),
+                  value: context.fmtDate(b.expectedFarrowingDate),
                 ),
               ),
             ],
@@ -1413,7 +1443,7 @@ class _BoarHistoryEntry extends StatelessWidget {
                   child: _KV(
                     label: context.t('actualFarrowingLabel'),
                     value: b.farrowingDate != null
-                        ? formatDate(b.farrowingDate)
+                        ? context.fmtDate(b.farrowingDate)
                         : '—',
                   ),
                 ),
@@ -1614,7 +1644,7 @@ class _BoarAttemptRow extends StatelessWidget {
           child: Text(
             context.t('attemptLabel', {
               'n': index,
-              'date': formatDate(attempt.date),
+              'date': context.fmtDate(attempt.date),
             }),
             style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
           ),

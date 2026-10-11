@@ -151,7 +151,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('confirmAvailableFrom')), findsOneWidget);
-    expect(find.text('Pregnancy can be confirmed from ${formatDate(future)}.'), findsOneWidget);
+    expect(find.text('Pregnancy can be confirmed from ${formatReadableDate(future, 'en')}.'), findsOneWidget);
     await tester.tap(find.text('Confirm Pregnant'));
     await tester.pumpAndSettle();
     expect(api.confirmCalls, 0);

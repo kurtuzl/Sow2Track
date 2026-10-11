@@ -49,6 +49,16 @@ class MyCaretakerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Re-reads the record without a loading state (e.g. to pick up the
+  /// Owner's Care Planning switch); keeps the current one on failure.
+  Future<void> refreshSilently() async {
+    if (_status != MyCaretakerLoadStatus.ready) return;
+    try {
+      _record = await api.fetchMine();
+      notifyListeners();
+    } catch (_) {}
+  }
+
   /// Accepts the pending invitation. The record transitions in place to
   /// `active` — no reload needed.
   Future<void> accept() async {

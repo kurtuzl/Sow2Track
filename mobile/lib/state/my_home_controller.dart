@@ -208,6 +208,7 @@ class MyHomeController extends ChangeNotifier {
     required int stillborn,
     required int mummified,
     String? notes,
+    List<String> completeVaccinationIds = const [],
   }) async {
     final updated = await api.recordFarrowing(
       breedingId,
@@ -217,6 +218,7 @@ class MyHomeController extends ChangeNotifier {
       stillborn: stillborn,
       mummified: mummified,
       notes: notes,
+      completeVaccinationIds: completeVaccinationIds,
     );
     await load(silent: true);
     return updated;

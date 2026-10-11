@@ -38,3 +38,21 @@ AuthController fakeAuthController() {
   final userApi = UserApi(ApiClient(tokenProvider: _noToken));
   return AuthController(_FakeAuthService(userApi: userApi), userApi);
 }
+
+/// Like [fakeAuthController], but signed in as a caretaker (account [uid]).
+AuthController fakeCaretakerAuthController({String? uid}) {
+  final userApi = UserApi(ApiClient(tokenProvider: _noToken));
+  return _CaretakerAuthController(_FakeAuthService(userApi: userApi), userApi, uid);
+}
+
+class _CaretakerAuthController extends AuthController {
+  _CaretakerAuthController(super.authService, super.userApi, this._uid);
+
+  final String? _uid;
+
+  @override
+  bool get isCaretaker => true;
+
+  @override
+  String? get uid => _uid;
+}

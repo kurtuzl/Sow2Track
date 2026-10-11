@@ -90,6 +90,22 @@ class VaccinationRecordApi {
   Future<void> delete(String id) =>
       _client.delete('$_base/$id');
 
+  /// Owner: the plans a caretaker task can be made for — one sow's, or (no
+  /// [sowId]) the whole farm's: open, dated, the sow's current cycle, no task
+  /// yet (`GET /linkable[?sowId=]`).
+  Future<List<VaccinationRecord>> linkable([String? sowId]) async {
+    final data = await _client.get(
+      sowId == null
+          ? '$_base/linkable'
+          : '$_base/linkable?sowId=${Uri.encodeQueryComponent(sowId)}',
+    ) as Map<String, dynamic>;
+    final items = data['records'] as List<dynamic>? ?? const [];
+    return items
+        .whereType<Map<String, dynamic>>()
+        .map(VaccinationRecord.fromJson)
+        .toList();
+  }
+
   Future<VaccinationRecord> _one(Future<dynamic> request) async {
     final data = await request as Map<String, dynamic>;
     return VaccinationRecord.fromJson(data['record'] as Map<String, dynamic>);

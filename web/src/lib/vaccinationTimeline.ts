@@ -1,5 +1,5 @@
-import { parseISODate, toISODate } from './dates'
-import type { VaccinationRecord } from './types'
+import { formatDate, parseISODate, toISODate } from './dates'
+import type { Breeding, VaccinationRecord } from './types'
 import type { TranslationKey } from './i18n/translations'
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24
@@ -26,6 +26,78 @@ export function recordDisplayDate(
 }
 
 export type RecordUrgency = 'completed' | 'overdue' | 'dueSoon' | 'planned'
+
+// ── One status for a Vaccination / Medication / Practice record ────────────
+// The single source of the status every screen shows for a record — the
+// Vaccination card, the Calendar panel, the sow card's pen line — so they
+// can never drift apart. (Mobile mirrors this in core/vaccination_timeline.dart.)
+
+export type VaxStatusKind = 'done' | 'missed' | 'waiting' | 'overdue' | 'today' | 'dueSoon' | 'planned'
+
+export interface VaxStatus {
+  kind: VaxStatusKind
+  /** Translation key + values for the status words. */
+  label: { key: TranslationKey; values?: Record<string, string | number> }
+  /** Can be done now, ahead of its planned day ("Can do early"). */
+  canDoEarly: boolean
+  /** Why Mark Done is unavailable right now (null = it's available). */
+  blockedReason: { key: TranslationKey; values?: Record<string, string | number> } | null
+}
+
+export function vaxRecordStatus(
+  record: Pick<VaccinationRecord, 'completed' | 'completedDate' | 'scheduledDate'>,
+  opts: {
+    today: string
+    /** Earliest day it can be marked done (completableFromOf). */
+    completableFrom?: string | null
+    /** Farrowing Day / After Farrowing during gestation. */
+    awaitingFarrowing?: boolean
+    /** A before-farrowing plan she never reached. */
+    missed?: boolean
+  },
+): VaxStatus {
+  const { today, completableFrom = null, awaitingFarrowing = false, missed = false } = opts
+  if (record.completed) {
+    return {
+      kind: 'done',
+      label: { key: 'vaxStatusDone', values: { date: formatDate(record.completedDate) } },
+      canDoEarly: false,
+      blockedReason: null,
+    }
+  }
+  if (missed) return { kind: 'missed', label: { key: 'vaxMissedStatus' }, canDoEarly: false, blockedReason: null }
+  if (awaitingFarrowing) {
+    return {
+      kind: 'waiting',
+      label: { key: 'vaxDateAfterFarrowing' },
+      canDoEarly: false,
+      blockedReason: { key: 'vaxDoneAfterFarrowingLabel' },
+    }
+  }
+  const blockedReason =
+    completableFrom !== null && completableFrom > today
+      ? { key: 'vaxCompletableFromLabel' as TranslationKey, values: { date: formatDate(completableFrom) } }
+      : null
+  if (!record.scheduledDate) {
+    return { kind: 'planned', label: { key: 'vaxPlannedStatus' }, canDoEarly: false, blockedReason }
+  }
+  const n = daysBetween(today, record.scheduledDate)
+  const canDoEarly = n > 0 && blockedReason === null && completableFrom !== null
+  if (n < -1) return { kind: 'overdue', label: { key: 'vaxStatusOverdue', values: { n: -n } }, canDoEarly, blockedReason }
+  if (n === -1) return { kind: 'overdue', label: { key: 'vaxStatusOverdueOne' }, canDoEarly, blockedReason }
+  if (n === 0) return { kind: 'today', label: { key: 'vaxStatusToday' }, canDoEarly, blockedReason }
+  if (n === 1) return { kind: 'dueSoon', label: { key: 'vaxStatusDueTomorrow' }, canDoEarly, blockedReason }
+  if (n <= 3) return { kind: 'dueSoon', label: { key: 'vaxStatusDueIn', values: { n } }, canDoEarly, blockedReason }
+  return { kind: 'planned', label: { key: 'vaxStatusPlannedIn', values: { n } }, canDoEarly, blockedReason }
+}
+
+/** The status words, translated. */
+export function vaxStatusLabel(
+  status: Pick<VaxStatus, 'label'>,
+  t: (key: TranslationKey, values?: Record<string, string | number>) => string,
+): string {
+  return t(status.label.key, status.label.values)
+}
 
 /** Visual urgency for a record's status pill/tint — completed is always
  *  "completed" regardless of date; otherwise overdue (< today), due soon
@@ -76,17 +148,18 @@ export const PHASE_LABEL_KEYS: Record<string, TranslationKey> = {
 }
 
 export const SOW_COLS: TimelineCol[] = [
-  { key: '4w-bf', label: '4 Wks', subLabel: 'Before Farr.', offsetDays: -28, phase: 'before' },
-  { key: '3w-bf', label: '3 Wks', subLabel: 'Before Farr.', offsetDays: -21, phase: 'before' },
-  { key: '2w-bf', label: '2 Wks', subLabel: 'Before Farr.', offsetDays: -14, phase: 'before' },
-  { key: '10d-bf', label: '10 Days', subLabel: 'Before Farr.', offsetDays: -10, phase: 'before' },
-  { key: '7d-bf', label: '7 Days', subLabel: 'Before Farr.', offsetDays: -7, phase: 'before' },
-  { key: 'farrowing', label: 'Farrowing', subLabel: 'Day', offsetDays: 0, phase: 'farrowing' },
-  { key: '1w-af', label: '1 Wk', subLabel: 'After Farr.', offsetDays: 7, phase: 'after' },
-  { key: '2w-af', label: '2 Wks', subLabel: 'After Farr.', offsetDays: 14, phase: 'after' },
-  { key: '4w-af', label: '4 Wks', subLabel: 'After Farr.', offsetDays: 28, phase: 'after' },
-  { key: '30d-af', label: '30 Days', subLabel: 'After Farr.', offsetDays: 30, phase: 'after' },
-  { key: '35d-af', label: 'Day 31–35', subLabel: 'After Farr.', offsetDays: 33, phase: 'after' },
+  // Plain words, no abbreviations: "4 weeks before", "Farrowing day", "1 week after".
+  { key: '4w-bf', label: '4 weeks', subLabel: 'before', offsetDays: -28, phase: 'before' },
+  { key: '3w-bf', label: '3 weeks', subLabel: 'before', offsetDays: -21, phase: 'before' },
+  { key: '2w-bf', label: '2 weeks', subLabel: 'before', offsetDays: -14, phase: 'before' },
+  { key: '10d-bf', label: '10 days', subLabel: 'before', offsetDays: -10, phase: 'before' },
+  { key: '7d-bf', label: '7 days', subLabel: 'before', offsetDays: -7, phase: 'before' },
+  { key: 'farrowing', label: 'Farrowing', subLabel: 'day', offsetDays: 0, phase: 'farrowing' },
+  { key: '1w-af', label: '1 week', subLabel: 'after', offsetDays: 7, phase: 'after' },
+  { key: '2w-af', label: '2 weeks', subLabel: 'after', offsetDays: 14, phase: 'after' },
+  { key: '4w-af', label: '4 weeks', subLabel: 'after', offsetDays: 28, phase: 'after' },
+  { key: '30d-af', label: '30 days', subLabel: 'after', offsetDays: 30, phase: 'after' },
+  { key: '35d-af', label: 'Days 31–35', subLabel: 'after', offsetDays: 33, phase: 'after' },
 ]
 
 export const PIGLET_COLS: TimelineCol[] = [
@@ -174,6 +247,97 @@ export function slotDateRangeOf(cols: TimelineCol[], timingKey: string, refDate:
  *  the ACTUAL farrowing day when the farrowing is recorded (server side). */
 export function isAfterFarrowingKey(type: 'sow' | 'piglet', timingKey: string | null | undefined): boolean {
   return type === 'sow' && SOW_COLS.some((c) => c.key === timingKey && c.phase === 'after')
+}
+
+/** The sow "Farrowing Day" column — done on the actual farrowing day. */
+export function isFarrowingDayKey(type: 'sow' | 'piglet', timingKey: string | null | undefined): boolean {
+  return type === 'sow' && timingKey === 'farrowing'
+}
+
+/** Farrowing Day, After Farrowing or any piglet plan: planned during
+ *  gestation without a date, dated from the ACTUAL farrowing day when it's
+ *  recorded (same rule as the server). */
+export function isDatedAtFarrowingKey(type: 'sow' | 'piglet', timingKey: string | null | undefined): boolean {
+  return type === 'piglet' || isFarrowingDayKey(type, timingKey) || isAfterFarrowingKey(type, timingKey)
+}
+
+/** A cycle's open Farrowing Day plan (e.g. Antibiotic Injection) — shown on
+ *  the Sow in Gestation card and ticked off on Record Farrowing. */
+export function farrowingDayPlanOf(records: VaccinationRecord[], breedingId: string): VaccinationRecord[] {
+  return records.filter(
+    (r) => r.breedingId === breedingId && !r.completed && isFarrowingDayKey(r.type, r.timingKey),
+  )
+}
+
+/** A before-farrowing plan the sow never reached: still open once that
+ *  cycle has farrowed (e.g. she farrowed early). Shown as "Missed" — not
+ *  overdue — and kept off the calendar. */
+export function isMissedBeforeFarrowing(
+  record: VaccinationRecord,
+  breeding: Pick<Breeding, 'completed'> | null | undefined,
+): boolean {
+  return (
+    !record.completed &&
+    record.type === 'sow' &&
+    Boolean(breeding?.completed) &&
+    SOW_COLS.some((c) => c.key === record.timingKey && c.phase === 'before')
+  )
+}
+
+// ── Transfer to Farrowing Pen ──────────────────────────────────────────────
+// Planned automatically when the pregnancy is confirmed (server side), 7 Days
+// Before farrowing; a normal Practice record recognised by name + column
+// (same rule as the server). Done from its day, 7 days before farrowing.
+export const PEN_TRANSFER_NAME = 'Transfer to Farrowing Pen'
+
+export function isPenTransfer(record: { type: 'sow' | 'piglet'; timingKey: string | null; name?: string }): boolean {
+  return (
+    record.type === 'sow' &&
+    record.timingKey === '7d-bf' &&
+    (record.name ?? '').trim().toLowerCase() === PEN_TRANSFER_NAME.toLowerCase()
+  )
+}
+
+/** The cycle's pen-transfer record (open first), or null when it has none. */
+export function penTransferOf(records: VaccinationRecord[], breedingId: string): VaccinationRecord | null {
+  const mine = records.filter((r) => r.breedingId === breedingId && isPenTransfer(r))
+  return mine.find((r) => !r.completed) ?? mine[0] ?? null
+}
+
+export type PenTransferState = 'done' | 'upcoming' | 'due' | 'overdue'
+
+/** Where the pen transfer stands for a sow card. The target is ONE day —
+ *  the record's date, by default 7 days before the expected farrowing. It
+ *  can be marked moved from that day: "due" on it, "overdue" after it. */
+export function penTransferStatus(record: VaccinationRecord, expectedFarrowingDate: string, today: string) {
+  const target = record.scheduledDate ?? addDaysToDate(expectedFarrowingDate, -7)
+  const state: PenTransferState = record.completed
+    ? 'done'
+    : today > target
+      ? 'overdue'
+      : today === target
+        ? 'due'
+        : 'upcoming'
+  return {
+    target,
+    daysBeforeFarrowing: daysBetween(target, expectedFarrowingDate),
+    daysUntil: daysBetween(today, target),
+    state,
+    overdueDays: state === 'overdue' ? daysBetween(target, today) : 0,
+    canMarkMoved: !record.completed && today >= target,
+  }
+}
+
+/** The sow's stage everywhere she's shown (Sow & Boar Management, Sow
+ *  Details, Calendar): the Vaccination lifecycle, plus "Awaiting Check" for a
+ *  bred sow whose pregnancy isn't confirmed yet. */
+export type SowStage = 'gestation' | 'lactating' | 'awaiting' | 'none'
+
+export function sowStageOf(sowBreedings: Breeding[], today: string): SowStage {
+  const { status } = sowLifecycleOf(sowBreedings as Parameters<typeof sowLifecycleOf>[0], today)
+  if (status !== 'none') return status
+  const active = sowBreedings.find((b) => !b.completed)
+  return active && active.pregnancyStatus === 'pending' ? 'awaiting' : 'none'
 }
 
 /** The sow timeline split by stage: In Gestation shows Before Farrowing +
@@ -384,7 +548,7 @@ export function sowLifecycleOf<B extends LifecycleBreeding>(
 /** Earliest date a record can be marked done: the start of its timing
  *  column's window, else its own scheduled date (null = no restriction). */
 export function completableFromOf(
-  record: { type: 'sow' | 'piglet'; timingKey: string | null; scheduledDate: string | null },
+  record: { type: 'sow' | 'piglet'; timingKey: string | null; scheduledDate: string | null; name?: string },
   refDate: string | null | undefined,
 ): string | null {
   if (record.timingKey && refDate) {
@@ -392,4 +556,33 @@ export function completableFromOf(
     if (range) return range.minDate
   }
   return record.scheduledDate
+}
+
+/** The three stages shown in lists and tabs — In Gestation, Lactating, Open.
+ *  A sow bred but awaiting her pregnancy check counts as Open (her chip
+ *  still says "Awaiting Check"). */
+export type SowStageGroup = 'gestation' | 'lactating' | 'open'
+
+export const sowStageGroupOf = (stage: SowStage): SowStageGroup =>
+  stage === 'gestation' || stage === 'lactating' ? stage : 'open'
+
+/** A lactating sow's day of lactation and weaning date, else null. */
+export function lactationOf(
+  sowBreedings: Breeding[],
+  today: string,
+): { day: number; total: number; weaningDate: string } | null {
+  const { status, breeding } = sowLifecycleOf(sowBreedings as Parameters<typeof sowLifecycleOf>[0], today)
+  if (status !== 'lactating' || !breeding?.farrowingDate) return null
+  return {
+    day: daysBetween(breeding.farrowingDate, today),
+    total: LACTATION_WINDOW_DAYS,
+    weaningDate: addDaysToDate(breeding.farrowingDate, LACTATION_WINDOW_DAYS),
+  }
+}
+
+/** Her stage; a sow with no breeding records yet falls back to her saved
+ *  status (In Gestation or Open). */
+export function sowStageOrSaved(sowBreedings: Breeding[], today: string, savedInGestation: boolean): SowStage {
+  if (sowBreedings.length === 0) return savedInGestation ? 'gestation' : 'none'
+  return sowStageOf(sowBreedings, today)
 }

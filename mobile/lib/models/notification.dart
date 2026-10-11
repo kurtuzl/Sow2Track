@@ -147,7 +147,14 @@ enum AppNotificationType {
   // (breedingController.js's rebreed, via notifyCaretaker). Always fires on
   // a successful call — a rebreed always appends a new breeding attempt, so
   // there is no no-op case here.
-  rebreedingRecordedByOwner('rebreedingRecordedByOwner');
+  rebreedingRecordedByOwner('rebreedingRecordedByOwner'),
+  // A caretaker recorded / planned / changed / removed vaccination,
+  // medication or practice care (vaccinationRecordController.js, data.action)
+  // — Owner-facing.
+  careUpdatedByCaretaker('careUpdatedByCaretaker'),
+  // The Owner turned this caretaker's Care Planning on or off
+  // (caretakerController.js's setCarePermission, data.allowed).
+  carePlanningChanged('carePlanningChanged');
 
   const AppNotificationType(this.wire);
 
@@ -249,6 +256,15 @@ class AppNotification {
   /// the existing `farmName` getter above, shared with `farmInvitation`.)
   String? get removalReason => data['reason'] as String?;
 
+  /// careUpdatedByCaretaker: recorded / planned / changed / deleted, the
+  /// care's name and how many (several plans added in a row).
+  String? get careAction => data['action'] as String?;
+  String? get careName => data['name'] as String?;
+  int get careCount => (data['count'] as num?)?.toInt() ?? 1;
+
+  /// carePlanningChanged: whether Care Planning is now on.
+  bool get carePlanningAllowed => data['allowed'] == true;
+
   /// Set on `breedingRecordedByOwner` — "YYYY-MM-DD", when known.
   String? get expectedFarrowingDate => data['expectedFarrowingDate'] as String?;
 
@@ -306,6 +322,14 @@ List<AppNotification> knownNotifications(List<AppNotification> list) =>
 /// `GoRoute.extra` for a `/sow-condition` navigation from a health
 /// notification (Health Assessment Created/Updated, Sow Attention): the
 /// Health page focuses on [sowId] and opens assessment [assessmentId].
+/// `GoRoute.extra` for `/sow-condition` from Sow Details' care card ("Open
+/// in Health"): opens the Vaccination, Medication, & Practice tab on [sowId].
+class HealthVaccinationLaunch {
+  const HealthVaccinationLaunch({required this.sowId});
+
+  final String sowId;
+}
+
 class HealthNotificationLaunch {
   const HealthNotificationLaunch({required this.sowId, this.assessmentId});
 

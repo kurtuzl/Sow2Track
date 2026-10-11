@@ -4,6 +4,7 @@ import '../core/date_utils.dart';
 import '../core/errors.dart';
 import '../models/sow.dart';
 import '../models/task.dart';
+import '../models/vaccination_record.dart';
 import '../services/sow_api.dart';
 import '../services/task_api.dart';
 
@@ -206,6 +207,8 @@ class TaskController extends ChangeNotifier {
     // [titleForSow] when the Owner left the title blank.
     String? action,
     String Function(String sowId)? titleForSow,
+    // 'vaccination_record' task: the one sow's plan (its date is the due date).
+    String? vaccinationRecordId,
   }) async {
     final desc = (description ?? '').trim();
     final descOrNull = desc.isEmpty ? null : desc;
@@ -232,12 +235,50 @@ class TaskController extends ChangeNotifier {
                   sowId: sowId,
                   assignedTo: assignedTo,
                   action: action,
+                  vaccinationRecordId: vaccinationRecordId,
                 ))
             .toList(),
       );
     }
     await _reloadBothSilently();
     return sowIds.isEmpty ? 1 : sowIds.length;
+  }
+
+  /// One Vaccination, Medication & Practice task per plan — each named
+  /// [titleOf] it and due on its date. Keeps whichever succeed (like "Apply
+  /// all"); returns how many were created vs failed.
+  Future<({int created, int failed, Object? firstError})> createPlanTasks({
+    required List<VaccinationRecord> plans,
+    required String Function(VaccinationRecord plan) titleOf,
+    required String dueTime,
+    required String assignedTo,
+    String? description,
+  }) async {
+    final desc = (description ?? '').trim();
+    Object? firstError;
+    final results = await Future.wait([
+      for (final p in plans)
+        taskApi
+            .create(
+              title: titleOf(p),
+              dueDate: p.scheduledDate ?? todayString(),
+              dueTime: dueTime,
+              category: TaskCategory.vaccination.wire,
+              description: desc.isEmpty ? null : desc,
+              sowId: p.sowId,
+              assignedTo: assignedTo,
+              action: Task.vaccinationRecordAction,
+              vaccinationRecordId: p.id,
+            )
+            .then<bool>((_) => true)
+            .catchError((Object e) {
+              firstError ??= e;
+              return false;
+            }),
+    ]);
+    final created = results.where((ok) => ok).length;
+    if (created > 0) await _reloadBothSilently();
+    return (created: created, failed: results.length - created, firstError: firstError);
   }
 
   Future<void> updateTask(

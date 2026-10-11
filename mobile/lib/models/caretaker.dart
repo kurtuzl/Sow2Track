@@ -59,7 +59,13 @@ class Caretaker {
     this.ownerName,
     this.leaveRequest,
     this.createdAt,
+    this.canManageCare = false,
   });
+
+  /// Care Planning (Responsibilities): may also plan, change and remove
+  /// vaccination / medication / practice care for assigned sows. Off, they
+  /// mark planned care done and record care they gave.
+  final bool canManageCare;
 
   final String id;
   final String ownerId;
@@ -119,5 +125,6 @@ class Caretaker {
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)
             : null,
+        canManageCare: json['canManageCare'] as bool? ?? false,
       );
 }

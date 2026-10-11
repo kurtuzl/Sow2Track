@@ -17,11 +17,16 @@ import { LanguageContext } from '../../../context/language-context'
 import { AuthContext, type AuthContextValue } from '../../../context/auth-context'
 import { translations, formatTranslation, type TranslationKey } from '../../../lib/i18n/translations'
 import * as vaxApi from '../../../lib/api/vaccinationRecords'
+import * as tasksApi from '../../../lib/api/tasks'
 import type { Breeding, Sow, VaccinationRecord } from '../../../lib/types'
-import { formatDate, getTodayString } from '../../../lib/dates'
-import { addDaysToDate, SOW_AFTER_COLS } from '../../../lib/vaccinationTimeline'
+import { formatShortDate, getTodayString } from '../../../lib/dates'
+import { addDaysToDate, SOW_AFTER_COLS, SOW_GESTATION_COLS } from '../../../lib/vaccinationTimeline'
 import { RECOMMENDED_SOW_SCHEDULE, RECOMMENDED_PIGLET_SCHEDULE } from '../../../lib/vaccinationRecommendations'
 
+vi.mock('../../../lib/api/tasks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../lib/api/tasks')>()
+  return { ...actual, taskApi: { ...actual.taskApi, remove: vi.fn() } }
+})
 vi.mock('../../../lib/api/vaccinationRecords', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../lib/api/vaccinationRecords')>()
   return {
@@ -122,14 +127,6 @@ const BREEDING_LACTATING: Breeding = {
   breedingDate: addDaysToDate(getTodayString(), -119),
   expectedFarrowingDate: addDaysToDate(getTodayString(), -5),
   farrowingDate: addDaysToDate(getTodayString(), -5),
-}
-
-/** Lactating, litter born today — every piglet window is still plannable. */
-const BORN_TODAY: Breeding = {
-  ...BREEDING_LACTATING,
-  breedingDate: addDaysToDate(getTodayString(), -114),
-  expectedFarrowingDate: getTodayString(),
-  farrowingDate: getTodayString(),
 }
 
 const COMPLETION_FARROWING = addDaysToDate(getTodayString(), 40)
@@ -309,23 +306,6 @@ describe('VaccinationTab — loading records', () => {
   })
 })
 
-describe('VaccinationTab — Sow/Piglet toggle (icons + label)', () => {
-  it('a lactating sow gets "Sow · After Farrowing" / "Piglets" tabs with their icons and counts', async () => {
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
-    renderTab([SOW_FARROWED], [BREEDING_LACTATING], 's3')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-
-    const sowsTab = screen.getByTestId('vax-sows-tab')
-    expect(sowsTab.getAttribute('role')).toBe('tab')
-    expect(sowsTab.getAttribute('aria-selected')).toBe('true')
-    expect(sowsTab.textContent).toContain(translations.en.vaxSowAfterFarrowingTab)
-    expect(sowsTab.querySelector('.lucide-activity')).toBeTruthy()
-    const pigletsTab = screen.getByTestId('vax-piglets-button')
-    expect(pigletsTab.textContent).toContain(translations.en.vaxPigletViewLabel)
-    expect(pigletsTab.querySelector('.lucide-piggy-bank')).toBeTruthy()
-  })
-})
-
 describe('VaccinationTab — default sow selection prefers an active cycle', () => {
   it('selects a sow with an active cycle over an alphabetically-earlier no-cycle sow', async () => {
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
@@ -377,47 +357,65 @@ describe('VaccinationTab — completed record card shows completion info without
     const name = await screen.findByText('PRRS Vaccine')
     const card = name.closest('[role="button"]') as HTMLElement
     // Visible immediately — the card has not been clicked/expanded yet.
-    expect(within(card).getByText('04/20/2026')).toBeTruthy()
+    expect(within(card).getByText('Apr 20, 2026')).toBeTruthy()
     expect(within(card).getByText('Kurt Uzl • Owner')).toBeTruthy()
     expect(card.querySelector('.lucide-circle-check')).toBeTruthy()
   })
 })
 
 describe('VaccinationTab — sow with a breeding cycle', () => {
-  it('In Gestation: one stage header, Before Farrowing dated, After Farrowing planned without dates — no history card', async () => {
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([vaxRecord({ id: 'v1' })])
-    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
 
-    // Stage header (gestation day, expected farrowing) + its note.
-    expect(await screen.findByTestId('vax-stage-gestation')).toBeTruthy()
-    expect(screen.getByText(translations.en.vaxExpFarrowingLabel)).toBeTruthy()
-    expect(screen.getByTestId('vax-gestation-note')).toBeTruthy()
-    // A single relevant cycle: no Gestation History card.
-    expect(screen.queryByText(translations.en.vaxGestationHistoryLabel)).not.toBeTruthy()
-    // Before Farrowing + Farrowing Day timeline, with real dates.
-    expect(screen.getAllByText(translations.en.vaxLegendLabel).length).toBe(2)
-    expect(screen.getAllByText(new RegExp(translations.en.beforeFarrowingPhase)).length).toBeGreaterThan(0)
-    // After Farrowing is there too, but its dates wait for the actual farrowing day.
-    const after = screen.getByTestId('vax-after-farrowing-pending')
-    expect(within(after).getByText(translations.en.vaxAfterFarrowingPendingHint)).toBeTruthy()
-    expect(within(after).getByText('30 Days')).toBeTruthy()
-    expect(within(after).getAllByText(translations.en.vaxDateAfterFarrowing).length).toBe(5)
-    expect(within(after).getAllByRole('button', { name: translations.en.vaxAddShort }).length).toBe(5)
-    expect(screen.getByText('PRRS Vaccine')).toBeTruthy()
-    expect(screen.queryByText(translations.en.vaxNoBreedingCycleNotice)).not.toBeTruthy()
-  })
-
-  it('does not render an untimed (no timingKey) record anywhere in the timeline grid', async () => {
-    // "Other Records" was removed: a cycle-linked sow/piglet can only ever
-    // create a slot-linked record now, so an untimed record (e.g. one left
-    // over from before that removal) simply has no column to land in.
+  it('care not on the schedule (no timingKey) shows under its section — Other care', async () => {
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
       vaxRecord({ id: 'v2', name: 'Loose Practice', timingKey: null }),
     ])
     renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
 
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-    expect(screen.queryByText('Loose Practice')).not.toBeTruthy()
+    const other = await screen.findByTestId('vax-other-care-before')
+    await waitFor(() => expect(within(other).getByText('Loose Practice')).toBeTruthy())
+    // Anyone who can edit this section can record care given here.
+    expect(within(other).getByTestId('vax-record-given-before')).toBeTruthy()
+  })
+
+  it('Record care given: saved as already done, with no planning fields', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
+    fireEvent.click(await screen.findByTestId('vax-record-given-before'))
+    expect(screen.getByText(translations.en.careRecordGivenTitle)).toBeTruthy()
+    expect(screen.queryByTestId('vax-status-planned')).toBeNull()
+    // Dated within this pregnancy: from her breeding date to today.
+    expect(screen.getByTestId('vax-completed-range').textContent).toContain(formatShortDate(BREEDING_ACTIVE.breedingDate))
+  })
+})
+
+describe('VaccinationTab — Unassign a plan from its caretaker', () => {
+  it('asks first, then removes the caretaker task; the plan stays and can be assigned again', async () => {
+    vi.mocked(tasksApi.taskApi.remove).mockReset().mockResolvedValue(undefined)
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({
+        id: 'v9',
+        name: 'E. coli Vaccine',
+        timingKey: '2w-bf',
+        task: { id: 't9', assignedTo: 'c1', assigneeName: 'Kurtaker', completed: false, dueDate: '2026-04-11', title: 'Give E. coli' },
+      }),
+    ])
+    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
+
+    // Collapsed: just who it's assigned to. Open the card for the button.
+    expect(await screen.findByTestId('vax-record-assigned')).toBeTruthy()
+    expect(screen.queryByTestId('vax-unassign')).toBeNull()
+    fireEvent.click(screen.getByText('E. coli Vaccine'))
+    const button = await screen.findByTestId('vax-unassign')
+    expect(button.textContent).toBe(formatTranslation(translations.en.vaxUnassignName, { name: 'Kurtaker' }))
+    fireEvent.click(button)
+    const dialog = screen.getByTestId('vax-unassign-confirm')
+    expect(dialog.textContent).toContain(formatTranslation(translations.en.vaxUnassignConfirmTitle, { name: 'Kurtaker' }))
+    expect(tasksApi.taskApi.remove).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('vax-unassign-confirm-button'))
+    await waitFor(() => expect(tasksApi.taskApi.remove).toHaveBeenCalledWith('t9'))
+    await waitFor(() => expect(screen.queryByTestId('vax-record-assigned')).toBeNull())
+    expect(screen.getByText('E. coli Vaccine')).toBeTruthy()
   })
 })
 
@@ -456,26 +454,13 @@ describe('VaccinationTab — Piglet view requires a breeding cycle', () => {
     expect(screen.queryByTestId('vax-piglets-button')).toBeNull()
   })
 
-  it('enables the Piglet toggle once the sow has a completed, farrowed breeding, and shows the Litter Info panel', async () => {
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
-    renderTab([SOW_FARROWED], [BREEDING_FARROWED], 's3')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-
-    const pigletButton = screen.getByTestId('vax-piglets-button')
-    expect((pigletButton as HTMLButtonElement).disabled).toBe(false)
-    fireEvent.click(pigletButton)
-
-    expect(await screen.findByText(translations.en.vaxFarrowingDateLabel)).toBeTruthy()
-    // "Birth" (translations.en.pigletBirthPhase) legitimately appears twice
-    // — the phase band header AND the "birth" column's own label — so assert
-    // on a phase band unique to the piglet timeline instead.
-    expect(screen.getByText(translations.en.pigletEarlyPhase)).toBeTruthy()
-  })
 })
 
 describe('VaccinationTab — Mark Done / Undo', () => {
   it('marks a planned record done, then reverts it with Undo', async () => {
-    const planned = vaxRecord({ id: 'v1', name: 'PRRS Vaccine', completed: false })
+    // A before-farrowing record whose window has opened (Farrowing Day
+    // records wait for the actual farrowing day).
+    const planned = vaxRecord({ id: 'v1', name: 'PRRS Vaccine', completed: false, timingKey: '2w-bf', scheduledDate: '2026-04-11' })
     const completed = { ...planned, completed: true, completedDate: '2026-04-20', completedBy: 'Kurt • Owner' }
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([planned])
     vi.mocked(vaxApi.vaccinationRecordApi.complete).mockResolvedValue(completed)
@@ -539,7 +524,7 @@ describe('VaccinationTab — Edit / Delete', () => {
   })
 
   it('shows a fixed, read-only date (no editable field) when editing a timeline-linked record', async () => {
-    const record = vaxRecord({ id: 'v1', name: 'PRRS Vaccine', timingKey: 'farrowing', scheduledDate: '2026-04-25' })
+    const record = vaxRecord({ id: 'v1', name: 'PRRS Vaccine', timingKey: '7d-bf', scheduledDate: '2026-04-18' })
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([record])
 
     renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
@@ -549,7 +534,7 @@ describe('VaccinationTab — Edit / Delete', () => {
 
     await screen.findByLabelText(/Name/i)
     expect(screen.queryByLabelText(translations.en.scheduledDateLabel)).not.toBeTruthy()
-    expect(screen.getByText('Farrowing Day')).toBeTruthy()
+    expect(screen.getByText('7 days before')).toBeTruthy()
     expect(screen.getByText(translations.en.vaxTimelineLinkedDateNote)).toBeTruthy()
   })
 
@@ -654,14 +639,14 @@ describe('VaccinationTab — In Gestation / Not in Gestation', () => {
     pregnancyStatus: 'pending',
   }
 
-  const IN = translations.en.inGestationSectionTitle
+  const IN = translations.en.vaxActiveSowsChip
   const NOT = translations.en.notInGestationSectionTitle
   const optionLabels = (select: HTMLSelectElement) =>
     Array.from(select.options).map((o) => o.textContent!.replace(/\s+/g, ' ').trim())
   const chip = (label: string, count: number) =>
     screen.getByRole('button', { name: `${label} (${count})` }) as HTMLButtonElement
 
-  it('In Gestation / Lactating / Not in Gestation chips filter which sows Select Sow offers', async () => {
+  it('In Gestation & Lactating / Not in Gestation chips filter which sows Select Sow offers', async () => {
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
     renderTab([SOW_WITH_CYCLE, SOW_NO_CYCLE, SOW_FARROWED, SOW_PENDING], [BREEDING_ACTIVE, BREEDING_FARROWED, BREEDING_PENDING], 's1')
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
@@ -670,9 +655,10 @@ describe('VaccinationTab — In Gestation / Not in Gestation', () => {
     // Starts on the selected sow's own status.
     expect(chip(IN, 1).getAttribute('aria-pressed')).toBe('true')
     expect(chip(NOT, 3).getAttribute('aria-pressed')).toBe('false')
-    // Farrowed back in January — long past weaning, so not Lactating.
-    expect(chip(translations.en.lactatingSectionTitle, 0).disabled).toBe(true)
-    expect(optionLabels(select)).toEqual(['S-001 · Yorkshire'])
+    // Two groups only: no separate Lactating chip.
+    expect(screen.queryByTestId('vax-status-lactating')).toBeNull()
+    expect(screen.queryByTestId('vax-status-gestation')).toBeNull()
+    expect(optionLabels(select)).toEqual([`S-001 · Yorkshire — ${translations.en.inGestationSectionTitle}`])
     expect(select.value).toBe('s1')
 
     // Switching jumps to that group's first sow; options are tag · breed only.
@@ -694,15 +680,21 @@ describe('VaccinationTab — In Gestation / Not in Gestation', () => {
     expect(screen.queryByText(translations.en.vaxViewOnlyNote)).not.toBeTruthy()
   })
 
-  it('a lactating sow is in the Lactating section; her litter gets the Piglets button', async () => {
+  it('gestating and lactating sows share one group; each option says which stage', async () => {
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
-    renderTab([SOW_WITH_CYCLE, SOW_FARROWED], [BREEDING_ACTIVE, BREEDING_LACTATING], 's3')
+    renderTab([SOW_WITH_CYCLE, SOW_FARROWED, SOW_NO_CYCLE], [BREEDING_ACTIVE, BREEDING_LACTATING], 's1')
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-    expect(chip(translations.en.lactatingSectionTitle, 1).getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByTestId('vax-piglets-button')).toBeTruthy()
-    expect(screen.getByTestId('vax-lactating-note').textContent).toContain(
-      formatDate(addDaysToDate(BREEDING_LACTATING.farrowingDate!, 37)),
-    )
+    const select = screen.getByLabelText(translations.en.vaxSelectSowLabel) as HTMLSelectElement
+    expect(chip(IN, 2).getAttribute('aria-pressed')).toBe('true')
+    expect(chip(NOT, 1).getAttribute('aria-pressed')).toBe('false')
+    expect(optionLabels(select)).toEqual([
+      `S-001 · Yorkshire — ${translations.en.inGestationSectionTitle}`,
+      `S-003 · Duroc — ${translations.en.lactatingSectionTitle}`,
+    ])
+    // Picking the lactating sow stays in the same group.
+    fireEvent.change(select, { target: { value: 's3' } })
+    expect(await screen.findByTestId('vax-stage-lactating')).toBeTruthy()
+    expect(chip(IN, 2).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('disables a chip with no sows', async () => {
@@ -714,36 +706,6 @@ describe('VaccinationTab — In Gestation / Not in Gestation', () => {
     expect(chip(NOT, 1).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('a sow in gestation keeps the timeline "+ Add" actions and the Recommended Schedule', async () => {
-    freezeToday('2026-03-01')
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
-    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-
-    expect(screen.getAllByRole('button', { name: translations.en.vaxAddShort }).length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: translations.en.vaxApplyRecommendedScheduleButton })).toBeTruthy()
-    expect(screen.queryByText(translations.en.vaxAddRequiresGestationNote)).not.toBeTruthy()
-  })
-
-  it('a bred-but-unconfirmed sow: records are view-only, with the awaiting-confirmation note', async () => {
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
-      vaxRecord({ id: 'v5', sowId: 's5', breedingId: 'b5', name: 'PRRS Vaccine' }),
-    ])
-    renderTab([SOW_PENDING], [BREEDING_PENDING], 's5')
-
-    // Existing record is still shown, but nothing can be done to it.
-    const card = (await screen.findByText('PRRS Vaccine')).closest('[role="button"]') as HTMLElement
-    fireEvent.click(card)
-    for (const name of [translations.en.markDone, translations.en.edit, translations.en.delete]) {
-      expect(within(card).queryByRole('button', { name })).toBeNull()
-    }
-
-    expect(screen.getByText(translations.en.beforeFarrowingPhase)).toBeTruthy()
-    expect(screen.queryAllByRole('button', { name: translations.en.vaxAddShort })).toHaveLength(0)
-    expect(screen.queryByText(translations.en.vaxRecommendedScheduleTitle)).not.toBeTruthy()
-    expect(screen.getByText(translations.en.vaxAwaitingConfirmationNote)).toBeTruthy()
-  })
-
   it('a bred-but-unconfirmed sow with no records shows the notice instead of an empty timeline', async () => {
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
     renderTab([SOW_PENDING], [BREEDING_PENDING], 's5')
@@ -751,135 +713,6 @@ describe('VaccinationTab — In Gestation / Not in Gestation', () => {
     expect(screen.queryAllByRole('button', { name: translations.en.vaxAddShort })).toHaveLength(0)
   })
 
-  it('a lactating sow can add after-farrowing sow records and litter records', async () => {
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
-    vi.useRealTimers()
-    renderTab([SOW_FARROWED], [BORN_TODAY], 's3')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-
-    // Sows view: her lactating cycle is writable.
-    expect((await screen.findAllByRole('button', { name: translations.en.vaxAddShort })).length).toBeGreaterThan(0)
-
-    fireEvent.click(screen.getByTestId('vax-piglets-button'))
-    expect((await screen.findAllByRole('button', { name: translations.en.vaxAddShort })).length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: translations.en.vaxApplyRecommendedScheduleButton })).toBeTruthy()
-  })
-
-  it('past weaning (farrowed long ago): Sows and Piglets are view-only', async () => {
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
-      vaxRecord({ id: 'pv', sowId: 's3', breedingId: 'b2', type: 'piglet', timingKey: 'birth', name: 'Iron Injection' }),
-    ])
-    renderTab([SOW_FARROWED], [BREEDING_FARROWED], 's3')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-    expect(screen.queryAllByRole('button', { name: translations.en.vaxAddShort })).toHaveLength(0)
-
-    fireEvent.click(screen.getByTestId('vax-piglets-button'))
-    const card = (await screen.findByText('Iron Injection')).closest('[role="button"]') as HTMLElement
-    fireEvent.click(card)
-    expect(within(card).queryByRole('button', { name: translations.en.markDone })).toBeNull()
-    expect(screen.queryAllByRole('button', { name: translations.en.vaxAddShort })).toHaveLength(0)
-    expect(screen.queryByRole('button', { name: translations.en.vaxApplyRecommendedScheduleButton })).toBeNull()
-  })
-})
-
-describe('VaccinationTab — stage layouts (Gestation / Lactating / view-only)', () => {
-  it('Lactating: one header, After Farrowing only, and a collapsed view-only Before Farrowing summary', async () => {
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
-      vaxRecord({ id: 'bf1', sowId: 's3', breedingId: 'b2', timingKey: '2w-bf', name: 'E. coli Vaccine', completed: true }),
-      vaxRecord({ id: 'bf2', sowId: 's3', breedingId: 'b2', timingKey: '7d-bf', name: 'Dewormer' }),
-      vaxRecord({ id: 'af1', sowId: 's3', breedingId: 'b2', timingKey: '1w-af', name: 'Vitamin Shot' }),
-    ])
-    renderTab([SOW_FARROWED], [BREEDING_LACTATING], 's3')
-
-    const header = await screen.findByTestId('vax-stage-lactating')
-    expect(within(header).getByText(translations.en.vaxLactationValueLabel.replace('{day}', '5').replace('{total}', '37'))).toBeTruthy()
-    expect(within(header).getByTestId('vax-lactating-note')).toBeTruthy()
-    // No history card and no "Completed · Read-only" banner for her own cycle.
-    expect(screen.queryByText(translations.en.vaxGestationHistoryLabel)).not.toBeTruthy()
-    expect(screen.queryByText(/Read-only/)).not.toBeTruthy()
-
-    // The timeline shows After Farrowing (with its record); before-farrowing
-    // records wait, collapsed, in a one-line summary.
-    expect(await screen.findByText('Vitamin Shot')).toBeTruthy()
-    expect(screen.queryByText('E. coli Vaccine')).not.toBeTruthy()
-    const summary = screen.getByTestId('vax-before-farrowing-summary')
-    expect(within(summary).getByText(translations.en.vaxDoneSummary.replace('{done}', '1').replace('{open}', '1'))).toBeTruthy()
-    expect(within(summary).getByText(translations.en.vaxViewOnlyTag)).toBeTruthy()
-
-    fireEvent.click(within(summary).getByRole('button', { expanded: false }))
-    expect(within(summary).getByText('E. coli Vaccine')).toBeTruthy()
-    // View-only inside: no "+ Add" in that section.
-    expect(within(summary).queryAllByRole('button', { name: translations.en.vaxAddShort })).toHaveLength(0)
-  })
-
-  it('a gestating sow with past cycles: "Past cycles" opens a past cycle view-only, by collapsible stage', async () => {
-    const past: Breeding = { ...BREEDING_FARROWED, id: 'b0', sowId: 's1', sowNumber: 'S-001' }
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
-      vaxRecord({ id: 'old', breedingId: 'b0', timingKey: '1w-af', name: 'Old Vitamin', completed: true }),
-    ])
-    freezeToday('2026-03-01')
-    renderTab([SOW_WITH_CYCLE], [past, BREEDING_ACTIVE], 's1')
-    await screen.findByTestId('vax-stage-gestation')
-
-    const picker = screen.getByTestId('vax-past-cycles') as HTMLSelectElement
-    fireEvent.change(picker, { target: { value: 'b0' } })
-
-    expect(await screen.findByTestId('vax-view-only-note')).toBeTruthy()
-    expect(screen.getByText(translations.en.vaxPastCycleViewOnlyNote)).toBeTruthy()
-    expect(screen.queryByTestId('vax-stage-gestation')).toBeNull()
-    // Both stages of the past cycle, each a collapsible section.
-    expect(screen.getByTestId('vax-history-gestation')).toBeTruthy()
-    const after = screen.getByTestId('vax-history-after')
-    expect(within(after).getByText('Old Vitamin')).toBeTruthy()
-    expect(screen.queryAllByRole('button', { name: translations.en.vaxAddShort })).toHaveLength(0)
-
-    // Back to the current cycle via its pill.
-    fireEvent.click(screen.getByText(translations.en.vaxCurrentCycleOption))
-    expect(await screen.findByTestId('vax-stage-gestation')).toBeTruthy()
-  })
-})
-
-describe('VaccinationTab — After Farrowing planned during gestation', () => {
-  it('adding one: no date field (set from the actual farrowing day), Planned only, saved without a date', async () => {
-    freezeToday('2026-03-01')
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
-    vi.mocked(vaxApi.vaccinationRecordApi.create).mockResolvedValue(
-      vaxRecord({ id: 'af', name: 'Iron Shot', timingKey: '1w-af', scheduledDate: null }),
-    )
-    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
-    const after = await screen.findByTestId('vax-after-farrowing-pending')
-    fireEvent.click(within(after).getAllByRole('button', { name: translations.en.vaxAddShort })[0])
-
-    fireEvent.change(await screen.findByLabelText(/Name/i), { target: { value: 'Iron Shot' } })
-    expect(screen.getByTestId('vax-date-after-farrowing').textContent).toContain(
-      translations.en.vaxDateAfterFarrowingNote.replace('{day}', '7'),
-    )
-    expect(screen.queryByLabelText(translations.en.scheduledDateLabel)).not.toBeTruthy()
-    const completed = screen.getByRole('button', { name: translations.en.vaxStatusCompleted }) as HTMLButtonElement
-    expect(completed.disabled).toBe(true)
-
-    fireEvent.click(screen.getByRole('button', { name: translations.en.save }))
-    await waitFor(() =>
-      expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledWith(
-        expect.objectContaining({ timingKey: '1w-af', isAdHoc: false, scheduledDate: undefined }),
-      ),
-    )
-  })
-
-  it('its card says "Set after farrowing" and Mark Done waits for the farrowing', async () => {
-    freezeToday('2026-03-01')
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
-      vaxRecord({ id: 'af', name: 'Iron Shot', timingKey: '1w-af', scheduledDate: null }),
-    ])
-    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
-    const after = await screen.findByTestId('vax-after-farrowing-pending')
-    const card = (await within(after).findByText('Iron Shot')).closest('[role="button"]') as HTMLElement
-    expect(within(card).getByText(translations.en.vaxDateAfterFarrowing)).toBeTruthy()
-    fireEvent.click(card)
-    const markDone = within(card).getByTestId('vax-mark-done') as HTMLButtonElement
-    expect(markDone.disabled).toBe(true)
-    expect(markDone.textContent).toContain(translations.en.vaxDoneAfterFarrowingLabel)
-  })
 })
 
 describe('VaccinationTab — Completion Date validation against the Scheduled Date', () => {
@@ -1195,256 +1028,372 @@ describe('VaccinationTab — Status control and Completion Details (Add/Edit red
   })
 })
 
-describe('VaccinationTab — Recommended Schedule', () => {
-  // BREEDING_ACTIVE's windows (from 2026-03-28) must still be ahead.
-  beforeEach(() => freezeToday('2026-03-01'))
-  it('shows the Recommended Health Schedule banner, with no recommendation content inside the timeline', async () => {
+describe('VaccinationTab — one layout: Before Farrowing · After Farrowing · Piglets', () => {
+  // One section is shown at a time: pick it on the filter first if needed.
+  const section = (key: string) => {
+    if (!screen.queryByTestId(`vax-section-${key}`)) fireEvent.click(screen.getByTestId(`vax-filter-${key}`))
+    return screen.getByTestId(`vax-section-${key}`)
+  }
+  const filterOrder = () =>
+    [...screen.getByTestId('vax-section-filter').querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))
+  const shownSections = () =>
+    [...screen.getByTestId('vax-sections').querySelectorAll('section')].map((el) => el.getAttribute('data-testid'))
+  const badge = (key: string) => within(section(key)).getByTestId(`vax-section-${key}-badge`).textContent
+  const addsIn = (key: string) => within(section(key)).queryAllByRole('button', { name: translations.en.vaxAddShort })
+  const GESTATION_RECS = RECOMMENDED_SOW_SCHEDULE.filter((i) => SOW_GESTATION_COLS.some((c) => c.key === i.timingKey))
+  const AFTER_RECS = RECOMMENDED_SOW_SCHEDULE.filter((i) => SOW_AFTER_COLS.some((c) => c.key === i.timingKey))
+
+  it('In Gestation: a filter of the same three sections — opens on Before Farrowing (Now); the others wait for farrowing', async () => {
+    freezeToday('2026-03-01')
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
     renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+    await screen.findByTestId('vax-sections')
+    expect(filterOrder()).toEqual(['vax-filter-before', 'vax-filter-after', 'vax-filter-piglets'])
+    // One section at a time, starting with the one that matters now.
+    expect(shownSections()).toEqual(['vax-section-before'])
+    expect(screen.getByTestId('vax-filter-before').getAttribute('aria-pressed')).toBe('true')
+    expect(within(screen.getByTestId('vax-filter-before')).getByText(translations.en.vaxSectionNow)).toBeTruthy()
+    expect(badge('before')).toBe(translations.en.vaxSectionNow)
+    expect(badge('after')).toBe(translations.en.vaxDateAfterFarrowing)
+    expect(badge('piglets')).toBe(translations.en.vaxDateAfterFarrowing)
+    expect(screen.getByTestId('vax-stage-gestation')).toBeTruthy()
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
+    expect(screen.queryByText(translations.en.vaxGestationHistoryLabel)).toBeNull()
 
-    expect(await screen.findByText(translations.en.vaxRecommendedScheduleTitle)).toBeTruthy()
-    expect(screen.getByText(translations.en.vaxRecommendedScheduleHintSow)).toBeTruthy()
-    expect(screen.getByRole('button', { name: translations.en.vaxViewRecommendedScheduleButton })).toBeTruthy()
-    expect(screen.getByRole('button', { name: translations.en.vaxApplyRecommendedScheduleButton })).toBeTruthy()
-    // The timeline itself shows no recommendation text at all until the
-    // user opens "View Recommended Schedule" — the whole point of the
-    // redesign is that the grid never mixes suggestions with real records.
-    expect(screen.queryByText('E. coli Vaccine')).not.toBeTruthy()
+    // Before Farrowing: real dates; Farrowing Day waits for the actual day.
+    expect(within(section('before')).getByText('Mar 28, 2026')).toBeTruthy()
+    expect(within(section('before')).getByText(translations.en.vaxWhenSheFarrows)).toBeTruthy()
+    expect(addsIn('before')).toHaveLength(6)
+    // After Farrowing + Piglets: plannable, but no dates yet.
+    expect(addsIn('after')).toHaveLength(5)
+    expect(addsIn('piglets')).toHaveLength(10)
+    // Piglets' Birth column is the farrowing day itself: it waits too.
+    expect(within(section('piglets')).getByText(translations.en.vaxWhenSheFarrows)).toBeTruthy()
   })
 
-  it('"View Recommended Schedule" opens a modal listing every pending item grouped by phase', async () => {
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
-    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-
-    fireEvent.click(await screen.findByRole('button', { name: translations.en.vaxViewRecommendedScheduleButton }))
-
-    const modal = (await screen.findByText('E. coli Vaccine')).closest('[role="dialog"]') as HTMLElement
-    expect(modal).toBeTruthy()
-    expect(within(modal).getByText(translations.en.beforeFarrowingPhase)).toBeTruthy()
-    expect(within(modal).getByText(translations.en.farrowingPhase)).toBeTruthy()
-    // After Farrowing suggestions can be planned now too (dated at farrowing).
-    expect(within(modal).getByText(translations.en.afterFarrowingPhase)).toBeTruthy()
-    // "Farrowing Day" has only one pending item.
-    expect(within(modal).getByText('Antibiotic Injection')).toBeTruthy()
-  })
-
-  it('does not create any record just by viewing the Recommended Schedule modal', async () => {
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
-    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-
-    fireEvent.click(await screen.findByRole('button', { name: translations.en.vaxViewRecommendedScheduleButton }))
-    await screen.findByText('E. coli Vaccine')
-    expect(vaxApi.vaccinationRecordApi.create).not.toHaveBeenCalled()
-  })
-
-  it('a row\'s own "+ Add" pre-fills Name/Category, closes the schedule modal, and creates it Planned with the right timingKey', async () => {
+  it('In Gestation: a piglet plan is saved on this cycle WITHOUT a date', async () => {
+    freezeToday('2026-03-01')
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
     vi.mocked(vaxApi.vaccinationRecordApi.create).mockResolvedValue(
-      vaxRecord({ id: 'new-1', name: 'E. coli Vaccine', category: 'vaccine', timingKey: '4w-bf', scheduledDate: '2026-03-28' }),
+      vaxRecord({ id: 'pg', type: 'piglet', timingKey: 'd3', scheduledDate: null, name: 'Iron Injection' }),
     )
     renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-
-    fireEvent.click(await screen.findByRole('button', { name: translations.en.vaxViewRecommendedScheduleButton }))
-    const nameCell = await screen.findByText('E. coli Vaccine')
-    const row = nameCell.closest('.justify-between') as HTMLElement
-    fireEvent.click(within(row).getByRole('button', { name: translations.en.vaxAddShort }))
-
-    const nameInput = (await screen.findByLabelText(/Name/i)) as HTMLInputElement
-    expect(nameInput.value).toBe('E. coli Vaccine')
-    // The schedule modal closed — only the Add modal's own dialog remains.
-    expect(screen.getAllByRole('dialog')).toHaveLength(1)
-
+    await screen.findByTestId('vax-sections')
+    fireEvent.click(addsIn('piglets')[1]) // Day 3
+    fireEvent.change(await screen.findByLabelText(/Name/i), { target: { value: 'Iron Injection' } })
+    expect(screen.getByTestId('vax-date-after-farrowing').textContent).toContain(
+      translations.en.vaxDateAfterFarrowingNote.replace('{day}', '3'),
+    )
     fireEvent.click(screen.getByRole('button', { name: translations.en.save }))
-
     await waitFor(() =>
       expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'E. coli Vaccine',
-          category: 'vaccine',
-          timingKey: '4w-bf',
-          isAdHoc: false,
-          scheduledDate: '2026-03-28',
-        }),
+        expect.objectContaining({ type: 'piglet', breedingId: 'b1', timingKey: 'd3', scheduledDate: undefined, isAdHoc: false }),
       ),
     )
   })
 
-  it('once added, the record appears in the main timeline like any normal saved record', async () => {
-    const created = vaxRecord({
-      id: 'new-1',
-      name: 'E. coli Vaccine',
-      category: 'vaccine',
-      timingKey: '4w-bf',
-      scheduledDate: '2026-03-28',
-    })
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
-    vi.mocked(vaxApi.vaccinationRecordApi.create).mockResolvedValue(created)
+  it('In Gestation: plans that wait for farrowing say so, and Mark Done waits too', async () => {
+    freezeToday('2026-03-01')
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'ab', name: 'Antibiotic Injection', timingKey: 'farrowing', scheduledDate: null }),
+      vaxRecord({ id: 'pg', type: 'piglet', name: 'Iron Injection', timingKey: 'd3', scheduledDate: null }),
+    ])
     renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-
-    fireEvent.click(await screen.findByRole('button', { name: translations.en.vaxViewRecommendedScheduleButton }))
-    const nameCell = await screen.findByText('E. coli Vaccine')
-    const row = nameCell.closest('.justify-between') as HTMLElement
-    fireEvent.click(within(row).getByRole('button', { name: translations.en.vaxAddShort }))
-    fireEvent.click(await screen.findByRole('button', { name: translations.en.save }))
-
-    // Now a real card in the timeline grid — same Edit/Delete affordances
-    // as any manually-added record.
-    const card = (await screen.findByText('E. coli Vaccine')).closest('[role="button"]') as HTMLElement
-    expect(card).toBeTruthy()
-    fireEvent.click(card)
-    expect(within(card).getByRole('button', { name: translations.en.edit })).toBeTruthy()
-    expect(within(card).getByRole('button', { name: translations.en.delete })).toBeTruthy()
+    await screen.findByTestId('vax-sections')
+    for (const [name, key] of [
+      ['Antibiotic Injection', 'before'],
+      ['Iron Injection', 'piglets'],
+    ]) {
+      const card = within(section(key)).getByText(name).closest('[role="button"]') as HTMLElement
+      expect(within(card).getByText(translations.en.vaxDateAfterFarrowing)).toBeTruthy()
+      fireEvent.click(card)
+      expect((within(card).getByTestId('vax-mark-done') as HTMLButtonElement).disabled).toBe(true)
+    }
   })
 
-  it('"Apply Recommended Schedule" shows a confirmation before creating anything, then bulk-creates every pending item as Planned', async () => {
+  it('In Gestation, past the expected date: Farrowing Day shows how many days overdue', async () => {
+    freezeToday('2026-04-28')
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
+    await screen.findByTestId('vax-sections')
+    expect(
+      within(section('before')).getByText(
+        translations.en.vaxExpectedOverdueLabel.replace('{date}', 'Apr 25, 2026').replace('{n}', '3'),
+      ),
+    ).toBeTruthy()
+  })
+
+  it('Lactating: opens on After Farrowing (Now); Piglets is Now too; Before Farrowing is Done ("1 done · 1 missed"), view only', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'bf1', sowId: 's3', breedingId: 'b2', timingKey: '2w-bf', name: 'E. coli Vaccine', completed: true }),
+      vaxRecord({ id: 'bf2', sowId: 's3', breedingId: 'b2', timingKey: '7d-bf', name: 'Dewormer' }),
+      vaxRecord({ id: 'af1', sowId: 's3', breedingId: 'b2', timingKey: '1w-af', name: 'Vitamin Shot' }),
+    ])
+    renderTab([SOW_FARROWED], [BREEDING_LACTATING], 's3')
+    await screen.findByTestId('vax-sections')
+    expect(screen.getByTestId('vax-stage-lactating')).toBeTruthy()
+    expect(shownSections()).toEqual(['vax-section-after'])
+    expect(badge('after')).toBe(translations.en.vaxSectionNow)
+    expect(screen.getByText('Vitamin Shot')).toBeTruthy()
+    expect(screen.queryByText('E. coli Vaccine')).toBeNull()
+    expect(addsIn('after').length).toBeGreaterThan(0)
+    // Filter: Before Farrowing shows its 1 open plan; Now on the others.
+    expect(within(screen.getByTestId('vax-filter-before')).getByText('1')).toBeTruthy()
+    expect(within(screen.getByTestId('vax-filter-piglets')).getByText(translations.en.vaxSectionNow)).toBeTruthy()
+    expect(badge('piglets')).toBe(translations.en.vaxSectionNow)
+    expect(addsIn('piglets').length).toBeGreaterThan(0)
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
+    expect(screen.queryByText(/Read-only/)).toBeNull()
+
+    // Before Farrowing: Done, the plan she never reached is "Missed", view only.
+    expect(badge('before')).toBe(translations.en.vaxSectionDone)
+    expect(within(section('before')).getByText('1 done · 1 missed')).toBeTruthy()
+    expect(within(section('before')).getByText('E. coli Vaccine')).toBeTruthy()
+    const card = within(section('before')).getByText('Dewormer').closest('[role="button"]') as HTMLElement
+    expect(within(card).getByText(translations.en.vaxMissedStatus)).toBeTruthy()
+    expect(addsIn('before')).toHaveLength(0)
+  })
+
+  it('past weaning: view only — the same three sections with counts; opens on the one with records', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'pv', sowId: 's3', breedingId: 'b2', type: 'piglet', timingKey: 'birth', name: 'Iron Injection' }),
+    ])
+    renderTab([SOW_FARROWED], [BREEDING_FARROWED], 's3')
+    await screen.findByTestId('vax-sections')
+    expect(screen.getByTestId('vax-view-only-note')).toBeTruthy()
+    expect(filterOrder()).toEqual(['vax-filter-before', 'vax-filter-after', 'vax-filter-piglets'])
+    expect(screen.getByTestId('vax-filter-piglets').textContent).toContain('1')
+    // Opens on Piglets — the only section with records.
+    expect(shownSections()).toEqual(['vax-section-piglets'])
+    expect(badge('piglets')).toBe(translations.en.vaxViewOnlyTag)
+    expect(screen.queryAllByRole('button', { name: translations.en.vaxAddShort })).toHaveLength(0)
+    // An empty section says so instead of showing an empty grid.
+    fireEvent.click(screen.getByTestId('vax-filter-before'))
+    expect(screen.getByTestId('vax-section-empty-before').textContent).toBe(
+      formatTranslation(translations.en.vaxSectionNothingRecorded, { section: translations.en.beforeFarrowingPhase }),
+    )
+    fireEvent.click(screen.getByTestId('vax-filter-piglets'))
+    const card = within(section('piglets')).getByText('Iron Injection').closest('[role="button"]') as HTMLElement
+    fireEvent.click(card)
+    expect(within(card).queryByRole('button', { name: translations.en.markDone })).toBeNull()
+  })
+
+  it('bred but not confirmed: view-only note; with no records, the awaiting notice instead of sections', async () => {
+    const pending: Breeding = { ...BREEDING_ACTIVE, pregnancyStatus: 'pending' }
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+    renderTab([SOW_WITH_CYCLE], [pending], 's1')
+    expect(await screen.findByTestId('vax-awaiting-confirmation')).toBeTruthy()
+    expect(screen.getByTestId('vax-view-only-note').textContent).toContain(translations.en.vaxAwaitingConfirmationNote)
+    expect(screen.queryByTestId('vax-sections')).toBeNull()
+  })
+
+  it('"Past cycles" opens a past cycle view only, in the same three sections', async () => {
+    const past: Breeding = { ...BREEDING_FARROWED, id: 'b0', sowId: 's1', sowNumber: 'S-001' }
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'old', breedingId: 'b0', timingKey: '1w-af', name: 'Old Vitamin', completed: true }),
+    ])
+    freezeToday('2026-03-01')
+    renderTab([SOW_WITH_CYCLE], [past, BREEDING_ACTIVE], 's1')
+    await screen.findByTestId('vax-stage-gestation')
+    fireEvent.change(screen.getByTestId('vax-past-cycles'), { target: { value: 'b0' } })
+    expect(await screen.findByText(translations.en.vaxPastCycleViewOnlyNote)).toBeTruthy()
+    // Opens on After Farrowing — where this cycle's records are.
+    expect(shownSections()).toEqual(['vax-section-after'])
+    expect(badge('after')).toBe(translations.en.vaxViewOnlyTag)
+    expect(within(section('after')).getByText('Old Vitamin')).toBeTruthy()
+    expect(screen.queryAllByRole('button', { name: translations.en.vaxAddShort })).toHaveLength(0)
+    fireEvent.click(screen.getByText(translations.en.vaxCurrentCycleOption))
+    expect(await screen.findByTestId('vax-stage-gestation')).toBeTruthy()
+  })
+
+  it('a past cycle with nothing recorded: one message instead of empty sections', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+    renderTab([SOW_FARROWED], [BREEDING_FARROWED], 's3')
+    const empty = await screen.findByTestId('vax-history-empty')
+    expect(empty.textContent).toContain(translations.en.vaxCycleNothingRecorded.split('{n}')[0])
+    expect(screen.queryByTestId('vax-sections')).toBeNull()
+  })
+
+  it('Recommended is per section: viewing lists only that section, nothing is created until applied', async () => {
+    freezeToday('2026-03-01')
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
+    await screen.findByTestId('vax-sections')
+    const view = within(section('before')).getByRole('button', {
+      name: translations.en.vaxRecommendedCount.replace('{n}', String(GESTATION_RECS.length)),
+    })
+    fireEvent.click(view)
+    const modal = (await screen.findByText(GESTATION_RECS[0].name)).closest('[role="dialog"]') as HTMLElement
+    expect(within(modal).queryByText(translations.en.afterFarrowingPhase)).toBeNull()
+    expect(vaxApi.vaccinationRecordApi.create).not.toHaveBeenCalled()
+  })
+
+  it('Apply all (Before Farrowing) asks first, then creates that section\'s suggestions as Planned, with dates', async () => {
+    freezeToday('2026-03-01')
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
     vi.mocked(vaxApi.vaccinationRecordApi.create).mockImplementation(async (input) =>
-      vaxRecord({
-        id: `new-${input.timingKey}-${input.name}`,
-        name: input.name,
-        category: input.category,
-        timingKey: input.timingKey ?? null,
-        scheduledDate: input.scheduledDate ?? null,
-        type: input.type,
-      }),
+      vaxRecord({ id: `n-${input.timingKey}-${input.name}`, name: input.name, timingKey: input.timingKey ?? null, scheduledDate: input.scheduledDate ?? null, type: input.type }),
     )
     renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-
-    fireEvent.click(screen.getByRole('button', { name: translations.en.vaxApplyRecommendedScheduleButton }))
-
-    // Nothing created yet — only the confirmation dialog appeared.
+    await screen.findByTestId('vax-sections')
+    fireEvent.click(within(section('before')).getByRole('button', { name: translations.en.vaxApplyAll }))
     expect(await screen.findByText(translations.en.vaxApplyScheduleConfirmTitle)).toBeTruthy()
     expect(vaxApi.vaccinationRecordApi.create).not.toHaveBeenCalled()
-
     fireEvent.click(screen.getByRole('button', { name: translations.en.vaxApplyScheduleButton }))
-
-    await waitFor(() =>
-      expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledTimes(RECOMMENDED_SOW_SCHEDULE.length),
-    )
-    // Every created record is Planned, never silently completed; After
-    // Farrowing ones have no date yet (set from the actual farrowing day).
-    for (const call of vi.mocked(vaxApi.vaccinationRecordApi.create).mock.calls) {
-      expect(call[0].isAdHoc).toBe(false)
-      if (SOW_AFTER_COLS.some((c) => c.key === call[0].timingKey)) {
-        expect(call[0].scheduledDate).toBeUndefined()
-      } else {
-        expect(call[0].scheduledDate).toBeTruthy()
-      }
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledTimes(GESTATION_RECS.length))
+    for (const [input] of vi.mocked(vaxApi.vaccinationRecordApi.create).mock.calls) {
+      expect(input.isAdHoc).toBe(false)
+      expect(input.type).toBe('sow')
+      if (input.timingKey === 'farrowing') expect(input.scheduledDate).toBeUndefined()
+      else expect(input.scheduledDate).toBeTruthy()
     }
-    // All recommendations now have a matching real record -> banner hides.
-    await waitFor(() => expect(screen.queryByText(translations.en.vaxRecommendedScheduleTitle)).not.toBeTruthy())
+    // Everything applied: that section's Apply all is gone (no duplicates).
+    await waitFor(() =>
+      expect(within(section('before')).queryByRole('button', { name: translations.en.vaxApplyAll })).toBeNull(),
+    )
   })
 
-  it('does not create a duplicate for a recommendation that already has a matching record', async () => {
-    // Seed every sow recommendation except the first ("E. coli Vaccine")
-    // as already-existing records.
-    const alreadyApplied = RECOMMENDED_SOW_SCHEDULE.slice(1).map((item, i) =>
-      vaxRecord({
-        id: `existing-${i}`,
-        name: item.name,
-        category: item.category,
-        timingKey: item.timingKey,
-        type: item.type,
-      }),
+  it('Apply all in gestation (After Farrowing / Piglets): created without dates', async () => {
+    freezeToday('2026-03-01')
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+    vi.mocked(vaxApi.vaccinationRecordApi.create).mockImplementation(async (input) =>
+      vaxRecord({ id: `n-${input.timingKey}-${input.name}`, name: input.name, timingKey: input.timingKey ?? null, scheduledDate: null, type: input.type }),
     )
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue(alreadyApplied)
+    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
+    await screen.findByTestId('vax-sections')
+    fireEvent.click(within(section('after')).getByRole('button', { name: translations.en.vaxApplyAll }))
+    fireEvent.click(await screen.findByRole('button', { name: translations.en.vaxApplyScheduleButton }))
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledTimes(AFTER_RECS.length))
+    fireEvent.click(within(section('piglets')).getByRole('button', { name: translations.en.vaxApplyAll }))
+    fireEvent.click(await screen.findByRole('button', { name: translations.en.vaxApplyScheduleButton }))
+    await waitFor(() =>
+      expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledTimes(AFTER_RECS.length + RECOMMENDED_PIGLET_SCHEDULE.length),
+    )
+    for (const [input] of vi.mocked(vaxApi.vaccinationRecordApi.create).mock.calls) {
+      expect(input.scheduledDate).toBeUndefined()
+    }
+  })
+
+  it('a recommendation row\'s own "+ Add" pre-fills the form and creates it Planned', async () => {
+    freezeToday('2026-03-01')
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+    const first = GESTATION_RECS[0]
     vi.mocked(vaxApi.vaccinationRecordApi.create).mockResolvedValue(
-      vaxRecord({ id: 'new-1', name: 'E. coli Vaccine', category: 'vaccine', timingKey: '4w-bf' }),
+      vaxRecord({ id: 'n1', name: first.name, category: first.category, timingKey: first.timingKey, scheduledDate: '2026-03-30' }),
     )
     renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+    await screen.findByTestId('vax-sections')
+    fireEvent.click(
+      within(section('before')).getByRole('button', {
+        name: translations.en.vaxRecommendedCount.replace('{n}', String(GESTATION_RECS.length)),
+      }),
+    )
+    const modal = (await screen.findByText(first.name)).closest('[role="dialog"]') as HTMLElement
+    fireEvent.click(within(modal).getAllByRole('button', { name: translations.en.vaxAddShort })[0])
+    expect(((await screen.findByLabelText(/Name/i)) as HTMLInputElement).value).toBe(first.name)
+    fireEvent.click(screen.getByRole('button', { name: translations.en.save }))
+    await waitFor(() =>
+      expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledWith(
+        expect.objectContaining({ name: first.name, timingKey: first.timingKey, isAdHoc: false }),
+      ),
+    )
+    expect(await screen.findByText(first.name)).toBeTruthy()
+  })
 
-    // Only the one missing recommendation still shows in the schedule modal
-    // — the other 11 already exist as real records in the timeline.
-    fireEvent.click(await screen.findByRole('button', { name: translations.en.vaxViewRecommendedScheduleButton }))
-    const modal = (await screen.findByText('E. coli Vaccine')).closest('[role="dialog"]') as HTMLElement
-    expect(within(modal).getAllByRole('button', { name: translations.en.vaxAddShort })).toHaveLength(1)
-    fireEvent.click(screen.getByLabelText('Close'))
-
-    fireEvent.click(screen.getByRole('button', { name: translations.en.vaxApplyRecommendedScheduleButton }))
-    fireEvent.click(await screen.findByRole('button', { name: translations.en.vaxApplyScheduleButton }))
-
+  it('Recommended "+ Add" for After Farrowing in gestation saves it WITHOUT a date (no server refusal)', async () => {
+    freezeToday('2026-03-01')
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+    const first = AFTER_RECS[0]
+    vi.mocked(vaxApi.vaccinationRecordApi.create).mockResolvedValue(
+      vaxRecord({ id: 'n1', name: first.name, category: first.category, timingKey: first.timingKey, scheduledDate: null }),
+    )
+    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
+    await screen.findByTestId('vax-sections')
+    fireEvent.click(
+      within(section('after')).getByRole('button', {
+        name: translations.en.vaxRecommendedCount.replace('{n}', String(AFTER_RECS.length)),
+      }),
+    )
+    const modal = (await screen.findByText(first.name)).closest('[role="dialog"]') as HTMLElement
+    fireEvent.click(within(modal).getAllByRole('button', { name: translations.en.vaxAddShort })[0])
+    fireEvent.click(await screen.findByRole('button', { name: translations.en.save }))
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledTimes(1))
-    expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'E. coli Vaccine', timingKey: '4w-bf' }),
-    )
+    const [input] = vi.mocked(vaxApi.vaccinationRecordApi.create).mock.calls[0]
+    expect(input).toMatchObject({ timingKey: first.timingKey, isAdHoc: false })
+    expect(input.scheduledDate).toBeUndefined()
   })
 
-  it('applying the schedule twice in a row does not create duplicates the second time', async () => {
+  it('passed recommendations stay listed, only to "Record done"; Apply all skips them', async () => {
+    // 9 days before farrowing: 4 / 3 / 2 weeks before have passed.
+    freezeToday('2026-04-16')
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+    const passedKeys = ['4w-bf', '3w-bf', '2w-bf']
+    const passed = GESTATION_RECS.filter((i) => passedKeys.includes(i.timingKey))
     vi.mocked(vaxApi.vaccinationRecordApi.create).mockImplementation(async (input) =>
       vaxRecord({
-        id: `new-${input.timingKey}-${input.name}`,
+        id: `n-${input.timingKey}-${input.name}`,
         name: input.name,
-        category: input.category,
         timingKey: input.timingKey ?? null,
         scheduledDate: input.scheduledDate ?? null,
-        type: input.type,
+        completed: Boolean(input.isAdHoc),
       }),
     )
     renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-
-    fireEvent.click(screen.getByRole('button', { name: translations.en.vaxApplyRecommendedScheduleButton }))
-    fireEvent.click(await screen.findByRole('button', { name: translations.en.vaxApplyScheduleButton }))
-    await waitFor(() =>
-      expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledTimes(RECOMMENDED_SOW_SCHEDULE.length),
-    )
-
-    // The banner (and with it, the "Apply" button) is gone — there is
-    // nothing left to re-apply, so a second click can't happen at all.
-    expect(screen.queryByRole('button', { name: translations.en.vaxApplyRecommendedScheduleButton })).not.toBeTruthy()
-  })
-
-  it('shows Piglet recommendations in the schedule modal once the piglet timeline is unlocked', async () => {
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
-    vi.useRealTimers()
-    renderTab([SOW_FARROWED], [BORN_TODAY], 's3')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-
-    fireEvent.click(screen.getByTestId('vax-piglets-button'))
-    expect(await screen.findByText(translations.en.vaxRecommendedScheduleHintPiglet)).toBeTruthy()
-    // Nothing shows in the timeline itself until the modal is opened.
-    expect(screen.queryByText('Teeth Cutting')).not.toBeTruthy()
-
-    fireEvent.click(screen.getByRole('button', { name: translations.en.vaxViewRecommendedScheduleButton }))
-    // "Birth / Day 0" -> two recommended items in the same slot.
-    expect(await screen.findByText('Teeth Cutting')).toBeTruthy()
-    expect(screen.getByText('Tail Docking')).toBeTruthy()
-  })
-
-  it('bulk-applies the Piglet recommended schedule', async () => {
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
-    vi.mocked(vaxApi.vaccinationRecordApi.create).mockImplementation(async (input) =>
-      vaxRecord({
-        id: `new-${input.timingKey}-${input.name}`,
-        name: input.name,
-        category: input.category,
-        timingKey: input.timingKey ?? null,
-        scheduledDate: input.scheduledDate ?? null,
-        type: input.type,
+    await screen.findByTestId('vax-sections')
+    fireEvent.click(
+      within(section('before')).getByRole('button', {
+        name: translations.en.vaxRecommendedCount.replace('{n}', String(GESTATION_RECS.length)),
       }),
     )
-    vi.useRealTimers()
-    renderTab([SOW_FARROWED], [BORN_TODAY], 's3')
-    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-    fireEvent.click(screen.getByTestId('vax-piglets-button'))
-    await screen.findByRole('button', { name: translations.en.vaxApplyRecommendedScheduleButton })
+    const passedGroup = await screen.findByTestId('vax-recommended-passed')
+    expect(within(passedGroup).getAllByRole('button', { name: translations.en.vaxRecordDoneShort })).toHaveLength(
+      passed.length,
+    )
+    expect(within(passedGroup).queryByRole('button', { name: translations.en.vaxAddShort })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: translations.en.vaxApplyRecommendedScheduleButton }))
-    fireEvent.click(await screen.findByRole('button', { name: translations.en.vaxApplyScheduleButton }))
-
+    // "Record done" opens the form already set to Completed.
+    fireEvent.click(within(passedGroup).getAllByRole('button', { name: translations.en.vaxRecordDoneShort })[0])
+    expect(await screen.findByText(translations.en.vaxPlanningClosedNote)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: translations.en.save }))
     await waitFor(() =>
-      expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledTimes(RECOMMENDED_PIGLET_SCHEDULE.length),
+      expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledWith(
+        expect.objectContaining({ timingKey: passed[0].timingKey, isAdHoc: true }),
+      ),
     )
-    expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledWith(
-      expect.objectContaining({ breedingId: 'b2', type: 'piglet', name: 'Teeth Cutting', timingKey: 'birth' }),
+
+    // Apply all only plans what's still open.
+    vi.mocked(vaxApi.vaccinationRecordApi.create).mockClear()
+    fireEvent.click(within(section('before')).getByRole('button', { name: translations.en.vaxApplyAll }))
+    fireEvent.click(await screen.findByRole('button', { name: translations.en.vaxApplyScheduleButton }))
+    await waitFor(() =>
+      expect(vaxApi.vaccinationRecordApi.create).toHaveBeenCalledTimes(GESTATION_RECS.length - passed.length),
     )
+    for (const [input] of vi.mocked(vaxApi.vaccinationRecordApi.create).mock.calls) {
+      expect(passedKeys).not.toContain(input.timingKey)
+    }
+  })
+})
+
+describe('VaccinationTab — cycle order', () => {
+  it('numbers cycles by when they were entered (same as Sow Details) and lists them newest first, even with the same breeding date', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+    const cycle = (id: string, breedingDate: string, createdAt: string): Breeding => ({
+      ...BREEDING_FARROWED,
+      id,
+      breedingDate,
+      createdAt,
+    })
+    // Entered in this order; #1 and #2 share a breeding date.
+    const breedings = [
+      cycle('c3', '2025-11-01', '2025-11-02T00:00:00.000Z'),
+      cycle('c2', '2025-05-22', '2025-05-23T00:00:00.000Z'),
+      cycle('c1', '2025-05-22', '2025-05-22T00:00:00.000Z'),
+    ]
+    renderTab([SOW_FARROWED], breedings, 's3')
+    await screen.findByText(translations.en.vaxGestationHistoryLabel)
+    const labels = screen
+      .getAllByText(/^Cycle #\d+/)
+      .map((el) => el.textContent?.match(/#(\d+)/)?.[1])
+    expect(labels).toEqual(['3', '2', '1'])
   })
 })

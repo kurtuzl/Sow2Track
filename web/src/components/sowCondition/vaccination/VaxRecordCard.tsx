@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Check, CheckCircle2, ChevronDown, Pencil, RotateCcw, Trash2 } from 'lucide-react'
+import { Check, CheckCircle2, ChevronDown, Pencil, RotateCcw, Trash2, User, UserMinus, UserPlus } from 'lucide-react'
 import { useLanguage } from '../../../hooks/useLanguage'
 import { formatDate, getTodayString } from '../../../lib/dates'
-import { daysBetween, recordUrgency } from '../../../lib/vaccinationTimeline'
+import { vaxRecordStatus, vaxStatusLabel, type VaxStatusKind } from '../../../lib/vaccinationTimeline'
 import type { VaccinationRecord } from '../../../lib/types'
 import { CATEGORY_STYLES } from './categoryStyles'
+import { addedByLabelOf } from '../../../lib/careSummary'
 
 interface Props {
   record: VaccinationRecord
@@ -22,12 +23,29 @@ interface Props {
   /** An After Farrowing record planned during gestation: no date yet, and
    *  it can't be marked done until she farrows. */
   awaitingFarrowing?: boolean
+  /** A before-farrowing plan she never reached (the cycle has farrowed). */
+  missed?: boolean
+  /** Opens Create Task for this plan (a dated, open plan with no task yet). */
+  onAssign?: () => void
+  /** Removes the caretaker's (open) task for this plan; the plan stays. */
+  onUnassign?: () => void
 }
 
 // Planned-card urgency → compact tone tokens, same restrained-palette rule
 // as everywhere else in Sow2Track: neutral by default, red/amber only once
 // something is actually overdue/due-soon.
-const PLANNED_STYLES: Record<'overdue' | 'dueSoon' | 'planned', { card: string; cardOpen: string; label: string }> = {
+// Shared status kind → this card's tone.
+const STATUS_TONE: Record<VaxStatusKind, 'overdue' | 'dueSoon' | 'planned' | 'waiting'> = {
+  done: 'planned',
+  missed: 'planned',
+  waiting: 'waiting',
+  overdue: 'overdue',
+  today: 'dueSoon',
+  dueSoon: 'dueSoon',
+  planned: 'planned',
+}
+
+const PLANNED_STYLES: Record<'overdue' | 'dueSoon' | 'planned' | 'waiting', { card: string; cardOpen: string; label: string }> = {
   overdue: {
     card: 'border-red-200 bg-red-50 hover:border-red-400 hover:shadow-sm',
     cardOpen: 'border-red-400 bg-red-50 shadow-md',
@@ -42,6 +60,12 @@ const PLANNED_STYLES: Record<'overdue' | 'dueSoon' | 'planned', { card: string; 
     card: 'border-neutral-200 bg-white hover:border-neutral-400 hover:shadow-sm',
     cardOpen: 'border-neutral-300 bg-white shadow-md',
     label: 'text-neutral-400',
+  },
+  // Its date comes from the actual farrowing day.
+  waiting: {
+    card: 'border-pink-200 bg-pink-50/60 hover:border-pink-300 hover:shadow-sm',
+    cardOpen: 'border-pink-300 bg-pink-50/60 shadow-md',
+    label: 'text-pink-700',
   },
 }
 
@@ -60,6 +84,9 @@ export function VaxRecordCard({
   readOnly = false,
   completableFrom = null,
   awaitingFarrowing = false,
+  missed = false,
+  onAssign,
+  onUnassign,
 }: Props) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
@@ -70,8 +97,30 @@ export function VaxRecordCard({
     setOpen((v) => !v)
   }
 
-  const notYetCompletable =
-    !record.completed && (awaitingFarrowing || (completableFrom !== null && completableFrom > today))
+  // The one shared status (same as the Calendar and the sow card).
+  const status = vaxRecordStatus(record, { today, completableFrom, awaitingFarrowing, missed })
+  const notYetCompletable = !record.completed && status.blockedReason !== null
+  // A dated, open plan with no task yet can be handed to the sow's caretaker.
+  const canAssign =
+    Boolean(onAssign) && !readOnly && !record.completed && !record.task && Boolean(record.scheduledDate) && !awaitingFarrowing
+  // Who planned it: you, or which caretaker.
+  const addedBy = addedByLabelOf(record)
+  const addedByLine = (
+    <div data-testid="vax-record-added-by" className="mt-1 truncate text-[10px] text-neutral-500">
+      {t(addedBy.key, addedBy.values)}
+    </div>
+  )
+  const assignedLine = record.task && !record.task.completed && (
+    <div data-testid="vax-record-assigned" className="mt-1 flex items-start gap-1 text-[10px] font-medium text-teal-700">
+      <User className="mt-px size-3 flex-shrink-0" />
+      <span className="min-w-0 break-words">
+        {t('vaxRecordAssignedTo', {
+          name: record.task.assigneeName ?? t('caretakerRoleWord'),
+          date: formatDate(record.task.dueDate),
+        })}
+      </span>
+    </div>
+  )
 
   const details = open && readOnly && (record.notes || (record.completed && record.completionNotes)) && (
     <div
@@ -118,11 +167,35 @@ export function VaxRecordCard({
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
         >
           <Check className="size-3.5" />
-          {awaitingFarrowing
-            ? t('vaxDoneAfterFarrowingLabel')
-            : notYetCompletable
-              ? t('vaxCompletableFromLabel', { date: formatDate(completableFrom) })
-              : t('markDone')}
+          {status.blockedReason ? t(status.blockedReason.key, status.blockedReason.values) : t('markDone')}
+        </button>
+      )}
+
+      {/* Same place as "Assign to caretaker": the caretaker's open task can
+          be taken back (asks first; the plan stays). */}
+      {onUnassign && !readOnly && record.task && !record.task.completed && (
+        <button
+          type="button"
+          data-testid="vax-unassign"
+          onClick={onUnassign}
+          disabled={busy}
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-white py-2 text-xs font-semibold text-neutral-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <UserMinus className="size-3" />
+          {t('vaxUnassignName', { name: record.task.assigneeName ?? t('caretakerRoleWord') })}
+        </button>
+      )}
+
+      {canAssign && (
+        <button
+          type="button"
+          data-testid="vax-assign-to-caretaker"
+          onClick={onAssign}
+          disabled={busy}
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 py-2 text-xs font-semibold text-teal-700 transition-colors hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <UserPlus className="size-3" />
+          {t('vaxAssignToCaretaker')}
         </button>
       )}
 
@@ -188,20 +261,9 @@ export function VaxRecordCard({
     )
   }
 
-  const urgency = recordUrgency(record, today)
-  const tone = PLANNED_STYLES[urgency === 'completed' ? 'planned' : urgency]
-  const daysUntil = record.scheduledDate ? daysBetween(today, record.scheduledDate) : null
-  const statusText = awaitingFarrowing
-    ? t('vaxDateAfterFarrowing')
-    : daysUntil === null
-      ? t('vaxPlannedStatus')
-      : daysUntil < 0
-        ? t('vaxOverdueDaysLabel', { n: -daysUntil })
-        : daysUntil === 0
-          ? t('vaxTodayExclaim')
-          : daysUntil <= 3
-            ? t('vaxDueInDaysLabel', { n: daysUntil })
-            : t('vaxPlannedStatus')
+  const tone = PLANNED_STYLES[STATUS_TONE[status.kind]]
+  const statusText = vaxStatusLabel(status, t)
+  const canDoEarly = status.canDoEarly
 
   return (
     <div
@@ -221,7 +283,19 @@ export function VaxRecordCard({
         />
       </div>
       <div className="mt-1.5 truncate text-xs font-bold leading-snug text-neutral-800">{record.name}</div>
-      <div className={`mt-1 text-[11px] font-semibold ${tone.label}`}>{statusText}</div>
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        <span className={`text-[11px] font-semibold ${tone.label}`}>{statusText}</span>
+        {canDoEarly && (
+          <span
+            data-testid="vax-can-do-early"
+            className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
+          >
+            {t('vaxCanDoEarly')}
+          </span>
+        )}
+      </div>
+      {assignedLine}
+      {addedByLine}
       {actions}
     </div>
   )

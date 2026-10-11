@@ -2,11 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
-import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/sow.dart';
+import '../../models/vaccination_record.dart';
+import '../../core/care_summary.dart';
+import 'stage_care_card.dart';
 import '../../state/sow_controller.dart';
+import '../../core/date_utils.dart';
+import '../../core/vaccination_timeline.dart';
+import '../../shared/widgets/sow_stage_chip.dart';
 
 /// Active-herd card on Sow Management — Figma `SowProfile.tsx`
 /// (`bg-white rounded-2xl p-4 shadow-sm border-neutral-100`), filled out with
@@ -20,9 +25,14 @@ class SowListCard extends StatelessWidget {
     required this.sow,
     required this.breedings,
     required this.onTap,
+    this.careRecords = const [],
   });
 
   final Sow sow;
+
+  /// The farm's vaccination / medication / practice records — for her "Next"
+  /// care line (In Gestation / After Farrowing).
+  final List<VaccinationRecord> careRecords;
 
   /// Every breeding the owner has recorded — this card filters down to the
   /// ones for this sow itself (never another sow's).
@@ -32,7 +42,7 @@ class SowListCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final registered =
-        sow.createdAt == null ? '—' : formatDate(sow.createdAt!.toIso8601String());
+        sow.createdAt == null ? '—' : context.fmtDate(sow.createdAt!.toIso8601String());
 
     final sowBreedings = breedings.where((b) => b.sowId == sow.id).toList();
     Breeding? activeBreeding;
@@ -55,6 +65,14 @@ class SowListCard extends StatelessWidget {
 
     final showProgress = activeBreeding != null &&
         activeBreeding.pregnancyStatus == Breeding.statusConfirmed;
+    // Nursing her litter: day of lactation and weaning date instead.
+    final lactation = lactationOf(sowBreedings, todayString());
+    // What's next in her current stage's care (none when Open).
+    final stageCare = stageCareItems(
+      [for (final r in careRecords) if (r.sowId == sow.id) r],
+      sowBreedings,
+      todayString(),
+    );
     int day = 0;
     int progress = 0;
     if (showProgress) {
@@ -110,7 +128,13 @@ class SowListCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                SowStatusPill(status: sow.status),
+                SowStageChip(
+                  stage: sowStageOrSaved(
+                    sowBreedings,
+                    todayString(),
+                    savedInGestation: sow.isInGestation,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -162,6 +186,12 @@ class SowListCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (nextCareItem(stageCare) != null) ...[
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: AppColors.neutral100),
+              const SizedBox(height: 12),
+              SowCardNextCare(items: stageCare),
+            ],
             if (lastFarrowingDate != null) ...[
               const SizedBox(height: 12),
               const Divider(height: 1, color: AppColors.neutral100),
@@ -180,7 +210,7 @@ class SowListCard extends StatelessWidget {
                   ),
                   const Spacer(),
                   Text(
-                    formatDate(lastFarrowingDate),
+                    context.fmtDate(lastFarrowingDate),
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
@@ -188,6 +218,40 @@ class SowListCard extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+            ],
+            if (lactation != null) ...[
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: AppColors.neutral100),
+              const SizedBox(height: 12),
+              Row(
+                key: const Key('sowCardLactation'),
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.t('dayXofY', {'day': lactation.day, 'total': lactation.total}),
+                      style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+                    ),
+                  ),
+                  Text(
+                    context.t('weaningOnLabel', {'date': context.fmtDate(lactation.weaningDate)}),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.pink700,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: (lactation.day / lactation.total).clamp(0, 1).toDouble(),
+                  minHeight: 6,
+                  backgroundColor: AppColors.neutral200,
+                  valueColor: const AlwaysStoppedAnimation<Color>(AppColors.pink700),
+                ),
               ),
             ],
             if (showProgress) ...[
@@ -293,7 +357,7 @@ class ArchivedSowCard extends StatelessWidget {
               if (archivedAt != null) ...[
                 const SizedBox(height: 8),
                 Text(
-                  context.t('archivedOn', {'date': formatDate(archivedAt.toIso8601String())}),
+                  context.t('archivedOn', {'date': context.fmtDate(archivedAt.toIso8601String())}),
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.neutral400,

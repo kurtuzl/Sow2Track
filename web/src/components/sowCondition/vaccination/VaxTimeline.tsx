@@ -50,11 +50,20 @@ interface Props {
    *  come from the actual farrowing day), no Today marker, and records
    *  can't be marked done until she farrows. */
   awaitingFarrowing?: boolean
+  /** Only these columns wait for the actual farrowing day (e.g. the
+   *  Farrowing Day column in the gestation timeline). */
+  awaitingKeys?: string[]
+  /** This cycle has farrowed: open before-farrowing records are "Missed". */
+  farrowedCycle?: boolean
   onAddToCol: (timingKey: string, scheduledDate: string, timingLabel: string) => void
   onComplete: (record: VaccinationRecord) => void
   onUndo: (record: VaccinationRecord) => void
   onEdit: (record: VaccinationRecord) => void
   onDelete: (id: string) => void
+  /** "Assign to caretaker" on a plan (opens Create Task for it). */
+  onAssign?: (record: VaccinationRecord) => void
+  /** "Unassign" a plan's caretaker task (the plan stays). */
+  onUnassign?: (record: VaccinationRecord) => void
 }
 
 /** The actual Before/Farrowing/After (or Birth/Early/Mid/Late) horizontal
@@ -76,19 +85,23 @@ export function VaxTimeline({
   header,
   bare,
   awaitingFarrowing = false,
+  awaitingKeys,
+  farrowedCycle = false,
   onAddToCol,
   onComplete,
   onUndo,
   onEdit,
   onDelete,
+  onAssign,
+  onUnassign,
 }: Props) {
   const { t } = useLanguage()
   const scrollRef = useRef<HTMLDivElement>(null)
   const today = getTodayString()
-  const todayKey = useMemo(
-    () => (awaitingFarrowing ? null : findTodayColKey(cols, refDate, today)),
-    [cols, refDate, today, awaitingFarrowing],
-  )
+  const awaits = (key: string) => awaitingFarrowing || Boolean(awaitingKeys?.includes(key))
+  // No "Today" marker on a column whose date isn't known yet.
+  const rawTodayKey = useMemo(() => findTodayColKey(cols, refDate, today), [cols, refDate, today])
+  const todayKey = rawTodayKey && !awaits(rawTodayKey) ? rawTodayKey : null
   const phaseGroups = useMemo(() => groupColsByPhase(cols), [cols])
 
   const recordsByKey = useMemo(() => {
@@ -155,7 +168,7 @@ export function VaxTimeline({
                 <div
                   key={i}
                   className={`flex items-center justify-center border-r border-neutral-200 py-3 last:border-r-0 ${band.bg}`}
-                  style={{ flex: `${g.count} 0 ${g.count * COL_W}px` }}
+                  style={{ flex: `${g.count} 0 ${g.count * COL_W}px`, minWidth: 0 }}
                 >
                   <span className={`text-[11px] font-bold uppercase tracking-[0.12em] ${band.text}`}>
                     {t(PHASE_LABEL_KEYS[g.phase])}
@@ -170,7 +183,8 @@ export function VaxTimeline({
             {cols.map((col) => {
               const colDate = addDaysToDate(refDate, col.offsetDays)
               const isToday = col.key === todayKey
-              const isPast = !awaitingFarrowing && daysBetween(today, colDate) < -3
+              const colAwaits = awaits(col.key)
+              const isPast = !colAwaits && daysBetween(today, colDate) < -3
 
               return (
                 <div
@@ -182,7 +196,7 @@ export function VaxTimeline({
                         ? 'bg-neutral-50'
                         : 'bg-white'
                   }`}
-                  style={{ flex: `1 0 ${COL_W}px` }}
+                  style={{ flex: `1 0 ${COL_W}px`, minWidth: 0 }}
                 >
                   {isToday && (
                     <div className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-full">
@@ -212,7 +226,21 @@ export function VaxTimeline({
                       isToday ? 'font-bold text-emerald-700' : isPast ? 'text-neutral-400' : 'text-neutral-500'
                     }`}
                   >
-                    {awaitingFarrowing ? t('vaxDateAfterFarrowing') : formatDate(colDate)}
+                    {colAwaits
+                      ? col.offsetDays === 0
+                        ? t('vaxWhenSheFarrows')
+                        : t('vaxDateAfterFarrowing')
+                      : formatDate(colDate)}
+                    {colAwaits && col.offsetDays === 0 && (
+                      <span className="mt-0.5 block text-[10px] font-medium text-amber-700">
+                        {daysBetween(colDate, today) > 0
+                          ? t('vaxExpectedOverdueLabel', {
+                              date: formatDate(colDate),
+                              n: daysBetween(colDate, today),
+                            })
+                          : t('vaxExpectedDateLabel', { date: formatDate(colDate) })}
+                      </span>
+                    )}
                   </div>
                   {isToday && (
                     <div className="mt-1.5 flex justify-center">
@@ -233,7 +261,8 @@ export function VaxTimeline({
               const colDate = addDaysToDate(refDate, col.offsetDays)
               const colLabel = `${col.label} ${col.subLabel}`.trim()
               const isToday = col.key === todayKey
-              const isPast = !awaitingFarrowing && daysBetween(today, colDate) < -3
+              const colAwaits = awaits(col.key)
+              const isPast = !colAwaits && daysBetween(today, colDate) < -3
               const colRecords = recordsByKey[col.key] ?? []
 
               return (
@@ -242,7 +271,9 @@ export function VaxTimeline({
                   className={`flex flex-col gap-2 border-r border-neutral-100 px-3 py-3 last:border-r-0 ${
                     isToday ? 'bg-emerald-50/40' : isPast ? 'bg-neutral-50/60' : 'bg-white'
                   }`}
-                  style={{ flex: `1 0 ${COL_W}px`, minHeight: '200px' }}
+                  // minWidth 0: a long line wraps inside the card instead of
+                  // stretching this column past its date header above.
+                  style={{ flex: `1 0 ${COL_W}px`, minWidth: 0, minHeight: '200px' }}
                 >
                   {colRecords.map((r) => (
                     <VaxRecordCard
@@ -251,17 +282,20 @@ export function VaxTimeline({
                       busy={busyId === r.id}
                       readOnly={readOnly}
                       completableFrom={completableFromOf(r, refDate)}
-                      awaitingFarrowing={awaitingFarrowing && !r.completed}
+                      awaitingFarrowing={colAwaits && !r.completed}
+                      missed={farrowedCycle && col.phase === 'before' && !r.completed}
                       onComplete={() => onComplete(r)}
                       onUndo={() => onUndo(r)}
                       onEdit={() => onEdit(r)}
                       onDelete={() => onDelete(r.id)}
+                      onAssign={onAssign ? () => onAssign(r) : undefined}
+                      onUnassign={onUnassign ? () => onUnassign(r) : undefined}
                     />
                   ))}
                   {!readOnly && (
                     <button
                       type="button"
-                      onClick={() => onAddToCol(col.key, awaitingFarrowing ? '' : colDate, colLabel)}
+                      onClick={() => onAddToCol(col.key, colAwaits ? '' : colDate, colLabel)}
                       className="mt-auto flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-neutral-300 py-2 text-xs font-semibold text-neutral-400 transition-all hover:border-emerald-400 hover:bg-emerald-50/60 hover:text-emerald-600"
                     >
                       <Plus className="size-3.5" />

@@ -37,7 +37,18 @@ import 'widgets/caretaker_condition_sow_card.dart';
 ///     (`/api/vaccination-records/mine`), re-provided below as a
 ///     [VaccinationController] so Owner's tab and its sheets drive it.
 class CaretakerHealthScreen extends StatefulWidget {
-  const CaretakerHealthScreen({super.key, this.focusSowId, this.task, this.viewAssessmentId});
+  const CaretakerHealthScreen({
+    super.key,
+    this.focusSowId,
+    this.task,
+    this.viewAssessmentId,
+    this.vaxSowId,
+    this.care = false,
+  });
+
+  /// Vaccination & Care (its own menu item): the vaccination, medication &
+  /// practice planner instead of Health Risk Assessment.
+  final bool care;
 
   /// Opens on Health Risk Assessment showing only this sow's card, with
   /// "View All Sows" to clear the focus.
@@ -54,13 +65,17 @@ class CaretakerHealthScreen extends StatefulWidget {
   /// the data has loaded, or a message if it's no longer available.
   final String? viewAssessmentId;
 
+  /// Set from Sow Details' care card: opens on the Vaccination tab for this
+  /// sow.
+  final String? vaxSowId;
+
   @override
   State<CaretakerHealthScreen> createState() => _CaretakerHealthScreenState();
 }
 
 class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
   HealthRiskFilter _filter = HealthRiskFilter.all;
-  HealthTab _tab = HealthTab.assessment;
+  HealthTab get _tab => widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late String? _focusSowId = widget.focusSowId ?? widget.task?.sowId;
   bool _autoOpened = false;
 
@@ -176,7 +191,9 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       return Scaffold(
         backgroundColor: AppColors.neutral50,
         appBar: const CaretakerAppBar(),
-        drawer: const CaretakerDrawer(current: CaretakerDestination.health),
+        drawer: CaretakerDrawer(
+          current: widget.care ? CaretakerDestination.care : CaretakerDestination.health,
+        ),
         body: NotJoinedFarmView(caretakerId: record?.id),
       );
     }
@@ -197,7 +214,9 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
     return Scaffold(
       backgroundColor: AppColors.neutral50,
       appBar: const CaretakerAppBar(),
-      drawer: const CaretakerDrawer(current: CaretakerDestination.health),
+      drawer: CaretakerDrawer(
+          current: widget.care ? CaretakerDestination.care : CaretakerDestination.health,
+        ),
       body: RefreshIndicator(
         onRefresh: () => onVaccination
             ? Future.wait([
@@ -210,7 +229,6 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
           children: [
             HealthPageHeader(
               tab: _tab,
-              onTab: (t) => setState(() => _tab = t),
               counts: c.counts,
               filter: _filter,
               showAssessmentControls: !noAssignedSows && _focusSowId == null,
@@ -253,7 +271,11 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    return VaccinationTab(sows: c.sows, breedings: c.breedings);
+    return VaccinationTab(
+      sows: c.sows,
+      breedings: c.breedings,
+      initialSowId: widget.vaxSowId,
+    );
   }
 
   Widget _assessmentBody(MySowConditionController c) {

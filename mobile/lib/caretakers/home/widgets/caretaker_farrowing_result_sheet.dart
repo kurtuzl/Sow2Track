@@ -10,7 +10,9 @@ import '../../../shared/widgets/app_bottom_sheet.dart';
 import '../../../shared/widgets/date_field.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/snack.dart';
+import '../../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../../state/my_home_controller.dart';
+import '../../../state/vaccination_controller.dart';
 
 /// Caretaker farrowing-result sheet — Phase 7. Visually and functionally
 /// matches Owner's `breeding/sheets/farrowing_result_sheet.dart` /
@@ -65,6 +67,7 @@ class _CaretakerFarrowingResultFormState
 
   String _farrowingDate = todayString();
   bool _saving = false;
+  final Set<String> _givenIds = {};
 
   @override
   void dispose() {
@@ -92,6 +95,9 @@ class _CaretakerFarrowingResultFormState
     if (!_formKey.currentState!.validate()) return;
     if (_sumMismatch) return;
 
+    // Captured before the await: the farrowing dates (and may tick off)
+    // this cycle's vaccination plan, so it's refreshed afterwards.
+    final vax = readVaxController<MyVaccinationController>(context);
     setState(() => _saving = true);
     try {
       await context.read<MyHomeController>().recordFarrowing(
@@ -102,7 +108,9 @@ class _CaretakerFarrowingResultFormState
             stillborn: _int(_still),
             mummified: _int(_mummified),
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+            completeVaccinationIds: _givenIds.toList(),
           );
+      vax?.load(silent: true);
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('farrowingResultSaved'));
@@ -117,6 +125,10 @@ class _CaretakerFarrowingResultFormState
   Widget build(BuildContext context) {
     final total = _int(_total);
     final sum = _int(_alive) + _int(_still) + _int(_mummified);
+    final plan = farrowingDayPlanFrom(
+      watchVaxController<MyVaccinationController>(context),
+      widget.breeding.id,
+    );
 
     return Form(
       key: _formKey,
@@ -158,6 +170,19 @@ class _CaretakerFarrowingResultFormState
               alive: _int(_alive),
               still: _int(_still),
               mumm: _int(_mummified),
+            ),
+          ],
+          if (plan.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            FarrowingDayChecklist(
+              plan: plan,
+              selectedIds: _givenIds,
+              enabled: !_saving,
+              onToggle: (id) => setState(
+                () => _givenIds.contains(id)
+                    ? _givenIds.remove(id)
+                    : _givenIds.add(id),
+              ),
             ),
           ],
           const SizedBox(height: 16),

@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/app_colors.dart';
-import '../../../core/date_utils.dart';
 import '../../../core/gestation.dart';
 import '../../../i18n/t.dart';
 import '../../../models/breeding.dart';
 import '../../../models/health_assessment.dart';
 import '../../../shared/widgets/pill.dart';
+import '../../../sow_condition/vaccination/farrowing_day_plan.dart';
+import '../../../state/vaccination_controller.dart';
 
 /// A confirmed-gestation card for the Caretaker Home — visually matches the
 /// Owner `GestationCard` (`home/widgets/gestation_card.dart`) exactly, minus
@@ -99,7 +100,7 @@ class CaretakerGestationCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  context.t('expectedShort', {'date': formatDate(breeding.expectedFarrowingDate)}),
+                  context.t('expectedShort', {'date': context.fmtDate(breeding.expectedFarrowingDate)}),
                   style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
                 ),
               ),
@@ -214,6 +215,16 @@ class CaretakerGestationCard extends StatelessWidget {
               ),
             ),
           ],
+          PenTransferLine(
+            vax: watchVaxController<MyVaccinationController>(context),
+            breeding: breeding,
+          ),
+          FarrowingDayPlanLine(
+            plan: farrowingDayPlanFrom(
+              watchVaxController<MyVaccinationController>(context),
+              breeding.id,
+            ),
+          ),
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,

@@ -74,6 +74,7 @@ class BreedingApi {
     required int stillborn,
     required int mummified,
     String? notes,
+    List<String> completeVaccinationIds = const [],
   }) =>
       _one(_client.post('/api/breedings/$id/farrow', body: {
         'farrowingDate': farrowingDate,
@@ -82,6 +83,9 @@ class BreedingApi {
         'stillborn': stillborn,
         'mummified': mummified,
         'notes': ?notes,
+        // Farrowing-day plan given at farrowing — marked done on that date.
+        if (completeVaccinationIds.isNotEmpty)
+          'completeVaccinationIds': completeVaccinationIds,
       }));
 
   Future<Breeding> deleteFarrowingRecord(String id) =>

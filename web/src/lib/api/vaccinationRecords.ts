@@ -25,6 +25,9 @@ export interface VaccinationRecordApi {
   ): Promise<VaccinationRecord>
   undo(id: string): Promise<VaccinationRecord>
   remove(id: string): Promise<void>
+  /** The plans a caretaker task can be made for — one sow's, or (no sowId)
+   *  the whole farm's: open, dated, the sow's current cycle, no task yet. */
+  linkable(sowId?: string, taskId?: string): Promise<VaccinationRecord[]>
 }
 
 export const vaccinationRecordApi: VaccinationRecordApi = {
@@ -62,5 +65,10 @@ export const vaccinationRecordApi: VaccinationRecordApi = {
   },
   async remove(id) {
     await apiRequest<null>(`/api/vaccination-records/${id}`, { method: 'DELETE' })
+  },
+  async linkable(sowId, taskId) {
+    const query = new URLSearchParams({ ...(sowId ? { sowId } : {}), ...(taskId ? { taskId } : {}) })
+    const res = await apiRequest<{ records: VaccinationRecord[] }>(`/api/vaccination-records/linkable?${query}`)
+    return res.records
   },
 }

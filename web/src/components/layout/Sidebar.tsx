@@ -17,6 +17,7 @@ import {
   Tractor,
   Users,
   type LucideIcon,
+  Syringe,
 } from 'lucide-react'
 import { BrandMark } from '../BrandMark'
 import { useAuth } from '../../hooks/useAuth'
@@ -41,6 +42,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/calendar', labelKey: 'navCalendar', icon: Calendar, enabled: true },
   { to: '/tasks', labelKey: 'navTasks', icon: CheckSquare, enabled: true },
   { to: '/sow-condition', labelKey: 'navSowCondition', icon: Activity, enabled: true },
+  { to: '/care', labelKey: 'navCare', icon: Syringe, enabled: true },
   { to: '/caretaker', labelKey: 'navCaretaker', icon: Users, enabled: true },
   { to: '/settings', labelKey: 'navSettings', icon: Settings, enabled: true },
 ]

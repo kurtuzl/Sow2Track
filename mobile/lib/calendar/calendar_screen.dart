@@ -16,6 +16,7 @@ import '../shared/widgets/snack.dart';
 import '../state/breeding_controller.dart';
 import '../state/caretaker_controller.dart';
 import '../state/task_controller.dart';
+import '../state/vaccination_controller.dart';
 import '../tasks/sheets/edit_task_sheet.dart';
 import 'calendar_event.dart';
 import 'widgets/event_detail_sheet.dart';
@@ -55,6 +56,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (!tasks.caretakerManagementInitialised) tasks.loadCaretakerManagement();
       if (!breedings.initialised) breedings.load();
       if (!caretakers.initialised) caretakers.load();
+      final plans = context.read<VaccinationController>();
+      if (!plans.initialised) plans.load(silent: true);
     });
   }
 
@@ -64,6 +67,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       context.read<TaskController>().loadCaretakerManagement(silent: true),
       context.read<BreedingController>().load(),
       context.read<CaretakerController>().load(silent: true),
+      context.read<VaccinationController>().load(silent: true),
     ]);
   }
 
@@ -115,11 +119,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
           value: CalCategory.healthMonitoring
         ),
         (label: context.t(calCategoryConfig(CalCategory.farrowing).labelKey), value: CalCategory.farrowing),
+        (label: context.t(calCategoryConfig(CalCategory.vaccination).labelKey), value: CalCategory.vaccination),
       ];
 
   @override
   Widget build(BuildContext context) {
     final taskC = context.watch<TaskController>();
+    final plans = context.watch<VaccinationController>().records;
     final breedingC = context.watch<BreedingController>();
     final caretakerC = context.watch<CaretakerController>();
 
@@ -143,6 +149,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       tasks: [...taskC.tasks, ...taskC.caretakerManagementTasks],
       sows: taskC.sows,
       includeCompletedTasks: true,
+      plans: plans,
     );
     // Overdue, then upcoming, then farrowing/other active events, with
     // completed tasks sinking to their own group at the bottom — see
@@ -275,9 +282,30 @@ class _CalendarScreenState extends State<CalendarScreen> {
       return;
     }
 
+    // A plan: open its task when it has one (doing the task does the plan),
+    // else the plan itself, read-only.
+    var taskId = event.sourceId;
+    if (event.type == CalEventType.vaccination) {
+      final plan = context.read<VaccinationController>().records.where((r) => r.id == event.sourceId).firstOrNull;
+      if (plan == null) return;
+      final planTask = plan.task;
+      final known = planTask != null &&
+          [...taskC.tasks, ...taskC.caretakerManagementTasks].any((t) => t.id == planTask.id);
+      if (!known) {
+        openPlanDetailSheet(
+          context,
+          plan: plan,
+          sowLabel: taskC.sowById(plan.sowId)?.tagId,
+          assigneeName: planTask?.assigneeName,
+        );
+        return;
+      }
+      taskId = planTask.id;
+    }
+
     Task? task;
     for (final t in [...taskC.tasks, ...taskC.caretakerManagementTasks]) {
-      if (t.id == event.sourceId) {
+      if (t.id == taskId) {
         task = t;
         break;
       }
@@ -314,6 +342,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final wasCompleted = task.completed;
     try {
       await taskC.toggleCompletion(task);
+      // A plan's task: its plan changed too.
+      if (task.isVaccinationRecordTask && mounted) {
+        await context.read<VaccinationController>().load(silent: true);
+      }
       if (mounted) {
         showSnack(
           context,

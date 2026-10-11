@@ -204,4 +204,119 @@ void main() {
       expect(find.text(_en('undoCompletion')), findsNothing);
     });
   });
+
+  group('VaxRecordCard — one status vocabulary', () {
+    VaccinationRecord rec(String? date) => VaccinationRecord.fromJson({
+          'id': 'v9',
+          'sowId': 's1',
+          'breedingId': 'b1',
+          'type': VaccinationRecord.typeSow,
+          'name': 'Dewormer',
+          'category': VaccinationRecord.categoryMedication,
+          'timingKey': '2w-bf',
+          'scheduledDate': date,
+          'completed': false,
+        });
+    Future<void> pump(WidgetTester tester, VaccinationRecord r,
+        {String? completableFrom, bool awaiting = false}) async {
+      await tester.pumpWidget(ChangeNotifierProvider<AuthController>.value(
+        value: fakeAuthController(),
+        child: MaterialApp(
+          home: Scaffold(
+            body: VaxRecordCard(
+              record: r,
+              busy: false,
+              completableFrom: completableFrom,
+              awaitingFarrowing: awaiting,
+              onComplete: () {},
+              onUndo: () {},
+              onEdit: () {},
+              onDelete: () {},
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    String day(int n) => vaxAddDays(todayString(), n);
+    for (final (n, text) in [
+      (10, 'Planned · in 10 days'),
+      (3, 'Due in 3 days'),
+      (1, 'Due tomorrow'),
+      (0, 'Today'),
+      (-1, '1 day overdue'),
+      (-4, '4 days overdue'),
+    ]) {
+      testWidgets(' days → ""', (tester) async {
+        await pump(tester, rec(day(n)));
+        expect(find.textContaining(text), findsOneWidget);
+      });
+    }
+
+    testWidgets('"Can do early" only when it can be done before its day',
+        (tester) async {
+      await pump(tester, rec(day(3)), completableFrom: day(-1));
+      expect(find.byKey(const Key('vaxCanDoEarly')), findsOneWidget);
+      await pump(tester, rec(day(3)), completableFrom: day(1));
+      expect(find.byKey(const Key('vaxCanDoEarly')), findsNothing);
+    });
+
+    testWidgets('waiting for the farrowing: "Waits for farrowing"',
+        (tester) async {
+      await pump(tester, rec(null), awaiting: true);
+      expect(find.textContaining(_en('vaxDateAfterFarrowing')), findsOneWidget);
+    });
+  });
+
+  group('vaxRecordStatus — the one shared status (same as Web)', () {
+    String day(int n) => vaxAddDays(todayString(), n);
+    VaccinationRecord r(String? date, {bool done = false}) =>
+        VaccinationRecord.fromJson({
+          'id': 'x',
+          'sowId': 's1',
+          'breedingId': 'b1',
+          'type': VaccinationRecord.typeSow,
+          'name': 'Dewormer',
+          'category': VaccinationRecord.categoryMedication,
+          'timingKey': '2w-bf',
+          'scheduledDate': date,
+          'completed': done,
+          'completedDate': done ? day(-1) : null,
+        });
+    final today = todayString();
+
+    test('kind + words for every case', () {
+      expect(vaxRecordStatus(r(day(10)), today: today).labelKey, 'vaxStatusPlannedIn');
+      expect(vaxRecordStatus(r(day(3)), today: today).kind, VaxStatusKind.dueSoon);
+      expect(vaxRecordStatus(r(day(1)), today: today).labelKey, 'vaxStatusDueTomorrow');
+      expect(vaxRecordStatus(r(day(0)), today: today).kind, VaxStatusKind.today);
+      expect(vaxRecordStatus(r(day(-1)), today: today).labelKey, 'vaxStatusOverdueOne');
+      expect(vaxRecordStatus(r(day(-4)), today: today).labelValues, {'n': 4});
+      expect(vaxRecordStatus(r(day(5), done: true), today: today).kind, VaxStatusKind.done);
+      expect(vaxRecordStatus(r(day(-9)), today: today, missed: true).kind, VaxStatusKind.missed);
+      final waiting = vaxRecordStatus(r(null), today: today, awaitingFarrowing: true);
+      expect((waiting.kind, waiting.blockedKey), (VaxStatusKind.waiting, 'vaxDoneAfterFarrowingLabel'));
+    });
+
+    test('"Can do early" vs blocked', () {
+      final early = vaxRecordStatus(r(day(3)), today: today, completableFrom: day(-1));
+      expect((early.canDoEarly, early.blockedKey), (true, null));
+      final blocked = vaxRecordStatus(r(day(3)), today: today, completableFrom: day(1));
+      expect((blocked.canDoEarly, blocked.blockedKey), (false, 'vaxCompletableFromLabel'));
+    });
+  });
+
+  group('sowStageOf — one stage for a sow everywhere (same as Web)', () {
+    test('In Gestation / Lactating / Awaiting Check / Not in Gestation', () {
+      final today = todayString();
+      String day(int n) => vaxAddDays(today, n);
+      expect(sowStageOf([_b('b1')], today), SowStage.gestation);
+      expect(sowStageOf([_b('b1', completed: true, farrowingDate: day(-5))], today), SowStage.lactating);
+      expect(sowStageOf([_b('b1', pregnancyStatus: 'pending')], today), SowStage.awaiting);
+      expect(sowStageOf([_b('b1', pregnancyStatus: 'unsuccessful')], today), SowStage.none);
+      expect(sowStageOf([_b('b1', completed: true, farrowingDate: day(-60))], today), SowStage.none);
+      expect(sowStageOf(const [], today), SowStage.none);
+    });
+  });
 }

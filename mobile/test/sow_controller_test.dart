@@ -321,9 +321,9 @@ void main() {
     expect(breedingApi.listCalls, 1);
   });
 
-  test('loadSowBreedings numbers cycles by createdAt: the most recently created '
-      'record is the highest cycle number and appears first, even when it is '
-      'the active cycle with the oldest breedingDate (reported real data)',
+  test('loadSowBreedings: the current cycle is the newest and appears first, '
+      'even with the oldest breedingDate; finished cycles go by breeding date '
+      '(reported real data)',
       () async {
     final breedingApi = _FakeBreedingApi([
       _breeding(
@@ -344,7 +344,7 @@ void main() {
           breedingDate: '2026-08-07',
           createdAt: '2026-08-30T09:56:00.000Z',
           completed: true),
-      // Active / In Gestation — created LAST, oldest breedingDate -> Cycle #4.
+      // Active / In Gestation — always the newest, whatever its breedingDate.
       _breeding(
           id: 'c4',
           sowId: '1',
@@ -356,7 +356,9 @@ void main() {
 
     final list = await c.loadSowBreedings('1');
 
-    expect(list.map((b) => b.id), ['c4', 'c3', 'c2', 'c1']);
+    // Newest first: the current cycle, then Aug 28 (entered later), Aug 28,
+    // then Aug 7 (bred earliest).
+    expect(list.map((b) => b.id), ['c4', 'c2', 'c1', 'c3']);
   });
 
   test(

@@ -22,10 +22,12 @@ import { EditTaskModal } from '../tasks/EditTaskModal'
 import { CaretakerMetricsRow } from './CaretakerMetricsRow'
 import { AssignedSowMiniCard } from './AssignedSowMiniCard'
 import { taskApi } from '../../lib/api/tasks'
+import { caretakerApi } from '../../lib/api/caretakers'
 import { formatDate, formatLongDate, formatTime12h, formatTimeString12h, getManilaToday, toISODate } from '../../lib/dates'
 import { sortByCompletedDesc } from '../../lib/taskCategories'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker, Sow, Task } from '../../lib/types'
+import { VaxPlanTaskChip } from '../tasks/VaxPlanTaskPicker'
 
 interface Props {
   caretaker: Caretaker
@@ -38,6 +40,8 @@ interface Props {
   onAssignTask: () => void
   onCreateTask: () => void
   onRemove: () => void
+  /** The caretaker changed here (Care Planning switch). */
+  onCaretakerUpdated?: (caretaker: Caretaker) => void
   /** When true, the modal scrolls straight to the Overdue Tasks section on
    *  open — set by the Team Member card's own Overdue Tasks statistic, which
    *  reuses this same scroll behavior rather than adding a second one. */
@@ -93,6 +97,7 @@ export function CaretakerDetailModal({
   onAssignTask,
   onCreateTask,
   onRemove,
+  onCaretakerUpdated,
   initialScrollToOverdue = false,
   initialFocusTaskId = null,
 }: Props) {
@@ -277,6 +282,11 @@ export function CaretakerDetailModal({
           <Circle className="mt-0.5 size-4 flex-shrink-0 text-neutral-300" />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-neutral-900">{task.title}</p>
+            {task.vaccinationRecord && (
+              <div className="mt-1">
+                <VaxPlanTaskChip plan={task.vaccinationRecord} />
+              </div>
+            )}
             <p className="mt-0.5 truncate text-xs capitalize text-neutral-500">{taskMeta(task)}</p>
             <p className={`mt-0.5 text-xs font-medium ${due.colorClass}`}>{due.text}</p>
           </div>
@@ -327,6 +337,11 @@ export function CaretakerDetailModal({
           <AlertTriangle className="mt-0.5 size-4 flex-shrink-0 text-red-500" />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-neutral-900">{task.title}</p>
+            {task.vaccinationRecord && (
+              <div className="mt-1">
+                <VaxPlanTaskChip plan={task.vaccinationRecord} />
+              </div>
+            )}
             <p className="mt-0.5 truncate text-xs capitalize text-neutral-500">{taskMeta(task)}</p>
             <p className={`mt-0.5 text-xs font-medium ${due.colorClass}`}>{due.text}</p>
           </div>
@@ -521,6 +536,10 @@ export function CaretakerDetailModal({
                   </div>
                 ))}
               </div>
+              {/* Care Planning — the one Owner switch: lets this caretaker
+                  also plan, change and remove care for their sows (e.g.
+                  while the Owner is away). */}
+              <CarePlanningSwitch caretaker={caretaker} onUpdated={onCaretakerUpdated} />
               <p className="border-t border-neutral-200/70 pt-3 text-[11px] text-neutral-400">
                 {t('tasksIndependentNote')}
               </p>
@@ -700,5 +719,62 @@ export function CaretakerDetailModal({
         </div>
       )}
     </>
+  )
+}
+
+/** Responsibilities → Care Planning: Owner switch for this caretaker. */
+function CarePlanningSwitch({
+  caretaker,
+  onUpdated,
+}: {
+  caretaker: Caretaker
+  onUpdated?: (caretaker: Caretaker) => void
+}) {
+  const { t } = useLanguage()
+  // Shown flipped while saving; otherwise the caretaker's saved value.
+  const [pending, setPending] = useState<boolean | null>(null)
+  const on = pending ?? Boolean(caretaker.canManageCare)
+  const saving = pending !== null
+  const active = caretaker.status === 'active'
+
+  async function toggle() {
+    const next = !on
+    setPending(next)
+    try {
+      const updated = await caretakerApi.setCarePermission(caretaker.id, next)
+      onUpdated?.(updated)
+      toast.success(t(next ? 'carePlanningOnToast' : 'carePlanningOffToast', { name: caretaker.name }))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('carePlanningSaveError'))
+    } finally {
+      setPending(null)
+    }
+  }
+
+  return (
+    <div data-testid="care-planning-row" className="flex items-center justify-between gap-4 border-t border-neutral-200/70 py-3">
+      <div className="min-w-0">
+        <div className="text-xs font-semibold text-neutral-700">{t('carePlanningLabel')}</div>
+        <div className="mt-0.5 text-[11px] text-neutral-400">{t(on ? 'carePlanningOnHelp' : 'carePlanningOffHelp')}</div>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={t('carePlanningLabel')}
+        data-testid="care-planning-switch"
+        disabled={saving || !active}
+        onClick={toggle}
+        className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${
+          on ? 'bg-emerald-600' : 'bg-neutral-300'
+        }`}
+      >
+        <span
+          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
+            on ? 'translate-x-6' : 'translate-x-1'
+          }`}
+        />
+      </button>
+    </div>
   )
 }

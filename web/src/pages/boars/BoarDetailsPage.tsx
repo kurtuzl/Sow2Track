@@ -15,7 +15,7 @@ import {
 import { EditBoarModal } from '../../components/sows/EditBoarModal'
 import { boarApi } from '../../lib/api/boars'
 import { breedingApi } from '../../lib/api/breedings'
-import { formatDate } from '../../lib/dates'
+import { formatDisplayDate } from '../../lib/dates'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
@@ -33,7 +33,7 @@ function timeValue(value: string | null | undefined): number {
 export function BoarDetailsPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
 
   const [boar, setBoar] = useState<Boar | null>(null)
   const [breedings, setBreedings] = useState<Breeding[]>([])
@@ -307,7 +307,7 @@ export function BoarDetailsPage() {
           <Archive className="size-4 flex-shrink-0 text-amber-600" />
           <p className="text-sm font-medium text-amber-800">
             {t('thisBoarIsArchived')}
-            {boar.archivedAt ? ` · ${formatDate(boar.archivedAt)}` : ''}
+            {boar.archivedAt ? ` · ${formatDisplayDate(boar.archivedAt, language)}` : ''}
           </p>
         </div>
       )}
@@ -326,7 +326,7 @@ export function BoarDetailsPage() {
             <div>
               <div className="mb-1 text-sm text-neutral-500">{t('registrationDate')}</div>
               <div className="font-medium text-neutral-900">
-                {formatDate(boar.registrationDate)}
+                {formatDisplayDate(boar.registrationDate, language)}
               </div>
             </div>
             <div>
@@ -492,7 +492,7 @@ export function BoarDetailsPage() {
                                 <div>
                                   <div className="text-xs text-neutral-500">{t('breedingDate')}</div>
                                   <div className="text-sm font-medium text-neutral-900">
-                                    {formatDate(br.breedingDate)}
+                                    {formatDisplayDate(br.breedingDate, language)}
                                   </div>
                                 </div>
                                 <div>
@@ -500,7 +500,7 @@ export function BoarDetailsPage() {
                                     {t('expectedFarrowingLabel')}
                                   </div>
                                   <div className="text-sm font-medium text-neutral-900">
-                                    {formatDate(br.expectedFarrowingDate)}
+                                    {formatDisplayDate(br.expectedFarrowingDate, language)}
                                   </div>
                                 </div>
 
@@ -512,7 +512,7 @@ export function BoarDetailsPage() {
                                       </div>
                                       <div className="text-sm font-semibold text-neutral-900">
                                         {br.farrowingDate
-                                          ? formatDate(br.farrowingDate)
+                                          ? formatDisplayDate(br.farrowingDate, language)
                                           : '—'}
                                       </div>
                                     </div>
@@ -586,7 +586,7 @@ export function BoarDetailsPage() {
                                           <Clock className="size-3.5 flex-shrink-0 text-amber-500" />
                                         )}
                                         <span className="text-neutral-600">
-                                          {t('attemptLabel', { n: i + 1, date: formatDate(attempt.date) })}
+                                          {t('attemptLabel', { n: i + 1, date: formatDisplayDate(attempt.date, language) })}
                                         </span>
                                         <span
                                           className={`ml-auto font-semibold capitalize ${

@@ -3,6 +3,7 @@ const {
   listCaretakers,
   inviteCaretaker,
   resendInvitation,
+  setCarePermission,
   removeCaretaker,
   declineLeaveRequest,
   getMyCaretakerRecord,
@@ -44,6 +45,8 @@ router.use(verifyToken, requireRole(["Owner"]), resolveFarm);
 router.get("/", listCaretakers);
 router.post("/", inviteCaretaker);
 router.post("/:id/resend", resendInvitation);
+// Care Planning switch (Caretaker Details → Responsibilities).
+router.patch("/:id/care-permission", setCarePermission);
 router.delete("/:id", removeCaretaker);
 // Phase 9 — decline a pending leave request (approve reuses DELETE /:id above).
 router.post("/:id/leave/decline", declineLeaveRequest);

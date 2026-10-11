@@ -7,9 +7,9 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { VaxRecordCard } from './VaxRecordCard'
 import { LanguageContext } from '../../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../../lib/i18n/translations'
-import { addDaysToDate, completableFromOf, planDateOf, SOW_COLS, sowLifecycleOf } from '../../../lib/vaccinationTimeline'
+import { addDaysToDate, completableFromOf, planDateOf, SOW_COLS, sowLifecycleOf, sowStageOf, vaxRecordStatus } from '../../../lib/vaccinationTimeline'
 import { formatDate, getTodayString } from '../../../lib/dates'
-import type { VaccinationRecord } from '../../../lib/types'
+import type { Breeding, VaccinationRecord } from '../../../lib/types'
 
 const en = translations.en
 const TODAY = getTodayString()
@@ -139,5 +139,120 @@ describe('planDateOf — planned dates are today or later', () => {
   it('returns null once the whole window has passed', () => {
     expect(planDateOf(SOW_COLS, '2w-bf', ref, '2026-04-05')).toBeNull()
     expect(planDateOf(SOW_COLS, 'farrowing', ref, '2026-04-16')).toBeNull()
+  })
+})
+
+describe('VaxRecordCard — one status vocabulary', () => {
+  const base = {
+    id: 'v9',
+    farmId: 'f',
+    ownerId: 'o',
+    sowId: 's1',
+    breedingId: 'b1',
+    type: 'sow',
+    name: 'Dewormer',
+    category: 'medication',
+    notes: '',
+    timingKey: '2w-bf',
+    completed: false,
+    completedDate: null,
+    completedBy: null,
+    completionNotes: null,
+    isAdHoc: false,
+    createdAt: '',
+    updatedAt: '',
+  } as const
+  function card(scheduledDate: string, extra: Record<string, unknown> = {}) {
+    const t = (key: TranslationKey, values?: Record<string, string | number>) => {
+      const template = en[key] ?? key
+      return values ? formatTranslation(template, values) : template
+    }
+    render(
+      <LanguageContext.Provider value={{ language: 'en', setLanguage: vi.fn(async () => {}), t }}>
+        <VaxRecordCard
+          record={{ ...base, scheduledDate } as unknown as VaccinationRecord}
+          busy={false}
+          onComplete={vi.fn()}
+          onUndo={vi.fn()}
+          onEdit={vi.fn()}
+          onDelete={vi.fn()}
+          {...extra}
+        />
+      </LanguageContext.Provider>,
+    )
+  }
+
+  it.each([
+    [plus(10), 'Planned · in 10 days'],
+    [plus(3), 'Due in 3 days'],
+    [plus(1), 'Due tomorrow'],
+    [TODAY, 'Today'],
+    [plus(-1), '1 day overdue'],
+    [plus(-4), '4 days overdue'],
+  ])('%s → "%s"', (date, text) => {
+    card(date)
+    expect(screen.getByText(text)).toBeTruthy()
+  })
+
+  it('"Can do early" when it can be done before its planned day', () => {
+    card(plus(3), { completableFrom: plus(-1) })
+    expect(screen.getByTestId('vax-can-do-early').textContent).toBe(en.vaxCanDoEarly)
+  })
+
+  it('no "Can do early" before it can be done, or on/after its day', () => {
+    card(plus(3), { completableFrom: plus(1) })
+    expect(screen.queryByTestId('vax-can-do-early')).toBeNull()
+    cleanup()
+    card(TODAY, { completableFrom: plus(-3) })
+    expect(screen.queryByTestId('vax-can-do-early')).toBeNull()
+  })
+
+  it('waiting for the farrowing: "Waits for farrowing"', () => {
+    card(null as unknown as string, { awaitingFarrowing: true })
+    expect(screen.getByText(en.vaxDateAfterFarrowing)).toBeTruthy()
+  })
+})
+
+describe('vaxRecordStatus — the one shared status', () => {
+  const rec = (scheduledDate: string | null, completed = false) => ({
+    completed,
+    completedDate: completed ? '2026-12-24' : null,
+    scheduledDate,
+  })
+  it('kind + words for every case', () => {
+    const at = (r: ReturnType<typeof rec>, extra = {}) => vaxRecordStatus(r, { today: TODAY, ...extra })
+    expect(at(rec(plus(10))).label).toEqual({ key: 'vaxStatusPlannedIn', values: { n: 10 } })
+    expect(at(rec(plus(3))).kind).toBe('dueSoon')
+    expect(at(rec(plus(1))).label.key).toBe('vaxStatusDueTomorrow')
+    expect(at(rec(TODAY)).kind).toBe('today')
+    expect(at(rec(plus(-1))).label.key).toBe('vaxStatusOverdueOne')
+    expect(at(rec(plus(-4))).label).toEqual({ key: 'vaxStatusOverdue', values: { n: 4 } })
+    expect(at(rec(plus(5), true)).kind).toBe('done')
+    expect(at(rec(plus(-9)), { missed: true }).kind).toBe('missed')
+    expect(at(rec(null), { awaitingFarrowing: true })).toMatchObject({
+      kind: 'waiting',
+      blockedReason: { key: 'vaxDoneAfterFarrowingLabel' },
+    })
+  })
+  it('"Can do early" vs blocked: decided by when it can be done', () => {
+    expect(vaxRecordStatus(rec(plus(3)), { today: TODAY, completableFrom: plus(-1) })).toMatchObject({
+      canDoEarly: true,
+      blockedReason: null,
+    })
+    const blocked = vaxRecordStatus(rec(plus(3)), { today: TODAY, completableFrom: plus(1) })
+    expect(blocked.canDoEarly).toBe(false)
+    expect(blocked.blockedReason?.key).toBe('vaxCompletableFromLabel')
+  })
+})
+
+describe('sowStageOf — one stage for a sow everywhere', () => {
+  it('In Gestation / Lactating / Awaiting Check / Not in Gestation', () => {
+    const asB = (x: ReturnType<typeof breeding>) => x as unknown as Breeding
+    expect(sowStageOf([asB(breeding({}))], TODAY)).toBe('gestation')
+    expect(sowStageOf([asB(breeding({ completed: true, farrowingDate: plus(-5) }))], TODAY)).toBe('lactating')
+    expect(sowStageOf([asB(breeding({ pregnancyStatus: 'pending' }))], TODAY)).toBe('awaiting')
+    expect(sowStageOf([asB(breeding({ pregnancyStatus: 'unsuccessful' }))], TODAY)).toBe('none')
+    expect(sowStageOf([asB(breeding({ completed: true, farrowingDate: plus(-60) }))], TODAY)).toBe('none')
+    expect(sowStageOf([], TODAY)).toBe('none')
   })
 })

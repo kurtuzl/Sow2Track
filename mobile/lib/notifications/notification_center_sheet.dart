@@ -43,8 +43,16 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
     });
   }
 
+  static const _careRoute = '/sow-condition#vaccination';
+
   String? _routeFor(AppNotification notification) {
     switch (notification.type) {
+      // A caretaker changed care: that sow's Vaccination tab.
+      case AppNotificationType.careUpdatedByCaretaker:
+        return _careRoute;
+      // Caretaker-facing only — unreachable here.
+      case AppNotificationType.carePlanningChanged:
+        return null;
       case AppNotificationType.farrowingReminder:
       case AppNotificationType.farrowingRecorded:
         return notification.sowId != null ? '/sow/${notification.sowId}' : '/';
@@ -131,7 +139,13 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
     if (route == null) return;
     final sowId = notification.sowId;
     final caretakerId = notification.subjectCaretakerId;
-    if (route.startsWith('/sow/')) {
+    if (route == _careRoute) {
+      // A caretaker changed care: that sow's Vaccination tab.
+      context.go(
+        '/care',
+        extra: sowId == null ? null : HealthVaccinationLaunch(sowId: sowId),
+      );
+    } else if (route.startsWith('/sow/')) {
       context.push(route);
     } else if (route == '/sow-condition' && sowId != null) {
       context.go(
@@ -276,6 +290,18 @@ class _NotificationRow extends StatelessWidget {
 
   ({IconData icon, Color background, Color foreground}) _style() {
     switch (notification.type) {
+      case AppNotificationType.careUpdatedByCaretaker:
+        return (
+          icon: Icons.vaccines_rounded,
+          background: AppColors.teal50,
+          foreground: AppColors.teal700,
+        );
+      case AppNotificationType.carePlanningChanged:
+        return (
+          icon: Icons.vaccines_rounded,
+          background: AppColors.teal50,
+          foreground: AppColors.teal700,
+        );
       case AppNotificationType.farrowingReminder:
         return (
           icon: Icons.savings_rounded,
@@ -419,6 +445,10 @@ class _NotificationRow extends StatelessWidget {
 
   String _title(BuildContext context) {
     switch (notification.type) {
+      case AppNotificationType.careUpdatedByCaretaker:
+        return context.t('careUpdatedByCaretakerLabel');
+      case AppNotificationType.carePlanningChanged:
+        return context.t('carePlanningChangedLabel');
       case AppNotificationType.farrowingReminder:
         return context.t('farrowingReminderLabel');
       case AppNotificationType.taskReminder:
@@ -485,6 +515,21 @@ class _NotificationRow extends StatelessWidget {
   String _body(BuildContext context) {
     final days = notification.days;
     switch (notification.type) {
+      case AppNotificationType.careUpdatedByCaretaker:
+        final values = <String, Object>{
+          'name': notification.caretakerName ?? '',
+          'care': notification.careName ?? '',
+          'sow': notification.sowNumber ?? '',
+          'n': notification.careCount,
+        };
+        return context.t(switch (notification.careAction) {
+          'recorded' => 'notifCareRecordedBody',
+          'changed' => 'notifCareChangedBody',
+          'deleted' => 'notifCareDeletedBody',
+          _ => notification.careCount > 1 ? 'notifCarePlannedManyBody' : 'notifCarePlannedBody',
+        }, values);
+      case AppNotificationType.carePlanningChanged:
+        return '';
       case AppNotificationType.farrowingReminder:
         final sow = notification.sowNumber ?? '';
         if (days <= 0) return context.t('notifFarrowingBodyToday', {'sow': sow});

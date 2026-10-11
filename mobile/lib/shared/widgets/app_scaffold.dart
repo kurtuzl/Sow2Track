@@ -190,6 +190,13 @@ class _AppDrawerState extends State<_AppDrawer> {
       enabled: true,
     ),
     _NavDestination(
+      icon: Icons.vaccines_rounded,
+      labelKey: 'navCare',
+      route: '/care',
+      subtitleKey: 'navCareSubtitle',
+      enabled: true,
+    ),
+    _NavDestination(
       icon: Icons.group_rounded,
       labelKey: 'navCaretaker',
       route: '/caretaker',

@@ -1,0 +1,82 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { Button } from '../../components/ui/Button'
+import { VaccinationTab } from '../../components/sowCondition/vaccination/VaccinationTab'
+import { breedingApi } from '../../lib/api/breedings'
+import { sowApi } from '../../lib/api/sows'
+import { useLanguage } from '../../hooks/useLanguage'
+import type { Breeding, Sow } from '../../lib/types'
+
+/** Vaccination & Care — its own sidebar page (it used to be a tab on
+ *  Health): each sow's vaccination, medication & practice schedule, other
+ *  care, Recommended, and caretaker tasks. `state.vaxSowId` (from Sow
+ *  Details or a notification) opens on that sow. */
+export function CarePage() {
+  const { t } = useLanguage()
+  const location = useLocation()
+  const navState = location.state as { vaxSowId?: string } | null
+
+  const [sows, setSows] = useState<Sow[]>([])
+  const [breedings, setBreedings] = useState<Breeding[]>([])
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [errorMessage, setErrorMessage] = useState('')
+
+  const loadData = useCallback(async () => {
+    try {
+      const [sowList, breedingList] = await Promise.all([sowApi.list(), breedingApi.list()])
+      setSows(sowList)
+      setBreedings(breedingList)
+      setStatus('ready')
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadVaxRecords'))
+      setStatus('error')
+    }
+  }, [t])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadData()
+  }, [loadData])
+
+  return (
+    <div className="min-h-full bg-neutral-50">
+      <div className="border-b border-neutral-200 bg-white px-8 pb-5 pt-6">
+        <h1 className="mb-1 text-2xl font-bold text-neutral-900">{t('vaccinationMedicationTabLabel')}</h1>
+        <p className="text-sm text-neutral-500">{t('vaccinationMedicationSubtitle')}</p>
+      </div>
+
+      {status === 'loading' && (
+        <div className="flex items-center justify-center gap-3 px-8 py-12 text-sm text-neutral-500">
+          <span
+            aria-hidden="true"
+            className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
+          />
+          {t('loading')}
+        </div>
+      )}
+
+      {status === 'error' && (
+        <div className="px-8 py-12 text-center">
+          <p className="text-sm text-neutral-600">{errorMessage}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-4"
+            onClick={() => {
+              setStatus('loading')
+              void loadData()
+            }}
+          >
+            {t('tryAgain')}
+          </Button>
+        </div>
+      )}
+
+      {status === 'ready' && (
+        <div className="px-8 py-6">
+          <VaccinationTab sows={sows} breedings={breedings} initialSowId={navState?.vaxSowId} />
+        </div>
+      )}
+    </div>
+  )
+}

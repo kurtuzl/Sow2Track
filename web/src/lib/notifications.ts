@@ -19,6 +19,7 @@ const KNOWN_TYPES = {
   taskDeleted: true,
   healthAssessmentCreated: true,
   healthAssessmentUpdated: true,
+  careUpdatedByCaretaker: true,
 } satisfies Record<NotificationType, true>
 
 // Rows written by the superseded Health Assessment Request system still exist
@@ -105,6 +106,9 @@ export function notificationDestination(
       // whose task is gone" apart from "arrived some other way" by the key's
       // presence, so it can show a clear message.
       return { path: '/tasks', state: { openTaskId: notification.taskId } }
+    case 'careUpdatedByCaretaker':
+      // That sow's Vaccination, Medication & Practice.
+      return notification.sowId ? { path: '/care', state: { vaxSowId: notification.sowId } } : { path: '/care' }
     case 'invitationDeclined':
       // A declined invitee isn't on the team (no record to open) — the
       // Caretakers page is where the Owner can invite again.

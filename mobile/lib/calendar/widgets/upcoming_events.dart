@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../sow_condition/vaccination/vax_record_card.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/app_colors.dart';
@@ -36,10 +38,10 @@ class CalendarEventList extends StatelessWidget {
   final String? Function(CalEvent event)? assigneeName;
 
   List<CalEvent> get _activeEvents =>
-      events.where((e) => !(e.type == CalEventType.task && e.completed)).toList();
+      events.where((e) => !(e.isToDo && e.completed)).toList();
 
   List<CalEvent> get _completedEvents =>
-      events.where((e) => e.type == CalEventType.task && e.completed).toList();
+      events.where((e) => e.isToDo && e.completed).toList();
 
   @override
   Widget build(BuildContext context) {
@@ -161,7 +163,7 @@ String _dateHeading(String isoDate) {
 /// An overdue (not-yet-done, past-due) task — farrowing events and completed
 /// tasks are never "overdue".
 bool _isOverdue(CalEvent event) =>
-    event.type == CalEventType.task && !event.completed && event.date.compareTo(todayString()) < 0;
+    event.isToDo && !event.completed && event.date.compareTo(todayString()) < 0;
 
 /// Event card — same as Web's `CalendarEventCard`: icon tile, primary line
 /// (the sow tag, else the task title) with an OVERDUE tag, a coloured badge
@@ -178,13 +180,19 @@ class _EventCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cfg = calCategoryConfig(event.category);
     final overdue = _isOverdue(event);
-    final completed = event.type == CalEventType.task && event.completed;
+    final completed = event.isToDo && event.completed;
     final farrowing = event.type == CalEventType.farrowing;
+    // A plan keeps its own type (Vaccine / Medication / Practice) inside the
+    // one Vaccination, Medication & Practice category.
+    final planType = event.planCategory == null ? null : vaxCategoryStyle(event.planCategory!);
+    final icon = planType?.icon ?? cfg.icon;
 
     // Same primary/secondary split as Web.
     final primary = event.sowNumber ?? event.title;
     final secondary = farrowing
         ? context.t('expectedFarrowingTitle')
+        : planType != null
+        ? '${context.t(planType.labelKey)} · ${event.title}'
         : (event.sowNumber != null ? event.title : context.t(cfg.labelKey));
     final time = event.time;
     final timeText = time != null && time.isNotEmpty ? formatTimeString12h(time) : context.t('allDayLabel');
@@ -218,7 +226,7 @@ class _EventCard extends StatelessWidget {
                   ),
                   alignment: Alignment.center,
                   child: Icon(
-                    completed ? Icons.check_circle_outline_rounded : cfg.icon,
+                    completed ? Icons.check_circle_outline_rounded : icon,
                     size: 20,
                     color: completed ? AppColors.neutral500 : cfg.pillForeground,
                   ),

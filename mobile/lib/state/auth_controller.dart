@@ -8,6 +8,7 @@ import '../core/errors.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/user_api.dart';
+import '../core/date_utils.dart';
 
 /// Local persistence key for the pre-auth (Login/Signup/Forgot Password)
 /// language preference — see [AuthController.language].
@@ -49,7 +50,7 @@ class AuthController extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final stored = prefs.getString(_languagePrefsKey);
       if (stored == 'tl' || stored == 'en') {
-        _language = stored!;
+        _language = dateDisplayLanguage = stored!;
         notifyListeners();
       }
     } catch (_) {
@@ -70,7 +71,7 @@ class AuthController extends ChangeNotifier {
   /// local cache, and — when signed in — also persists it to Firestore via
   /// the existing Phase 2 contract (`PATCH /api/users/me`).
   Future<void> setLanguage(String code) async {
-    _language = code;
+    _language = dateDisplayLanguage = code;
     notifyListeners();
     unawaited(_persistLanguageLocally(code));
     if (isAuthenticated) {
@@ -83,6 +84,9 @@ class AuthController extends ChangeNotifier {
 
   User? _user;
   User? get user => _user;
+
+  /// The signed-in account's uid (null when signed out).
+  String? get uid => _user?.uid;
 
   UserProfile? _profile;
   UserProfile? get profile => _profile;
@@ -337,7 +341,7 @@ class AuthController extends ChangeNotifier {
   Future<void> _syncLanguageFromProfile() async {
     try {
       final prefs = await _userApi.fetchPreferences();
-      _language = prefs.language;
+      _language = dateDisplayLanguage = prefs.language;
       notifyListeners();
       unawaited(_persistLanguageLocally(prefs.language));
     } catch (_) {

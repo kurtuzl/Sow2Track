@@ -432,6 +432,10 @@ export function CaretakersPage() {
           onAssignTask={() => setAssignModalFor(detailFor)}
           onCreateTask={() => setTaskModalFor(detailFor)}
           onRemove={() => setRemovingId(detailFor.id)}
+          onCaretakerUpdated={(updated) => {
+            setCaretakers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
+            setDetailFor(updated)
+          }}
           initialScrollToOverdue={scrollToOverdueOnOpen}
           initialFocusTaskId={focusTaskIdOnOpen}
         />
@@ -452,6 +456,7 @@ export function CaretakersPage() {
       {assignModalFor && (
         <AssignTaskModal
           caretaker={assignModalFor}
+          sows={sows}
           onClose={() => setAssignModalFor(null)}
           onAssigned={(updated) => {
             handleTasksAssigned(updated)

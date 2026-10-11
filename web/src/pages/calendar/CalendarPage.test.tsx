@@ -321,7 +321,8 @@ describe('CalendarPage — vaccination detail modal', () => {
     expect(within(modal).getByText(translations.en.vaccineCategory)).toBeTruthy()
     expect(within(modal).getByText('SW-001 · Landrace')).toBeTruthy()
     expect(within(modal).getAllByText(formatDate(TODAY)).length).toBeGreaterThan(0)
-    expect(within(modal).getByText(translations.en.vaxStatusPlanned)).toBeTruthy()
+    // Shared status words (same as the Vaccination card) — open, not done.
+    expect(within(modal).getByTestId('calendar-vax-status').textContent).not.toMatch(/^Done/)
     // Actionable — Edit, Mark Done, Delete, Close all present; Undo is not
     // (only shown once completed).
     expect(within(modal).getByRole('button', { name: translations.en.close })).toBeTruthy()
@@ -351,7 +352,7 @@ describe('CalendarPage — vaccination detail modal', () => {
     await openCompleted(TODAY, 'Deworming')
 
     const modal = findEventModal()
-    expect(within(modal).getByText(translations.en.vaxStatusCompleted)).toBeTruthy()
+    expect(within(modal).getByTestId('calendar-vax-status').textContent).toMatch(/^Done · /)
     expect(within(modal).getAllByText(formatDate(TODAY)).length).toBeGreaterThan(0)
     expect(within(modal).getByText('Kurt')).toBeTruthy()
     expect(within(modal).getByText('Done during the morning round.')).toBeTruthy()
@@ -409,31 +410,48 @@ describe('CalendarPage — filtering', () => {
     expect(screen.getAllByText('Transfer to Farrowing Pen').length).toBeGreaterThan(0)
   })
 
-  it('"Vaccine" filter shows only vaccine records', async () => {
+  it('Vaccine, Medication and Practice are ONE tab: "Vaccination, Medication & Practice"', async () => {
     await renderWithThreeCategories()
-    fireEvent.click(screen.getByRole('button', { name: translations.en.vaccineCategory }))
+    expect(screen.queryByRole('button', { name: translations.en.vaccineCategory })).toBeNull()
+    expect(screen.queryByRole('button', { name: translations.en.medicationCategory })).toBeNull()
+    expect(screen.queryByRole('button', { name: translations.en.practiceCategory })).toBeNull()
 
+    fireEvent.click(screen.getByRole('button', { name: translations.en.categoryVaccination }))
     expect(screen.getAllByText('E. coli Vaccine').length).toBeGreaterThan(0)
-    expect(screen.queryByText('Deworming')).not.toBeTruthy()
-    expect(screen.queryByText('Transfer to Farrowing Pen')).not.toBeTruthy()
-  })
-
-  it('"Medication" filter shows only medication records', async () => {
-    await renderWithThreeCategories()
-    fireEvent.click(screen.getByRole('button', { name: translations.en.medicationCategory }))
-
     expect(screen.getAllByText('Deworming').length).toBeGreaterThan(0)
-    expect(screen.queryByText('E. coli Vaccine')).not.toBeTruthy()
-    expect(screen.queryByText('Transfer to Farrowing Pen')).not.toBeTruthy()
+    expect(screen.getAllByText('Transfer to Farrowing Pen').length).toBeGreaterThan(0)
   })
 
-  it('"Practice" filter shows only practice records', async () => {
+  it('another tab hides them', async () => {
     await renderWithThreeCategories()
-    fireEvent.click(screen.getByRole('button', { name: translations.en.practiceCategory }))
-
-    expect(screen.getAllByText('Transfer to Farrowing Pen').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: translations.en.categoryFeeding }))
     expect(screen.queryByText('E. coli Vaccine')).not.toBeTruthy()
     expect(screen.queryByText('Deworming')).not.toBeTruthy()
+  })
+
+  it('a plan handed to a caretaker shows ONCE — as the plan, saying who has it', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({
+        id: 'v-vac',
+        name: 'E. coli Vaccine',
+        task: { id: 't-plan', assignedTo: 'c1', assigneeName: 'Maria Santos', completed: false, dueDate: TODAY, title: 'x' },
+      }),
+    ])
+    vi.mocked(tasksApi.taskApi.listCaretakerManagement).mockResolvedValue([
+      task({
+        id: 't-plan',
+        title: 'Give E. coli Vaccine — S-001',
+        category: 'vaccination',
+        sowId: 's1',
+        assignedTo: 'c1',
+        action: 'vaccination_record',
+        vaccinationRecordId: 'v-vac',
+      }),
+    ])
+    renderPage()
+    await screen.findAllByText('E. coli Vaccine')
+    expect(screen.queryByText('Give E. coli Vaccine — S-001')).toBeNull()
+    expect(screen.getAllByText(translations.en.assignedToLine.replace('{name}', 'Maria Santos')).length).toBeGreaterThan(0)
   })
 })
 
@@ -816,7 +834,7 @@ describe('CalendarPage — vaccination modal actions', () => {
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.complete).toHaveBeenCalledWith('v1'))
     // Modal stays open and now shows Completed, with Undo in place of Mark Done.
     const modal = findEventModal()
-    expect(within(modal).getByText(translations.en.vaxStatusCompleted)).toBeTruthy()
+    expect(within(modal).getByTestId('calendar-vax-status').textContent).toMatch(/^Done · /)
     expect(within(modal).getByRole('button', { name: translations.en.undoCompletion })).toBeTruthy()
     // Scheduled Date is unchanged — still showing (alongside the new
     // Completion Date, which happens to be the same day in this fixture).
@@ -837,7 +855,8 @@ describe('CalendarPage — vaccination modal actions', () => {
 
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.undo).toHaveBeenCalledWith('v1'))
     const modal = findEventModal()
-    expect(within(modal).getByText(translations.en.vaxStatusPlanned)).toBeTruthy()
+    // Shared status words (same as the Vaccination card) — open, not done.
+    expect(within(modal).getByTestId('calendar-vax-status').textContent).not.toMatch(/^Done/)
     expect(within(modal).getByRole('button', { name: translations.en.markDone })).toBeTruthy()
   })
 

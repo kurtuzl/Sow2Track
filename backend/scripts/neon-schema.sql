@@ -116,6 +116,11 @@ CREATE TABLE caretakers (
   -- caretaker already had under the old assignment-only rule — see this
   -- migration's own report for the exact backfill statement.
   can_record_farrowing  BOOLEAN NOT NULL DEFAULT false,
+  -- Care Planning (Caretaker Details → Responsibilities): also plan, change
+  -- and remove vaccination / medication / practice care for assigned sows.
+  -- Off: mark planned care done, undo their own completion, record care
+  -- given. See 2026-10-11-caretaker-care-planning.sql.
+  can_manage_care       BOOLEAN NOT NULL DEFAULT false,
   invited_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
   joined_at             TIMESTAMPTZ,
   created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -365,7 +370,9 @@ CREATE TABLE notifications (
                            -- Present on the live constraint from a superseded
                            -- 2026-10-08 request-system migration; not emitted
                            -- by the current app.
-                           'healthAssessmentRequested', 'healthAssessmentRequestCompleted', 'healthAssessmentUndone'
+                           'healthAssessmentRequested', 'healthAssessmentRequestCompleted', 'healthAssessmentUndone',
+                           -- 2026-10-11 Caretaker Care Planning.
+                           'careUpdatedByCaretaker', 'carePlanningChanged'
                          )),
   farm_id               TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   -- owner_id / caretaker_id: deliberately nullable, no CHECK requiring one of
@@ -448,6 +455,10 @@ CREATE TABLE vaccination_records (
   completed_by      TEXT,
   completion_notes  TEXT,
   is_ad_hoc         BOOLEAN NOT NULL DEFAULT false,
+  -- Who added it / who marked it done (NULL created_by_uid = the Owner's,
+  -- from before 2026-10-11). Only the completer or the Owner may undo.
+  created_by_uid    TEXT REFERENCES users(uid) ON DELETE SET NULL,
+  completed_by_uid  TEXT REFERENCES users(uid) ON DELETE SET NULL,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   -- A completed record always carries when/who; an incomplete one never
@@ -469,6 +480,28 @@ CREATE INDEX idx_vax_records_sow ON vaccination_records(sow_id);
 -- Matches the Figma prototype's own primary read pattern exactly:
 -- vaxRecords.filter(r => r.breedingId === X && r.type === "sow" | "piglet").
 CREATE INDEX idx_vax_records_breeding_type ON vaccination_records(breeding_id, type);
+
+-- Added 2026-10-11 (migrations/2026-10-11-vaccination-record-tasks.sql):
+-- a Health Monitoring task can be linked to one planned record of its sow
+-- (tasks.action = 'vaccination_record'). Completing / undoing either side
+-- completes / undoes both; the task's due date follows the plan's date;
+-- deleting the plan deletes its task. One task per plan.
+ALTER TABLE tasks ADD COLUMN vaccination_record_id TEXT REFERENCES vaccination_records(id) ON DELETE CASCADE;
+ALTER TABLE tasks DROP CONSTRAINT chk_tasks_action;
+ALTER TABLE tasks ADD CONSTRAINT chk_tasks_action
+  CHECK (action IS NULL OR action IN ('health_assessment', 'vaccination_record'));
+ALTER TABLE tasks ADD CONSTRAINT chk_tasks_vaccination_record_link CHECK (
+  (action = 'vaccination_record' AND vaccination_record_id IS NOT NULL)
+  OR (action IS DISTINCT FROM 'vaccination_record' AND vaccination_record_id IS NULL)
+);
+CREATE UNIQUE INDEX uq_tasks_vaccination_record
+  ON tasks(vaccination_record_id) WHERE vaccination_record_id IS NOT NULL;
+-- Added 2026-10-11 (migrations/2026-10-11-vaccination-task-category.sql):
+-- such a task uses its own category, 'vaccination' (enforced by the API).
+ALTER TABLE tasks DROP CONSTRAINT tasks_category_check;
+ALTER TABLE tasks ADD CONSTRAINT tasks_category_check CHECK (
+  category IN ('general', 'feeding', 'cleaning', 'health-monitoring', 'farrowing', 'assisted-farrowing', 'vaccination')
+);
 
 -- ============================================================================
 -- 11. health_assessment_activities

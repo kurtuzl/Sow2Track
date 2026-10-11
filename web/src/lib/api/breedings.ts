@@ -28,6 +28,9 @@ export interface FarrowingResultInput {
   stillborn: number
   mummified: number
   notes: string
+  /** Farrowing-day plan records given at farrowing — marked done on the
+   *  farrowing date in the same save (new farrowing only). */
+  completeVaccinationIds?: string[]
 }
 
 export interface BreedingApi {

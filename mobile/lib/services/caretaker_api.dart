@@ -25,6 +25,14 @@ class CaretakerApi {
   Future<Caretaker> resend(String id) =>
       _one(_client.post('/api/caretakers/$id/resend'));
 
+  /// Care Planning switch (Caretaker Details → Responsibilities).
+  Future<Caretaker> setCarePermission(String id, bool canManageCare) => _one(
+    _client.patch(
+      '/api/caretakers/$id/care-permission',
+      body: {'canManageCare': canManageCare},
+    ),
+  );
+
   Future<void> delete(String id) => _client.delete('/api/caretakers/$id');
 
   /// Phase 9 — declines a caretaker's pending leave request; they remain

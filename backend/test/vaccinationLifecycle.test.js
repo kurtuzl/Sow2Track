@@ -109,10 +109,10 @@ test("sowStatusOf — rebred after farrowing ends lactation (even within 37 days
   assert.equal(rules.sowStatusOf([farrowed(5), rebred], TODAY).status, "none");
 });
 
-test("writableCycle — only the current cycle; no piglet records during gestation", () => {
+test("writableCycle — only the current cycle; piglet plans allowed in gestation (they wait for farrowing)", () => {
   const g = rules.sowStatusOf([gestation()], TODAY);
   assert.ok(rules.writableCycle({ type: "sow", breedingId: "b1" }, g).refDate);
-  assert.match(rules.writableCycle({ type: "piglet", breedingId: "b1" }, g).error, /after farrowing/);
+  assert.equal(rules.writableCycle({ type: "piglet", breedingId: "b1" }, g).status, "gestation");
   assert.match(rules.writableCycle({ type: "sow", breedingId: "old" }, g).error, /view-only/);
   assert.match(rules.writableCycle({ type: "sow", breedingId: null }, g).error, /view-only/);
   const l = rules.sowStatusOf([farrowed(3)], TODAY);
@@ -146,13 +146,24 @@ test("create — Not in Gestation (pending breeding): 409 view-only, no INSERT",
   assert.equal(calls.some((c) => /INSERT/.test(c.sql)), false);
 });
 
-test("create — piglet record during gestation: 409", async () => {
+test("create — piglet plan during gestation: saved WITHOUT a date; a date or 'done' is refused", async () => {
   withBreedings([gestation()]);
-  queuePool([BREEDING]);
-  const res = makeRes();
-  await createRecord({ ...REQ, body: { breedingId: "b1", type: "piglet", category: "medication", name: "Iron", scheduledDate: TODAY } }, res);
-  assert.equal(res.statusCode, 409);
-  assert.match(res.body.message, /after farrowing/);
+  queuePool([BREEDING, { rows: [record({ type: "piglet", timing_key: "d3", scheduled_date: null })] }]);
+  let res = makeRes();
+  await createRecord({ ...REQ, body: { breedingId: "b1", type: "piglet", category: "medication", name: "Iron", timingKey: "d3" } }, res);
+  assert.equal(res.statusCode, 201);
+
+  for (const extra of [{ scheduledDate: plus(30) }, { isAdHoc: true, completedDate: TODAY }]) {
+    const calls = queuePool([BREEDING]);
+    res = makeRes();
+    await createRecord(
+      { ...REQ, body: { breedingId: "b1", type: "piglet", category: "medication", name: "Iron", timingKey: "d3", ...extra } },
+      res
+    );
+    assert.equal(res.statusCode, 400, JSON.stringify(extra));
+    assert.match(res.body.message, /actual farrowing day/);
+    assert.equal(calls.some((c) => /INSERT/.test(c.sql)), false);
+  }
 });
 
 test("create — lactating: piglet and after-farrowing sow records are allowed", async () => {
@@ -312,21 +323,29 @@ test("awaitingFarrowingError — in gestation, After Farrowing records have no d
   assert.equal(rules.awaitingFarrowingError({ ...rec, scheduledDate: "2026-11-02" }, "lactating"), null);
 });
 
-test("syncVaccinationDatesToFarrowing — dates open after-farrowing + piglet records from the actual day; clears on delete", async () => {
+test("syncVaccinationDatesToFarrowing — dates open farrowing-day, after-farrowing + piglet records from the actual day; clears on delete", async () => {
   const calls = [];
   const exec = { query: async (sql, params) => calls.push({ sql, params }) };
   await rules.syncVaccinationDatesToFarrowing(exec, "b1", "2026-10-22");
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
+  // Tasks made for these plans follow their new dates.
+  assert.match(calls[2].sql, /UPDATE tasks t SET due_date = vr.scheduled_date/);
+  assert.match(calls[2].sql, /vr\.breeding_id = \$1/);
+  assert.deepEqual(calls[2].params, ["b1"]);
   assert.match(calls[0].sql, /type = 'sow' AND NOT completed/);
   assert.match(calls[0].sql, /WHEN '1w-af' THEN 7/);
   assert.deepEqual(calls[0].params.slice(0, 2), ["b1", "2026-10-22"]);
-  assert.ok(calls[0].params[2].includes("35d-af") && !calls[0].params[2].includes("farrowing"));
+  // Farrowing Day (offset 0) and every After Farrowing column — never Before Farrowing.
+  assert.ok(calls[0].params[2].includes("farrowing") && calls[0].params[2].includes("35d-af"));
+  assert.ok(!calls[0].params[2].some((k) => k.endsWith("-bf")));
+  assert.match(calls[0].sql, /WHEN 'farrowing' THEN 0/);
   assert.match(calls[1].sql, /type = 'piglet' AND NOT completed/);
 
   calls.length = 0;
   await rules.syncVaccinationDatesToFarrowing(exec, "b1", null);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.match(calls[0].sql, /SET scheduled_date = NULL/);
+  assert.match(calls[1].sql, /type = 'piglet' AND NOT completed/);
 });
 
 test("create — in gestation, an After Farrowing record is saved WITHOUT a date", async () => {
@@ -377,5 +396,109 @@ test("Mark Done / date edit on an After Farrowing record during gestation: 400",
   queuePool([{ rows: [waiting] }, { rows: [{ ...waiting, name: "Iron Shot" }] }]);
   res = makeRes();
   await updateRecord({ ...REQ, params: { id: "v1" }, body: { name: "Iron Shot", scheduledDate: null } }, res);
+  assert.equal(res.statusCode, 200);
+});
+
+test("awaitingFarrowingError — Farrowing Day waits for the actual day too", () => {
+  const rec = { type: "sow", timingKey: "farrowing", scheduledDate: null };
+  assert.equal(rules.awaitingFarrowingError(rec, "gestation"), null);
+  assert.match(rules.awaitingFarrowingError({ ...rec, scheduledDate: "2027-01-01" }, "gestation"), /actual farrowing day/);
+  assert.match(rules.awaitingFarrowingError({ ...rec, completing: true }, "gestation"), /actual farrowing day/);
+  assert.equal(rules.awaitingFarrowingError({ ...rec, completing: true }, "lactating"), null);
+});
+
+test("completeFarrowingDayPlan — marks only this cycle's open Farrowing Day records done on the farrowing date", async () => {
+  const calls = [];
+  const exec = { query: async (sql, params) => calls.push({ sql, params }) };
+  await rules.completeFarrowingDayPlan(exec, "b1", ["v1", "", 7, "v2"], "2026-12-29", "Kurt • Owner");
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].sql, /timing_key = 'farrowing' AND NOT completed/);
+  assert.deepEqual(calls[0].params, [["v1", "v2"], "b1", "2026-12-29", "Kurt • Owner", null]);
+  // A task made for a plan given at farrowing is done too.
+  assert.match(calls[1].sql, /UPDATE tasks SET completed = true/);
+  assert.deepEqual(calls[1].params, [["v1", "v2"], "b1"]);
+
+  calls.length = 0;
+  await rules.completeFarrowingDayPlan(exec, "b1", undefined, "2026-12-29", "Kurt • Owner");
+  await rules.completeFarrowingDayPlan(exec, "b1", [], "2026-12-29", "Kurt • Owner");
+  assert.equal(calls.length, 0);
+});
+
+// ── Transfer to Farrowing Pen ────────────────────────────────────────────
+
+test("isPenTransfer — by name (any case/spacing) + the 7 Days Before column", () => {
+  assert.equal(rules.isPenTransfer({ type: "sow", timingKey: "7d-bf", name: "Transfer to Farrowing Pen" }), true);
+  assert.equal(rules.isPenTransfer({ type: "sow", timingKey: "7d-bf", name: "  transfer to farrowing pen " }), true);
+  assert.equal(rules.isPenTransfer({ type: "sow", timingKey: "10d-bf", name: "Transfer to Farrowing Pen" }), false);
+  assert.equal(rules.isPenTransfer({ type: "sow", timingKey: "7d-bf", name: "Deworming" }), false);
+});
+
+test("completableFrom — the pen transfer is done from 7 days before farrowing, like any 7 Days Before record", () => {
+  const pen = { type: "sow", timingKey: "7d-bf", name: "Transfer to Farrowing Pen", scheduledDate: "2026-12-25" };
+  assert.equal(rules.completableFrom(pen, "2027-01-01"), "2026-12-25");
+  assert.equal(rules.completableFrom({ ...pen, name: "Deworming" }, "2027-01-01"), "2026-12-25");
+});
+
+test("autoPlanPenTransfer — plans it 7 days before the expected farrowing, once", async () => {
+  const breeding = {
+    id: "b1",
+    sow_id: "s1",
+    farm_id: "farm-1",
+    owner_id: "owner-1",
+    expected_farrowing_date: "2027-01-01",
+    completed: false,
+  };
+  let calls = [];
+  let exec = { query: async (sql, params) => (calls.push({ sql, params }), { rows: [] }) };
+  await rules.autoPlanPenTransfer(exec, breeding, "2026-10-10");
+  const insert = calls.find((c) => /INSERT INTO vaccination_records/.test(c.sql));
+  assert.ok(insert);
+  assert.deepEqual(insert.params, ["farm-1", "owner-1", "s1", "b1", "Transfer to Farrowing Pen", "practice", "7d-bf", "2026-12-25"]);
+
+  // Already planned (e.g. via Apply All): nothing new.
+  calls = [];
+  exec = { query: async (sql, params) => (calls.push({ sql, params }), { rows: [{ "?column?": 1 }] }) };
+  await rules.autoPlanPenTransfer(exec, breeding, "2026-10-10");
+  assert.equal(calls.some((c) => /INSERT/.test(c.sql)), false);
+
+  // Window partly passed: today. Fully passed: skipped.
+  calls = [];
+  exec = { query: async (sql, params) => (calls.push({ sql, params }), { rows: [] }) };
+  await rules.autoPlanPenTransfer(exec, breeding, "2026-12-28");
+  assert.equal(calls.find((c) => /INSERT/.test(c.sql)).params[7], "2026-12-28");
+  calls = [];
+  await rules.autoPlanPenTransfer(exec, breeding, "2027-01-01");
+  assert.equal(calls.length, 0);
+});
+
+test("shiftBeforeFarrowingDates — open, dated before-farrowing plans move with the expected date", async () => {
+  const calls = [];
+  const exec = { query: async (sql, params) => calls.push({ sql, params }) };
+  await rules.shiftBeforeFarrowingDates(exec, "b1", 3);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].sql, /UPDATE tasks t SET due_date = vr.scheduled_date/);
+  assert.match(calls[0].sql, /scheduled_date = scheduled_date \+ \$2::int/);
+  assert.match(calls[0].sql, /NOT completed AND scheduled_date IS NOT NULL/);
+  assert.equal(calls[0].params[1], 3);
+  assert.ok(calls[0].params[2].includes("7d-bf") && !calls[0].params[2].includes("farrowing"));
+  calls.length = 0;
+  await rules.shiftBeforeFarrowingDates(exec, "b1", 0);
+  assert.equal(calls.length, 0);
+});
+
+test("Mark Done — the pen transfer: not before its day (no early move); from 7 days before it's allowed", async () => {
+  withBreedings([gestation(plus(9))]); // expected farrowing in 9 days → its day is in 2
+  const pen = record({ timing_key: "7d-bf", name: "Transfer to Farrowing Pen", category: "practice", scheduled_date: plus(2) });
+  let calls = queuePool([{ rows: [pen] }]);
+  let res = makeRes();
+  await completeRecord({ ...REQ, params: { id: "v1" }, body: {} }, res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(calls.some((c) => /UPDATE/.test(c.sql)), false);
+
+  withBreedings([gestation(plus(7))]); // its day is today
+  const due = { ...pen, scheduled_date: TODAY };
+  queuePool([{ rows: [due] }, { rows: [{ ...due, completed: true, completed_date: TODAY }] }]);
+  res = makeRes();
+  await completeRecord({ ...REQ, params: { id: "v1" }, body: {} }, res);
   assert.equal(res.statusCode, 200);
 });

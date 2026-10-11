@@ -16,6 +16,9 @@ Future<void> openRecommendedScheduleSheet(
   BuildContext context, {
   required List<TimelineCol> cols,
   required List<RecommendedVaxItem> pending,
+  // Timing already passed: listed only to record as done (the Add sheet
+  // opens set to Completed).
+  List<RecommendedVaxItem> passed = const [],
   required ValueChanged<RecommendedVaxItem> onAdd,
 }) async {
   RecommendedVaxItem? chosen;
@@ -25,15 +28,17 @@ Future<void> openRecommendedScheduleSheet(
     child: Builder(
       builder: (sheetContext) {
         final groups = groupPendingRecommendationsByPhase(cols, pending);
+        final passedEntries = [
+          for (final g in groupPendingRecommendationsByPhase(cols, passed))
+            ...g.entries,
+        ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (var g = 0; g < groups.length; g++) ...[
               if (g != 0) const SizedBox(height: 20),
               Text(
-                sheetContext
-                    .t(phaseLabelKeys[groups[g].phase]!)
-                    .toUpperCase(),
+                sheetContext.t(phaseLabelKeys[groups[g].phase]!).toUpperCase(),
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -54,6 +59,46 @@ Future<void> openRecommendedScheduleSheet(
                 const SizedBox(height: 8),
               ],
             ],
+            if (passedEntries.isNotEmpty)
+              KeyedSubtree(
+                key: const Key('vaxRecommendedPassed'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (groups.isNotEmpty) const SizedBox(height: 20),
+                    Text(
+                      sheetContext.t('vaxRecommendedPassedTitle').toUpperCase(),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1,
+                        color: AppColors.neutral400,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      sheetContext.t('vaxRecommendedPassedHint'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.neutral500,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final entry in passedEntries) ...[
+                      _RecommendedRow(
+                        item: entry.item,
+                        timingLabel: entry.timingLabel,
+                        passed: true,
+                        onAdd: () {
+                          chosen = entry.item;
+                          Navigator.of(sheetContext).pop();
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  ],
+                ),
+              ),
           ],
         );
       },
@@ -67,11 +112,13 @@ class _RecommendedRow extends StatelessWidget {
   const _RecommendedRow({
     required this.item,
     required this.timingLabel,
+    this.passed = false,
     required this.onAdd,
   });
 
   final RecommendedVaxItem item;
   final String timingLabel;
+  final bool passed;
   final VoidCallback onAdd;
 
   @override
@@ -104,7 +151,9 @@ class _RecommendedRow extends StatelessWidget {
                 Text(
                   '$timingLabel · ${context.t(cat.labelKey)}',
                   style: const TextStyle(
-                      fontSize: 12, color: AppColors.neutral400),
+                    fontSize: 12,
+                    color: AppColors.neutral400,
+                  ),
                 ),
               ],
             ),
@@ -112,8 +161,13 @@ class _RecommendedRow extends StatelessWidget {
           const SizedBox(width: 8),
           OutlinedButton.icon(
             onPressed: onAdd,
-            icon: const Icon(Icons.add_rounded, size: 16),
-            label: Text(context.t('vaxAddShort')),
+            icon: Icon(
+              passed ? Icons.check_circle_outline_rounded : Icons.add_rounded,
+              size: 16,
+            ),
+            label: Text(
+              context.t(passed ? 'vaxRecordDoneShort' : 'vaxAddShort'),
+            ),
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.emerald700,
               side: const BorderSide(color: AppColors.neutral200),

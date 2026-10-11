@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, Syringe } from 'lucide-react'
 import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
@@ -7,9 +7,10 @@ import { TextField } from '../ui/TextField'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi, type FarrowingResultInput } from '../../lib/api/breedings'
-import { formatDate, getTodayString } from '../../lib/dates'
+import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Breeding } from '../../lib/types'
+import type { Breeding, VaccinationRecord } from '../../lib/types'
+import { CATEGORY_STYLES } from '../sowCondition/vaccination/categoryStyles'
 
 interface FarrowingResultModalProps {
   breeding: Breeding
@@ -20,6 +21,11 @@ interface FarrowingResultModalProps {
    *  now) and is shown as a fixed value, not an editable date field — never
    *  combined with `editMode`, which Calendar never sets. */
   lockDateToToday?: boolean
+  /** This cycle's open Farrowing Day plan (e.g. Antibiotic Injection). When
+   *  there is one, a checklist lets the user tick what was given at
+   *  farrowing — those are marked done on the farrowing date. Nothing is
+   *  shown when nothing was planned. */
+  farrowingDayPlan?: VaccinationRecord[]
   onClose: () => void
   onSaved: (breeding: Breeding) => void
 }
@@ -30,10 +36,11 @@ export function FarrowingResultModal({
   breeding,
   editMode = false,
   lockDateToToday = false,
+  farrowingDayPlan = [],
   onClose,
   onSaved,
 }: FarrowingResultModalProps) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const [farrowingDate, setFarrowingDate] = useState(
     editMode && breeding.farrowingDate ? breeding.farrowingDate : getTodayString(),
   )
@@ -53,6 +60,12 @@ export function FarrowingResultModal({
     editMode && breeding.farrowingNotes ? breeding.farrowingNotes : '',
   )
   const [submitting, setSubmitting] = useState(false)
+  const [givenIds, setGivenIds] = useState<string[]>([])
+  const showPlan = !editMode && farrowingDayPlan.length > 0
+
+  function toggleGiven(id: string) {
+    setGivenIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
 
   const total = parseInt(totalBorn, 10) || 0
   const alive = parseInt(bornAlive, 10) || 0
@@ -81,6 +94,7 @@ export function FarrowingResultModal({
       stillborn: still,
       mummified: mumm,
       notes: notes.trim(),
+      ...(showPlan && givenIds.length > 0 ? { completeVaccinationIds: givenIds } : {}),
     }
     setSubmitting(true)
     try {
@@ -90,6 +104,9 @@ export function FarrowingResultModal({
       toast.success(
         editMode ? t('farrowingRecordUpdated') : t('farrowingResultSavedSuccess'),
       )
+      if (showPlan && givenIds.length > 0) {
+        toast.success(t('farrowingDayPlanDoneToast', { n: givenIds.length }))
+      }
       onSaved(saved)
     } catch (error) {
       toast.error(
@@ -115,7 +132,7 @@ export function FarrowingResultModal({
               {t('farrowingDate')}
             </label>
             <div className="flex w-full items-center rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700">
-              {formatDate(farrowingDate)}
+              {formatDisplayDate(farrowingDate, language)}
             </div>
           </div>
         ) : (
@@ -189,6 +206,33 @@ export function FarrowingResultModal({
                 ? t('farrowingCountsMismatch', { total, sum })
                 : t('farrowingSummaryLine', { alive, still, mumm, total })}
             </span>
+          </div>
+        )}
+
+        {showPlan && (
+          <div data-testid="farrowing-day-plan" className="rounded-xl border border-pink-100 bg-pink-50/60 p-4">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-neutral-800">
+              <Syringe className="size-4 text-pink-500" />
+              {t('farrowingDayPlanTitle')}
+            </p>
+            <p className="mt-0.5 text-xs text-neutral-500">{t('farrowingDayPlanHint')}</p>
+            <div className="mt-3 space-y-2">
+              {farrowingDayPlan.map((r) => (
+                <label
+                  key={r.id}
+                  className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-pink-100 bg-white px-3 py-2"
+                >
+                  <input
+                    type="checkbox"
+                    checked={givenIds.includes(r.id)}
+                    onChange={() => toggleGiven(r.id)}
+                    className="size-4 accent-emerald-600"
+                  />
+                  <span className="text-sm font-medium text-neutral-800">{r.name}</span>
+                  <span className="ml-auto text-[11px] text-neutral-400">{t(CATEGORY_STYLES[r.category].labelKey)}</span>
+                </label>
+              ))}
+            </div>
           </div>
         )}
 

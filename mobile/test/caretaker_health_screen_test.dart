@@ -245,14 +245,25 @@ void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
   group('Caretaker Health page', () {
-    testWidgets('is titled "Health" with Owner\'s two tabs, and never says "Sow Condition"', (tester) async {
+    testWidgets('is titled "Health" — Health Risk Assessment only, no tabs; never says "Sow Condition"', (tester) async {
       await _pump(tester,
           sows: [_sow('s1', 'S-001')], breedings: [_breeding('b1', 's1', 'S-001')]);
 
       expect(find.text('Health'), findsOneWidget);
-      expect(find.text('Health Risk Assessment'), findsOneWidget);
-      expect(find.text('Vaccination, Medication, & Practice'), findsOneWidget);
+      // Vaccination, Medication & Practice is its own menu item now.
+      expect(find.text('Vaccination, Medication, & Practice'), findsNothing);
       expect(find.textContaining('Sow Condition'), findsNothing);
+    });
+
+    testWidgets('drawer has its own "Vaccination & Care" item, next to Health', (tester) async {
+      await _pump(tester, screen: const CaretakerHealthScreen(care: true));
+      expect(find.text('Vaccination, Medication, & Practice'), findsOneWidget); // page title
+
+      await tester.tap(find.byIcon(Icons.menu).first);
+      await tester.pumpAndSettle();
+      final drawer = find.byType(Drawer);
+      expect(find.descendant(of: drawer, matching: find.text('Vaccination & Care')), findsOneWidget);
+      expect(find.descendant(of: drawer, matching: find.text('Health')), findsOneWidget);
     });
 
     testWidgets('drawer item reads "Health" / "Health monitoring" and is active here', (tester) async {
@@ -287,8 +298,9 @@ void main() {
       // Nothing to filter — no stat cards / chips.
       expect(find.text('Needs Attention'), findsNothing);
 
-      await tester.tap(find.text('Vaccination, Medication, & Practice'));
-      await tester.pumpAndSettle();
+      // Vaccination & Care too (a fresh screen).
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, screen: const CaretakerHealthScreen(care: true));
       expect(find.text('No Sows Assigned Yet'), findsOneWidget);
     });
 
@@ -319,12 +331,11 @@ void main() {
       expect(h.home.updates.single['appetite'], 'normal');
     });
 
-    testWidgets('Vaccination tab is Owner\'s tab over the caretaker\'s /mine records only', (tester) async {
+    testWidgets('Vaccination & Care is Owner\'s planner over the caretaker\'s /mine records only', (tester) async {
       final h = await _pump(tester,
-          sows: [_sow('s1', 'S-001')], breedings: [_breeding('b1', 's1', 'S-001')]);
-
-      await tester.tap(find.text('Vaccination, Medication, & Practice'));
-      await tester.pumpAndSettle();
+          sows: [_sow('s1', 'S-001')],
+          breedings: [_breeding('b1', 's1', 'S-001')],
+          screen: const CaretakerHealthScreen(care: true));
 
       expect(find.textContaining('S-001'), findsWidgets);
       expect(h.mineHttp.requests, contains('GET /api/vaccination-records/mine'));
@@ -334,10 +345,9 @@ void main() {
 
     testWidgets('adding a record from the timeline saves through POST /mine', (tester) async {
       final h = await _pump(tester,
-          sows: [_sow('s1', 'S-001')], breedings: [_breeding('b1', 's1', 'S-001')]);
-
-      await tester.tap(find.text('Vaccination, Medication, & Practice'));
-      await tester.pumpAndSettle();
+          sows: [_sow('s1', 'S-001')],
+          breedings: [_breeding('b1', 's1', 'S-001')],
+          screen: const CaretakerHealthScreen(care: true));
 
       final addButtons = find.byIcon(Icons.add_rounded);
       expect(addButtons, findsWidgets);

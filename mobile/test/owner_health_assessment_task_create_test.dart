@@ -8,12 +8,15 @@ import 'package:provider/provider.dart';
 
 import 'package:mobile/caretakers/sheets/create_task_for_caretaker_sheet.dart';
 import 'package:mobile/core/api_client.dart';
+import 'package:mobile/models/breeding.dart';
 import 'package:mobile/models/caretaker.dart';
 import 'package:mobile/models/sow.dart';
 import 'package:mobile/models/task.dart';
+import 'package:mobile/services/breeding_api.dart';
 import 'package:mobile/services/sow_api.dart';
 import 'package:mobile/services/task_api.dart';
 import 'package:mobile/state/auth_controller.dart';
+import 'package:mobile/state/breeding_controller.dart';
 import 'package:mobile/state/task_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
@@ -63,6 +66,7 @@ class _FakeTaskApi extends TaskApi {
     String? sowId,
     String? assignedTo,
     String? action,
+    String? vaccinationRecordId,
   }) async {
     creates.add({'title': title, 'category': category, 'sowId': sowId, 'assignedTo': assignedTo, 'action': action});
     return Task.fromJson({
@@ -76,6 +80,13 @@ class _FakeTaskApi extends TaskApi {
       'action': action,
     });
   }
+}
+
+/// No breedings: every sow's stage falls back to her saved status.
+class _NoBreedingsApi extends BreedingApi {
+  _NoBreedingsApi() : super(ApiClient(tokenProvider: _noToken));
+  @override
+  Future<List<Breeding>> list() async => const [];
 }
 
 class _FakeSowApi extends SowApi {
@@ -96,6 +107,9 @@ Future<_FakeTaskApi> _open(WidgetTester tester) async {
       providers: [
         ChangeNotifierProvider<AuthController>.value(value: fakeAuthController()),
         ChangeNotifierProvider<TaskController>.value(value: controller),
+        ChangeNotifierProvider<BreedingController>(
+          create: (_) => BreedingController(sowApi: _FakeSowApi(), breedingApi: _NoBreedingsApi()),
+        ),
       ],
       child: MaterialApp(
         home: Builder(

@@ -23,12 +23,14 @@ DateTime? parseDate(String? value) {
   return DateTime.tryParse(value);
 }
 
-/// `MM/DD/YYYY` — matches the prototype's `formatDate`. Returns '' if unparseable.
-String formatDate(String? value) {
-  final d = parseDate(value);
-  if (d == null) return '';
-  return DateFormat('MM/dd/yyyy').format(d);
-}
+/// The app language for displayed dates — kept in sync by AuthController,
+/// so every formatDate() call follows English / Tagalog.
+String dateDisplayLanguage = 'en';
+
+/// Displayed date: "Dec 25, 2026" (month name, so it can't be misread as
+/// day/month), in the app language. Returns '' if unparseable. Same as Web.
+String formatDate(String? value) =>
+    formatDisplayDate(value, dateDisplayLanguage);
 
 /// e.g. `Saturday, August 30, 2026` — the Home hero date line.
 String formatLongDate(DateTime date) =>
@@ -108,6 +110,16 @@ int daysFromToday(String isoDate) {
 const List<String> _filipinoMonthsShort = [
   'Ene', 'Peb', 'Mar', 'Abr', 'May', 'Hun', 'Hul', 'Ago', 'Set', 'Okt', 'Nob', 'Dis',
 ];
+
+/// "Dec 25, 2026" (app language) for a `yyyy-MM-dd` date or an ISO
+/// timestamp; '' when missing. Used wherever a date is shown on Sow in
+/// Gestation and Sow & Boar Management, so it can't be misread as day/month.
+/// Same as Web's formatDisplayDate.
+String formatDisplayDate(String? value, String language) {
+  final d = parseDate(value);
+  if (d == null) return '';
+  return formatReadableDate(dateString(d), language);
+}
 
 /// Month-name date for a `yyyy-MM-dd` value in the app language —
 /// "Oct 2, 2026" (English) / "Okt 2, 2026" (Tagalog), same as Web.

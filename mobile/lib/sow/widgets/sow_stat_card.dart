@@ -86,10 +86,14 @@ class SowStatCards extends StatelessWidget {
     super.key,
     required this.inGestation,
     required this.open,
+    this.lactating,
   });
 
   final int inGestation;
   final int open;
+
+  /// Sows nursing a litter (farrowed within 37 days) — its own card.
+  final int? lactating;
 
   @override
   Widget build(BuildContext context) {
@@ -109,6 +113,22 @@ class SowStatCards extends StatelessWidget {
               soft: AppColors.emerald600,
             ),
           ),
+          if (lactating != null) ...[
+            const SizedBox(width: 12),
+            Expanded(
+              child: SowStatCard(
+                key: const Key('sowStatLactating'),
+                icon: Icons.child_friendly_rounded,
+                label: context.t('lactatingSectionTitle'),
+                value: lactating!,
+                caption: context.t('nursingPigletsCaption'),
+                background: AppColors.pink50,
+                border: AppColors.pink100,
+                strong: AppColors.pink700,
+                soft: AppColors.pink700,
+              ),
+            ),
+          ],
           const SizedBox(width: 12),
           Expanded(
             child: SowStatCard(

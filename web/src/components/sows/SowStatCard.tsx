@@ -9,6 +9,7 @@ export type StatTone =
   | 'amber'
   | 'red'
   | 'teal'
+  | 'pink'
 
 interface SowStatCardProps {
   icon: LucideIcon
@@ -28,6 +29,13 @@ const TONES: Record<
   StatTone,
   { card: string; icon: string; label: string; value: string; caption: string }
 > = {
+  pink: {
+    card: 'bg-pink-50 border-pink-200',
+    icon: 'text-pink-600',
+    label: 'text-pink-700',
+    value: 'text-pink-700',
+    caption: 'text-pink-600',
+  },
   emerald: {
     card: 'bg-emerald-50 border-emerald-200',
     icon: 'text-emerald-600',

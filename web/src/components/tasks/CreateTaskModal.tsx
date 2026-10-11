@@ -11,6 +11,8 @@ import { taskApi } from '../../lib/api/tasks'
 import { getTodayString } from '../../lib/dates'
 import { taskSowIneligibility } from '../../lib/taskSowEligibility'
 import { useLanguage } from '../../hooks/useLanguage'
+import { useSowStages } from '../../hooks/useSowStages'
+import { SowStageChip } from '../sows/SowStageChip'
 import { HealthAssessmentTaskToggle } from './HealthAssessmentTaskToggle'
 import {
   HEALTH_MONITORING_CATEGORY,
@@ -54,6 +56,8 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
   const [isHealthAssessment, setIsHealthAssessment] = useState(false)
   const healthAssessment = isHealthAssessment && category === HEALTH_MONITORING_CATEGORY
   const dropdownRef = useRef<HTMLDivElement>(null)
+  // Each sow's stage tag (In Gestation / Lactating / Open).
+  const stageOf = useSowStages()
 
   const filteredSows = activeSows.filter(
     (s) =>
@@ -220,7 +224,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
               }}
               className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
-              {TASK_CATEGORY_OPTIONS.map((option) => (
+              {TASK_CATEGORY_OPTIONS.filter((option) => option.value !== 'vaccination').map((option) => (
                 <option key={option.value} value={option.value}>
                   {t(option.labelKey)}
                 </option>
@@ -413,15 +417,19 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
                                   {status}
                                 </div>
                               </div>
-                              <span
-                                className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                                  sow.status === 'In Gestation'
-                                    ? 'bg-emerald-50 text-emerald-700'
-                                    : 'bg-blue-50 text-blue-700'
-                                }`}
-                              >
-                                {t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
-                              </span>
+                              {stageOf(sow.id) ? (
+                                <SowStageChip stage={stageOf(sow.id)!} size="sm" />
+                              ) : (
+                                <span
+                                  className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                    sow.status === 'In Gestation'
+                                      ? 'bg-emerald-50 text-emerald-700'
+                                      : 'bg-blue-50 text-blue-700'
+                                  }`}
+                                >
+                                  {t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
+                                </span>
+                              )}
                             </button>
                           </li>
                         )

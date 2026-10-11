@@ -34,13 +34,13 @@ List<(HealthRiskFilter, String)> healthRiskChips(BuildContext context) => [
       (HealthRiskFilter.none, context.t('notAssessedFilter')),
     ];
 
-/// "Health" title + subtitle, the two-tab bar, and (on the assessment tab)
-/// the Low/Medium/High stat cards + risk filter chips.
+/// The page title + subtitle — "Health" (Health Risk Assessment, with the
+/// Low/Medium/High stat cards + risk filter chips) or "Vaccination,
+/// Medication, & Practice" (Vaccination & Care, its own menu item).
 class HealthPageHeader extends StatelessWidget {
   const HealthPageHeader({
     super.key,
     required this.tab,
-    required this.onTab,
     required this.counts,
     required this.filter,
     required this.onStatTap,
@@ -49,7 +49,6 @@ class HealthPageHeader extends StatelessWidget {
   });
 
   final HealthTab tab;
-  final ValueChanged<HealthTab> onTab;
   final ({int low, int medium, int high, int none}) counts;
   final HealthRiskFilter filter;
   final ValueChanged<HealthRiskFilter> onStatTap;
@@ -69,12 +68,12 @@ class HealthPageHeader extends StatelessWidget {
         color: AppColors.white,
         border: Border(bottom: BorderSide(color: AppColors.neutral200)),
       ),
-      padding: EdgeInsets.fromLTRB(16, 16, 16, withControls ? 20 : 0),
+      padding: EdgeInsets.fromLTRB(16, 16, 16, withControls ? 20 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            context.t('healthPageTitle'),
+            context.t(onAssessment ? 'healthPageTitle' : 'vaccinationMedicationTabLabel'),
             style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w700,
@@ -88,8 +87,6 @@ class HealthPageHeader extends StatelessWidget {
                 : 'vaccinationMedicationSubtitle'),
             style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
           ),
-          const SizedBox(height: 12),
-          _TabBar(tab: tab, onTab: onTab),
           if (withControls) ..._assessmentControls(context),
         ],
       ),
@@ -167,66 +164,6 @@ class HealthPageHeader extends StatelessWidget {
             ),
           ),
     ];
-  }
-}
-
-/// Health Risk Assessment | Vaccination, Medication, & Practice — Web's
-/// underline tab bar, with two equal-width tabs whose long labels may wrap
-/// onto a second line on narrow phones.
-class _TabBar extends StatelessWidget {
-  const _TabBar({required this.tab, required this.onTab});
-
-  final HealthTab tab;
-  final ValueChanged<HealthTab> onTab;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget item(HealthTab value, String labelKey) {
-      final selected = tab == value;
-      return Expanded(
-        child: InkWell(
-          onTap: () => onTab(value),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: selected ? AppColors.emerald600 : Colors.transparent,
-                  width: 2,
-                ),
-              ),
-            ),
-            child: Text(
-              context.t(labelKey),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.25,
-                fontWeight: FontWeight.w600,
-                color: selected ? AppColors.emerald700 : AppColors.neutral500,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    // The header lives inside the page's scrolling ListView (unbounded
-    // height), so `stretch` needs IntrinsicHeight to give both tabs the
-    // same finite height when one label wraps to two lines.
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          item(HealthTab.assessment, 'healthRiskAssessmentTitle'),
-          item(HealthTab.vaccination, 'vaccinationMedicationTabLabel'),
-        ],
-      ),
-    );
   }
 }
 

@@ -1,20 +1,91 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
 import '../../models/vaccination_record.dart';
+import '../../state/auth_controller.dart';
+import '../../state/my_caretaker_controller.dart';
+
+/// Whether the viewer is a caretaker (not while the role is still loading).
+bool viewerIsCaretaker(BuildContext context) =>
+    context.watch<AuthController?>()?.isCaretaker ?? false;
+
+/// "Assigned to Maria · due Jan 4" — or, for the caretaker it was given to,
+/// "The Owner assigned this to you · due Jan 4".
+String planAssigneeText(BuildContext context, VaccinationRecordTask task) {
+  final myId = context.watch<MyCaretakerController?>()?.record?.id;
+  final date = context.fmtDate(task.dueDate);
+  if (viewerIsCaretaker(context) && (myId == null || task.assignedTo == myId)) {
+    return context.t('vaxRecordAssignedToYou', {'date': date});
+  }
+  return context.t('vaxRecordAssignedTo', {
+    'name': task.assigneeName ?? context.t('caretakerRoleWord'),
+    'date': date,
+  });
+}
+
+String? _viewerUid(BuildContext context) =>
+    context.watch<AuthController?>()?.uid;
+
+/// Whether the viewer may add plans: the Owner, or a caretaker with the
+/// Owner's Care Planning switch on. Without it a caretaker still marks care
+/// done and records care given (same rules as the server).
+bool viewerCanPlanCare(BuildContext context) =>
+    !viewerIsCaretaker(context) ||
+    (context.watch<MyCaretakerController?>()?.record?.canManageCare ?? false);
+
+/// Whether the viewer may edit or delete [r]. A caretaker: never a plan the
+/// Owner gave as a task; otherwise anything with Care Planning, or what
+/// they added themselves.
+bool viewerCanChangeRecord(BuildContext context, VaccinationRecord r) {
+  if (!viewerIsCaretaker(context)) return true;
+  if (r.task != null) return false;
+  if (viewerCanPlanCare(context)) return true;
+  final uid = _viewerUid(context);
+  return uid != null && r.createdByUid == uid;
+}
+
+/// Whether the viewer may undo [r]'s completion: the Owner, or the caretaker
+/// who marked it done.
+bool viewerCanUndoRecord(BuildContext context, VaccinationRecord r) {
+  if (!viewerIsCaretaker(context)) return true;
+  final uid = _viewerUid(context);
+  return uid != null && r.completedByUid == uid;
+}
+
+/// Who planned it. The Owner sees "Added by you" (their own, or made before
+/// 2026-10-11) or "Added by Kurtaker"; a caretaker sees "Added by Owner",
+/// "Added by you" or another caretaker's name. Null on a caretaker's plan the
+/// Owner gave as a task — "The Owner assigned this to you" already says so.
+String? careAddedByText(BuildContext context, VaccinationRecord r) {
+  final name = r.createdByCaretakerName;
+  final caretaker = viewerIsCaretaker(context);
+  if (name == null || name.isEmpty) {
+    if (caretaker && r.task != null) return null;
+    return context.t(caretaker ? 'careAddedByOwner' : 'careAddedByYou');
+  }
+  final uid = _viewerUid(context);
+  return uid != null && r.createdByUid == uid
+      ? context.t('careAddedByYou')
+      : context.t('careAddedBy', {'name': name});
+}
 
 /// Category → icon + label key. Neutral, icon-only distinction — same rule
-/// as Web's `categoryStyles.ts` (Syringe / Heart / Activity): color is
+/// as Web's `categoryStyles.ts` (Syringe / Pill / Hand): color is
 /// reserved for completion/urgency status, never for category.
 ({IconData icon, String labelKey}) vaxCategoryStyle(String category) =>
     switch (category) {
-      VaccinationRecord.categoryMedication =>
-        (icon: Icons.favorite_rounded, labelKey: 'medicationCategory'),
-      VaccinationRecord.categoryPractice =>
-        (icon: Icons.show_chart_rounded, labelKey: 'practiceCategory'),
+      VaccinationRecord.categoryMedication => (
+        icon: Icons.medication_rounded,
+        labelKey: 'medicationCategory',
+      ),
+      VaccinationRecord.categoryPractice => (
+        icon: Icons.front_hand_rounded,
+        labelKey: 'practiceCategory',
+      ),
       _ => (icon: Icons.vaccines_rounded, labelKey: 'vaccineCategory'),
     };
 
@@ -40,7 +111,21 @@ class VaxRecordCard extends StatefulWidget {
     this.readOnly = false,
     this.completableFrom,
     this.awaitingFarrowing = false,
+    this.missed = false,
+    this.onAssign,
+    this.onUnassign,
   });
+
+  /// "Assign to caretaker" — opens Create Task for this plan (a dated, open
+  /// plan with no task yet).
+  final VoidCallback? onAssign;
+
+  /// "Unassign" — removes the caretaker's open task for this plan (the plan
+  /// stays). The caller confirms first.
+  final VoidCallback? onUnassign;
+
+  /// A before-farrowing plan she never reached (the cycle has farrowed).
+  final bool missed;
 
   /// An After Farrowing record planned during gestation: no date yet, and it
   /// can't be marked done until she farrows.
@@ -78,6 +163,14 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
     final Color border;
     final Color statusColor;
     final Color accent;
+    // The one shared status (same as the sow card, and as Web).
+    final status = vaxRecordStatus(
+      r,
+      today: today,
+      completableFrom: widget.completableFrom,
+      awaitingFarrowing: widget.awaitingFarrowing,
+      missed: widget.missed,
+    );
     String statusText = '';
     if (r.completed) {
       bg = AppColors.emerald50;
@@ -85,17 +178,19 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
       accent = AppColors.emerald500;
       statusColor = AppColors.emerald700;
     } else {
-      final urgency = recordUrgency(r, today);
-      final daysUntil = r.scheduledDate == null
-          ? null
-          : vaxDaysBetween(today, r.scheduledDate!);
-      switch (urgency) {
-        case RecordUrgency.overdue:
+      switch (status.kind) {
+        // Its date comes from the actual farrowing day.
+        case VaxStatusKind.waiting:
+          bg = AppColors.pink50;
+          border = _open ? AppColors.pink700 : AppColors.pink100;
+          accent = AppColors.pink700;
+          statusColor = AppColors.pink700;
+        case VaxStatusKind.overdue:
           bg = AppColors.red50;
           border = _open ? AppColors.red500 : AppColors.red200;
           accent = AppColors.red500;
           statusColor = AppColors.red600;
-        case RecordUrgency.dueSoon:
+        case VaxStatusKind.today || VaxStatusKind.dueSoon:
           bg = AppColors.amber50;
           border = _open ? AppColors.amber500 : AppColors.amber200;
           accent = AppColors.amber500;
@@ -106,18 +201,9 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
           accent = AppColors.neutral200;
           statusColor = AppColors.neutral500;
       }
-      statusText = widget.awaitingFarrowing
-          ? context.t('vaxDateAfterFarrowing')
-          : daysUntil == null
-          ? context.t('vaxPlannedStatus')
-          : daysUntil < 0
-              ? context.t('vaxOverdueDaysLabel', {'n': -daysUntil})
-              : daysUntil == 0
-                  ? context.t('vaxTodayExclaim')
-                  : daysUntil <= 3
-                      ? context.t('vaxDueInDaysLabel', {'n': daysUntil})
-                      : context.t('vaxPlannedStatus');
+      statusText = context.t(status.labelKey, status.labelValues);
     }
+    final canDoEarly = status.canDoEarly;
 
     // Second line: category, then status/date (planned) or completion
     // date/by-whom (completed).
@@ -166,9 +252,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                                 border: Border.all(color: border),
                               ),
                               child: Icon(
-                                r.completed
-                                    ? Icons.check_rounded
-                                    : cat.icon,
+                                r.completed ? Icons.check_rounded : cat.icon,
                                 size: 16,
                                 color: r.completed
                                     ? AppColors.emerald600
@@ -199,6 +283,66 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                                       color: statusColor,
                                     ),
                                   ),
+                                  // The caretaker task made for this plan.
+                                  if (r.task != null && !r.task!.completed)
+                                    Padding(
+                                      key: const Key('vaxRecordAssigned'),
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.person_outline_rounded,
+                                            size: 13,
+                                            color: AppColors.teal700,
+                                          ),
+                                          const SizedBox(width: 3),
+                                          Flexible(
+                                            child: Text(
+                                              planAssigneeText(context, r.task!),
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w500,
+                                                color: AppColors.teal700,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  if (careAddedByText(context, r) case final addedBy?)
+                                    Padding(
+                                      key: const Key('vaxRecordAddedBy'),
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        addedBy,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+                                      ),
+                                    ),
+                                  if (canDoEarly)
+                                    Container(
+                                      key: const Key('vaxCanDoEarly'),
+                                      margin: const EdgeInsets.only(top: 4),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.emerald100,
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        context.t('vaxCanDoEarly'),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.emerald700,
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
@@ -228,11 +372,17 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
 
   Widget _actions(BuildContext context, VaccinationRecord r) {
     final busy = widget.busy;
-    final completableFrom = widget.completableFrom;
-    final notYetCompletable = !r.completed &&
-        (widget.awaitingFarrowing ||
-            (completableFrom != null &&
-                completableFrom.compareTo(todayString()) > 0));
+    final status = vaxRecordStatus(
+      r,
+      today: todayString(),
+      completableFrom: widget.completableFrom,
+      awaitingFarrowing: widget.awaitingFarrowing,
+      missed: widget.missed,
+    );
+    final notYetCompletable = !r.completed && status.blockedKey != null;
+    // A caretaker changes only what they may (see viewerCanChangeRecord).
+    final canChange = viewerCanChangeRecord(context, r);
+    final canUndo = viewerCanUndoRecord(context, r);
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(
@@ -254,72 +404,159 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
           ],
           // One compact action row: the primary action, then Edit/Delete as
           // labelled icon buttons. None of it on a view-only record.
-          if (!widget.readOnly) Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 40,
-                  child: r.completed
-                      ? OutlinedButton.icon(
-                          onPressed: busy ? null : widget.onUndo,
-                          icon: const Icon(Icons.undo_rounded, size: 18),
-                          label: Text(
-                            context.t('undoCompletion'),
-                            overflow: TextOverflow.ellipsis,
+          // Why Mark Done isn't available yet — on its own line, so the
+          // date is never cut off inside the button.
+          if (!widget.readOnly && notYetCompletable) ...[
+            Row(
+              key: const Key('vaxBlockedReason'),
+              children: [
+                const Icon(Icons.schedule_rounded, size: 14, color: AppColors.neutral500),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    context.t(status.blockedKey!, status.blockedValues),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral600),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (!widget.readOnly && (!r.completed || canUndo || canChange))
+            Row(
+              children: [
+                if (!r.completed || canUndo)
+                Expanded(
+                  child: SizedBox(
+                    height: 40,
+                    child: r.completed
+                        ? OutlinedButton.icon(
+                            onPressed: busy ? null : widget.onUndo,
+                            icon: const Icon(Icons.undo_rounded, size: 18),
+                            label: Text(
+                              context.t('undoCompletion'),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.neutral700,
+                              side: const BorderSide(
+                                color: AppColors.neutral200,
+                              ),
+                              backgroundColor: AppColors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
+                          )
+                        : ElevatedButton.icon(
+                            key: const Key('vaxMarkDone'),
+                            onPressed: busy || notYetCompletable
+                                ? null
+                                : widget.onComplete,
+                            icon: busy
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.check_rounded, size: 18),
+                            label: Text(
+                              context.t('markDone'),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
                           ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.neutral700,
-                            side: const BorderSide(color: AppColors.neutral200),
-                            backgroundColor: AppColors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                        )
-                      : ElevatedButton.icon(
-                          key: const Key('vaxMarkDone'),
-                          onPressed: busy || notYetCompletable ? null : widget.onComplete,
-                          icon: busy
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2),
-                                )
-                              : const Icon(Icons.check_rounded, size: 18),
-                          label: Text(
-                            widget.awaitingFarrowing
-                                ? context.t('vaxDoneAfterFarrowingLabel')
-                                : notYetCompletable
-                                ? context.t('vaxCompletableFromLabel',
-                                    {'date': formatDate(widget.completableFrom)})
-                                : context.t('markDone'),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                        ),
+                  ),
+                ),
+                if (canChange) ...[
+                const SizedBox(width: 8),
+                _IconAction(
+                  icon: Icons.edit_rounded,
+                  tooltip: context.t('edit'),
+                  color: AppColors.neutral700,
+                  background: AppColors.white,
+                  border: AppColors.neutral200,
+                  onTap: busy ? null : widget.onEdit,
+                ),
+                const SizedBox(width: 8),
+                _IconAction(
+                  icon: Icons.delete_rounded,
+                  tooltip: context.t('delete'),
+                  color: AppColors.red600,
+                  background: AppColors.red50,
+                  border: AppColors.red200,
+                  onTap: busy ? null : widget.onDelete,
+                ),
+                ],
+              ],
+            ),
+          if (!widget.readOnly && !canChange) ...[
+            const SizedBox(height: 6),
+            Text(
+              context.t(r.task != null ? 'vaxOwnerTaskLockedNote' : 'vaxOwnerPlanLockedNote'),
+              key: const Key('vaxOwnerTaskLockedNote'),
+              style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+            ),
+          ],
+          if (!widget.readOnly && r.completed && !canUndo) ...[
+            const SizedBox(height: 6),
+            Text(
+              context.t('vaxUndoNotYoursNote'),
+              key: const Key('vaxUndoNotYoursNote'),
+              style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+            ),
+          ],
+          if (widget.onUnassign != null &&
+              !widget.readOnly &&
+              r.task != null &&
+              !r.task!.completed) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 38,
+              child: OutlinedButton.icon(
+                key: const Key('vaxUnassign'),
+                onPressed: busy ? null : widget.onUnassign,
+                icon: const Icon(Icons.person_remove_alt_1_rounded, size: 16),
+                label: Text(
+                  context.t('vaxUnassignName', {
+                    'name': r.task!.assigneeName ?? context.t('caretakerRoleWord'),
+                  }),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.neutral600,
+                  side: const BorderSide(color: AppColors.neutral200),
                 ),
               ),
-              const SizedBox(width: 8),
-              _IconAction(
-                icon: Icons.edit_rounded,
-                tooltip: context.t('edit'),
-                color: AppColors.neutral700,
-                background: AppColors.white,
-                border: AppColors.neutral200,
-                onTap: busy ? null : widget.onEdit,
+            ),
+          ],
+          if (widget.onAssign != null &&
+              !widget.readOnly &&
+              !r.completed &&
+              r.task == null &&
+              (r.scheduledDate ?? '').isNotEmpty &&
+              !widget.awaitingFarrowing) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 38,
+              child: OutlinedButton.icon(
+                key: const Key('vaxAssignToCaretaker'),
+                onPressed: busy ? null : widget.onAssign,
+                icon: const Icon(Icons.person_add_alt_rounded, size: 16),
+                label: Text(context.t('vaxAssignToCaretaker')),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.teal700,
+                  side: const BorderSide(color: AppColors.teal200),
+                  backgroundColor: AppColors.teal50,
+                ),
               ),
-              const SizedBox(width: 8),
-              _IconAction(
-                icon: Icons.delete_rounded,
-                tooltip: context.t('delete'),
-                color: AppColors.red600,
-                background: AppColors.red50,
-                border: AppColors.red200,
-                onTap: busy ? null : widget.onDelete,
-              ),
-            ],
-          ),
+            ),
+          ],
         ],
       ),
     );
@@ -363,9 +600,11 @@ class _IconAction extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: border),
               ),
-              child: Icon(icon,
-                  size: 18,
-                  color: onTap == null ? color.withValues(alpha: 0.4) : color),
+              child: Icon(
+                icon,
+                size: 18,
+                color: onTap == null ? color.withValues(alpha: 0.4) : color,
+              ),
             ),
           ),
         ),

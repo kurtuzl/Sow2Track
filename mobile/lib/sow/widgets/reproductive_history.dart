@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
-import '../../core/date_utils.dart';
+import '../../core/care_summary.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../state/auth_controller.dart';
@@ -28,6 +28,8 @@ class ReproductiveHistory extends StatelessWidget {
     required this.progressOf,
     required this.onViewAssessments,
     this.boarLabel,
+    this.careOf,
+    this.onViewCare,
   });
 
   final List<Breeding> breedings;
@@ -38,6 +40,11 @@ class ReproductiveHistory extends StatelessWidget {
   /// Resolves a stored boarId (the boar's document id) to its number for the
   /// per-attempt line. Falls back to the raw value when null / unresolved.
   final String Function(String? boarId)? boarLabel;
+
+  /// This cycle's care (vaccines / medications / practices) — a summary line
+  /// and a "View Care Records" button per cycle. Null = not shown.
+  final List<CareItem> Function(Breeding)? careOf;
+  final void Function(Breeding breeding, int cycleNumber)? onViewCare;
 
   @override
   Widget build(BuildContext context) {
@@ -87,6 +94,8 @@ class ReproductiveHistory extends StatelessWidget {
                 progressOf: progressOf,
                 onViewAssessments: onViewAssessments,
                 boarLabel: boarLabel,
+                care: careOf?.call(ordered[i]),
+                onViewCare: onViewCare,
               ),
               if (i != ordered.length - 1) const SizedBox(height: 12),
             ],
@@ -104,6 +113,8 @@ class _CycleBlock extends StatelessWidget {
     required this.progressOf,
     required this.onViewAssessments,
     this.boarLabel,
+    this.care,
+    this.onViewCare,
   });
 
   final Breeding breeding;
@@ -112,6 +123,8 @@ class _CycleBlock extends StatelessWidget {
   final int Function(Breeding) progressOf;
   final void Function(Breeding breeding, int cycleNumber) onViewAssessments;
   final String Function(String? boarId)? boarLabel;
+  final List<CareItem>? care;
+  final void Function(Breeding breeding, int cycleNumber)? onViewCare;
 
   @override
   Widget build(BuildContext context) {
@@ -122,10 +135,10 @@ class _CycleBlock extends StatelessWidget {
     final myUid = context.watch<AuthController>().user?.uid;
 
     final cells = <Widget>[
-      _Cell(label: context.t('breedingDate'), value: formatDate(b.breedingDate)),
+      _Cell(label: context.t('breedingDate'), value: context.fmtDate(b.breedingDate)),
       _Cell(
         label: context.t('expectedFarrowingLabel'),
-        value: formatDate(b.expectedFarrowingDate),
+        value: context.fmtDate(b.expectedFarrowingDate),
       ),
       _Cell(
         label: context.t('expectedGestationDaysLabel'),
@@ -134,7 +147,7 @@ class _CycleBlock extends StatelessWidget {
       if (!isActive) ...[
         _Cell(
           label: context.t('actualFarrowingLabel'),
-          value: b.farrowingDate != null ? formatDate(b.farrowingDate) : '—',
+          value: b.farrowingDate != null ? context.fmtDate(b.farrowingDate) : '—',
           bold: true,
         ),
         _Cell(
@@ -236,6 +249,11 @@ class _CycleBlock extends StatelessWidget {
               style: const TextStyle(fontSize: 14, color: AppColors.neutral700),
             ),
           ],
+          // This cycle's care, at a glance.
+          if (care != null && care!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _CareSummaryLine(key: Key('cycle-care-${b.id}'), counts: careCountsOf(care!)),
+          ],
           const SizedBox(height: 12),
           const Divider(height: 1, color: AppColors.neutral100),
           const SizedBox(height: 12),
@@ -244,6 +262,13 @@ class _CycleBlock extends StatelessWidget {
           _ViewAssessmentsButton(
             onTap: () => onViewAssessments(b, cycleNumber),
           ),
+          if (onViewCare != null) ...[
+            const SizedBox(height: 8),
+            _ViewCareButton(
+              key: Key('view-care-${b.id}'),
+              onTap: () => onViewCare!(b, cycleNumber),
+            ),
+          ],
         ],
       ),
     );
@@ -321,6 +346,57 @@ class _ViewAssessmentsButton extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _CareSummaryLine extends StatelessWidget {
+  const _CareSummaryLine({super.key, required this.counts});
+
+  final CareCounts counts;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const Icon(Icons.vaccines_outlined, size: 14, color: AppColors.neutral400),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            [
+              context.t('careCycleSummary', {'done': counts.done, 'total': counts.total}),
+              if (counts.missed > 0) context.t('careMissedCount', {'n': counts.missed}),
+            ].join(' · '),
+            style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Outlined "View Care Records" — this cycle's vaccines / medications /
+/// practices, view only.
+class _ViewCareButton extends StatelessWidget {
+  const _ViewCareButton({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.neutral700,
+        side: const BorderSide(color: AppColors.neutral200),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      icon: const Icon(Icons.vaccines_outlined, size: 16),
+      label: Text(
+        context.t('viewCareRecords'),
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
       ),
     );
   }
@@ -518,7 +594,7 @@ class _AttemptRow extends StatelessWidget {
         boarLabel != null ? boarLabel!(attempt.boarId).trim() : rawBoar;
     final label = context.t('attemptLabel', {
           'n': index,
-          'date': formatDate(attempt.date),
+          'date': context.fmtDate(attempt.date),
         }) +
         (boar.isEmpty ? '' : ' — $boar');
     final result = switch (attempt.result) {

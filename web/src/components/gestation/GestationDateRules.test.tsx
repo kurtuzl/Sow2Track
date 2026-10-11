@@ -13,7 +13,7 @@ import { EditBreedingModal } from './EditBreedingModal'
 import { FarrowingResultModal } from './FarrowingResultModal'
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
-import { formatDate, getTodayString, parseISODate, toISODate } from '../../lib/dates'
+import { formatDisplayDate, getTodayString, parseISODate, toISODate } from '../../lib/dates'
 import { cappedGestationDay, farrowingCountdownLabel } from '../../lib/gestation'
 import type { Breeding } from '../../lib/types'
 
@@ -132,7 +132,7 @@ describe('PendingBreedingCard — confirm + rebreed date rules', () => {
     fireEvent.click(confirm)
     expect(onConfirm).not.toHaveBeenCalled()
     expect(screen.getByTestId('confirm-available-from').textContent).toBe(
-      `Pregnancy can be confirmed from ${formatDate(future)}.`,
+      `Pregnancy can be confirmed from ${formatDisplayDate(future, 'en')}.`,
     )
   })
 

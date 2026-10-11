@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
+import '../core/date_utils.dart';
 import '../state/auth_controller.dart';
 import 'translations.dart';
 
@@ -15,6 +16,15 @@ extension Translate on BuildContext {
         kTranslations[language]?[key] ?? kTranslations['en']?[key] ?? key;
     return values == null ? template : formatTranslation(template, values);
   }
+
+  /// "Dec 25, 2026" in the current language ('' when missing) — see
+  /// [formatDisplayDate].
+  String fmtDate(String? value) =>
+      formatDisplayDate(value, watch<AuthController>().language);
+
+  /// [fmtDate] without subscribing to rebuilds (inside callbacks/sheets).
+  String fmtDateRead(String? value) =>
+      formatDisplayDate(value, read<AuthController>().language);
 
   /// Same as [t], but reads the language without subscribing to rebuilds —
   /// use inside callbacks (e.g. inside a `showDialog`/`onPressed`) where

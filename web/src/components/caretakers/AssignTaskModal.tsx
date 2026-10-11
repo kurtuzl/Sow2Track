@@ -6,9 +6,14 @@ import { Button } from '../ui/Button'
 import { taskApi } from '../../lib/api/tasks'
 import { formatDate, formatTimeString12h } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Caretaker, Task } from '../../lib/types'
+import { useSowStages } from '../../hooks/useSowStages'
+import { categoryConfig } from '../../lib/taskCategories'
+import { SowStageChip } from '../sows/SowStageChip'
+import type { Caretaker, Task, Sow } from '../../lib/types'
 
 interface Props {
+  /** The farm's sows — to show each task's sow and her stage. */
+  sows?: Sow[]
   caretaker: Caretaker
   onClose: () => void
   onAssigned: (tasks: Task[]) => void
@@ -17,8 +22,11 @@ interface Props {
 // Owner-side "Assign Task" shortcut from a caretaker's card — lists existing
 // unassigned, incomplete tasks and assigns the selected ones to this
 // caretaker's relationship id (PATCH /api/tasks/:id per selection).
-export function AssignTaskModal({ caretaker, onClose, onAssigned }: Props) {
+export function AssignTaskModal({ caretaker, sows = [], onClose, onAssigned }: Props) {
   const { t } = useLanguage()
+  // Each task's sow and her stage.
+  const stageOf = useSowStages()
+  const sowTag = (id: string) => sows.find((s) => s.id === id)?.tagId ?? null
   const [tasks, setTasks] = useState<Task[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -67,7 +75,7 @@ export function AssignTaskModal({ caretaker, onClose, onAssigned }: Props) {
   }
 
   return (
-    <Modal open onClose={onClose} title={t('assignTask')} description={caretaker.email}>
+    <Modal open onClose={onClose} title={t('giveTasksTitle', { name: caretaker.name })} description={caretaker.email}>
       <div className="space-y-4 p-6">
         {status === 'loading' && (
           <div className="flex items-center justify-center gap-3 py-8 text-sm text-neutral-500">
@@ -85,11 +93,11 @@ export function AssignTaskModal({ caretaker, onClose, onAssigned }: Props) {
 
         {status === 'ready' && (
           <>
-            <p className="text-sm text-neutral-500">{t('selectTasksToAssignHint')}</p>
+            <p className="text-sm text-neutral-500">{t('selectTasksToAssignHint', { name: caretaker.name })}</p>
 
             {tasks.length === 0 ? (
               <p className="rounded-xl bg-neutral-50 py-8 text-center text-sm text-neutral-400">
-                {t('unassignedTasksEmpty')}
+                {t('unassignedTasksEmpty', { name: caretaker.name })}
               </p>
             ) : (
               <ul className="max-h-72 space-y-2 overflow-y-auto">
@@ -120,7 +128,15 @@ export function AssignTaskModal({ caretaker, onClose, onAssigned }: Props) {
                           <div className="text-xs text-neutral-500">
                             {formatDate(task.dueDate)}
                             {task.dueTime && t('atTime', { time: formatTimeString12h(task.dueTime) })}
+                            {' · '}
+                            {t(categoryConfig(task.category).labelKey)}
                           </div>
+                          {task.sowId && sowTag(task.sowId) && (
+                            <div className="mt-1 flex items-center gap-1.5 text-xs text-neutral-600">
+                              <span className="font-medium">{sowTag(task.sowId)}</span>
+                              {stageOf(task.sowId) && <SowStageChip stage={stageOf(task.sowId)!} size="sm" />}
+                            </div>
+                          )}
                         </div>
                       </button>
                     </li>
@@ -137,7 +153,7 @@ export function AssignTaskModal({ caretaker, onClose, onAssigned }: Props) {
               disabled={selectedIds.length === 0}
               onClick={() => void handleAssign()}
             >
-              {t('assignSelectedButton')}
+              {t('assignSelectedButton', { name: caretaker.name, n: selectedIds.length })}
             </Button>
           </>
         )}

@@ -213,8 +213,25 @@ test("serializeRecord — maps snake_case columns to the camelCase API shape", (
     completedBy: null,
     completionNotes: null,
     isAdHoc: false,
+    createdByUid: null,
+    completedByUid: null,
+    createdByCaretakerName: null,
     createdAt: "2026-03-01T00:00:00.000Z",
     updatedAt: "2026-03-01T00:00:00.000Z",
+    task: null,
+  });
+  // A plan with a caretaker task says who it's assigned to.
+  const withTask = serializeRecord({
+    ...RECORD_ROW,
+    linked_task: { id: "t1", assigned_to: "c1", assignee_name: "Kurtaker", completed: false, due_date: "2026-04-01", title: "Give PRRS" },
+  });
+  assert.deepEqual(withTask.task, {
+    id: "t1",
+    assignedTo: "c1",
+    assigneeName: "Kurtaker",
+    completed: false,
+    dueDate: "2026-04-01",
+    title: "Give PRRS",
   });
 });
 
@@ -442,7 +459,7 @@ test("createMyRecord — 404 when the sow isn't currently assigned to the caller
 
 test("createMyRecord — 201 inherits ownerId/farmId from the breeding", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_manage_care: true }] },
     { rows: [BREEDING_ROW] },
     { rows: [{ id: "s1", assigned_to: "c1" }] },
     { rows: [RECORD_ROW] },
@@ -463,7 +480,7 @@ test("createMyRecord — 201 inherits ownerId/farmId from the breeding", async (
 
 test("createMyRecord — sow-type, no breedingId, sow assigned to caller — 409 view-only, no INSERT", async () => {
   const calls = queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_manage_care: true }] },
     { rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1", assigned_to: "c1" }] }, // resolveMySow's sow lookup
     { rows: [{ ...RECORD_ROW, breeding_id: null }] },
   ]);
@@ -495,7 +512,7 @@ test("createMyRecord — sow-type, no breedingId, sow NOT assigned to caller —
 
 test("createMyRecord — piglet-type with no breedingId is rejected (400)", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_manage_care: true }] },
     { rows: [{ id: "s1", farm_id: "farm-1", owner_id: "owner-1", assigned_to: "c1" }] },
   ]);
   const res = makeRes();
@@ -594,7 +611,7 @@ test("updateMyRecord — 404 when the record belongs to another farm", async () 
 
 test("updateMyRecord — 200 when the caller is assigned the sow", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_manage_care: true }] },
     { rows: [RECORD_ROW] },
     { rows: [{ assigned_to: "c1" }] },
     { rows: [{ ...RECORD_ROW, name: "PRRS Booster" }] },
@@ -676,7 +693,7 @@ test("completeMyRecord — 404 when the sow is no longer assigned to the caller"
 });
 
 test("undoMyRecord — 200 when the caller is assigned the sow", async () => {
-  const completedRow = { ...RECORD_ROW, completed: true, completed_date: "2026-03-20" };
+  const completedRow = { ...RECORD_ROW, completed: true, completed_date: "2026-03-20", completed_by_uid: "cg-1" };
   queuePool([
     { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [completedRow] },
@@ -718,7 +735,7 @@ test("deleteMyRecord — 404 when the sow isn't assigned to the caller", async (
 
 test("deleteMyRecord — 200 on success when assigned", async () => {
   queuePool([
-    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active", can_manage_care: true }] },
     { rows: [RECORD_ROW] },
     { rows: [{ assigned_to: "c1" }] },
     { rowCount: 1 },
@@ -726,4 +743,32 @@ test("deleteMyRecord — 200 on success when assigned", async () => {
   const res = makeRes();
   await deleteMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" } }, res);
   assert.equal(res.statusCode, 200);
+});
+
+// A plan the Owner gave a caretaker as a task: the caretaker can do it, but
+// only the Owner can change or delete it (same as the Owner's tasks).
+const OWNER_TASK = { id: "t1", assigned_to: "c1", assignee_name: "Kurtaker", completed: false, due_date: "2027-01-04", title: "Give E. coli Vaccine" };
+
+test("updateMyRecord — 403 on a plan the Owner assigned as a task (no UPDATE issued)", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [{ ...RECORD_ROW, linked_task: OWNER_TASK }] },
+    { rows: [{ assigned_to: "c1" }] },
+  ]);
+  const res = makeRes();
+  await updateMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" }, body: { scheduledDate: "2027-02-01" } }, res);
+  assert.equal(res.statusCode, 403);
+  assert.ok(!calls.some((c) => /UPDATE vaccination_records/.test(c.sql)));
+});
+
+test("deleteMyRecord — 403 on a plan the Owner assigned as a task (no DELETE issued)", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [{ ...RECORD_ROW, linked_task: OWNER_TASK }] },
+    { rows: [{ assigned_to: "c1" }] },
+  ]);
+  const res = makeRes();
+  await deleteMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" } }, res);
+  assert.equal(res.statusCode, 403);
+  assert.ok(!calls.some((c) => /DELETE FROM vaccination_records/.test(c.sql)));
 });

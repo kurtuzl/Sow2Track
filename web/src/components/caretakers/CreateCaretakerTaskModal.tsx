@@ -9,31 +9,47 @@ import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { getTodayString } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
+import { useSowStages } from '../../hooks/useSowStages'
+import { sowStageLabelKey } from '../../lib/sowStageLabels'
 import { HealthAssessmentTaskToggle } from '../tasks/HealthAssessmentTaskToggle'
+import { PlanDueDate, VaxPlanTaskFields } from '../tasks/VaxPlanTaskPicker'
+import {
+  VACCINATION_CATEGORY,
+  VACCINATION_RECORD_ACTION,
+  vaxTaskTitleParams,
+} from '../../lib/vaccinationRecordTasks'
 import {
   HEALTH_MONITORING_CATEGORY,
   healthAssessmentTaskError,
 } from '../../lib/healthAssessmentTasks'
-import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
+import type { Caretaker, Sow, Task, TaskCategory, VaccinationRecord } from '../../lib/types'
 
 interface Props {
   caretaker: Caretaker
   sows: Sow[]
   onClose: () => void
   onCreated: (task: Task) => void
+  /** Opened from a plan's "Assign to caretaker" (Health page): a
+   *  Vaccination, Medication & Practice task for that plan — sow and plan
+   *  fixed. */
+  preset?: { plan: VaccinationRecord }
 }
 
 // Owner-side "Create Task" shortcut from a caretaker's card on the
 // Caretakers page. Same fields as the Tasks page's own CreateTaskModal, but a
 // single Related Sow (not a multi-select, since this always creates exactly
 // one task) and `assignedTo` fixed to this caretaker's relationship id.
-export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }: Props) {
+export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, preset }: Props) {
   const { t } = useLanguage()
   const activeSows = sows.filter((s) => !s.archived)
+  const stageOf = useSowStages()
+  const presetTitle = preset
+    ? t('vaxTaskDefaultTitle', vaxTaskTitleParams(preset.plan, activeSows.find((s) => s.id === preset.plan.sowId)))
+    : ''
 
-  const [title, setTitle] = useState('')
+  const [title, setTitle] = useState(presetTitle)
   const [description, setDescription] = useState('')
-  const [category, setCategory] = useState<TaskCategory>('general')
+  const [category, setCategory] = useState<TaskCategory>(preset ? VACCINATION_CATEGORY : 'general')
   const [sowId, setSowId] = useState('')
   const [dueDate, setDueDate] = useState(getTodayString())
   const [dueTime, setDueTime] = useState('09:00')
@@ -43,6 +59,29 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
   // sow's Health Risk Assessment (never by ticking it).
   const [isHealthAssessment, setIsHealthAssessment] = useState(false)
   const healthAssessment = isHealthAssessment && category === HEALTH_MONITORING_CATEGORY
+  // Vaccination, Medication & Practice: one of this caretaker's sows with
+  // planned care, one of her plans; due on the plan's date.
+  const isVaccination = category === VACCINATION_CATEGORY
+  const [vaxSowId, setVaxSowId] = useState(preset?.plan.sowId ?? '')
+  // One task per ticked plan.
+  const [plans, setPlans] = useState<VaccinationRecord[]>(preset ? [preset.plan] : [])
+  const [autoTitle, setAutoTitle] = useState(presetTitle)
+  const plan = plans.length === 1 ? plans[0] : null
+  // Several plans: each task is named after its own plan.
+  const manyPlans = isVaccination && plans.length > 1
+  const planTitle = (p: VaccinationRecord) =>
+    t('vaxTaskDefaultTitle', vaxTaskTitleParams(p, activeSows.find((s) => s.id === p.sowId)))
+
+  /** Ticking one plan names the task after it (unless the Owner typed one). */
+  function choosePlans(next: VaccinationRecord[]) {
+    setPlans(next)
+    setErrors((p) => ({ ...p, sow: undefined, title: undefined }))
+    const wasAuto = !title.trim() || title === autoTitle
+    if (!wasAuto) return
+    const nextTitle = next.length === 1 ? planTitle(next[0]) : ''
+    setTitle(nextTitle)
+    setAutoTitle(nextTitle)
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -53,11 +92,16 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
     const finalTitle =
       title.trim() ||
       (healthAssessment && sow ? t('healthAssessmentTaskDefaultTitle', { sow: sow.tagId }) : '')
-    if (!finalTitle) nextErrors.title = t('taskTitleRequired')
+    if (!finalTitle && !manyPlans) nextErrors.title = t('taskTitleRequired')
     if (!dueDate) nextErrors.dueDate = t('dueDateRequired')
     if (healthAssessment) {
       const invalid = healthAssessmentTaskError(activeSows, sowId ? [sowId] : [], caretaker.id)
       if (invalid) nextErrors.sow = t(invalid.key, { sow: invalid.sow ?? '' })
+    }
+    // A plan is required; its sow must be this caretaker's.
+    const planSow = activeSows.find((s) => s.id === vaxSowId)
+    if (isVaccination && (plans.length === 0 || !planSow || planSow.assignedTo !== caretaker.id)) {
+      nextErrors.sow = t('vaxTaskChoosePlan')
     }
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
@@ -66,16 +110,58 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
     setErrors({})
 
     setSubmitting(true)
+    if (isVaccination && plans.length > 1) {
+      // One task per plan, each named after it and due on its date; keep
+      // whichever succeed (like "Apply all").
+      const results = await Promise.allSettled(
+        plans.map((p) =>
+          taskApi.create({
+            title: planTitle(p),
+            description: description.trim(),
+            category,
+            sowId: vaxSowId,
+            dueDate: p.scheduledDate ?? dueDate,
+            dueTime,
+            assignedTo: caretaker.id,
+            action: VACCINATION_RECORD_ACTION,
+            vaccinationRecordId: p.id,
+          }),
+        ),
+      )
+      const created = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+      const failed = results.length - created.length
+      created.forEach((task) => onCreated(task))
+      setSubmitting(false)
+      if (failed === 0) {
+        toast.success(t('vaxTasksCreated', { n: created.length }))
+        onClose()
+      } else if (created.length > 0) {
+        toast.warning(t('vaxTasksPartlyCreated', { created: created.length, failed }))
+        onClose()
+      } else {
+        const first = results.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined
+        toast.error(first?.reason instanceof Error ? first.reason.message : t('couldNotCreateTask'))
+      }
+      return
+    }
     try {
       const task = await taskApi.create({
         title: finalTitle,
         description: description.trim(),
         category,
-        sowId: sowId || null,
+        sowId: (isVaccination ? vaxSowId : sowId) || null,
         dueDate,
         dueTime,
         assignedTo: caretaker.id,
         ...(healthAssessment ? { action: 'health_assessment' as const } : {}),
+        // A plan's task: due on the plan's date (the server sets it too).
+        ...(isVaccination && plan
+          ? {
+              action: VACCINATION_RECORD_ACTION,
+              vaccinationRecordId: plan.id,
+              dueDate: plan.scheduledDate ?? dueDate,
+            }
+          : {}),
       })
       toast.success(t('taskCreatedSuccess'))
       onCreated(task)
@@ -88,8 +174,16 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
   }
 
   return (
-    <Modal open onClose={onClose} title={t('createTask')} description={caretaker.email}>
+    <Modal open onClose={onClose} title={t('createTaskForCaretakerTitle', { name: caretaker.name })}>
       <form onSubmit={handleSubmit} className="space-y-5 p-6" noValidate>
+        {manyPlans ? (
+          <div data-testid="vax-many-titles">
+            <span className="mb-1.5 block text-sm font-medium text-neutral-700">{t('taskTitleLabel')}</span>
+            <p className="rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-600">
+              {t('vaxTaskTitlesFollowPlans', { n: plans.length })}
+            </p>
+          </div>
+        ) : (
         <TextField
           label={
             <>
@@ -105,6 +199,7 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
           }}
           placeholder={t('taskTitlePlaceholder')}
         />
+        )}
 
         <div>
           <label
@@ -116,10 +211,19 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
           <select
             id="caretaker-task-category"
             value={category}
-            onChange={(e) => setCategory(e.target.value as TaskCategory)}
+            onChange={(e) => {
+              const next = e.target.value as TaskCategory
+              setCategory(next)
+              // Leaving / entering Vaccination, Medication & Practice starts
+              // its sow and plan over.
+              if (!preset && (next === VACCINATION_CATEGORY) !== isVaccination) {
+                setVaxSowId('')
+                choosePlans([])
+              }
+            }}
             className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
-            {TASK_CATEGORY_OPTIONS.map((option) => (
+            {TASK_CATEGORY_OPTIONS.filter((option) => !preset || option.value === VACCINATION_CATEGORY).map((option) => (
               <option key={option.value} value={option.value}>
                 {t(option.labelKey)}
               </option>
@@ -136,6 +240,21 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
           }}
         />
 
+        {isVaccination && (
+          <VaxPlanTaskFields
+            sows={activeSows}
+            caretakers={[caretaker]}
+            fixedCaretakerId={caretaker.id}
+            lockedPlan={preset?.plan ?? null}
+            stageOf={stageOf}
+            sowId={vaxSowId}
+            plans={plans}
+            onSowChange={setVaxSowId}
+            onPlansChange={choosePlans}
+            error={errors.sow}
+          />
+        )}
+
         <TextArea
           label={t('descriptionOptional')}
           rows={3}
@@ -145,16 +264,20 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
         />
 
         <div className="grid grid-cols-2 gap-4">
-          <DateField
-            label={t('dueDateStar')}
-            required
-            error={errors.dueDate}
-            value={dueDate}
-            onChange={(value) => {
-              setDueDate(value)
-              setErrors((p) => ({ ...p, dueDate: undefined }))
-            }}
-          />
+          {isVaccination ? (
+            <PlanDueDate date={plan?.scheduledDate ?? null} label={t('dueDateStar')} count={plans.length} />
+          ) : (
+            <DateField
+              label={t('dueDateStar')}
+              required
+              error={errors.dueDate}
+              value={dueDate}
+              onChange={(value) => {
+                setDueDate(value)
+                setErrors((p) => ({ ...p, dueDate: undefined }))
+              }}
+            />
+          )}
           <div>
             <label
               htmlFor="caretaker-task-due-time"
@@ -173,35 +296,39 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated }
           </div>
         </div>
 
-        <div>
-          <label
-            htmlFor="caretaker-task-sow"
-            className="mb-1.5 block text-sm font-medium text-neutral-700"
-          >
-            {t('relatedSowLabel')} <span className="font-normal text-neutral-400">({t('optional')})</span>
-          </label>
-          <select
-            id="caretaker-task-sow"
-            value={sowId}
-            onChange={(e) => {
-              setSowId(e.target.value)
-              setErrors((p) => ({ ...p, sow: undefined }))
-            }}
-            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            <option value="">{t('noSpecificSow')}</option>
-            {activeSows.map((sow) => (
-              <option key={sow.id} value={sow.id}>
-                {sow.tagId} — {sow.breed || '—'} ·{' '}
-                {t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
-              </option>
-            ))}
-          </select>
-          {errors.sow && <p role="alert" className="mt-1.5 text-xs text-red-600">{errors.sow}</p>}
-        </div>
+        {!isVaccination && (
+          <div>
+            <label
+              htmlFor="caretaker-task-sow"
+              className="mb-1.5 block text-sm font-medium text-neutral-700"
+            >
+              {t('relatedSowLabel')} <span className="font-normal text-neutral-400">({t('optional')})</span>
+            </label>
+            <select
+              id="caretaker-task-sow"
+              value={sowId}
+              onChange={(e) => {
+                setSowId(e.target.value)
+                setErrors((p) => ({ ...p, sow: undefined }))
+              }}
+              className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="">{t('noSpecificSow')}</option>
+              {activeSows.map((sow) => (
+                <option key={sow.id} value={sow.id}>
+                  {sow.tagId} — {sow.breed || '—'} ·{' '}
+                  {stageOf(sow.id)
+                    ? t(sowStageLabelKey(stageOf(sow.id)!))
+                    : t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
+                </option>
+              ))}
+            </select>
+            {errors.sow && <p role="alert" className="mt-1.5 text-xs text-red-600">{errors.sow}</p>}
+          </div>
+        )}
 
         <Button type="submit" fullWidth size="lg" loading={submitting}>
-          {t('createTask')}
+          {manyPlans ? t('vaxTaskCreateN', { n: plans.length }) : t('createTask')}
         </Button>
       </form>
     </Modal>

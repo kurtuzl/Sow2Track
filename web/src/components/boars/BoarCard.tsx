@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { CalendarDays, PiggyBank, Repeat, Scale, type LucideIcon } from 'lucide-react'
 import type { Boar, Breeding } from '../../lib/types'
-import { formatDate } from '../../lib/dates'
+import { formatDisplayDate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 
 interface BoarCardProps {
@@ -20,7 +20,7 @@ interface BoarCardProps {
 // get their own dimmed row in SowManagementPage), so "Active" is always true
 // here.
 export function BoarCard({ boar, breedings }: BoarCardProps) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
 
   const boarBreedings = breedings.filter(
     (b) => b.boarId === boar.id || b.breedingAttempts.some((a) => a.boarId === boar.id),
@@ -54,7 +54,7 @@ export function BoarCard({ boar, breedings }: BoarCardProps) {
         <InfoRow
           icon={CalendarDays}
           label={t('registrationDate')}
-          value={formatDate(boar.registrationDate)}
+          value={formatDisplayDate(boar.registrationDate, language)}
         />
         <InfoRow
           icon={Scale}

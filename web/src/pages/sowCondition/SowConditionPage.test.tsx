@@ -1,13 +1,15 @@
-// Phase 2 (Vaccination & Medication Web UI) — Health tab-switching test.
+// Health shows Health Risk Assessment only; Vaccination, Medication &
+// Practice has its own page (Vaccination & Care, /care).
 // Same conventions as other component tests: vitest + @testing-library/react,
 // the real LanguageContext `t`, and every data API mocked at the module
 // boundary (no network/backend). MemoryRouter because the page uses
 // useNavigate/useLocation.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SowConditionPage } from './SowConditionPage'
+import { CarePage } from '../care/CarePage'
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
 import * as sowsApi from '../../lib/api/sows'
@@ -32,7 +34,7 @@ vi.mock('../../lib/api/vaccinationRecords', async (importOriginal) => {
   return { ...actual, vaccinationRecordApi: { ...actual.vaccinationRecordApi, list: vi.fn() } }
 })
 
-function renderPage() {
+function renderPage(entry: string | { pathname: string; state: unknown } = '/sow-condition') {
   const langValue = {
     language: 'en' as const,
     setLanguage: vi.fn(async () => {}),
@@ -42,9 +44,12 @@ function renderPage() {
     },
   }
   return render(
-    <MemoryRouter initialEntries={['/sow-condition']}>
+    <MemoryRouter initialEntries={[entry]}>
       <LanguageContext.Provider value={langValue}>
-        <SowConditionPage />
+        <Routes>
+          <Route path="/sow-condition" element={<SowConditionPage />} />
+          <Route path="/care" element={<CarePage />} />
+        </Routes>
       </LanguageContext.Provider>
     </MemoryRouter>,
   )
@@ -61,38 +66,28 @@ afterEach(() => {
   cleanup()
 })
 
-describe('SowConditionPage — Health tab bar', () => {
-  it('renames the page header to "Health" and shows both tabs', async () => {
+describe('Health and Vaccination & Care are separate pages', () => {
+  it('Health: the page is Health Risk Assessment only — no tab bar', async () => {
     renderPage()
     await waitFor(() => expect(sowsApi.sowApi.list).toHaveBeenCalled())
 
     expect(screen.getByRole('heading', { name: translations.en.healthPageTitle })).toBeTruthy()
-    expect(screen.getByRole('button', { name: translations.en.healthRiskAssessmentTitle })).toBeTruthy()
-    expect(screen.getByRole('button', { name: translations.en.vaccinationMedicationTabLabel })).toBeTruthy()
-  })
-
-  it('defaults to the Health Risk Assessment tab (unchanged behavior)', async () => {
-    renderPage()
-    await waitFor(() => expect(sowsApi.sowApi.list).toHaveBeenCalled())
-
     expect(screen.getByText(translations.en.dailyConditionMonitoring)).toBeTruthy()
-    expect(screen.queryByText(translations.en.vaccinationMedicationSubtitle)).not.toBeTruthy()
+    expect(screen.queryByRole('button', { name: translations.en.vaccinationMedicationTabLabel })).toBeNull()
+    expect(vaxApi.vaccinationRecordApi.list).not.toHaveBeenCalled()
   })
 
-  it('switches to Vaccination & Medication on click, and back again', async () => {
-    renderPage()
-    await waitFor(() => expect(sowsApi.sowApi.list).toHaveBeenCalled())
-
-    fireEvent.click(screen.getByRole('button', { name: translations.en.vaccinationMedicationTabLabel }))
-
+  it('Vaccination & Care: its own page with the vaccination, medication & practice planner', async () => {
+    renderPage('/care')
+    expect(await screen.findByRole('heading', { name: translations.en.vaccinationMedicationTabLabel })).toBeTruthy()
     expect(screen.getByText(translations.en.vaccinationMedicationSubtitle)).toBeTruthy()
-    expect(screen.queryByText(translations.en.dailyConditionMonitoring)).not.toBeTruthy()
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
-    // The Assessment tab's own risk filter chips are gone while on this tab.
-    expect(screen.queryByText(translations.en.needsAttentionFilter)).not.toBeTruthy()
+    // None of Health's risk filters here.
+    expect(screen.queryByText(translations.en.needsAttentionFilter)).toBeNull()
+  })
 
-    fireEvent.click(screen.getByRole('button', { name: translations.en.healthRiskAssessmentTitle }))
-    expect(screen.getByText(translations.en.dailyConditionMonitoring)).toBeTruthy()
-    expect(screen.queryByText(translations.en.vaccinationMedicationSubtitle)).not.toBeTruthy()
+  it('an old link to the former Vaccination tab opens Vaccination & Care instead', async () => {
+    renderPage({ pathname: '/sow-condition', state: { tab: 'vaccination', vaxSowId: 's1' } })
+    expect(await screen.findByRole('heading', { name: translations.en.vaccinationMedicationTabLabel })).toBeTruthy()
   })
 })

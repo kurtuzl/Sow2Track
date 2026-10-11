@@ -28,6 +28,18 @@ import 'test_helpers/fake_auth.dart';
 
 Future<String?> _noToken() async => null;
 
+const _caretakerJson = <String, dynamic>{
+  'id': 'c1',
+  'ownerId': 'owner-1',
+  'email': 'maria@farm.com',
+  'name': 'Maria',
+  'status': 'active',
+  'invitedAt': '2026-01-01T00:00:00.000Z',
+  'joinedAt': '2026-01-02T00:00:00.000Z',
+  'farmId': 'farm-1',
+  'createdAt': '2026-01-01T00:00:00.000Z',
+};
+
 Caretaker _caretaker() => Caretaker.fromJson({
       'id': 'c1',
       'ownerId': 'owner-1',
@@ -58,9 +70,18 @@ class _FakeCaretakerApi extends CaretakerApi {
   _FakeCaretakerApi({required this.listResult}) : super(ApiClient(tokenProvider: _noToken));
 
   List<Caretaker> listResult;
+  final List<bool> carePermissionCalls = [];
 
   @override
   Future<List<Caretaker>> list() async => listResult;
+
+  @override
+  Future<Caretaker> setCarePermission(String id, bool canManageCare) async {
+    carePermissionCalls.add(canManageCare);
+    final updated = Caretaker.fromJson({..._caretakerJson, 'canManageCare': canManageCare});
+    listResult = [updated];
+    return updated;
+  }
 }
 
 class _FakeSowApi extends SowApi {
@@ -87,7 +108,7 @@ class _FakeTaskApi extends TaskApi {
   Future<List<Task>> listCaretakerManagement() async => [];
 }
 
-Future<void> _pump(WidgetTester tester) async {
+Future<_FakeCaretakerApi> _pump(WidgetTester tester) async {
   final caretakerApi = _FakeCaretakerApi(listResult: [_caretaker()]);
   final caretakerController = CaretakerController(caretakerApi: caretakerApi);
   await caretakerController.load();
@@ -111,6 +132,7 @@ Future<void> _pump(WidgetTester tester) async {
     ),
   );
   await tester.pumpAndSettle();
+  return caretakerApi;
 }
 
 void main() {
@@ -127,11 +149,27 @@ void main() {
       expect(find.text('Assigned sows'), findsNWidgets(2));
     });
 
-    testWidgets('has no Farrowing Permission toggle', (tester) async {
+    testWidgets('has no Farrowing Permission toggle — the only switch is Care Planning', (tester) async {
       await _pump(tester);
-      expect(find.byType(Switch), findsNothing);
+      expect(find.byType(Switch), findsOneWidget);
+      expect(find.byKey(const Key('carePlanningSwitch')), findsOneWidget);
       expect(find.textContaining('Permission'), findsNothing);
       expect(find.text('Allowed'), findsNothing);
+    });
+
+    testWidgets('Care Planning: off by default; turning it on saves it', (tester) async {
+      final api = await _pump(tester);
+      final toggle = find.byKey(const Key('carePlanningSwitch'));
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(toggle).value, isFalse);
+      expect(tester.widget<Switch>(toggle).onChanged, isNotNull);
+      expect(find.text('Care Planning'), findsOneWidget);
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(api.carePermissionCalls, [true]);
+      expect(tester.widget<Switch>(toggle).value, isTrue);
     });
 
     testWidgets('notes that Task Assignment is independent of Sow Assignment', (tester) async {

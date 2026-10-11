@@ -7,6 +7,8 @@ import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
+import '../../core/vaccination_timeline.dart';
+import '../../shared/widgets/sow_stage_chip.dart';
 
 /// `text-sm font-medium text-neutral-700` form label, with an optional
 /// "(Optional)" hint — matches the Sow form labels.
@@ -48,11 +50,15 @@ class TaskCategoryDropdown extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.enabled = true,
+    this.categories,
   });
 
   final TaskCategory value;
   final ValueChanged<TaskCategory> onChanged;
   final bool enabled;
+
+  /// The categories offered (default: all of them, in form order).
+  final List<TaskCategory>? categories;
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +66,7 @@ class TaskCategoryDropdown extends StatelessWidget {
       initialValue: value,
       isExpanded: true,
       items: [
-        for (final category in taskCategoryOrder)
+        for (final category in categories ?? taskCategoryOrder)
           DropdownMenuItem(
             value: category,
             child: Text(context.t(categoryConfig(category).labelKey)),
@@ -79,9 +85,14 @@ class SowSingleSelect extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.enabled = true,
+    this.stageOf,
   });
 
   final List<Sow> sows;
+
+  /// Each sow's stage (In Gestation / Lactating / Open), shown instead of
+  /// her saved status when given.
+  final SowStage? Function(String sowId)? stageOf;
 
   /// Selected sow id, or null for "No specific sow".
   final String? value;
@@ -120,14 +131,7 @@ class SowSingleSelect extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  sow.status,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: sow.isInGestation ? AppColors.emerald600 : AppColors.blue500,
-                  ),
-                ),
+                _SowStatusText(sow: sow, stage: stageOf?.call(sow.id)),
               ],
             ),
           ),
@@ -215,10 +219,15 @@ class SowMultiSelect extends StatelessWidget {
     this.category,
     this.caretakerId,
     this.caretakers = const [],
+    this.stageOf,
   });
 
   final List<Sow> sows;
   final List<String> selectedIds;
+
+  /// Each sow's stage (In Gestation / Lactating / Open), shown instead of
+  /// her saved status when given.
+  final SowStage? Function(String sowId)? stageOf;
   final ValueChanged<List<String>> onChanged;
   final bool enabled;
 
@@ -248,6 +257,7 @@ class SowMultiSelect extends StatelessWidget {
         category: category,
         caretakerId: caretakerId,
         caretakers: caretakers,
+        stageOf: stageOf,
       ),
     );
     if (result != null) onChanged(result);
@@ -352,6 +362,7 @@ class _SowPickerSheet extends StatefulWidget {
     this.category,
     this.caretakerId,
     this.caretakers = const [],
+    this.stageOf,
   });
 
   final List<Sow> sows;
@@ -359,6 +370,7 @@ class _SowPickerSheet extends StatefulWidget {
   final TaskCategory? category;
   final String? caretakerId;
   final List<Caretaker> caretakers;
+  final SowStage? Function(String sowId)? stageOf;
 
   @override
   State<_SowPickerSheet> createState() => _SowPickerSheetState();
@@ -448,6 +460,7 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
               isLast: i == group.length - 1,
               enabled: reason == null,
               subtitle: _status(context, sow, reason),
+              stage: widget.stageOf?.call(sow.id),
               onTap: () => _toggle(sow),
             );
           }),
@@ -718,6 +731,7 @@ class _SowPickerRow extends StatelessWidget {
     required this.checked,
     required this.isLast,
     required this.onTap,
+    this.stage,
     this.enabled = true,
     this.subtitle,
   });
@@ -732,6 +746,9 @@ class _SowPickerRow extends StatelessWidget {
 
   /// Assignment status ("Assigned to Maria") or why it can't be selected.
   final String? subtitle;
+
+  /// Her stage (In Gestation / Lactating / Open), when known.
+  final SowStage? stage;
 
   @override
   Widget build(BuildContext context) {
@@ -801,19 +818,52 @@ class _SowPickerRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            Text(
-              sow.status,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: statusColor,
+            if (stage != null)
+              _SowStatusText(sow: sow, stage: stage)
+            else
+              Text(
+                sow.status,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: statusColor,
+                ),
               ),
-            ),
           ],
         ),
       ),
     );
     return enabled ? row : Opacity(opacity: 0.5, child: row);
+  }
+}
+
+/// A sow's stage in a picker — In Gestation (green), Lactating (pink),
+/// Awaiting Check (amber), Open (blue); her saved status when unknown.
+class _SowStatusText extends StatelessWidget {
+  const _SowStatusText({required this.sow, required this.stage});
+
+  final Sow sow;
+  final SowStage? stage;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = stage;
+    final (label, color) = s == null
+        ? (sow.status, sow.isInGestation ? AppColors.emerald600 : AppColors.blue500)
+        : (
+            context.t(sowStageLabelKey(s)),
+            switch (s) {
+              SowStage.gestation => AppColors.emerald600,
+              SowStage.lactating => AppColors.pink700,
+              SowStage.awaiting => AppColors.amber700,
+              SowStage.none => AppColors.blue500,
+            },
+          );
+    return Text(
+      label,
+      key: Key('sowStatus-${sow.id}'),
+      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
+    );
   }
 }
 

@@ -70,81 +70,82 @@ const Map<String, String> phaseLabelKeys = {
   'late': 'pigletLaterPhase',
 };
 
+// Plain words, no abbreviations: "4 weeks before", "Farrowing day".
 const List<TimelineCol> sowCols = [
   TimelineCol(
     key: '4w-bf',
-    label: '4 Wks',
-    subLabel: 'Before Farr.',
+    label: '4 weeks',
+    subLabel: 'before',
     offsetDays: -28,
     phase: 'before',
   ),
   TimelineCol(
     key: '3w-bf',
-    label: '3 Wks',
-    subLabel: 'Before Farr.',
+    label: '3 weeks',
+    subLabel: 'before',
     offsetDays: -21,
     phase: 'before',
   ),
   TimelineCol(
     key: '2w-bf',
-    label: '2 Wks',
-    subLabel: 'Before Farr.',
+    label: '2 weeks',
+    subLabel: 'before',
     offsetDays: -14,
     phase: 'before',
   ),
   TimelineCol(
     key: '10d-bf',
-    label: '10 Days',
-    subLabel: 'Before Farr.',
+    label: '10 days',
+    subLabel: 'before',
     offsetDays: -10,
     phase: 'before',
   ),
   TimelineCol(
     key: '7d-bf',
-    label: '7 Days',
-    subLabel: 'Before Farr.',
+    label: '7 days',
+    subLabel: 'before',
     offsetDays: -7,
     phase: 'before',
   ),
   TimelineCol(
     key: 'farrowing',
     label: 'Farrowing',
-    subLabel: 'Day',
+    subLabel: 'day',
     offsetDays: 0,
     phase: 'farrowing',
   ),
   TimelineCol(
     key: '1w-af',
-    label: '1 Wk',
-    subLabel: 'After Farr.',
+    label: '1 week',
+    subLabel: 'after',
     offsetDays: 7,
     phase: 'after',
   ),
   TimelineCol(
     key: '2w-af',
-    label: '2 Wks',
-    subLabel: 'After Farr.',
+    label: '2 weeks',
+    subLabel: 'after',
     offsetDays: 14,
     phase: 'after',
   ),
   TimelineCol(
     key: '4w-af',
-    label: '4 Wks',
-    subLabel: 'After Farr.',
+    label: '4 weeks',
+    subLabel: 'after',
     offsetDays: 28,
     phase: 'after',
   ),
   TimelineCol(
     key: '30d-af',
-    label: '30 Days',
-    subLabel: 'After Farr.',
+    label: '30 days',
+    subLabel: 'after',
     offsetDays: 30,
     phase: 'after',
   ),
   TimelineCol(
     key: '35d-af',
-    label: 'Day 31–35',
-    subLabel: 'After Farr.',
+    label: 'Days 31–35',
+    subLabel: 'after',
     offsetDays: 33,
     phase: 'after',
   ),
@@ -279,6 +280,272 @@ String? colDateOf(List<TimelineCol> cols, String timingKey, String refDate) {
 bool isAfterFarrowingKey(String type, String? timingKey) =>
     type == VaccinationRecord.typeSow &&
     sowCols.any((c) => c.key == timingKey && c.phase == 'after');
+
+/// The sow "Farrowing Day" slot — done on the actual farrowing day.
+bool isFarrowingDayKey(String type, String? timingKey) =>
+    type == VaccinationRecord.typeSow && timingKey == 'farrowing';
+
+/// Farrowing Day, After Farrowing or any piglet plan: planned during
+/// gestation without a date, dated from the ACTUAL farrowing day when it's
+/// recorded (same rule as Web and the server).
+bool isDatedAtFarrowingKey(String type, String? timingKey) =>
+    type == VaccinationRecord.typePiglet ||
+    isFarrowingDayKey(type, timingKey) ||
+    isAfterFarrowingKey(type, timingKey);
+
+/// A cycle's open Farrowing Day plan (e.g. Antibiotic Injection) — shown on
+/// the Sow in Gestation card and ticked off on Record Farrowing.
+List<VaccinationRecord> farrowingDayPlanOf(
+  List<VaccinationRecord> records,
+  String breedingId,
+) => [
+  for (final r in records)
+    if (r.breedingId == breedingId &&
+        !r.completed &&
+        isFarrowingDayKey(r.type, r.timingKey))
+      r,
+];
+
+/// A before-farrowing plan the sow never reached: still open once that cycle
+/// has farrowed (e.g. she farrowed early). Shown as "Missed", not overdue.
+bool isMissedBeforeFarrowing(VaccinationRecord r, Breeding? breeding) =>
+    !r.completed &&
+    r.type == VaccinationRecord.typeSow &&
+    (breeding?.completed ?? false) &&
+    sowCols.any((c) => c.key == r.timingKey && c.phase == 'before');
+
+// ── Transfer to Farrowing Pen ─────────────────────────────────────────────
+// Planned automatically when the pregnancy is confirmed (server side), 7 Days
+// Before farrowing; a normal Practice record recognised by name + slot (same
+// rule as Web and the server). Done from its day, 7 days before farrowing.
+const String penTransferName = 'Transfer to Farrowing Pen';
+
+bool isPenTransfer({
+  required String type,
+  required String? timingKey,
+  required String? name,
+}) =>
+    type == VaccinationRecord.typeSow &&
+    timingKey == '7d-bf' &&
+    (name ?? '').trim().toLowerCase() == penTransferName.toLowerCase();
+
+/// The cycle's pen-transfer record (open first), or null when it has none.
+VaccinationRecord? penTransferOf(
+  List<VaccinationRecord> records,
+  String breedingId,
+) {
+  final mine = [
+    for (final r in records)
+      if (r.breedingId == breedingId &&
+          isPenTransfer(type: r.type, timingKey: r.timingKey, name: r.name))
+        r,
+  ];
+  for (final r in mine) {
+    if (!r.completed) return r;
+  }
+  return mine.isEmpty ? null : mine.first;
+}
+
+enum PenTransferState { upcoming, due, overdue, done }
+
+/// Where the pen transfer stands for a sow card. The target is ONE day — the
+/// record's date, by default 7 days before the expected farrowing. It can be
+/// marked moved from that day: "due" on it, "overdue" after it. Same as Web.
+({
+  String target,
+  int daysBeforeFarrowing,
+  int daysUntil,
+  PenTransferState state,
+  int overdueDays,
+  bool canMarkMoved,
+})
+penTransferStatus(
+  VaccinationRecord record,
+  String expectedFarrowingDate,
+  String today,
+) {
+  final target = record.scheduledDate ?? vaxAddDays(expectedFarrowingDate, -7);
+  final state = record.completed
+      ? PenTransferState.done
+      : today.compareTo(target) > 0
+      ? PenTransferState.overdue
+      : today == target
+      ? PenTransferState.due
+      : PenTransferState.upcoming;
+  return (
+    target: target,
+    daysBeforeFarrowing: vaxDaysBetween(target, expectedFarrowingDate),
+    daysUntil: vaxDaysBetween(today, target),
+    state: state,
+    overdueDays: state == PenTransferState.overdue
+        ? vaxDaysBetween(target, today)
+        : 0,
+    canMarkMoved: !record.completed && today.compareTo(target) >= 0,
+  );
+}
+
+// ── One status for a Vaccination / Medication / Practice record ──────────
+// The single source of the status every screen shows for a record — the
+// Vaccination card and the sow card's pen line — so they can never drift
+// apart. Same rules and words as Web's vaxRecordStatus.
+
+enum VaxStatusKind { done, missed, waiting, overdue, today, dueSoon, planned }
+
+typedef VaxStatus = ({
+  VaxStatusKind kind,
+  String labelKey,
+  Map<String, Object>? labelValues,
+  bool canDoEarly,
+
+  /// Why Mark Done is unavailable right now (null = it's available).
+  String? blockedKey,
+  Map<String, Object>? blockedValues,
+});
+
+VaxStatus vaxRecordStatus(
+  VaccinationRecord r, {
+  required String today,
+  String? completableFrom,
+  bool awaitingFarrowing = false,
+  bool missed = false,
+}) {
+  VaxStatus s(
+    VaxStatusKind kind,
+    String key, {
+    Map<String, Object>? values,
+    bool early = false,
+    String? blockedKey,
+    Map<String, Object>? blockedValues,
+  }) => (
+    kind: kind,
+    labelKey: key,
+    labelValues: values,
+    canDoEarly: early,
+    blockedKey: blockedKey,
+    blockedValues: blockedValues,
+  );
+
+  if (r.completed) {
+    return s(
+      VaxStatusKind.done,
+      'vaxStatusDone',
+      values: {'date': formatDate(r.completedDate)},
+    );
+  }
+  if (missed) return s(VaxStatusKind.missed, 'vaxMissedStatus');
+  if (awaitingFarrowing) {
+    return s(
+      VaxStatusKind.waiting,
+      'vaxDateAfterFarrowing',
+      blockedKey: 'vaxDoneAfterFarrowingLabel',
+    );
+  }
+  final blocked =
+      completableFrom != null && completableFrom.compareTo(today) > 0;
+  final blockedKey = blocked ? 'vaxCompletableFromLabel' : null;
+  final blockedValues = blocked
+      ? <String, Object>{'date': formatDate(completableFrom)}
+      : null;
+  final scheduled = r.scheduledDate;
+  if (scheduled == null) {
+    return s(
+      VaxStatusKind.planned,
+      'vaxPlannedStatus',
+      blockedKey: blockedKey,
+      blockedValues: blockedValues,
+    );
+  }
+  final n = vaxDaysBetween(today, scheduled);
+  final early = n > 0 && !blocked && completableFrom != null;
+  VaxStatus at(VaxStatusKind k, String key, [Map<String, Object>? v]) => s(
+    k,
+    key,
+    values: v,
+    early: early,
+    blockedKey: blockedKey,
+    blockedValues: blockedValues,
+  );
+  if (n < -1) return at(VaxStatusKind.overdue, 'vaxStatusOverdue', {'n': -n});
+  if (n == -1) return at(VaxStatusKind.overdue, 'vaxStatusOverdueOne');
+  if (n == 0) return at(VaxStatusKind.today, 'vaxStatusToday');
+  if (n == 1) return at(VaxStatusKind.dueSoon, 'vaxStatusDueTomorrow');
+  if (n <= 3) return at(VaxStatusKind.dueSoon, 'vaxStatusDueIn', {'n': n});
+  return at(VaxStatusKind.planned, 'vaxStatusPlannedIn', {'n': n});
+}
+
+/// The sow's stage everywhere she's shown (Sow & Boar Management, Sow
+/// Details): the Vaccination lifecycle, plus "Awaiting Check" for a bred sow
+/// whose pregnancy isn't confirmed yet. Same as Web.
+enum SowStage { gestation, lactating, awaiting, none }
+
+SowStage sowStageOf(List<Breeding> sowBreedings, String today) {
+  final status = sowLifecycleOf(sowBreedings, today).status;
+  if (status == SowLifecycle.gestation) return SowStage.gestation;
+  if (status == SowLifecycle.lactating) return SowStage.lactating;
+  for (final b in sowBreedings) {
+    if (!b.completed) {
+      return b.pregnancyStatus == 'pending' ? SowStage.awaiting : SowStage.none;
+    }
+  }
+  return SowStage.none;
+}
+
+/// The three stages shown in lists and tabs — In Gestation, Lactating, Open
+/// (same as Web). A sow bred but awaiting her pregnancy check counts as Open
+/// (her chip still says "Awaiting Check").
+enum SowStageGroup { gestation, lactating, open }
+
+SowStageGroup sowStageGroupOf(SowStage stage) => switch (stage) {
+  SowStage.gestation => SowStageGroup.gestation,
+  SowStage.lactating => SowStageGroup.lactating,
+  _ => SowStageGroup.open,
+};
+
+/// Her stage; a sow with no breeding records yet falls back to her saved
+/// status (In Gestation or Open).
+SowStage sowStageOrSaved(
+  List<Breeding> sowBreedings,
+  String today, {
+  required bool savedInGestation,
+}) {
+  if (sowBreedings.isEmpty) {
+    return savedInGestation ? SowStage.gestation : SowStage.none;
+  }
+  return sowStageOf(sowBreedings, today);
+}
+
+/// The stage group of one sow, from the farm's breedings. A sow with no
+/// breeding records yet falls back to her saved status ([savedInGestation]).
+SowStageGroup sowStageGroupFor(
+  String sowId,
+  List<Breeding> breedings,
+  String today, {
+  bool savedInGestation = false,
+}) {
+  final mine = [
+    for (final b in breedings)
+      if (b.sowId == sowId) b,
+  ];
+  if (mine.isEmpty) {
+    return savedInGestation ? SowStageGroup.gestation : SowStageGroup.open;
+  }
+  return sowStageGroupOf(sowStageOf(mine, today));
+}
+
+/// A lactating sow's day of lactation and weaning date, else null.
+({int day, int total, String weaningDate})? lactationOf(
+  List<Breeding> sowBreedings,
+  String today,
+) {
+  final life = sowLifecycleOf(sowBreedings, today);
+  final farrowed = life.breeding?.farrowingDate;
+  if (life.status != SowLifecycle.lactating || farrowed == null) return null;
+  return (
+    day: vaxDaysBetween(farrowed, today),
+    total: lactationWindowDays,
+    weaningDate: vaxAddDays(farrowed, lactationWindowDays),
+  );
+}
 
 /// The sow timeline split by stage (same as Web): In Gestation shows Before
 /// Farrowing + Farrowing Day; Lactating shows After Farrowing. Each slot keeps
@@ -473,6 +740,7 @@ String? completableFromOf({
   required String? timingKey,
   required String? scheduledDate,
   required String? refDate,
+  String? name,
 }) {
   if (timingKey != null && refDate != null) {
     final range = slotDateRangeOf(

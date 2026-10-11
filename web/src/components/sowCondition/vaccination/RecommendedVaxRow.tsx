@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { CheckCircle2, Plus } from 'lucide-react'
 import { useLanguage } from '../../../hooks/useLanguage'
 import type { RecommendedScheduleEntry } from '../../../lib/vaccinationRecommendations'
 import { CATEGORY_STYLES } from './categoryStyles'
@@ -6,6 +6,8 @@ import { CATEGORY_STYLES } from './categoryStyles'
 interface Props {
   entry: RecommendedScheduleEntry
   disabled?: boolean
+  /** Timing has passed: the button records it as done instead of planning. */
+  passed?: boolean
   onAdd: () => void
 }
 
@@ -14,7 +16,7 @@ interface Props {
  *  RecommendedScheduleModal.tsx). Its own "+ Add" opens the existing
  *  Add/Edit Vax Record modal pre-filled; nothing is created just by this
  *  row being shown. */
-export function RecommendedVaxRow({ entry, disabled, onAdd }: Props) {
+export function RecommendedVaxRow({ entry, disabled, passed, onAdd }: Props) {
   const { t } = useLanguage()
   const cat = CATEGORY_STYLES[entry.item.category]
 
@@ -33,8 +35,8 @@ export function RecommendedVaxRow({ entry, disabled, onAdd }: Props) {
         disabled={disabled}
         className="flex flex-shrink-0 items-center gap-1 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-600 transition-colors hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
       >
-        <Plus className="size-3.5" />
-        {t('vaxAddShort')}
+        {passed ? <CheckCircle2 className="size-3.5" /> : <Plus className="size-3.5" />}
+        {t(passed ? 'vaxRecordDoneShort' : 'vaxAddShort')}
       </button>
     </div>
   )

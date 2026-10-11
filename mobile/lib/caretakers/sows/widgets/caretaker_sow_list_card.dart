@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/app_colors.dart';
-import '../../../core/date_utils.dart';
 import '../../../i18n/t.dart';
 import '../../../models/sow.dart';
+import '../../../core/care_summary.dart';
+import '../../../sow/widgets/stage_care_card.dart';
 import '../../../sow/widgets/sow_list_card.dart' show SowStatusPill;
+import '../../../core/vaccination_timeline.dart';
+import '../../../shared/widgets/sow_stage_chip.dart';
 
 /// The Caretaker Sow Management list card — visually matches Owner's
 /// `SowListCard` (same radius/shadow/border, same tagId/breed/status-pill
@@ -25,7 +28,16 @@ class CaretakerSowListCard extends StatelessWidget {
     required this.onTap,
     this.gestationDay,
     this.expectedFarrowingDate,
+    this.stage,
+    this.careItems = const [],
   });
+
+  /// Her current stage's care — for the "Next" line.
+  final List<CareItem> careItems;
+
+  /// The sow's stage (same chip as the Owner's card); falls back to the
+  /// stored status when not given.
+  final SowStage? stage;
 
   final Sow sow;
   final VoidCallback onTap;
@@ -84,7 +96,10 @@ class CaretakerSowListCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                SowStatusPill(status: sow.status),
+                if (stage != null)
+                  SowStageChip(stage: stage!)
+                else
+                  SowStatusPill(status: sow.status),
               ],
             ),
             if (day != null || farrowing != null) ...[
@@ -101,11 +116,17 @@ class CaretakerSowListCard extends StatelessWidget {
                   Expanded(
                     child: _Field(
                       label: context.t('expectedFarrowingLabel'),
-                      value: farrowing != null ? formatDate(farrowing) : '—',
+                      value: farrowing != null ? context.fmtDate(farrowing) : '—',
                     ),
                   ),
                 ],
               ),
+            ],
+            if (nextCareItem(careItems) != null) ...[
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: AppColors.neutral100),
+              const SizedBox(height: 12),
+              SowCardNextCare(items: careItems),
             ],
           ],
         ),

@@ -101,7 +101,12 @@ void main() {
   });
 
   group('Breeding.compareChronology', () {
-    Breeding make(String id, {String breedingDate = '', String? createdAt}) =>
+    Breeding make(
+      String id, {
+      String breedingDate = '',
+      String? createdAt,
+      bool completed = false,
+    }) =>
         Breeding.fromJson({
           'id': id,
           'sowId': 'sow-1',
@@ -114,12 +119,22 @@ void main() {
           'notes': '',
           'pregnancyStatus': 'confirmed',
           'breedingAttempts': const [],
-          'completed': false,
+          'completed': completed,
           'ownerId': 'owner-1',
           'createdAt': ?createdAt,
         });
 
-    test('orders by createdAt (record creation order), oldest first', () {
+    test('orders by breeding date, not by when it was entered', () {
+      // An old cycle entered later still lands in the right place.
+      final list = [
+        make('entered-first', breedingDate: '2026-06-01', createdAt: '2026-06-02T00:00:00.000Z', completed: true),
+        make('entered-later', breedingDate: '2026-01-01', createdAt: '2026-09-01T00:00:00.000Z', completed: true),
+      ]..sort(Breeding.compareChronology);
+
+      expect(list.map((b) => b.id), ['entered-later', 'entered-first']);
+    });
+
+    test('with no dates, falls back to when it was entered', () {
       final list = [
         make('new', createdAt: '2026-06-01T00:00:00.000Z'),
         make('old', createdAt: '2026-01-01T00:00:00.000Z'),
@@ -129,8 +144,8 @@ void main() {
       expect(list.map((b) => b.id), ['old', 'mid', 'new']);
     });
 
-    test('createdAt wins even when breedingDate order disagrees', () {
-      // Reported real-data shape: the record created last carries the OLDEST
+    test('the current (unfinished) cycle is always the newest, whatever its breeding date', () {
+      // Reported real-data shape: the active cycle carries the OLDEST
       // breeding date but is still the most recent reproductive cycle.
       final list = [
         make(
@@ -142,6 +157,7 @@ void main() {
           'completed-first-cycle',
           breedingDate: '2026-08-28',
           createdAt: '2026-08-28T12:55:00.000Z',
+          completed: true,
         ),
       ]..sort(Breeding.compareChronology);
 

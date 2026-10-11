@@ -3,7 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/errors.dart';
+import '../../core/date_utils.dart';
+import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
+import '../../state/breeding_controller.dart';
 import '../../models/caretaker.dart';
 import '../../models/sow.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
@@ -133,8 +136,27 @@ class _AssignSowsFormState extends State<_AssignSowsForm> {
       );
     }
 
-    final inGestation = assignable.where((s) => s.isInGestation).toList();
-    final notInGestation = assignable.where((s) => !s.isInGestation).toList();
+    // In Gestation / Lactating / Open — from her breeding records (same as
+    // Sow & Boar Management).
+    final breedingC = context.watch<BreedingController>();
+    final today = todayString();
+    SowStage? stageOf(Sow s) => breedingC.initialised
+        ? sowStageOf([
+            for (final b in breedingC.breedings)
+              if (b.sowId == s.id) b,
+          ], today)
+        : null;
+    SowStageGroup groupOf(Sow s) {
+      final stage = stageOf(s);
+      return stage != null
+          ? sowStageGroupOf(stage)
+          : s.isInGestation
+          ? SowStageGroup.gestation
+          : SowStageGroup.open;
+    }
+    final inGestation = assignable.where((s) => groupOf(s) == SowStageGroup.gestation).toList();
+    final lactating = assignable.where((s) => groupOf(s) == SowStageGroup.lactating).toList();
+    final notInGestation = assignable.where((s) => groupOf(s) == SowStageGroup.open).toList();
 
     Widget sowTile(Sow sow) {
       final elsewhereEmail = _assignedElsewhereEmail(sow, caretakers);
@@ -229,8 +251,12 @@ class _AssignSowsFormState extends State<_AssignSowsForm> {
           sectionHeader(context.t('inGestationSectionTitle'), AppColors.emerald500, inGestation.length),
           for (final sow in inGestation) sowTile(sow),
         ],
+        if (lactating.isNotEmpty) ...[
+          sectionHeader(context.t('lactatingSectionTitle'), AppColors.pink700, lactating.length),
+          for (final sow in lactating) sowTile(sow),
+        ],
         if (notInGestation.isNotEmpty) ...[
-          sectionHeader(context.t('notInGestationSectionTitle'), AppColors.neutral300, notInGestation.length),
+          sectionHeader(context.t('openStatus'), AppColors.blue500, notInGestation.length),
           for (final sow in notInGestation) sowTile(sow),
         ],
         const SizedBox(height: 16),

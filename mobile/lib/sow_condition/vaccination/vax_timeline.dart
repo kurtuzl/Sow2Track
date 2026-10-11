@@ -47,16 +47,27 @@ class VaxTimeline extends StatefulWidget {
     required this.onUndo,
     required this.onEdit,
     required this.onDelete,
+    this.onAssign,
+    this.onUnassign,
     this.readOnly = false,
     this.title,
     this.bare = false,
     this.awaitingFarrowing = false,
+    this.awaitingKeys = const [],
+    this.farrowedCycle = false,
   });
 
   /// After Farrowing planned during gestation: no slot dates yet (they come
   /// from the actual farrowing day), no Today marker, and records can't be
   /// marked done until she farrows.
   final bool awaitingFarrowing;
+
+  /// Only these slots wait for the actual farrowing day (e.g. Farrowing Day
+  /// in the gestation timeline).
+  final List<String> awaitingKeys;
+
+  /// This cycle has farrowed: open before-farrowing records are "Missed".
+  final bool farrowedCycle;
 
   final List<TimelineCol> cols;
 
@@ -75,11 +86,16 @@ class VaxTimeline extends StatefulWidget {
   /// Viewing a completed (history) cycle: hides every add but keeps actions
   /// on existing records, matching Web.
   final bool readOnly;
-  final void Function(TimelineCol col, String scheduledDate) onAddToCol;
+  /// Null: nothing can be planned here (a caretaker without Care Planning).
+  final void Function(TimelineCol col, String scheduledDate)? onAddToCol;
   final ValueChanged<VaccinationRecord> onComplete;
   final ValueChanged<VaccinationRecord> onUndo;
   final ValueChanged<VaccinationRecord> onEdit;
   final ValueChanged<VaccinationRecord> onDelete;
+  final ValueChanged<VaccinationRecord>? onAssign;
+
+  /// "Unassign" a plan's caretaker task (the plan stays).
+  final ValueChanged<VaccinationRecord>? onUnassign;
 
   @override
   State<VaxTimeline> createState() => _VaxTimelineState();
@@ -112,9 +128,13 @@ class _VaxTimelineState extends State<VaxTimeline> {
     final busyId = widget.busyId;
     final readOnly = widget.readOnly;
     final today = todayString();
-    final todayKey = widget.awaitingFarrowing
-        ? null
-        : findTodayColKey(cols, refDate, today);
+    bool awaits(String key) =>
+        widget.awaitingFarrowing || widget.awaitingKeys.contains(key);
+    // No "Today" marker on a slot whose date isn't known yet.
+    final rawTodayKey = findTodayColKey(cols, refDate, today);
+    final todayKey = rawTodayKey != null && !awaits(rawTodayKey)
+        ? rawTodayKey
+        : null;
     final byKey = <String, List<VaccinationRecord>>{};
     for (final r in records) {
       (byKey[r.timingKey ?? '__none__'] ??= []).add(r);
@@ -148,29 +168,34 @@ class _VaxTimelineState extends State<VaxTimeline> {
                 date: vaxAddDays(refDate, group.cols[i].offsetDays),
                 isToday: group.cols[i].key == todayKey,
                 isPast:
-                    !widget.awaitingFarrowing &&
+                    !awaits(group.cols[i].key) &&
                     vaxDaysBetween(
-                      today,
-                      vaxAddDays(refDate, group.cols[i].offsetDays),
-                    ) <
-                    -3,
+                          today,
+                          vaxAddDays(refDate, group.cols[i].offsetDays),
+                        ) <
+                        -3,
                 isLast: i == group.cols.length - 1,
                 railColor: _phaseBand[group.phase]!.fg.withValues(alpha: 0.25),
                 records: byKey[group.cols[i].key] ?? const [],
                 busyId: busyId,
                 readOnly: readOnly,
                 refDate: refDate,
-                awaitingFarrowing: widget.awaitingFarrowing,
-                onAdd: () => widget.onAddToCol(
-                  group.cols[i],
-                  widget.awaitingFarrowing
-                      ? ''
-                      : vaxAddDays(refDate, group.cols[i].offsetDays),
-                ),
+                awaitingFarrowing: awaits(group.cols[i].key),
+                farrowedCycle: widget.farrowedCycle,
+                onAdd: widget.onAddToCol == null
+                    ? null
+                    : () => widget.onAddToCol!(
+                        group.cols[i],
+                        awaits(group.cols[i].key)
+                            ? ''
+                            : vaxAddDays(refDate, group.cols[i].offsetDays),
+                      ),
                 onComplete: widget.onComplete,
                 onUndo: widget.onUndo,
                 onEdit: widget.onEdit,
                 onDelete: widget.onDelete,
+                onAssign: widget.onAssign,
+                onUnassign: widget.onUnassign,
               ),
           ],
           const SizedBox(height: 8),
@@ -356,11 +381,14 @@ class _Slot extends StatelessWidget {
     required this.readOnly,
     required this.refDate,
     this.awaitingFarrowing = false,
+    this.farrowedCycle = false,
     required this.onAdd,
     required this.onComplete,
     required this.onUndo,
     required this.onEdit,
     required this.onDelete,
+    this.onAssign,
+    this.onUnassign,
   });
 
   final TimelineCol col;
@@ -377,11 +405,14 @@ class _Slot extends StatelessWidget {
   /// from it.
   final String refDate;
   final bool awaitingFarrowing;
-  final VoidCallback onAdd;
+  final bool farrowedCycle;
+  final VoidCallback? onAdd;
   final ValueChanged<VaccinationRecord> onComplete;
   final ValueChanged<VaccinationRecord> onUndo;
   final ValueChanged<VaccinationRecord> onEdit;
   final ValueChanged<VaccinationRecord> onDelete;
+  final ValueChanged<VaccinationRecord>? onAssign;
+  final ValueChanged<VaccinationRecord>? onUnassign;
 
   @override
   Widget build(BuildContext context) {
@@ -470,7 +501,9 @@ class _Slot extends StatelessWidget {
                           const SizedBox(height: 1),
                           Text(
                             awaitingFarrowing
-                                ? context.t('vaxDateAfterFarrowing')
+                                ? col.offsetDays == 0
+                                      ? context.t('vaxWhenSheFarrows')
+                                      : context.t('vaxDateAfterFarrowing')
                                 : formatDate(date),
                             style: TextStyle(
                               fontSize: 12,
@@ -482,12 +515,29 @@ class _Slot extends StatelessWidget {
                                   : AppColors.neutral500,
                             ),
                           ),
+                          if (awaitingFarrowing && col.offsetDays == 0)
+                            Text(
+                              vaxDaysBetween(date, todayString()) > 0
+                                  ? context.t('vaxExpectedOverdueLabel', {
+                                      'date': formatDate(date),
+                                      'n': vaxDaysBetween(date, todayString()),
+                                    })
+                                  : context.t('vaxExpectedDateLabel', {
+                                      'date': formatDate(date),
+                                    }),
+                              key: const Key('vaxExpectedFarrowing'),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.amber700,
+                              ),
+                            ),
                         ],
                       ),
                     ),
-                    if (!readOnly) ...[
+                    if (!readOnly && onAdd != null) ...[
                       const SizedBox(width: 8),
-                      _AddChip(onTap: onAdd, slotLabel: col.fullLabel),
+                      _AddChip(onTap: onAdd!, slotLabel: col.fullLabel),
                     ],
                   ],
                 ),
@@ -503,16 +553,23 @@ class _Slot extends StatelessWidget {
                       busy: busyId == r.id,
                       readOnly: readOnly,
                       awaitingFarrowing: awaitingFarrowing && !r.completed,
+                      missed:
+                          farrowedCycle &&
+                          col.phase == 'before' &&
+                          !r.completed,
                       completableFrom: completableFromOf(
                         type: r.type,
                         timingKey: r.timingKey,
                         scheduledDate: r.scheduledDate,
                         refDate: refDate,
+                        name: r.name,
                       ),
                       onComplete: () => onComplete(r),
                       onUndo: () => onUndo(r),
                       onEdit: () => onEdit(r),
                       onDelete: () => onDelete(r),
+                      onAssign: onAssign == null ? null : () => onAssign!(r),
+                      onUnassign: onUnassign == null ? null : () => onUnassign!(r),
                     ),
                   ),
               ],

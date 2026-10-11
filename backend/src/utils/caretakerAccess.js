@@ -37,7 +37,7 @@ const { pool } = require("../config/postgres");
 // declined).
 const findMyActiveCaretaker = async (uid) => {
   const { rows } = await pool.query(
-    `SELECT id, farm_id, owner_id, status FROM caretakers WHERE caretaker_uid = $1`,
+    `SELECT id, farm_id, owner_id, status, can_manage_care FROM caretakers WHERE caretaker_uid = $1`,
     [uid]
   );
   const row = rows[0];

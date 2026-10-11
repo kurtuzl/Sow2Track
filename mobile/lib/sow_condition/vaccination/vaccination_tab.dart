@@ -8,11 +8,18 @@ import '../../core/gestation.dart';
 import '../../core/vaccination_recommendations.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
+import '../../caretakers/sheets/create_task_for_caretaker_sheet.dart';
 import '../../models/breeding.dart';
+import '../../models/caretaker.dart';
 import '../../models/sow.dart';
 import '../../models/vaccination_record.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/snack.dart';
+import '../../state/caretaker_controller.dart';
+import '../../state/auth_controller.dart';
+import '../../state/my_caretaker_controller.dart';
+import '../../state/task_controller.dart';
+import '../../core/care_summary.dart';
 import '../../state/vaccination_controller.dart';
 import 'add_edit_vax_record_sheet.dart';
 import 'recommended_schedule_sheet.dart';
@@ -33,10 +40,14 @@ class VaccinationTab extends StatefulWidget {
     super.key,
     required this.sows,
     required this.breedings,
+    this.initialSowId,
   });
 
   final List<Sow> sows;
   final List<Breeding> breedings;
+
+  /// Opens on this sow (e.g. from Sow Details' care card) when she's listed.
+  final String? initialSowId;
 
   @override
   State<VaccinationTab> createState() => _VaccinationTabState();
@@ -44,11 +55,13 @@ class VaccinationTab extends StatefulWidget {
 
 class _VaccinationTabState extends State<VaccinationTab> {
   String _selectedSowId = '';
-  bool _pigletView = false;
 
   /// `'current'` or a completed breeding's id.
   String _cycleId = 'current';
   bool _applying = false;
+  // The section filter's pick, remembered only for the sow / cycle / stage it
+  // was made on — anything else opens on the section that matters now.
+  ({String ctx, String key})? _pickedSection;
 
   List<Sow> get _activeSows {
     final list = [
@@ -85,6 +98,10 @@ class _VaccinationTabState extends State<VaccinationTab> {
       if (!mounted) return;
       final vax = context.read<VaccinationController>();
       vax.load(silent: vax.initialised);
+      // A caretaker: pick up the Owner's Care Planning switch.
+      if (context.read<AuthController?>()?.isCaretaker ?? false) {
+        context.read<MyCaretakerController?>()?.refreshSilently();
+      }
     });
   }
 
@@ -107,6 +124,8 @@ class _VaccinationTabState extends State<VaccinationTab> {
   /// Prefers a sow with an active (not completed) cycle, so the tab doesn't
   /// open on a read-only history cycle — same as Web.
   String _initialSowId() {
+    final wanted = widget.initialSowId;
+    if (wanted != null && _activeSows.any((s) => s.id == wanted)) return wanted;
     final activeIds = {
       for (final b in widget.breedings)
         if (!b.completed) b.sowId,
@@ -129,7 +148,6 @@ class _VaccinationTabState extends State<VaccinationTab> {
 
   /// Sows view, on the active cycle if there is one, else the most recent.
   void _resetForSow() {
-    _pigletView = false;
     final sb = _sowBreedings;
     final hasCurrent = sb.any((b) => !b.completed);
     _cycleId = hasCurrent ? 'current' : (sb.isEmpty ? 'current' : sb.last.id);
@@ -168,14 +186,84 @@ class _VaccinationTabState extends State<VaccinationTab> {
     'couldNotUpdateRecordGeneric',
   );
 
+  /// "Assign to caretaker": Create Task for this plan, for its sow's
+  /// caretaker (the sow must have one).
+  /// "Unassign": removes the caretaker's task for this plan (they're
+  /// notified); the plan stays and can be assigned again. Asks first.
+  Future<void> _unassign(VaccinationRecord r) async {
+    final task = r.task;
+    if (task == null || task.completed) return;
+    final name = task.assigneeName ?? context.tRead('caretakerRoleWord');
+    final ok = await showConfirmDialog(
+      context,
+      icon: Icons.person_remove_alt_1_rounded,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: context.tRead('vaxUnassignConfirmTitle', {'name': name}),
+      message: context.tRead('vaxUnassignConfirmMessage', {
+        'name': name,
+        'plan': r.name,
+        'date': context.fmtDate(task.dueDate),
+      }),
+      confirmLabel: context.tRead('vaxUnassign'),
+      confirmColor: AppColors.red600,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await context.read<TaskController>().deleteTask(task.id);
+      if (!mounted) return;
+      await context.read<VaccinationController>().load(silent: true);
+      if (!mounted) return;
+      showSnack(context, context.tRead('vaxUnassignedToast', {'name': name}));
+    } catch (error) {
+      if (!mounted) return;
+      final message = describeError(error);
+      showSnack(
+        context,
+        message.isEmpty ? context.tRead('vaxUnassignError') : message,
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _assign(VaccinationRecord r) async {
+    final sowCaretaker = widget.sows
+        .where((s) => s.id == r.sowId)
+        .map((s) => s.assignedTo)
+        .firstOrNull;
+    final caretakers = context.read<CaretakerController>();
+    if (!caretakers.initialised) await caretakers.load();
+    if (!mounted) return;
+    final caretaker = caretakers.caretakers
+        .where(
+          (c) => c.id == sowCaretaker && c.status == CaretakerStatus.active,
+        )
+        .firstOrNull;
+    if (caretaker == null) {
+      showSnack(
+        context,
+        context.tRead('vaxTaskSowHasNoCaretaker'),
+        isError: true,
+      );
+      return;
+    }
+    await openCreateTaskForCaretakerSheet(context, caretaker, plan: r);
+    // Show "Assigned to …" on the plan.
+    if (mounted) await context.read<VaccinationController>().load();
+  }
+
   Future<void> _delete(VaccinationRecord r) async {
+    // A plan with a caretaker task: the task goes too — say so first.
+    final task = r.task;
     final ok = await showConfirmDialog(
       context,
       icon: Icons.delete_rounded,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteRecordConfirmTitle'),
-      message: context.tRead('deleteRecordConfirmMessage'),
+      message: task == null
+          ? context.tRead('deleteRecordConfirmMessage')
+          : '${context.tRead('deleteRecordConfirmMessage')}\n\n${context.tRead('vaxDeleteWithTaskMessage', {'name': task.assigneeName ?? context.tRead('caretakerRoleWord')})}',
       confirmLabel: context.tRead('delete'),
       confirmColor: AppColors.red600,
     );
@@ -190,6 +278,9 @@ class _VaccinationTabState extends State<VaccinationTab> {
   @override
   Widget build(BuildContext context) {
     final vax = context.watch<VaccinationController>();
+    // The Owner, or a caretaker with Care Planning: may plan. Otherwise a
+    // caretaker marks care done and records care they gave.
+    final canPlan = viewerCanPlanCare(context);
 
     // A reset (account or farm change) leaves the controller idle while this
     // tab stays mounted — reload on our own rather than showing stale data.
@@ -240,25 +331,21 @@ class _VaccinationTabState extends State<VaccinationTab> {
         break;
       }
     }
+    // Cycle numbers follow the same rule as Sow Details (when each cycle
+    // was entered); past cycles are listed by that number, newest first.
+    final chronological = [...sowBreedings]..sort(Breeding.compareChronology);
+    final cycleNumbers = {
+      for (var i = 0; i < chronological.length; i++) chronological[i].id: i + 1,
+    };
     final completedDesc = [
       for (final b in sowBreedings)
         if (b.completed && (b.farrowingDate ?? '').isNotEmpty) b,
-    ]..sort((a, b) => b.breedingDate.compareTo(a.breedingDate));
-    final cycleNumbers = {
-      for (var i = 0; i < sowBreedings.length; i++) sowBreedings[i].id: i + 1,
-    };
-    final mostRecentFarrowing = mostRecentFarrowingOf(sowBreedings);
+    ]..sort((a, b) => (cycleNumbers[b.id] ?? 0).compareTo(cycleNumbers[a.id] ?? 0));
     final lifecycles = _lifecycles(today);
     final lifecycle =
         lifecycles[_selectedSowId] ??
         (status: SowLifecycle.none, breeding: null);
     final status = lifecycle.status;
-    // No piglets during gestation: the Piglets view exists once the sow is
-    // lactating, or (view-only) for a sow with a past litter.
-    final pigletAvailable =
-        status != SowLifecycle.gestation &&
-        canUsePigletView(mostRecentFarrowing);
-    final pigletView = _pigletView && pigletAvailable;
     final hasAnyCycle = sowBreedings.isNotEmpty;
 
     Breeding? viewingBreeding = currentBreeding;
@@ -297,11 +384,12 @@ class _VaccinationTabState extends State<VaccinationTab> {
                   r.type == VaccinationRecord.typeSow)
                 r,
           ];
-    final pigletRecords = mostRecentFarrowing == null
+    // The viewed cycle's litter (planned during gestation, or the farrowed one).
+    final pigletRecords = viewingBreeding == null
         ? <VaccinationRecord>[]
         : [
             for (final r in records)
-              if (r.breedingId == mostRecentFarrowing.id &&
+              if (r.breedingId == viewingBreeding.id &&
                   r.type == VaccinationRecord.typePiglet)
                 r,
           ];
@@ -311,10 +399,6 @@ class _VaccinationTabState extends State<VaccinationTab> {
         ? null
         : lifecycle.breeding?.id;
     final sowWritable = writableId != null && viewingBreeding?.id == writableId;
-    final pigletWritable =
-        status == SowLifecycle.lactating &&
-        writableId != null &&
-        mostRecentFarrowing?.id == writableId;
     // A current breeding that isn't a confirmed pregnancy (yet) has nothing
     // to plan.
     final awaitingConfirmation =
@@ -325,46 +409,233 @@ class _VaccinationTabState extends State<VaccinationTab> {
         ? vaxAddDays(lifecycle.breeding!.farrowingDate!, lactationWindowDays)
         : null;
 
-    // Only suggestions that can still be planned (today or later) — a
-    // window that has already passed is logged via its column's "+ Add".
-    final farrowedOn = mostRecentFarrowing?.farrowingDate;
-    // The sow columns this stage works with (same as Web): In Gestation =
-    // Before Farrowing + Farrowing Day; Lactating = After Farrowing.
-    final stageSowCols = !sowWritable || status == SowLifecycle.gestation
-        ? sowCols
-        : sowAfterCols;
-    // In Gestation, After Farrowing records wait for the actual farrowing day
-    // for their dates (and can't be marked done before it).
+    // Which layout the page shows: the sow's current stage, or view-only
+    // (same as Web).
+    final layout = !sowWritable
+        ? _Layout.history
+        : status == SowLifecycle.gestation
+        ? _Layout.gestation
+        : _Layout.lactating;
+    // In Gestation, Farrowing Day / After Farrowing / piglet plans wait for
+    // the actual farrowing day for their dates (and can't be done before it).
     bool awaitsFarrowing(String type, String? timingKey) =>
-        sowWritable &&
-        status == SowLifecycle.gestation &&
-        isAfterFarrowingKey(type, timingKey);
-    final stageSowKeys = {for (final c in stageSowCols) c.key};
-    final pendingSow = !hasAnyCycle || !sowWritable || anchor == null
-        ? <RecommendedVaxItem>[]
-        : [
-            for (final item in pendingRecommendations(
-              recommendedSowSchedule,
-              sowRecords,
-            ))
-              if (stageSowKeys.contains(item.timingKey) &&
-                  (awaitsFarrowing(VaccinationRecord.typeSow, item.timingKey) ||
-                      planDateOf(sowCols, item.timingKey, anchor, today) !=
-                          null))
-                item,
-          ];
-    final pendingPiglet = !pigletWritable || farrowedOn == null
-        ? <RecommendedVaxItem>[]
-        : [
-            for (final item in pendingRecommendations(
-              recommendedPigletSchedule,
-              pigletRecords,
-            ))
-              if (planDateOf(pigletCols, item.timingKey, farrowedOn, today) !=
-                  null)
-                item,
-          ];
-    final pending = pigletView ? pendingPiglet : pendingSow;
+        layout == _Layout.gestation && isDatedAtFarrowingKey(type, timingKey);
+
+    // ── The three sections, the same for every stage (same as Web) ──
+    // Recommended suggestions are per section; only those that can still be
+    // planned (or, in gestation, that wait for the farrowing day) are offered.
+    // Windows are measured on the FULL column lists.
+    final cycleFarrowed =
+        (viewingBreeding?.completed ?? false) &&
+        (viewingBreeding?.farrowingDate ?? '').isNotEmpty;
+    Set<String> keysOf(List<TimelineCol> cols) => {for (final c in cols) c.key};
+    List<VaccinationRecord> inCols(
+      List<VaccinationRecord> list,
+      List<TimelineCol> cols,
+    ) {
+      final keys = keysOf(cols);
+      return [
+        for (final r in list)
+          if (r.timingKey != null && keys.contains(r.timingKey)) r,
+      ];
+    }
+
+    String countsOf(List<VaccinationRecord> list) {
+      final done = list.where((r) => r.completed).length;
+      return context.t('vaxSectionCounts', {
+        'planned': list.length - done,
+        'done': done,
+      });
+    }
+
+    // A section's suggestions: those that can still be planned (pending),
+    // and those whose timing has passed — kept, but only to record as done.
+    ({List<RecommendedVaxItem> pending, List<RecommendedVaxItem> passed})
+    recommendationsIn(
+      List<RecommendedVaxItem> schedule,
+      List<VaccinationRecord> list,
+      List<TimelineCol> cols,
+      String type,
+    ) {
+      final keys = keysOf(cols);
+      final full = type == VaccinationRecord.typePiglet ? pigletCols : sowCols;
+      bool plannable(String key) =>
+          awaitsFarrowing(type, key) ||
+          (anchor != null && planDateOf(full, key, anchor, today) != null);
+      final all = [
+        for (final item in pendingRecommendations(schedule, list))
+          if (keys.contains(item.timingKey)) item,
+      ];
+      return (
+        pending: [
+          for (final i in all)
+            if (plannable(i.timingKey)) i,
+        ],
+        passed: [
+          for (final i in all)
+            if (!plannable(i.timingKey)) i,
+        ],
+      );
+    }
+
+    const noRecommendations = (
+      pending: <RecommendedVaxItem>[],
+      passed: <RecommendedVaxItem>[],
+    );
+    final beforeRecs = layout == _Layout.gestation
+        ? recommendationsIn(
+            recommendedSowSchedule,
+            sowRecords,
+            sowGestationCols,
+            VaccinationRecord.typeSow,
+          )
+        : noRecommendations;
+    final afterRecs = layout != _Layout.history
+        ? recommendationsIn(
+            recommendedSowSchedule,
+            sowRecords,
+            sowAfterCols,
+            VaccinationRecord.typeSow,
+          )
+        : noRecommendations;
+    final pigletRecs = layout != _Layout.history
+        ? recommendationsIn(
+            recommendedPigletSchedule,
+            pigletRecords,
+            pigletCols,
+            VaccinationRecord.typePiglet,
+          )
+        : noRecommendations;
+
+    // Care that isn't on the schedule goes to the section its date falls in.
+    List<VaccinationRecord> othersIn(List<VaccinationRecord> list, CareGroup group) =>
+        [
+          for (final r in list)
+            if (r.timingKey == null && careGroupOf(r, viewingBreeding) == group) r,
+        ]..sort(
+          (a, b) => (a.scheduledDate ?? a.completedDate ?? '').compareTo(
+            b.scheduledDate ?? b.completedDate ?? '',
+          ),
+        );
+    // Care given (not on the schedule) is dated within her current stage:
+    // from her breeding date in gestation, from the farrowing date after.
+    final givenMinDate = layout == _Layout.gestation
+        ? viewingBreeding?.breedingDate
+        : layout == _Layout.lactating
+        ? viewingBreeding?.farrowingDate
+        : null;
+    bool canRecordGivenIn(_SectionData sec) =>
+        sec.editable && !(layout == _Layout.gestation && sec.key != 'before');
+    final beforeOthers = othersIn(sowRecords, CareGroup.before);
+    final afterOthers = othersIn(sowRecords, CareGroup.after);
+    final pigletOthers = othersIn(pigletRecords, CareGroup.piglets);
+    final beforeRecords = [...inCols(sowRecords, sowGestationCols), ...beforeOthers];
+    final afterRecords = [...inCols(sowRecords, sowAfterCols), ...afterOthers];
+    final sections = <_SectionData>[
+      (
+        key: 'before',
+        title: context.t('beforeFarrowingPhase'),
+        type: VaccinationRecord.typeSow,
+        cols: sowGestationCols,
+        records: sowRecords,
+        others: beforeOthers,
+        editable: layout == _Layout.gestation,
+        awaiting: false,
+        awaitingKeys: layout == _Layout.gestation
+            ? const ['farrowing']
+            : const <String>[],
+        farrowedCycle: cycleFarrowed,
+        state: layout == _Layout.gestation
+            ? _SectionState.now
+            : layout == _Layout.lactating
+            ? _SectionState.done
+            : _SectionState.viewOnly,
+        openCount: beforeRecords.where((r) => !r.completed).length,
+        summary: cycleFarrowed
+            ? context.t('vaxDoneMissedSummary', {
+                'done': beforeRecords.where((r) => r.completed).length,
+                'open': beforeRecords.where((r) => !r.completed).length,
+              })
+            : countsOf(beforeRecords),
+        pending: beforeRecs.pending,
+        passed: beforeRecs.passed,
+      ),
+      (
+        key: 'after',
+        title: context.t('afterFarrowingPhase'),
+        type: VaccinationRecord.typeSow,
+        cols: sowAfterCols,
+        records: sowRecords,
+        others: afterOthers,
+        editable: layout != _Layout.history,
+        awaiting: layout == _Layout.gestation,
+        awaitingKeys: const <String>[],
+        farrowedCycle: false,
+        state: layout == _Layout.gestation
+            ? _SectionState.waiting
+            : layout == _Layout.lactating
+            ? _SectionState.now
+            : _SectionState.viewOnly,
+        openCount: afterRecords.where((r) => !r.completed).length,
+        summary: countsOf(afterRecords),
+        pending: afterRecs.pending,
+        passed: afterRecs.passed,
+      ),
+      (
+        key: 'piglets',
+        title: context.t('vaxPigletViewLabel'),
+        type: VaccinationRecord.typePiglet,
+        cols: pigletCols,
+        records: pigletRecords,
+        others: pigletOthers,
+        editable: layout != _Layout.history,
+        awaiting: layout == _Layout.gestation,
+        awaitingKeys: const <String>[],
+        farrowedCycle: false,
+        state: layout == _Layout.gestation
+            ? _SectionState.waiting
+            : layout == _Layout.lactating
+            ? _SectionState.now
+            : _SectionState.viewOnly,
+        openCount: pigletRecords.where((r) => !r.completed).length,
+        summary: countsOf(pigletRecords),
+        pending: pigletRecs.pending,
+        passed: pigletRecs.passed,
+      ),
+    ];
+    // A past cycle shows Before Farrowing plus whichever other section has
+    // records (nothing to show for an empty one).
+    // How many records a section holds (its schedule + Other care).
+    int recordCountIn(_SectionData s) =>
+        s.others.length + inCols(s.records, s.cols).length;
+    // The same three sections for every stage. On a view-only cycle the
+    // filter shows how many records each holds.
+    final visibleSections = sections;
+    final historyCounts = layout == _Layout.history
+        ? {for (final s in sections) s.key: recordCountIn(s)}
+        : null;
+    // A view-only cycle with nothing recorded at all: one message.
+    final historyEmpty =
+        historyCounts != null && historyCounts.values.every((n) => n == 0);
+    // One section at a time: opens on the one that matters now — After
+    // Farrowing while lactating, Before Farrowing in gestation; a view-only
+    // cycle opens on the first section that has records (same as Web).
+    final sectionCtx =
+        '$_selectedSowId|${viewingBreeding?.id ?? ''}|${layout.name}';
+    final defaultSection = layout == _Layout.lactating
+        ? 'after'
+        : historyCounts != null
+        ? (sections.where((s) => recordCountIn(s) > 0).firstOrNull?.key ??
+              'before')
+        : 'before';
+    final picked = _pickedSection;
+    final wantedSection = picked != null && picked.ctx == sectionCtx
+        ? picked.key
+        : defaultSection;
+    final selectedSection =
+        visibleSections.where((s) => s.key == wantedSection).firstOrNull ??
+        visibleSections.where((s) => s.key == defaultSection).firstOrNull ??
+        visibleSections.first;
 
     // ---- add / apply helpers bound to the current selection ----
 
@@ -375,13 +646,14 @@ class _VaccinationTabState extends State<VaccinationTab> {
       String? initialName,
       String? initialCategory,
     }) {
-      final isPiglet = type == VaccinationRecord.typePiglet;
       // Defensive: only the sow's current gestation/lactation cycle.
-      if (isPiglet ? !pigletWritable : !sowWritable) return;
+      if (!sowWritable) return;
+      final isPiglet = type == VaccinationRecord.typePiglet;
       openAddVaxRecordSheet(
         context,
         sowId: _selectedSowId,
-        breedingId: isPiglet ? mostRecentFarrowing?.id : viewingBreeding?.id,
+        // New records belong to the viewed cycle (piglets included).
+        breedingId: viewingBreeding?.id,
         type: type,
         sowLabel: isPiglet
             ? context.tRead('vaxLitterLabel', {'sow': selectedSow?.tagId ?? ''})
@@ -390,17 +662,17 @@ class _VaccinationTabState extends State<VaccinationTab> {
         timingLabel: col.fullLabel,
         scheduledDate: awaitsFarrowing(type, col.key) ? null : date,
         awaitingFarrowing: awaitsFarrowing(type, col.key),
-        cycleAnchor: isPiglet
-            ? mostRecentFarrowing?.farrowingDate
-            : (hasAnyCycle ? anchor : null),
+        cycleAnchor: hasAnyCycle ? anchor : null,
         initialName: initialName,
         initialCategory: initialCategory,
       );
     }
 
     void addRecommendation(RecommendedVaxItem item) {
-      final cols = pigletView ? pigletCols : sowCols;
-      final ref = pigletView ? mostRecentFarrowing?.farrowingDate : anchor;
+      final cols = item.type == VaccinationRecord.typePiglet
+          ? pigletCols
+          : sowCols;
+      final ref = anchor;
       if (ref == null) return;
       TimelineCol? col;
       for (final c in cols) {
@@ -416,7 +688,25 @@ class _VaccinationTabState extends State<VaccinationTab> {
       );
     }
 
-    Future<void> applyAll() async {
+    // Care the caretaker gave (already done) — always allowed.
+    void recordGiven(String type) {
+      if (!sowWritable) return;
+      final isPiglet = type == VaccinationRecord.typePiglet;
+      openAddVaxRecordSheet(
+        context,
+        sowId: _selectedSowId,
+        breedingId: viewingBreeding?.id,
+        type: type,
+        sowLabel: isPiglet
+            ? context.tRead('vaxLitterLabel', {'sow': selectedSow?.tagId ?? ''})
+            : selectedSow?.tagId ?? '',
+        cycleAnchor: hasAnyCycle ? anchor : null,
+        recordGiven: true,
+        givenMinDate: givenMinDate,
+      );
+    }
+
+    Future<void> applyAll(List<RecommendedVaxItem> items) async {
       final ok = await showConfirmDialog(
         context,
         icon: Icons.auto_awesome_rounded,
@@ -428,17 +718,14 @@ class _VaccinationTabState extends State<VaccinationTab> {
         confirmColor: AppColors.emerald600,
       );
       if (!ok || !context.mounted) return;
-      final cols = pigletView ? pigletCols : sowCols;
-      final ref = pigletView ? mostRecentFarrowing?.farrowingDate : anchor;
-      final breedingId = pigletView
-          ? mostRecentFarrowing?.id
-          : viewingBreeding?.id;
-      if (pending.isEmpty || ref == null || breedingId == null) return;
+      final ref = anchor;
+      final breedingId = viewingBreeding?.id;
+      if (items.isEmpty || ref == null || breedingId == null) return;
       final controller = context.read<VaccinationController>();
       setState(() => _applying = true);
       try {
         final result = await controller.createMany([
-          for (final item in pending)
+          for (final item in items)
             () => controller.api.create(
               sowId: _selectedSowId,
               breedingId: breedingId,
@@ -448,7 +735,14 @@ class _VaccinationTabState extends State<VaccinationTab> {
               timingKey: item.timingKey,
               scheduledDate: awaitsFarrowing(item.type, item.timingKey)
                   ? null
-                  : planDateOf(cols, item.timingKey, ref, today),
+                  : planDateOf(
+                      item.type == VaccinationRecord.typePiglet
+                          ? pigletCols
+                          : sowCols,
+                      item.timingKey,
+                      ref,
+                      today,
+                    ),
             ),
         ]);
         if (!context.mounted) return;
@@ -474,81 +768,10 @@ class _VaccinationTabState extends State<VaccinationTab> {
 
     // ---- layout ----
 
-    // Which layout the page shows: the sow's current stage, or view-only
-    // (same as Web).
-    final layout = !sowWritable
-        ? _Layout.history
-        : status == SowLifecycle.gestation
-        ? _Layout.gestation
-        : _Layout.lactating;
     final pastCycles = [
       for (final b in completedDesc)
         if (b.id != writableId) b,
     ];
-    final gestationKeys = {for (final c in sowGestationCols) c.key};
-    final beforeFarrowingRecords = [
-      for (final r in sowRecords)
-        if (r.timingKey != null && gestationKeys.contains(r.timingKey)) r,
-    ];
-    final beforeFarrowingDone = beforeFarrowingRecords
-        .where((r) => r.completed)
-        .length;
-
-    Widget sowTimeline(
-      List<TimelineCol> cols, {
-      required String refDate,
-      required bool readOnly,
-      String? title,
-      bool bare = false,
-      bool awaitingFarrowing = false,
-    }) => VaxTimeline(
-      cols: cols,
-      title: title,
-      bare: bare,
-      awaitingFarrowing: awaitingFarrowing,
-      refDate: refDate,
-      records: sowRecords,
-      busyId: vax.busyId,
-      readOnly: readOnly,
-      onAddToCol: (col, date) =>
-          addFromSlot(type: VaccinationRecord.typeSow, col: col, date: date),
-      onComplete: _complete,
-      onUndo: _undo,
-      onEdit: (r) => openEditVaxRecordSheet(
-        context,
-        r,
-        cycleAnchor: refDate,
-        awaitingFarrowing: !r.completed && awaitsFarrowing(r.type, r.timingKey),
-      ),
-      onDelete: _delete,
-    );
-
-    Widget pigletTimeline(
-      Breeding litter, {
-      required bool readOnly,
-    }) => VaxTimeline(
-      cols: pigletCols,
-      refDate: litter.farrowingDate!,
-      records: pigletRecords,
-      busyId: vax.busyId,
-      readOnly: readOnly,
-      onAddToCol: (col, date) =>
-          addFromSlot(type: VaccinationRecord.typePiglet, col: col, date: date),
-      onComplete: _complete,
-      onUndo: _undo,
-      onEdit: (r) =>
-          openEditVaxRecordSheet(context, r, cycleAnchor: litter.farrowingDate),
-      onDelete: _delete,
-    );
-
-    Widget viewTabs(String sowLabel, int sowCount) => _ViewTabs(
-      sowLabel: sowLabel,
-      sowCount: sowCount,
-      pigletCount: pigletRecords.length,
-      pigletView: pigletView,
-      onView: (piglet) => setState(() => _pigletView = piglet),
-    );
-
     // Past cycles stay one tap away without a full history card.
     final Widget? pastCyclesButton = pastCycles.isEmpty
         ? null
@@ -595,20 +818,6 @@ class _VaccinationTabState extends State<VaccinationTab> {
             ),
           );
 
-    final Widget? recommended = pending.isEmpty
-        ? null
-        : _RecommendedBanner(
-            count: pending.length,
-            busy: _applying,
-            onView: () => openRecommendedScheduleSheet(
-              context,
-              cols: pigletView ? pigletCols : stageSowCols,
-              pending: pending,
-              onAdd: addRecommendation,
-            ),
-            onApplyAll: applyAll,
-          );
-
     final children = <Widget>[
       _SowPickerCard(
         sows: activeSows,
@@ -621,8 +830,8 @@ class _VaccinationTabState extends State<VaccinationTab> {
       ),
     ];
 
+    // ── Stage header ──
     if (layout == _Layout.gestation) {
-      // In Gestation: one header, then only Before Farrowing + Farrowing Day.
       final b = viewingBreeding!;
       final info = computeGestationInfo(b, false, today);
       final dtf = info.daysToFarrowing;
@@ -665,44 +874,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
           ),
         ),
       );
-      if (recommended != null) children.add(recommended);
-      children.add(
-        sowTimeline(
-          sowGestationCols,
-          refDate: anchor!,
-          readOnly: false,
-          title:
-              '${context.t('beforeFarrowingPhase')} · ${context.t('farrowingPhase')}',
-        ),
-      );
-      // After Farrowing can be planned now, but its dates count from the
-      // ACTUAL farrowing day — they're filled in when she farrows.
-      children.add(
-        KeyedSubtree(
-          key: const Key('vaxAfterFarrowingPending'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Notice(
-                text: context.t('vaxAfterFarrowingPendingHint'),
-                icon: Icons.event_available_rounded,
-                tone: _NoticeTone.lactating,
-              ),
-              const SizedBox(height: 8),
-              sowTimeline(
-                sowAfterCols,
-                refDate: anchor,
-                readOnly: false,
-                title: context.t('afterFarrowingPhase'),
-                awaitingFarrowing: true,
-              ),
-            ],
-          ),
-        ),
-      );
     } else if (layout == _Layout.lactating) {
-      // Lactating: one header, Sow (After Farrowing) / Piglets tabs, and the
-      // finished before-farrowing records folded into a summary.
       final litter = lifecycle.breeding!;
       final day = vaxDaysBetween(litter.farrowingDate!, today);
       children.add(
@@ -745,46 +917,6 @@ class _VaccinationTabState extends State<VaccinationTab> {
           ),
         ),
       );
-      if (pigletAvailable) {
-        children.add(
-          viewTabs(
-            context.t('vaxSowAfterFarrowingTab'),
-            sowRecords.length - beforeFarrowingRecords.length,
-          ),
-        );
-      }
-      if (recommended != null) children.add(recommended);
-      if (!pigletView) {
-        children.add(
-          sowTimeline(
-            sowAfterCols,
-            refDate: litter.farrowingDate!,
-            readOnly: false,
-            title: context.t('afterFarrowingPhase'),
-          ),
-        );
-        if (beforeFarrowingRecords.isNotEmpty) {
-          children.add(
-            _CollapsibleSection(
-              key: const Key('vaxBeforeFarrowingSummary'),
-              title: context.t('beforeFarrowingPhase'),
-              summary: context.t('vaxDoneSummary', {
-                'done': beforeFarrowingDone,
-                'open': beforeFarrowingRecords.length - beforeFarrowingDone,
-              }),
-              tag: context.t('vaxViewOnlyTag'),
-              child: sowTimeline(
-                sowGestationCols,
-                refDate: litter.farrowingDate!,
-                readOnly: true,
-                bare: true,
-              ),
-            ),
-          );
-        }
-      } else {
-        children.add(pigletTimeline(litter, readOnly: !pigletWritable));
-      }
     } else {
       // View-only: not in gestation / lactating, awaiting a pregnancy check,
       // or a past cycle opened from "Past cycles".
@@ -802,135 +934,210 @@ class _VaccinationTabState extends State<VaccinationTab> {
           tone: _NoticeTone.info,
         ),
       );
-      if (pigletAvailable) {
-        children.add(viewTabs(context.t('vaxSowViewLabel'), sowRecords.length));
-      }
-      if (!pigletView) {
-        if (hasAnyCycle) {
-          children.add(
-            _CycleCard(
-              currentBreeding: currentBreeding,
-              completedDesc: completedDesc,
-              cycleNumbers: cycleNumbers,
-              cycleId: _cycleId,
-              onSelect: (id) => setState(() => _cycleId = id),
-              viewing: viewingBreeding,
-              isHistory: isHistory,
-              // A farrowed cycle that is still lactating is editable — no
-              // "Completed · Read-only" banner for it.
-              readOnly: !sowWritable,
-              info: viewingBreeding == null
-                  ? null
-                  : computeGestationInfo(viewingBreeding, isHistory, today),
-            ),
-          );
-          if (awaitingConfirmation &&
-              _cycleId == 'current' &&
-              sowRecords.isEmpty) {
-            children.add(
-              _EmptyCard(
-                key: const Key('vaxAwaitingConfirmation'),
-                icon: Icons.hourglass_top_rounded,
-                message: context.t('vaxAwaitingConfirmationNote'),
-              ),
-            );
-          } else if (viewingBreeding != null) {
-            // The whole past cycle, by stage — each section collapsible.
-            for (final section in [
-              (
-                key: 'gestation',
-                title:
-                    '${context.t('beforeFarrowingPhase')} · ${context.t('farrowingPhase')}',
-                cols: sowGestationCols,
-              ),
-              (
-                key: 'after',
-                title: context.t('afterFarrowingPhase'),
-                cols: sowAfterCols,
-              ),
-            ]) {
-              final keys = {for (final c in section.cols) c.key};
-              final inSection = [
-                for (final r in sowRecords)
-                  if (r.timingKey != null && keys.contains(r.timingKey)) r,
-              ];
-              final done = inSection.where((r) => r.completed).length;
-              children.add(
-                _CollapsibleSection(
-                  key: Key('vaxHistory-${section.key}-${viewingBreeding.id}'),
-                  title: section.title,
-                  summary: context.t('vaxDoneSummary', {
-                    'done': done,
-                    'open': inSection.length - done,
-                  }),
-                  tag: context.t('vaxViewOnlyTag'),
-                  initiallyOpen: true,
-                  child: sowTimeline(
-                    section.cols,
-                    refDate: anchor!,
-                    readOnly: true,
-                    bare: true,
-                  ),
-                ),
-              );
-            }
-          } else {
-            children.add(
-              _EmptyCard(
-                icon: Icons.vaccines_rounded,
-                message: context.t('vaxNoActiveCycleMessage'),
-              ),
-            );
-          }
-        } else {
-          final sorted = [...sowRecords]
-            ..sort(
-              (a, b) => (a.scheduledDate ?? a.completedDate ?? '').compareTo(
-                b.scheduledDate ?? b.completedDate ?? '',
-              ),
-            );
-          children.addAll([
-            _Notice(text: context.t('vaxNoBreedingCycleNotice')),
-            Text(
-              context.t('vaxScheduledRecordsSectionLabel').toUpperCase(),
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1,
-                color: AppColors.neutral400,
-              ),
-            ),
-            if (sorted.isEmpty)
-              _EmptyCard(message: context.t('vaxEmptyStateMessage'))
-            else
-              for (final r in sorted)
-                VaxRecordCard(
-                  key: ValueKey(r.id),
-                  record: r,
-                  readOnly: true,
-                  busy: vax.busyId == r.id,
-                  onComplete: () => _complete(r),
-                  onUndo: () => _undo(r),
-                  onEdit: () => openEditVaxRecordSheet(context, r),
-                  onDelete: () => _delete(r),
-                ),
-          ]);
-        }
-      } else if (mostRecentFarrowing != null) {
+      if (hasAnyCycle) {
         children.add(
-          _LitterInfoCard(
-            breeding: mostRecentFarrowing,
-            cycleNumber: cycleNumbers[mostRecentFarrowing.id] ?? 0,
-            age: computePigletAgeInfo(
-              mostRecentFarrowing.farrowingDate!,
-              today,
-            ),
+          _CycleCard(
+            currentBreeding: currentBreeding,
+            completedDesc: completedDesc,
+            cycleNumbers: cycleNumbers,
+            cycleId: _cycleId,
+            onSelect: (id) => setState(() => _cycleId = id),
+            viewing: viewingBreeding,
+            isHistory: isHistory,
+            // A farrowed cycle that is still lactating is editable — no
+            // "Completed · Read-only" banner for it.
+            readOnly: !sowWritable,
+            info: viewingBreeding == null
+                ? null
+                : computeGestationInfo(viewingBreeding, isHistory, today),
           ),
         );
+      }
+    }
+
+    // ── One layout for every stage: Before Farrowing · After Farrowing ·
+    // Piglets, always in this order (same as Web). ──
+    if (hasAnyCycle) {
+      if (awaitingConfirmation &&
+          _cycleId == 'current' &&
+          sowRecords.isEmpty &&
+          pigletRecords.isEmpty) {
         children.add(
-          pigletTimeline(mostRecentFarrowing, readOnly: !pigletWritable),
+          _EmptyCard(
+            key: const Key('vaxAwaitingConfirmation'),
+            icon: Icons.hourglass_top_rounded,
+            message: context.t('vaxAwaitingConfirmationNote'),
+          ),
+        );
+      } else if (viewingBreeding != null && anchor != null) {
+        if (historyEmpty) {
+          children.add(
+            _EmptyCard(
+              key: const Key('vaxHistoryEmpty'),
+              icon: Icons.vaccines_rounded,
+              message: context.t('vaxCycleNothingRecorded', {
+                'n': cycleNumbers[viewingBreeding.id] ?? '',
+              }),
+            ),
+          );
+        }
+        if (visibleSections.length > 1 && !historyEmpty) {
+          children.add(
+            _SectionFilter(
+              options: visibleSections,
+              counts: historyCounts,
+              selected: selectedSection.key,
+              onSelect: (key) =>
+                  setState(() => _pickedSection = (ctx: sectionCtx, key: key)),
+            ),
+          );
+        }
+        if (!canPlan && selectedSection.editable) {
+          children.add(
+            _Notice(
+              key: const Key('careOwnerPlansNotice'),
+              text: context.t('careOwnerPlansNotice'),
+              icon: Icons.info_outline_rounded,
+              tone: _NoticeTone.info,
+            ),
+          );
+        }
+        // A view-only cycle's empty section: say so, not an empty grid.
+        final emptySection =
+            historyCounts != null && historyCounts[selectedSection.key] == 0;
+        if (emptySection && !historyEmpty) {
+          children.add(
+            _EmptyCard(
+              key: Key('vaxSectionEmpty-${selectedSection.key}'),
+              message: context.t('vaxSectionNothingRecorded', {
+                'section': selectedSection.title,
+              }),
+            ),
+          );
+        }
+        for (final sec in [if (!emptySection) selectedSection]) {
+          children.add(
+            _VaxSection(
+              key: ValueKey('${viewingBreeding.id}-${layout.name}-${sec.key}'),
+              sectionKey: sec.key,
+              title: sec.title,
+              state: sec.state,
+              summary: sec.summary,
+              recommendedCount: sec.editable && canPlan
+                  ? sec.pending.length + sec.passed.length
+                  : 0,
+              // Apply all only plans what can still be planned.
+              canApplyAll: canPlan && sec.pending.isNotEmpty,
+              busy: _applying,
+              onViewRecommended: () => openRecommendedScheduleSheet(
+                context,
+                cols: sec.cols,
+                pending: sec.pending,
+                passed: sec.passed,
+                onAdd: addRecommendation,
+              ),
+              onApplyAll: () => applyAll(sec.pending),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+              VaxTimeline(
+                bare: true,
+                cols: sec.cols,
+                refDate: anchor,
+                records: sec.records,
+                busyId: vax.busyId,
+                readOnly: !sec.editable,
+                awaitingFarrowing: sec.awaiting,
+                awaitingKeys: sec.awaitingKeys,
+                farrowedCycle: sec.farrowedCycle,
+                onAddToCol: canPlan
+                    ? (col, date) =>
+                          addFromSlot(type: sec.type, col: col, date: date)
+                    : null,
+                onComplete: _complete,
+                onUndo: _undo,
+                onEdit: (r) => openEditVaxRecordSheet(
+                  context,
+                  r,
+                  cycleAnchor: anchor,
+                  awaitingFarrowing:
+                      !r.completed && awaitsFarrowing(r.type, r.timingKey),
+                ),
+                onDelete: _delete,
+                // Owner only: a caretaker can't give tasks.
+                onAssign: sec.editable && !viewerIsCaretaker(context) ? _assign : null,
+                onUnassign: sec.editable && !viewerIsCaretaker(context) ? _unassign : null,
+              ),
+              // Care that isn't on the schedule — e.g. medicine for a sick
+              // sow — in the section its date falls in.
+              // In gestation nothing can have been given after farrowing
+              // yet (and the piglets aren't born) — only Before Farrowing
+              // records care given.
+              if (sec.others.isNotEmpty || canRecordGivenIn(sec))
+                _OtherCare(
+                  key: Key('vaxOtherCare-${sec.key}'),
+                  sectionKey: sec.key,
+                  records: sec.others,
+                  editable: sec.editable,
+                  canRecordGiven: canRecordGivenIn(sec),
+                  busyId: vax.busyId,
+                  onRecordGiven: () => recordGiven(sec.type),
+                  onComplete: _complete,
+                  onUndo: _undo,
+                  onEdit: (r) => openEditVaxRecordSheet(
+                    context,
+                    r,
+                    cycleAnchor: anchor,
+                    givenMinDate: givenMinDate,
+                  ),
+                  onDelete: _delete,
+                ),
+                ],
+              ),
+            ),
+          );
+        }
+      } else {
+        children.add(
+          _EmptyCard(
+            icon: Icons.vaccines_rounded,
+            message: context.t('vaxNoActiveCycleMessage'),
+          ),
         );
       }
+    } else {
+      final sorted = [...sowRecords]
+        ..sort(
+          (a, b) => (a.scheduledDate ?? a.completedDate ?? '').compareTo(
+            b.scheduledDate ?? b.completedDate ?? '',
+          ),
+        );
+      children.addAll([
+        _Notice(text: context.t('vaxNoBreedingCycleNotice')),
+        Text(
+          context.t('vaxScheduledRecordsSectionLabel').toUpperCase(),
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1,
+            color: AppColors.neutral400,
+          ),
+        ),
+        if (sorted.isEmpty)
+          _EmptyCard(message: context.t('vaxEmptyStateMessage'))
+        else
+          for (final r in sorted)
+            VaxRecordCard(
+              key: ValueKey(r.id),
+              record: r,
+              readOnly: true,
+              busy: vax.busyId == r.id,
+              onComplete: () => _complete(r),
+              onUndo: () => _undo(r),
+              onEdit: () => openEditVaxRecordSheet(context, r),
+              onDelete: () => _delete(r),
+            ),
+      ]);
     }
 
     return Padding(
@@ -1041,125 +1248,135 @@ class _StageHeader extends StatelessWidget {
   }
 }
 
-/// Sow / Piglets switch with record counts — only when a litter exists.
-class _ViewTabs extends StatelessWidget {
-  const _ViewTabs({
-    required this.sowLabel,
-    required this.sowCount,
-    required this.pigletCount,
-    required this.pigletView,
-    required this.onView,
-  });
+enum _SectionState { now, waiting, done, viewOnly }
 
-  final String sowLabel;
-  final int sowCount;
-  final int pigletCount;
-  final bool pigletView;
-  final ValueChanged<bool> onView;
+typedef _SectionData = ({
+  String key,
+  String title,
+  String type,
+  List<TimelineCol> cols,
+  List<VaccinationRecord> records,
+  // This section's care that isn't on the schedule ("Other care").
+  List<VaccinationRecord> others,
+  bool editable,
+  bool awaiting,
+  List<String> awaitingKeys,
+  bool farrowedCycle,
+  _SectionState state,
+  int openCount,
+  String summary,
+  List<RecommendedVaxItem> pending,
+  List<RecommendedVaxItem> passed,
+});
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const Key('vaxViewToggle'),
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.neutral100,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _Segment(
-              icon: Icons.monitor_heart_rounded,
-              label: sowLabel,
-              count: sowCount,
-              selected: !pigletView,
-              activeColor: AppColors.emerald700,
-              enabled: true,
-              onTap: () => onView(false),
-            ),
-          ),
-          Expanded(
-            child: _Segment(
-              icon: Icons.child_care_rounded,
-              label: context.t('vaxPigletViewLabel'),
-              count: pigletCount,
-              selected: pigletView,
-              activeColor: AppColors.pink700,
-              enabled: true,
-              onTap: () => onView(true),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A titled, collapsible block: "Before Farrowing · 4 done · 1 not done"
-/// under a lactating sow, or each stage of a past cycle.
-class _CollapsibleSection extends StatefulWidget {
-  const _CollapsibleSection({
+/// One stage section — Before Farrowing, After Farrowing or Piglets. Same
+/// look for every sow stage; only its state badge (Now / Waits for farrowing
+/// / Done / View only), whether it starts open, and its Recommended actions
+/// change. Same as Web's VaxSection.
+class _VaxSection extends StatelessWidget {
+  const _VaxSection({
     super.key,
+    required this.sectionKey,
     required this.title,
+    required this.state,
     required this.summary,
+    required this.recommendedCount,
+    required this.canApplyAll,
+    required this.busy,
+    required this.onViewRecommended,
+    required this.onApplyAll,
     required this.child,
-    this.tag,
-    this.initiallyOpen = false,
   });
 
+  final String sectionKey;
   final String title;
+  final _SectionState state;
   final String summary;
-  final String? tag;
-  final bool initiallyOpen;
+  final int recommendedCount;
+  final bool canApplyAll;
+  final bool busy;
+  final VoidCallback onViewRecommended;
+  final VoidCallback onApplyAll;
   final Widget child;
 
   @override
-  State<_CollapsibleSection> createState() => _CollapsibleSectionState();
-}
-
-class _CollapsibleSectionState extends State<_CollapsibleSection> {
-  late bool _open = widget.initiallyOpen;
-
-  @override
   Widget build(BuildContext context) {
+    final (badgeBg, badgeFg, badgeKey) = switch (state) {
+      _SectionState.now => (
+        AppColors.emerald100,
+        AppColors.emerald700,
+        'vaxSectionNow',
+      ),
+      _SectionState.waiting => (
+        AppColors.pink100,
+        AppColors.pink700,
+        'vaxDateAfterFarrowing',
+      ),
+      _SectionState.done => (
+        AppColors.neutral100,
+        AppColors.neutral600,
+        'vaxSectionDone',
+      ),
+      _SectionState.viewOnly => (
+        AppColors.neutral100,
+        AppColors.neutral500,
+        'vaxViewOnlyTag',
+      ),
+    };
     return Container(
+      key: Key('vaxSection-$sectionKey'),
       clipBehavior: Clip.antiAlias,
       decoration: _cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
-            onTap: () => setState(() => _open = !_open),
+          KeyedSubtree(
+            key: Key('vaxSectionHeader-$sectionKey'),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
               child: Row(
                 children: [
-                  AnimatedRotation(
-                    turns: _open ? 0 : -0.25,
-                    duration: const Duration(milliseconds: 150),
-                    child: const Icon(
-                      Icons.expand_more_rounded,
-                      size: 20,
-                      color: AppColors.neutral400,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          widget.title,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.neutral800,
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              title,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.neutral900,
+                              ),
+                            ),
+                            Container(
+                              key: Key('vaxSectionBadge-$sectionKey'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: badgeBg,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                context.t(badgeKey),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: badgeFg,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          widget.summary,
+                          summary,
                           style: const TextStyle(
                             fontSize: 12,
                             color: AppColors.neutral500,
@@ -1168,24 +1385,192 @@ class _CollapsibleSectionState extends State<_CollapsibleSection> {
                       ],
                     ),
                   ),
-                  if (widget.tag != null)
-                    _Pill(
-                      text: widget.tag!,
-                      fg: AppColors.neutral500,
-                      bg: AppColors.neutral100,
-                    ),
                 ],
               ),
             ),
           ),
-          if (_open) ...[
-            const Divider(height: 1, color: AppColors.neutral100),
-            widget.child,
-          ],
+          if (recommendedCount > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 38,
+                      child: OutlinedButton.icon(
+                        key: Key('vaxSectionRecommended-$sectionKey'),
+                        onPressed: busy ? null : onViewRecommended,
+                        icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                        label: Text(
+                          context.t('vaxRecommendedCount', {
+                            'n': recommendedCount,
+                          }),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.emerald700,
+                          side: const BorderSide(color: AppColors.emerald200),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (canApplyAll) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SizedBox(
+                        height: 38,
+                        child: ElevatedButton(
+                          key: Key('vaxSectionApplyAll-$sectionKey'),
+                          onPressed: busy ? null : onApplyAll,
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          child: Text(context.t('vaxApplyAll')),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          const Divider(height: 1, color: AppColors.neutral100),
+          child,
         ],
       ),
     );
   }
+}
+
+/// The Before / After / Piglets filter — same three options for every sow
+/// stage; each says where the work is: "Now", a pink dot while it waits for
+/// farrowing, or how many plans are still open. Same as Web.
+class _SectionFilter extends StatelessWidget {
+  const _SectionFilter({
+    required this.options,
+    required this.selected,
+    required this.onSelect,
+    this.counts,
+  });
+
+  final List<_SectionData> options;
+
+  /// View-only cycle: how many records each section holds (shown instead of
+  /// its open count).
+  final Map<String, int>? counts;
+  final String selected;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    String labelOf(String key) => switch (key) {
+      'before' => context.t('vaxFilterBefore'),
+      'after' => context.t('vaxFilterAfter'),
+      _ => context.t('vaxPigletViewLabel'),
+    };
+    return Semantics(
+      label: context.t('vaxSectionFilterLabel'),
+      container: true,
+      child: Container(
+        key: const Key('vaxSectionFilter'),
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: AppColors.neutral100,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            for (final o in options)
+              Expanded(
+                child: Material(
+                  color: o.key == selected
+                      ? AppColors.white
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                  elevation: o.key == selected ? 1 : 0,
+                  child: InkWell(
+                    key: Key('vaxFilter-${o.key}'),
+                    borderRadius: BorderRadius.circular(9),
+                    onTap: () => onSelect(o.key),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 9,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (o.state == _SectionState.waiting) ...[
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: const BoxDecoration(
+                                color: AppColors.pink700,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                          ],
+                          Flexible(
+                            child: Text(
+                              labelOf(o.key),
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: o.key == selected
+                                    ? AppColors.neutral900
+                                    : AppColors.neutral500,
+                              ),
+                            ),
+                          ),
+                          if (o.state == _SectionState.now) ...[
+                            const SizedBox(width: 5),
+                            _FilterTag(
+                              text: context.t('vaxSectionNow'),
+                              bg: AppColors.emerald100,
+                              fg: AppColors.emerald700,
+                            ),
+                          ] else if ((counts?[o.key] ?? o.openCount) > 0) ...[
+                            const SizedBox(width: 5),
+                            _FilterTag(
+                              text: '${counts?[o.key] ?? o.openCount}',
+                              bg: AppColors.neutral200,
+                              fg: AppColors.neutral600,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterTag extends StatelessWidget {
+  const _FilterTag({required this.text, required this.bg, required this.fg});
+
+  final String text;
+  final Color bg;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: fg),
+    ),
+  );
 }
 
 BoxDecoration _cardDecoration() => BoxDecoration(
@@ -1214,28 +1599,41 @@ class _SowPickerCard extends StatelessWidget {
   static String _sowLabel(Sow s) =>
       '${s.tagId} · ${s.breed.isEmpty ? '—' : s.breed}';
 
+  /// Two groups: sows in a cycle (In Gestation & Lactating, together) and
+  /// sows that aren't (Not in Gestation). Same as Web.
+  static bool _inCycle(SowLifecycle s) => s != SowLifecycle.none;
+
   @override
   Widget build(BuildContext context) {
     SowLifecycle statusOf(String id) =>
         lifecycles[id]?.status ?? SowLifecycle.none;
     final groups = {
-      for (final st in SowLifecycle.values)
-        st: [
+      for (final inCycle in [true, false])
+        inCycle: [
           for (final s in sows)
-            if (statusOf(s.id) == st) s,
+            if (_inCycle(statusOf(s.id)) == inCycle) s,
         ],
     };
-    // The filter always matches the selected sow's own status (so it
-    // follows a breedings reload); choosing another one jumps to that
+    // The filter always matches the selected sow's own group (so it
+    // follows a breedings reload); choosing the other one jumps to that
     // group's first sow. Same behaviour as Web.
-    final selectedStatus = statusOf(selectedSowId);
-    final filtered = groups[selectedStatus]!;
+    final selectedInCycle = _inCycle(statusOf(selectedSowId));
+    final filtered = groups[selectedInCycle]!;
 
-    void pickFilter(SowLifecycle want) {
-      if (want == selectedStatus) return;
-      final group = groups[want]!;
+    void pickFilter(bool wantInCycle) {
+      if (wantInCycle == selectedInCycle) return;
+      final group = groups[wantInCycle]!;
       if (group.isNotEmpty) onSow(group.first.id);
     }
+
+    // Gestating and lactating sows share a list: say which is which.
+    String optionLabel(Sow s) => switch (statusOf(s.id)) {
+      SowLifecycle.gestation =>
+        '${_sowLabel(s)} — ${context.t('inGestationSectionTitle')}',
+      SowLifecycle.lactating =>
+        '${_sowLabel(s)} — ${context.t('lactatingSectionTitle')}',
+      SowLifecycle.none => _sowLabel(s),
+    };
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -1247,29 +1645,27 @@ class _SowPickerCard extends StatelessWidget {
             children: [
               for (final (i, chip) in [
                 (
-                  SowLifecycle.gestation,
-                  'inGestationSectionTitle',
-                  AppColors.emerald500,
+                  true,
+                  'active',
+                  'vaxActiveSowsChip',
+                  const [AppColors.emerald500, AppColors.pink700],
                 ),
                 (
-                  SowLifecycle.lactating,
-                  'lactatingSectionTitle',
-                  AppColors.pink700,
-                ),
-                (
-                  SowLifecycle.none,
+                  false,
+                  'none',
                   'notInGestationSectionTitle',
-                  AppColors.blue500,
+                  const [AppColors.blue500],
                 ),
               ].indexed) ...[
                 if (i > 0) const SizedBox(width: 6),
                 Expanded(
+                  flex: chip.$1 ? 3 : 2,
                   child: _StatusFilterChip(
-                    key: Key('vaxStatus-${chip.$1.name}'),
-                    label: context.t(chip.$2),
+                    key: Key('vaxStatus-${chip.$2}'),
+                    label: context.t(chip.$3),
                     count: groups[chip.$1]!.length,
-                    dot: chip.$3,
-                    selected: selectedStatus == chip.$1,
+                    dots: chip.$4,
+                    selected: selectedInCycle == chip.$1,
                     onTap: () => pickFilter(chip.$1),
                   ),
                 ),
@@ -1296,7 +1692,7 @@ class _SowPickerCard extends StatelessWidget {
                 DropdownMenuItem(
                   value: s.id,
                   child: Text(
-                    _sowLabel(s),
+                    optionLabel(s),
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
@@ -1321,14 +1717,14 @@ class _StatusFilterChip extends StatelessWidget {
     super.key,
     required this.label,
     required this.count,
-    required this.dot,
+    required this.dots,
     required this.selected,
     required this.onTap,
   });
 
   final String label;
   final int count;
-  final Color dot;
+  final List<Color> dots;
   final bool selected;
   final VoidCallback onTap;
 
@@ -1360,15 +1756,18 @@ class _StatusFilterChip extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: selected ? AppColors.white : dot,
-                      shape: BoxShape.circle,
+                  for (final dot in dots) ...[
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: selected ? AppColors.white : dot,
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
+                    const SizedBox(width: 2),
+                  ],
+                  const SizedBox(width: 4),
                   Text(
                     '$label ($count)',
                     style: TextStyle(
@@ -1382,202 +1781,6 @@ class _StatusFilterChip extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Segment extends StatelessWidget {
-  const _Segment({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.activeColor,
-    required this.enabled,
-    required this.onTap,
-    this.count,
-  });
-
-  final IconData icon;
-  final String label;
-  final int? count;
-  final bool selected;
-  final Color activeColor;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = selected
-        ? activeColor
-        : enabled
-        ? AppColors.neutral600
-        : AppColors.neutral400;
-    return Semantics(
-      selected: selected,
-      enabled: enabled,
-      child: Material(
-        color: selected ? AppColors.white : Colors.transparent,
-        elevation: selected ? 1 : 0,
-        shadowColor: Colors.black26,
-        borderRadius: BorderRadius.circular(9),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(9),
-          onTap: onTap,
-          child: SizedBox(
-            height: 38,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  enabled ? icon : Icons.lock_outline_rounded,
-                  size: 16,
-                  color: fg,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: fg,
-                    ),
-                  ),
-                ),
-                if (count != null) ...[
-                  const SizedBox(width: 5),
-                  Text(
-                    '$count',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.neutral400,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Compact "Recommended Health Schedule" banner: title + how many
-/// suggestions are still pending, then View / Apply All.
-class _RecommendedBanner extends StatelessWidget {
-  const _RecommendedBanner({
-    required this.count,
-    required this.busy,
-    required this.onView,
-    required this.onApplyAll,
-  });
-
-  final int count;
-  final bool busy;
-  final VoidCallback onView;
-  final VoidCallback onApplyAll;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-      decoration: BoxDecoration(
-        color: AppColors.emerald50,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.emerald100),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: const BoxDecoration(
-                  color: AppColors.white,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 17,
-                  color: AppColors.emerald600,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.t('vaxRecommendedScheduleTitle'),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.neutral800,
-                      ),
-                    ),
-                    Text(
-                      context.t('vaxSuggestionsCount', {'n': count}),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.emerald700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 40,
-                  child: OutlinedButton(
-                    onPressed: busy ? null : onView,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.emerald700,
-                      backgroundColor: AppColors.white,
-                      side: const BorderSide(color: AppColors.emerald200),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    child: Text(context.t('vaxViewShort')),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: SizedBox(
-                  height: 40,
-                  child: ElevatedButton(
-                    onPressed: busy ? null : onApplyAll,
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    child: busy
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                AppColors.white,
-                              ),
-                            ),
-                          )
-                        : Text(context.t('vaxApplyRecommendedScheduleButton')),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }
@@ -2105,110 +2308,104 @@ class _ProgressWithMarker extends StatelessWidget {
   }
 }
 
-class _LitterInfoCard extends StatelessWidget {
-  const _LitterInfoCard({
-    required this.breeding,
-    required this.cycleNumber,
-    required this.age,
+enum _NoticeTone { neutral, info, gestation, lactating }
+
+/// "Other care" — a section's care that isn't on the schedule, with
+/// "Record care given" for anyone who can edit the section.
+class _OtherCare extends StatelessWidget {
+  const _OtherCare({
+    super.key,
+    required this.sectionKey,
+    required this.records,
+    required this.editable,
+    required this.canRecordGiven,
+    required this.busyId,
+    required this.onRecordGiven,
+    required this.onComplete,
+    required this.onUndo,
+    required this.onEdit,
+    required this.onDelete,
   });
 
-  final Breeding breeding;
-  final int cycleNumber;
-  final ({int ageInDays, int ageInWeeks}) age;
+  final String sectionKey;
+  final List<VaccinationRecord> records;
+  final bool editable;
+  final bool canRecordGiven;
+  final String? busyId;
+  final VoidCallback onRecordGiven;
+  final void Function(VaccinationRecord) onComplete;
+  final void Function(VaccinationRecord) onUndo;
+  final void Function(VaccinationRecord) onEdit;
+  final void Function(VaccinationRecord) onDelete;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: _cardDecoration(),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.neutral100)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _FieldGrid(
-            columns: 3,
-            fields: [
-              (
-                label: context.t('sow'),
-                value: breeding.sowNumber,
-                color: AppColors.neutral900,
-                strong: true,
-              ),
-              (
-                label: context.t('vaxFarrowingDateLabel'),
-                value: formatDate(breeding.farrowingDate),
-                color: null,
-                strong: false,
-              ),
-              (
-                label: context.t('vaxCycleLabelShort'),
-                value: context.t('vaxCycleHashLabel', {'n': cycleNumber}),
-                color: AppColors.neutral600,
-                strong: false,
-              ),
-              (
-                label: context.t('vaxBornAliveLabel'),
-                value: '${breeding.bornAlive ?? '—'}',
-                color: null,
-                strong: false,
-              ),
-              (
-                label: context.t('vaxTotalBornLabel'),
-                value: '${breeding.totalBorn ?? '—'}',
-                color: null,
-                strong: false,
-              ),
-              (
-                label: context.t('vaxPigletAgeLabel'),
-                value: context.t('vaxPigletAgeValueLabel', {
-                  'day': age.ageInDays,
-                  'week': age.ageInWeeks,
-                }),
-                color: AppColors.pink700,
-                strong: true,
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.pink50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.pink100),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: const BoxDecoration(
-                      color: AppColors.pink700,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    context.t('vaxCurrentAgeLabel', {'day': age.ageInDays}),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.pink700,
-                    ),
-                  ),
-                ],
-              ),
+          Text.rich(
+            TextSpan(
+              text: context.t('careOtherTitle').toUpperCase(),
+              children: [
+                TextSpan(
+                  text: ' · ${context.t('careOtherHint')}',
+                  style: const TextStyle(fontWeight: FontWeight.w400, letterSpacing: 0),
+                ),
+              ],
+            ),
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+              color: AppColors.neutral400,
             ),
           ),
+          const SizedBox(height: 8),
+          if (records.isEmpty && canRecordGiven)
+            Text(
+              context.t('careOtherEmpty'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
+            ),
+          for (final r in records)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: VaxRecordCard(
+                key: ValueKey(r.id),
+                record: r,
+                busy: busyId == r.id,
+                readOnly: !editable,
+                onComplete: () => onComplete(r),
+                onUndo: () => onUndo(r),
+                onEdit: () => onEdit(r),
+                onDelete: () => onDelete(r),
+              ),
+            ),
+          if (canRecordGiven) ...[
+            const SizedBox(height: 4),
+            SizedBox(
+              height: 40,
+              child: OutlinedButton.icon(
+                key: Key('vaxRecordGiven-$sectionKey'),
+                onPressed: onRecordGiven,
+                icon: const Icon(Icons.add_task_rounded, size: 18),
+                label: Text(context.t('careRecordGivenButton')),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.emerald700,
+                  side: const BorderSide(color: AppColors.emerald200),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 }
-
-enum _NoticeTone { neutral, info, gestation, lactating }
 
 class _Notice extends StatelessWidget {
   const _Notice({

@@ -10,6 +10,8 @@ import { RecommendedVaxRow } from './RecommendedVaxRow'
 interface Props {
   cols: TimelineCol[]
   pending: RecommendedVaxItem[]
+  /** Timing already passed: listed only to record as done. */
+  passed?: RecommendedVaxItem[]
   disabled?: boolean
   onAdd: (item: RecommendedVaxItem) => void
   onClose: () => void
@@ -21,9 +23,10 @@ interface Props {
  *  separation between "Recommended Schedule = suggestions" and
  *  "Timeline = actual saved records". Each row's own "+ Add" is the only
  *  way anything here turns into a real vaccination_records row. */
-export function RecommendedScheduleModal({ cols, pending, disabled, onAdd, onClose }: Props) {
+export function RecommendedScheduleModal({ cols, pending, passed = [], disabled, onAdd, onClose }: Props) {
   const { t } = useLanguage()
   const groups = groupPendingRecommendationsByPhase(cols, pending)
+  const passedEntries = groupPendingRecommendationsByPhase(cols, passed).flatMap((g) => g.entries)
 
   return (
     <Modal open onClose={onClose} title={t('vaxRecommendedScheduleTitle')} size="2xl">
@@ -45,6 +48,25 @@ export function RecommendedScheduleModal({ cols, pending, disabled, onAdd, onClo
             </div>
           </div>
         ))}
+        {passedEntries.length > 0 && (
+          <div data-testid="vax-recommended-passed">
+            <p className="mb-1 text-xs font-bold uppercase tracking-wider text-neutral-400">
+              {t('vaxRecommendedPassedTitle')}
+            </p>
+            <p className="mb-2 text-xs text-neutral-500">{t('vaxRecommendedPassedHint')}</p>
+            <div className="space-y-2">
+              {passedEntries.map(({ item, timingLabel }) => (
+                <RecommendedVaxRow
+                  key={`passed-${item.timingKey}-${item.name}`}
+                  entry={{ item, timingLabel }}
+                  disabled={disabled}
+                  passed
+                  onAdd={() => onAdd(item)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </Modal>
   )

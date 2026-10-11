@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
-import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
@@ -29,7 +28,7 @@ Future<void> openFarrowingRecordSheet(BuildContext context, Breeding breeding) {
               child: _Cell(context.tRead('farrowingDate'),
                   breeding.farrowingDate == null
                       ? '—'
-                      : formatDate(breeding.farrowingDate)),
+                      : context.fmtDateRead(breeding.farrowingDate)),
             ),
             const SizedBox(width: 12),
             Expanded(

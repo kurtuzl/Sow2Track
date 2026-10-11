@@ -225,7 +225,7 @@ describe('Owner Condition History — Task relationship', () => {
 
   it('shows the task, who it was assigned to, when it was created, and who completed it when', async () => {
     openHistory([historyEntry({})])
-    fireEvent.click(await screen.findByText('10/08/2026'))
+    fireEvent.click(await screen.findByText('Oct 8, 2026'))
 
     expect(screen.getByText('Task: Health Assessment - AYUN')).toBeTruthy()
     const row = (label: string) => screen.getByText(label).nextElementSibling?.textContent
@@ -255,7 +255,7 @@ describe('Owner Condition History — Task relationship', () => {
       }),
     ])
     expect(await screen.findByText('Undone')).toBeTruthy()
-    fireEvent.click(screen.getByText('10/08/2026'))
+    fireEvent.click(screen.getByText('Oct 8, 2026'))
 
     const card = screen.getByText('Undone').closest('div.overflow-hidden') as HTMLElement
     expect(within(card).getByText(`Undone by Maria Santos · ${formatDateTime('2026-10-08T08:20:00.000Z')}`)).toBeTruthy()
@@ -270,7 +270,7 @@ describe('Owner Condition History — Task relationship', () => {
 
   it('a normal (non-task) assessment shows no Task block', async () => {
     openHistory([historyEntry({ taskId: null, task: null, activities: [] })])
-    fireEvent.click(await screen.findByText('10/08/2026'))
+    fireEvent.click(await screen.findByText('Oct 8, 2026'))
     expect(screen.queryByText(/^Task:/)).toBeNull()
   })
 })

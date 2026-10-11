@@ -1,5 +1,6 @@
 const express = require("express");
 const {
+  listLinkableRecords,
   listRecords,
   getMyRecords,
   createRecord,
@@ -33,6 +34,7 @@ router.delete("/mine/:id", verifyToken, requireRole(["Caretaker"]), deleteMyReco
 router.use(verifyToken, requireRole(["Owner"]), resolveFarm);
 
 router.get("/", listRecords);
+router.get("/linkable", listLinkableRecords);
 router.post("/", createRecord);
 router.patch("/:id", updateRecord);
 router.post("/:id/complete", completeRecord);

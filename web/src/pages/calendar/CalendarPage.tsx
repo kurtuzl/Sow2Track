@@ -11,6 +11,7 @@ import {
   Lightbulb,
   PiggyBank,
   RotateCcw,
+  Syringe,
   Trash2,
   UserCheck,
   UserPlus,
@@ -20,6 +21,7 @@ import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
+import { SowStageChip } from '../../components/sows/SowStageChip'
 import { sowApi } from '../../lib/api/sows'
 import { breedingApi } from '../../lib/api/breedings'
 import { taskApi } from '../../lib/api/tasks'
@@ -29,6 +31,7 @@ import { gestationDay, gestationProgress } from '../../lib/gestation'
 import { formatDate, formatTimeString12h, getManilaNow, toISODate } from '../../lib/dates'
 import {
   CALENDAR_FILTER_TABS,
+  calendarCategoryOf,
   CALENDAR_LEGEND,
   categoryConfig,
   tabClasses,
@@ -40,7 +43,12 @@ import {
   computeGestationInfo,
   computePigletAgeInfo,
   daysBetween,
+  farrowingDayPlanOf,
+  vaxRecordStatus,
+  vaxStatusLabel,
+  isMissedBeforeFarrowing,
   sowLifecycleOf,
+  sowStageOf,
   timingLabelOf,
   PIGLET_COLS,
   SOW_COLS,
@@ -229,16 +237,24 @@ export function CalendarPage() {
   )
 
   const breedingToEvent = useCallback(
-    (b: Breeding): CalEvent => ({
-      id: `f-${b.id}`,
-      type: 'farrowing',
-      date: b.expectedFarrowingDate,
-      primary: b.sowNumber,
-      secondary: t('expectedFarrowingTitle'),
-      category: 'expected-farrowing',
-      sourceId: b.id,
-    }),
-    [t],
+    (b: Breeding): CalEvent => {
+      // A Farrowing Day plan rides along with the expected-farrowing event
+      // ("on farrowing day") until she farrows and it gets the actual date.
+      const plan = farrowingDayPlanOf(vaccinationRecords, b.id)
+      return {
+        id: `f-${b.id}`,
+        type: 'farrowing',
+        date: b.expectedFarrowingDate,
+        primary: b.sowNumber,
+        secondary:
+          plan.length > 0
+            ? `${t('expectedFarrowingTitle')} · ${plan.map((r) => r.name).join(', ')}`
+            : t('expectedFarrowingTitle'),
+        category: 'expected-farrowing',
+        sourceId: b.id,
+      }
+    },
+    [t, vaccinationRecords],
   )
 
   const taskToEvent = useCallback(
@@ -272,6 +288,9 @@ export function CalendarPage() {
   const vaxRecordToEvent = useCallback(
     (record: VaccinationRecord): CalEvent | null => {
       if (!record.scheduledDate) return null
+      // A before-farrowing plan she never reached (she has farrowed) is
+      // "Missed", not a task — keep it off the calendar.
+      if (isMissedBeforeFarrowing(record, breedings.find((b) => b.id === record.breedingId))) return null
       const relatedSow = sows.find((s) => s.id === record.sowId) ?? null
       const sowLabel = relatedSow?.tagId ?? record.sowId
       return {
@@ -284,10 +303,19 @@ export function CalendarPage() {
         sourceId: record.id,
         sowId: record.sowId,
         completed: record.completed,
+        // Handed to a caretaker as a task: one entry, the plan, says so.
+        assignedToName: record.task?.assigneeName ?? null,
       }
     },
-    [sows, t],
+    [sows, breedings, t],
   )
+
+  // A task made for a plan is shown once — as its plan (Vaccine /
+  // Medication / Practice, under that tab), not again as a task.
+  const calendarTasks = useMemo(() => {
+    const shownPlans = new Set(vaccinationRecords.filter((r) => vaxRecordToEvent(r) !== null).map((r) => r.id))
+    return tasks.filter((task) => !(task.vaccinationRecordId && shownPlans.has(task.vaccinationRecordId)))
+  }, [tasks, vaccinationRecords, vaxRecordToEvent])
 
   // "expected-farrowing" shows only breeding events; any task-category (or
   // vaccination-category) tab shows only matching events; "all" shows
@@ -297,7 +325,8 @@ export function CalendarPage() {
       if (activeFilter === 'all') return true
       if (activeFilter === 'expected-farrowing') return event.type === 'farrowing'
       if (event.type === 'farrowing') return false
-      return event.category === activeFilter
+      // Vaccine / Medication / Practice plans are one category here.
+      return calendarCategoryOf(event.category) === activeFilter
     },
     [activeFilter],
   )
@@ -312,7 +341,7 @@ export function CalendarPage() {
       breedings.forEach((b) => {
         if (!b.completed && b.expectedFarrowingDate === dateStr) events.push(breedingToEvent(b))
       })
-      tasks.forEach((t) => {
+      calendarTasks.forEach((t) => {
         if (t.dueDate === dateStr) events.push(taskToEvent(t))
       })
       vaccinationRecords.forEach((r) => {
@@ -325,7 +354,7 @@ export function CalendarPage() {
         .filter(matchesFilter)
         .sort((a, b) => Number(a.completed ?? false) - Number(b.completed ?? false))
     },
-    [breedings, tasks, vaccinationRecords, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter],
+    [breedings, calendarTasks, vaccinationRecords, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter],
   )
 
   const allEvents = useMemo(() => {
@@ -333,7 +362,7 @@ export function CalendarPage() {
     breedings.forEach((b) => {
       if (!b.completed) events.push(breedingToEvent(b))
     })
-    tasks.forEach((t) => {
+    calendarTasks.forEach((t) => {
       if (!t.completed) events.push(taskToEvent(t))
     })
     // Completed vaccination records are excluded here too, matching the
@@ -345,7 +374,7 @@ export function CalendarPage() {
       if (event) events.push(event)
     })
     return events.filter(matchesFilter).sort((a, b) => a.date.localeCompare(b.date))
-  }, [breedings, tasks, vaccinationRecords, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter])
+  }, [breedings, calendarTasks, vaccinationRecords, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter])
 
   const groupedSidebar = useMemo(() => {
     const groups: Record<string, CalEvent[]> = {}
@@ -490,6 +519,12 @@ export function CalendarPage() {
     setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
     setFarrowingFor(null)
     setSelectedEvent(null)
+    // The farrowing dated this cycle's farrowing-day / after-farrowing plan
+    // (and may have ticked some off) — refresh so they land on real dates.
+    void vaccinationRecordApi
+      .list()
+      .then(setVaccinationRecords)
+      .catch(() => {})
   }
 
   async function handleDeleteBreeding() {
@@ -1102,6 +1137,22 @@ export function CalendarPage() {
                             </span>
                           )}
                         </div>
+                        {farrowingDayPlanOf(vaccinationRecords, selBreeding.id).length > 0 && (
+                          <div
+                            data-testid="calendar-farrowing-day-plan"
+                            className="flex items-start gap-2.5 rounded-xl border border-pink-100 bg-pink-50 p-3.5"
+                          >
+                            <Syringe className="mt-0.5 size-4 flex-shrink-0 text-pink-500" />
+                            <div className="min-w-0">
+                              <p className="text-xs font-medium text-pink-900">{t('farrowingDayPlanTitle')}</p>
+                              {farrowingDayPlanOf(vaccinationRecords, selBreeding.id).map((r) => (
+                                <p key={r.id} className="text-sm text-pink-800">
+                                  {r.name} · {t('vaxOnFarrowingDay')}
+                                </p>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                         <div className="grid grid-cols-2 gap-3">
                           <div className="rounded-xl bg-neutral-50 p-3.5">
                             <p className="mb-1 text-xs text-neutral-500">{t('expectedFarrowingTitle')}</p>
@@ -1162,15 +1213,12 @@ export function CalendarPage() {
                                 {selBreedingSow.weight || '—'} kg
                               </span>
                               <span className="text-neutral-300">·</span>
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                                  selBreedingSow.status === 'In Gestation'
-                                    ? 'bg-emerald-50 text-emerald-700'
-                                    : 'bg-blue-50 text-blue-700'
-                                }`}
-                              >
-                                {t(selBreedingSow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
-                              </span>
+                              <SowStageChip
+                                stage={sowStageOf(
+                                  breedings.filter((b) => b.sowId === selBreedingSow.id),
+                                  todayStr,
+                                )}
+                              />
                             </div>
                           </div>
                         )}
@@ -1331,6 +1379,14 @@ export function CalendarPage() {
                       <>
                         <div className={`rounded-xl p-4 ${cfg.bgClass}`}>
                           <p className="text-base font-bold text-neutral-900">{selVaxRecord.name}</p>
+                          {selVaxRecord.task && (
+                            <p data-testid="cal-vax-assigned" className="mt-1 text-xs font-medium text-teal-700">
+                              {t('vaxRecordAssignedTo', {
+                                name: selVaxRecord.task.assigneeName ?? t('caretakerRoleWord'),
+                                date: formatDate(selVaxRecord.task.dueDate),
+                              })}
+                            </p>
+                          )}
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
@@ -1463,18 +1519,41 @@ export function CalendarPage() {
                           </div>
                           <div className="rounded-xl bg-neutral-50 p-3.5">
                             <p className="mb-1 text-xs text-neutral-500">{t('statusLabel')}</p>
-                            <div
-                              className={`flex items-center gap-1.5 text-sm font-semibold ${
-                                selVaxRecord.completed ? 'text-emerald-600' : 'text-blue-600'
-                              }`}
-                            >
-                              {selVaxRecord.completed ? (
-                                <CheckCircle2 className="size-4 flex-shrink-0" />
-                              ) : (
-                                <Clock className="size-4 flex-shrink-0" />
-                              )}
-                              {selVaxRecord.completed ? t('vaxStatusCompleted') : t('vaxStatusPlanned')}
-                            </div>
+                            {/* The one shared status (same words as the Vaccination card). */}
+                            {(() => {
+                              const status = vaxRecordStatus(selVaxRecord, {
+                                today: todayStr,
+                                completableFrom: selVaxCompletableFrom,
+                              })
+                              const tone =
+                                status.kind === 'done'
+                                  ? 'text-emerald-600'
+                                  : status.kind === 'overdue'
+                                    ? 'text-red-600'
+                                    : status.kind === 'today' || status.kind === 'dueSoon'
+                                      ? 'text-amber-700'
+                                      : 'text-neutral-600'
+                              return (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <div
+                                    data-testid="calendar-vax-status"
+                                    className={`flex items-center gap-1.5 text-sm font-semibold ${tone}`}
+                                  >
+                                    {status.kind === 'done' ? (
+                                      <CheckCircle2 className="size-4 flex-shrink-0" />
+                                    ) : (
+                                      <Clock className="size-4 flex-shrink-0" />
+                                    )}
+                                    {vaxStatusLabel(status, t)}
+                                  </div>
+                                  {status.canDoEarly && (
+                                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                      {t('vaxCanDoEarly')}
+                                    </span>
+                                  )}
+                                </div>
+                              )
+                            })()}
                           </div>
                           {selVaxRecord.completed && (
                             <>
@@ -1675,6 +1754,7 @@ export function CalendarPage() {
         <FarrowingResultModal
           breeding={farrowingFor}
           lockDateToToday
+          farrowingDayPlan={farrowingDayPlanOf(vaccinationRecords, farrowingFor.id)}
           onClose={() => setFarrowingFor(null)}
           onSaved={handleFarrowingSaved}
         />

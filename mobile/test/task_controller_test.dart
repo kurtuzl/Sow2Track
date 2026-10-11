@@ -80,6 +80,7 @@ class _FakeTaskApi extends TaskApi {
     String? sowId,
     String? assignedTo,
     String? action,
+    String? vaccinationRecordId,
   }) async {
     creates.add({
       'title': title,

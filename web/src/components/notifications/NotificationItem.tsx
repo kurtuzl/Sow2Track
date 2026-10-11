@@ -10,6 +10,7 @@ import {
   PiggyBank,
   RotateCcw,
   Stethoscope,
+  Syringe,
   Trash2,
   Users,
 } from 'lucide-react'
@@ -55,6 +56,7 @@ const TYPE_STYLE: Record<AppNotification['type'], { Icon: typeof Bell; className
   taskDeleted: { Icon: Trash2, className: 'bg-red-50 text-red-600' },
   healthAssessmentCreated: { Icon: Stethoscope, className: 'bg-emerald-50 text-emerald-600' },
   healthAssessmentUpdated: { Icon: Stethoscope, className: 'bg-emerald-50 text-emerald-600' },
+  careUpdatedByCaretaker: { Icon: Syringe, className: 'bg-teal-50 text-teal-700' },
 }
 
 // Resolves a notification's translated title/body. The sow number / task
@@ -81,6 +83,7 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     taskDeleted: 'taskDeletedLabel',
     healthAssessmentCreated: 'healthAssessmentCreatedLabel',
     healthAssessmentUpdated: 'healthAssessmentUpdatedLabel',
+    careUpdatedByCaretaker: 'careUpdatedByCaretakerLabel',
   }
   const title = t(titleKeys[type])
 
@@ -168,6 +171,20 @@ function useNotificationText(notification: AppNotification): { title: string; bo
         sow: data.sowNumber || '',
       })
       break
+    case 'careUpdatedByCaretaker': {
+      const values = { name: data.caretakerName || '', care: data.name || '', sow: data.sowNumber || '', n: data.count ?? 1 }
+      body =
+        data.action === 'recorded'
+          ? t('notifCareRecordedBody', values)
+          : data.action === 'changed'
+            ? t('notifCareChangedBody', values)
+            : data.action === 'deleted'
+              ? t('notifCareDeletedBody', values)
+              : (data.count ?? 1) > 1
+                ? t('notifCarePlannedManyBody', values)
+                : t('notifCarePlannedBody', values)
+      break
+    }
   }
 
   return { title, body }

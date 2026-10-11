@@ -658,6 +658,47 @@ test("confirmPregnancy — confirms and sets sow status to In Gestation (transac
   assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
+test("confirmPregnancy — plans Transfer to Farrowing Pen (7 days before) in the same transaction", async () => {
+  const efd = require("../src/utils/vaccinationRules").addDays(require("../src/utils/gestation").manilaToday(), 60);
+  queuePool([{ rows: [BREEDING_ROW] }, { rows: [{ assigned_to: null }] }]);
+  const calls = queueTransaction([
+    {},
+    { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed", expected_farrowing_date: efd, farm_id: "farm-1", owner_id: "owner-1" }] },
+    {}, // setSowStatus
+    { rows: [] }, // already planned? no
+    {}, // INSERT
+  ]);
+  const res = makeRes();
+  await confirmPregnancy({ params: { id: "b1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 200);
+  const insert = calls.find((c) => /INSERT INTO vaccination_records/.test(c.sql));
+  assert.ok(insert, "pen transfer planned");
+  assert.equal(insert.params[4], "Transfer to Farrowing Pen");
+  assert.equal(insert.params[7], require("../src/utils/vaccinationRules").addDays(efd, -7));
+  assert.ok(calls.findIndex((c) => /COMMIT/.test(c.sql)) > calls.indexOf(insert));
+});
+
+test("confirmPregnancy — a redundant re-confirm plans nothing", async () => {
+  queuePool([{ rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] }]);
+  const calls = queueTransaction([{}, { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] }, {}, {}]);
+  const res = makeRes();
+  await confirmPregnancy({ params: { id: "b1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.some((c) => /vaccination_records/.test(c.sql)), false);
+});
+
+test("updateBreeding — a corrected breeding date moves open before-farrowing plans by the same days", async () => {
+  const current = { ...BREEDING_ROW, breeding_date: "2026-08-01", expected_farrowing_date: "2026-11-23" };
+  queuePool([{ rows: [current] }, { rows: [{ assigned_to: null }] }]);
+  const calls = queueTransaction([{}, { rows: [{ ...current, breeding_date: "2026-08-04", expected_farrowing_date: "2026-11-26" }] }, {}, {}]);
+  const res = makeRes();
+  await updateBreeding({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-08-04" } }, res);
+  assert.equal(res.statusCode, 200);
+  const shift = calls.find((c) => /scheduled_date = scheduled_date \+/.test(c.sql));
+  assert.ok(shift, "before-farrowing plans shifted");
+  assert.deepEqual(shift.params.slice(0, 2), ["b1", 3]);
+});
+
 test("confirmPregnancy — notifies the sow's assigned Caretaker on a REAL transition (pending -> confirmed)", async () => {
   const poolCalls = queuePool([
     { rows: [BREEDING_ROW] }, // pregnancy_status: "pending"
@@ -1024,6 +1065,41 @@ test("farrowBreeding — dates the cycle's after-farrowing vaccination records f
   assert.deepEqual(vax[0].params.slice(0, 2), ["b1", "2026-04-22"]);
   // Inside the transaction, before COMMIT.
   assert.ok(tx.findIndex((c) => /COMMIT/.test(c.sql)) > tx.indexOf(vax[1]));
+});
+
+test("farrowBreeding — the ticked farrowing-day plan is marked done on the farrowing date", async () => {
+  queuePool([{ rows: [BREEDING_ROW] }, { rows: [{ assigned_to: null }] }]);
+  const tx = queueTransaction([
+    {},
+    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-25" }] },
+    { rows: [{ manual_previous_gestation_days: null }] },
+    { rows: [] },
+    {},
+    { rows: [] },
+    {},
+  ]);
+  const res = makeRes();
+  await farrowBreeding(
+    {
+      params: { id: "b1" },
+      ...REQ,
+      body: {
+        farrowingDate: "2026-04-25",
+        totalBorn: 10,
+        bornAlive: 9,
+        stillborn: 1,
+        mummified: 0,
+        completeVaccinationIds: ["v-ab"],
+      },
+      userProfile: { displayName: "Kurt" },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  const done = tx.find((c) => /UPDATE vaccination_records\s+SET completed = true/.test(c.sql));
+  assert.ok(done, "farrowing-day plan completed in the same transaction");
+  assert.deepEqual(done.params, [["v-ab"], "b1", "2026-04-25", "Kurt • Owner", REQ.user.uid]);
+  assert.ok(tx.findIndex((c) => /COMMIT/.test(c.sql)) > tx.indexOf(done));
 });
 
 test("farrowBreeding — notifies the sow's assigned Caretaker", async () => {

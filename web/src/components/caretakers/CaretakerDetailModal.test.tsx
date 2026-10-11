@@ -5,11 +5,18 @@
 // real LanguageContext `t` function (reading the actual EN translations).
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { CaretakerDetailModal } from './CaretakerDetailModal'
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
 import type { Caretaker, Sow, Task } from '../../lib/types'
+import * as caretakersApi from '../../lib/api/caretakers'
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('../../lib/api/caretakers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api/caretakers')>()
+  return { ...actual, caretakerApi: { ...actual.caretakerApi, setCarePermission: vi.fn() } }
+})
 
 const CARETAKER: Caretaker = {
   id: 'c1',
@@ -38,7 +45,12 @@ const ASSIGNED_SOW: Sow = {
   createdAt: '2026-01-01T00:00:00.000Z',
 }
 
-function renderModal(overrides: Partial<Caretaker> = {}, sows: Sow[] = [], tasks: Task[] = []) {
+function renderModal(
+  overrides: Partial<Caretaker> = {},
+  sows: Sow[] = [],
+  tasks: Task[] = [],
+  onCaretakerUpdated = vi.fn(),
+) {
   const value = {
     language: 'en' as const,
     setLanguage: vi.fn(async () => {}),
@@ -61,6 +73,7 @@ function renderModal(overrides: Partial<Caretaker> = {}, sows: Sow[] = [], tasks
         onAssignTask={vi.fn()}
         onCreateTask={vi.fn()}
         onRemove={vi.fn()}
+        onCaretakerUpdated={onCaretakerUpdated}
       />
     </LanguageContext.Provider>,
   )
@@ -82,11 +95,34 @@ describe('CaretakerDetailModal — Responsibilities (Sow Assignment, no Farrowin
     expect(screen.getAllByText(translations.en.assignedSowsScopeLabel)).toHaveLength(2)
   })
 
-  it('has no Farrowing Permission toggle anymore', () => {
+  it('has no Farrowing Permission toggle anymore — the only switch is Care Planning', () => {
     renderModal({}, [ASSIGNED_SOW])
 
-    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.getAllByRole('switch')).toHaveLength(1)
+    expect(screen.getByRole('switch').getAttribute('aria-label')).toBe(translations.en.carePlanningLabel)
     expect(screen.queryByText(/permission/i)).toBeNull()
+  })
+
+  it('Care Planning: off by default; turning it on saves it and updates the caretaker', async () => {
+    const onUpdated = vi.fn()
+    vi.mocked(caretakersApi.caretakerApi.setCarePermission).mockResolvedValue({ ...CARETAKER, canManageCare: true })
+    renderModal({}, [], [], onUpdated)
+    const toggle = screen.getByTestId('care-planning-switch')
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByText(translations.en.carePlanningOffHelp)).toBeTruthy()
+
+    fireEvent.click(toggle)
+    await waitFor(() => expect(caretakersApi.caretakerApi.setCarePermission).toHaveBeenCalledWith('c1', true))
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ canManageCare: true })))
+  })
+
+  it('Care Planning: shows on, and is disabled for a caretaker who is not active', () => {
+    renderModal({ canManageCare: true })
+    expect(screen.getByTestId('care-planning-switch').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText(translations.en.carePlanningOnHelp)).toBeTruthy()
+    cleanup()
+    renderModal({ status: 'pending' })
+    expect((screen.getByTestId('care-planning-switch') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('states that Task Assignment is independent from Sow Assignment', () => {

@@ -5,7 +5,7 @@ import { Button } from '../ui/Button'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
-import { formatDate, getTodayString } from '../../lib/dates'
+import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
@@ -28,7 +28,7 @@ export function EditBreedingModal({
   onClose,
   onUpdated,
 }: EditBreedingModalProps) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const boarSelectId = useId()
   const [breedingDate, setBreedingDate] = useState(breeding.breedingDate)
   const attempts = breeding.breedingAttempts
@@ -163,7 +163,7 @@ export function EditBreedingModal({
 
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           {t('expectedFarrowingDate')}{' '}
-          <span className="font-semibold">{formatDate(efdPreview)}</span>
+          <span className="font-semibold">{formatDisplayDate(efdPreview, language)}</span>
           <span className="text-emerald-600"> ({gestationDays} {t('daysAfterBreeding')})</span>
         </div>
 

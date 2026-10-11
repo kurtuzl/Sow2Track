@@ -245,6 +245,21 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
     }
 
     if (task.completed) {
+      // A plan's task: Undo also undoes the plan on the Health page — ask.
+      final plan = task.vaccinationRecord;
+      if (task.isVaccinationRecordTask && plan != null) {
+        final ok = await showConfirmDialog(
+          context,
+          icon: Icons.replay_rounded,
+          iconColor: AppColors.amber600,
+          iconBackground: AppColors.amber50,
+          title: context.tRead('undoVaxTaskTitle'),
+          message: context.tRead('undoVaxTaskMessage', {'name': plan.name}),
+          confirmLabel: context.tRead('undoTaskButton'),
+          confirmColor: AppColors.amber600,
+        );
+        if (!ok || !mounted) return;
+      }
       setState(() => _busy.add(task.id));
       try {
         await c.reopen(task.id);
@@ -257,7 +272,10 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       return;
     }
 
-    final notes = await openCompleteTaskSheet(context);
+    final notes = await openCompleteTaskSheet(
+      context,
+      planName: task.isVaccinationRecordTask ? task.vaccinationRecord?.name : null,
+    );
     if (notes == null || !mounted) return; // sheet cancelled
 
     setState(() => _busy.add(task.id));

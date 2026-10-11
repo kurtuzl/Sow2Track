@@ -223,12 +223,30 @@ export type TaskCategory =
   | 'cleaning'
   | 'health-monitoring'
   | 'farrowing'
+  /** Vaccination, Medication & Practice — always a task for one planned
+   *  record of a sow (action 'vaccination_record'). */
+  | 'vaccination'
 
 /** A caretaking task, optionally tied to a sow. Owner-only in this slice. */
 /** Explicit task subtype. 'health_assessment' = a Health Monitoring task
  *  whose completion IS the Health Risk Assessment of its related sow (the
- *  caretaker completes it by submitting the assessment, never by ticking). */
-export type TaskAction = 'health_assessment'
+ *  caretaker completes it by submitting the assessment, never by ticking).
+ *  'vaccination_record' = a Health Monitoring task for one planned vaccine /
+ *  medication / practice of its sow: completing or undoing it completes or
+ *  undoes that plan too, and its due date is the plan's date. */
+export type TaskAction = 'health_assessment' | 'vaccination_record'
+
+/** The plan a 'vaccination_record' task is for — sent with the task. */
+export interface TaskVaccinationRecordSummary {
+  id: string
+  name: string
+  category: VaccinationCategory
+  type: VaccinationRecordType
+  timingKey: string | null
+  scheduledDate: string | null
+  completed: boolean
+  completedDate: string | null
+}
 
 export interface Task {
   id: string
@@ -282,6 +300,9 @@ export interface Task {
   createdByName?: string | null
   /** Explicit subtype — see `TaskAction`. null/absent = a normal task. */
   action?: TaskAction | null
+  /** The planned record a 'vaccination_record' task is for. */
+  vaccinationRecordId?: string | null
+  vaccinationRecord?: TaskVaccinationRecordSummary | null
 }
 
 /** Fields captured by the "Create Task" form. */
@@ -295,8 +316,11 @@ export interface TaskInput {
   /** A `Caretaker.id` to assign on creation, or omit/`null` to leave unassigned. */
   assignedTo?: string | null
   /** 'health_assessment' to create a Health Assessment task (Health
-   *  Monitoring + related sow + that sow's caretaker); omit for a normal task. */
+   *  Monitoring + related sow + that sow's caretaker); 'vaccination_record'
+   *  (with `vaccinationRecordId`) for a planned vaccine / medication /
+   *  practice; omit for a normal task. */
   action?: TaskAction | null
+  vaccinationRecordId?: string | null
 }
 
 /** Partial task edit — used by the Edit Task modal. */
@@ -352,6 +376,9 @@ export interface Caretaker {
   createdAt: string | null
   // No farrowing-permission flag: assigning a sow (Sow.assignedTo) is what
   // makes a caretaker responsible for its gestation monitoring and farrowing.
+  /** Care Planning (Responsibilities): may also plan, change and remove
+   *  vaccination / medication / practice care for assigned sows. */
+  canManageCare?: boolean
 }
 
 // ── Slice 4: Sow Condition / Health Assessment ─────────────────────────────
@@ -494,8 +521,25 @@ export interface VaccinationRecord {
   completedBy: string | null
   completionNotes: string | null
   isAdHoc: boolean
+  /** Who added it / marked it done (null = unknown, before 2026-10-11). */
+  createdByUid?: string | null
+  completedByUid?: string | null
+  /** Set when a caretaker added it — "Added by Kurtaker". */
+  createdByCaretakerName?: string | null
   createdAt: string
   updatedAt: string
+  /** The caretaker task the Owner made for this plan, if any. */
+  task?: VaccinationRecordTask | null
+}
+
+/** A plan's caretaker task, as shown on the plan ("Assigned to …"). */
+export interface VaccinationRecordTask {
+  id: string
+  assignedTo: string | null
+  assigneeName: string | null
+  completed: boolean
+  dueDate: string | null
+  title: string
 }
 
 /** Fields sent when creating a new record. Exactly one of
@@ -564,6 +608,8 @@ export type NotificationType =
   | 'taskDeleted'
   | 'healthAssessmentCreated'
   | 'healthAssessmentUpdated'
+  // A caretaker recorded / planned / changed / removed care (data.action).
+  | 'careUpdatedByCaretaker'
 
 export interface AppNotification {
   id: string
@@ -588,6 +634,10 @@ export interface AppNotification {
     activeTaskCount?: number
     bornAlive?: number
     totalBorn?: number
+    /** careUpdatedByCaretaker: what they did, to what, and how many. */
+    action?: 'recorded' | 'planned' | 'changed' | 'deleted'
+    name?: string
+    count?: number
   }
   read: boolean
   readAt: string | null

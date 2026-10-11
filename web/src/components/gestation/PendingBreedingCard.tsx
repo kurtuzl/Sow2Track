@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { DateField } from '../ui/DateField'
 import { Modal } from '../ui/Modal'
-import { formatDate, formatReadableDate, getTodayString } from '../../lib/dates'
+import { formatDisplayDate, formatReadableDate, getTodayString } from '../../lib/dates'
 import {
   daysBetweenDates,
   RETURN_TO_HEAT_MAX_DAYS,
@@ -188,7 +188,7 @@ export function PendingBreedingCard({
           <div className="mt-2 space-y-1">
             <div className="flex items-center gap-2 text-sm text-neutral-600">
               <Calendar className="size-4" />
-              <span>{t('bredOn', { date: formatDate(breeding.breedingDate) })}</span>
+              <span>{t('bredOn', { date: formatDisplayDate(breeding.breedingDate, language) })}</span>
             </div>
             {breeding.boarId && (
               <div className="text-sm text-neutral-500">
@@ -211,7 +211,7 @@ export function PendingBreedingCard({
         {/* Actions */}
         {!isUnsuccessful && breedingInFuture && (
           <p data-testid="confirm-available-from" className="px-4 pt-1 text-xs text-amber-700">
-            {t('confirmAvailableFrom', { date: formatDate(breeding.breedingDate) })}
+            {t('confirmAvailableFrom', { date: formatDisplayDate(breeding.breedingDate, language) })}
           </p>
         )}
         <div className="flex gap-2 px-4 pb-4 pt-2">

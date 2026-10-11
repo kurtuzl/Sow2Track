@@ -3,17 +3,24 @@ import 'package:provider/provider.dart';
 
 import '../../core/api_exception.dart';
 import '../../core/app_colors.dart';
-import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../core/gestation.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/sow.dart';
+import '../../core/care_summary.dart';
+import '../../models/vaccination_record.dart';
+import '../../sow/widgets/stage_care_card.dart';
+import '../../state/vaccination_controller.dart';
+import '../sow_condition/caretaker_health_screen.dart';
 import '../../shared/widgets/pill.dart';
 import '../../sow/widgets/reproductive_history.dart';
 import '../../state/caretaker_sows_controller.dart';
 import '../../state/my_home_controller.dart';
 import '../sow_condition/sheets/caretaker_assessment_history_sheet.dart';
+import '../../core/date_utils.dart';
+import '../../core/vaccination_timeline.dart';
+import '../../shared/widgets/sow_stage_chip.dart';
 
 /// The Caretaker's own single-sow detail screen — visually and structurally
 /// follows Owner's `SowDetailsScreen` (same header layout, same "Sow
@@ -60,6 +67,13 @@ class _CaretakerSowDetailScreenState extends State<CaretakerSowDetailScreen> {
   @override
   void initState() {
     super.initState();
+    // Her care (vaccines / medications / practices) — fresh, but extra: the
+    // page still loads without it. After the first frame: it notifies.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final vax = context.read<MyVaccinationController?>();
+      vax?.load(silent: vax.initialised).ignore();
+    });
     _load();
   }
 
@@ -350,14 +364,37 @@ class _DetailBody extends StatelessWidget {
       }
     }
     final totalFarrowings = sowBreedings.where((b) => b.completed).length;
+    final vax = context.watch<MyVaccinationController?>();
+    final care = [
+      for (final r in vax?.records ?? const <VaccinationRecord>[])
+        if (r.sowId == sow.id) r,
+    ];
+    final currentCareId = currentCareBreedingId(sowBreedings);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SowInformationCard(sow: sow, totalFarrowings: totalFarrowings),
+        _SowInformationCard(
+          sow: sow,
+          totalFarrowings: totalFarrowings,
+          stage: sowStageOf(sowBreedings, todayString()),
+        ),
         const SizedBox(height: 24),
         _GestationCard(breeding: breeding, home: home, isMine: isMine),
         const SizedBox(height: 24),
+        // Her care for the stage she's in now (her own sow only).
+        if (isMine && vax != null)
+          SowStageCare(
+            sowBreedings: sowBreedings,
+            records: care,
+            controller: vax,
+            dayOf: home.gestationDay,
+            onOpenHealth: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => CaretakerHealthScreen(care: true, vaxSowId: sow.id),
+              ),
+            ),
+          ),
         ReproductiveHistory(
           breedings: sowBreedings,
           dayOf: home.gestationDay,
@@ -366,6 +403,22 @@ class _DetailBody extends StatelessWidget {
             context,
             breedingId: b.id,
             sowNumber: sow.tagId,
+          ),
+          careOf: (b) => careItemsOf(
+            care,
+            b,
+            todayString(),
+            past: b.id != currentCareId,
+          ),
+          onViewCare: (b, n) => openCareRecordsSheet(
+            context,
+            cycleNumber: n,
+            items: careItemsOf(
+              care,
+              b,
+              todayString(),
+              past: b.id != currentCareId,
+            ),
           ),
         ),
       ],
@@ -445,16 +498,17 @@ class _Kv extends StatelessWidget {
 /// (registration date, weight, status, total farrowings, gestation period),
 /// VIEW-ONLY: no Edit affordance anywhere on this card.
 class _SowInformationCard extends StatelessWidget {
-  const _SowInformationCard({required this.sow, required this.totalFarrowings});
+  const _SowInformationCard({required this.sow, required this.totalFarrowings, required this.stage});
 
   final Sow sow;
   final int totalFarrowings;
+  final SowStage stage;
 
   @override
   Widget build(BuildContext context) {
     final registered = sow.createdAt == null
         ? '—'
-        : formatDate(sow.createdAt!.toIso8601String());
+        : context.fmtDate(sow.createdAt!.toIso8601String());
 
     return _Card(
       title: context.t('sowInformation'),
@@ -485,11 +539,8 @@ class _SowInformationCard extends StatelessWidget {
               Expanded(
                 child: _Kv(
                   label: context.t('status'),
-                  value: sow.status == Sow.statusInGestation
-                      ? context.t('inGestation')
-                      : sow.status == Sow.statusOpen
-                      ? context.t('openStatus')
-                      : sow.status,
+                  // Same stage words as the sow card chip.
+                  value: context.t(sowStageLabelKey(stage)),
                 ),
               ),
               Expanded(
@@ -577,7 +628,7 @@ class _GestationCard extends StatelessWidget {
               Expanded(
                 child: _Kv(
                   label: context.t('expectedFarrowingLabel'),
-                  value: formatDate(b.expectedFarrowingDate),
+                  value: context.fmtDate(b.expectedFarrowingDate),
                 ),
               ),
             ],

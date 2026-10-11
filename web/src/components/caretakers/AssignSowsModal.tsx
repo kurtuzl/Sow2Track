@@ -5,6 +5,9 @@ import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { sowApi } from '../../lib/api/sows'
 import { useLanguage } from '../../hooks/useLanguage'
+import { useSowStages } from '../../hooks/useSowStages'
+import { sowStageGroupOf, type SowStage } from '../../lib/vaccinationTimeline'
+import { SowStageChip } from '../sows/SowStageChip'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Caretaker, Sow } from '../../lib/types'
 
@@ -27,10 +30,16 @@ interface Props {
 export function AssignSowsModal({ caretaker, sows, caretakers, onClose, onAssigned }: Props) {
   const { t } = useLanguage()
   const assignable = sows.filter((s) => !s.archived)
-  // Same `status` field the rest of the app (Calendar, sow detail) reads for
-  // gestation state — never a separate/derived notion of it here.
-  const inGestation = assignable.filter((s) => s.status === 'In Gestation')
-  const notInGestation = assignable.filter((s) => s.status !== 'In Gestation')
+  // In Gestation / Lactating / Open — from each sow's breeding records, the
+  // same stages as Sow & Boar Management.
+  const stageOf = useSowStages()
+  const groupOf = (s: Sow) => {
+    const stage = stageOf(s.id)
+    return stage ? sowStageGroupOf(stage) : s.status === 'In Gestation' ? 'gestation' : 'open'
+  }
+  const inGestation = assignable.filter((s) => groupOf(s) === 'gestation')
+  const lactating = assignable.filter((s) => groupOf(s) === 'lactating')
+  const open = assignable.filter((s) => groupOf(s) === 'open')
   const [selectedIds, setSelectedIds] = useState<string[]>(
     assignable.filter((s) => s.assignedTo === caretaker.id).map((s) => s.id),
   )
@@ -99,15 +108,27 @@ export function AssignSowsModal({ caretaker, sows, caretakers, onClose, onAssign
               selectedIds={selectedIds}
               onToggle={toggle}
               assignedElsewhereEmail={assignedElsewhereEmail}
+              stageOf={stageOf}
               t={t}
             />
             <SowSection
-              title={t('notInGestationSectionTitle')}
-              dotClass="bg-neutral-300"
-              sows={notInGestation}
+              title={t('lactatingSectionTitle')}
+              dotClass="bg-pink-500"
+              sows={lactating}
               selectedIds={selectedIds}
               onToggle={toggle}
               assignedElsewhereEmail={assignedElsewhereEmail}
+              stageOf={stageOf}
+              t={t}
+            />
+            <SowSection
+              title={t('openStatus')}
+              dotClass="bg-blue-500"
+              sows={open}
+              selectedIds={selectedIds}
+              onToggle={toggle}
+              assignedElsewhereEmail={assignedElsewhereEmail}
+              stageOf={stageOf}
               t={t}
             />
           </div>
@@ -135,6 +156,7 @@ interface SowSectionProps {
   selectedIds: string[]
   onToggle: (sow: Sow) => void
   assignedElsewhereEmail: (sow: Sow) => string | null
+  stageOf: (sowId: string) => SowStage | null
   t: (key: TranslationKey, values?: Record<string, string | number>) => string
 }
 
@@ -150,6 +172,7 @@ function SowSection({
   selectedIds,
   onToggle,
   assignedElsewhereEmail,
+  stageOf,
   t,
 }: SowSectionProps) {
   if (sows.length === 0) return null
@@ -193,6 +216,7 @@ function SowSection({
                     {elsewhereEmail && ` · ${t('assignedToOtherCaretaker', { email: elsewhereEmail })}`}
                   </div>
                 </div>
+                {stageOf(sow.id) && <SowStageChip stage={stageOf(sow.id)!} size="sm" />}
               </button>
             </li>
           )

@@ -15,6 +15,7 @@
 // writable; every other cycle's records are view-only.
 
 const { manilaToday, isRealDate } = require("./gestation");
+const { syncLinkedTaskDueDates } = require("./vaccinationRecordTasks");
 
 /** Lactation ends with the last scheduled column (piglet "Day 37"). */
 const LACTATION_WINDOW_DAYS = 37;
@@ -110,7 +111,8 @@ const writableCycle = ({ type, breedingId }, state) => {
     return { error: VIEW_ONLY_MESSAGE };
   }
   if (state.status === "gestation") {
-    if (type === "piglet") return { error: "Piglet records can only be added after farrowing." };
+    // Piglet plans are allowed too — like After Farrowing, they wait for the
+    // actual farrowing day for their dates (see awaitingFarrowingError).
     return { refDate: state.breeding.expected_farrowing_date, status: "gestation" };
   }
   if (state.status === "lactating") {
@@ -119,22 +121,27 @@ const writableCycle = ({ type, breedingId }, state) => {
   return { error: VIEW_ONLY_MESSAGE };
 };
 
-// ── After-farrowing records planned during gestation ─────────────────────
+// ── Farrowing Day / After Farrowing records planned during gestation ─────
 // Their dates count from the ACTUAL farrowing day, which isn't known until
 // she farrows (sows often farrow a few days early or late). So while she is
 // in gestation they are saved without a date, and get one automatically when
 // the farrowing is recorded (see syncVaccinationDatesToFarrowing).
 
 const AWAITING_FARROWING_MESSAGE =
-  "After-farrowing records get their date automatically from the actual farrowing day — they can't be given a date or marked done before she farrows.";
+  "Farrowing-day and after-farrowing records get their date automatically from the actual farrowing day — they can't be given a date or marked done before she farrows.";
 
 /** A sow "After Farrowing" column (1 Wk … Day 31–35). */
 const isAfterFarrowingKey = (type, timingKey) =>
   type === "sow" && SOW_COLS.some((c) => c.key === timingKey && c.offset > 0);
 
-/** In gestation, an after-farrowing record has no date and can't be done. */
+/** Farrowing Day or After Farrowing: dated from the actual farrowing day. */
+const isDatedAtFarrowingKey = (type, timingKey) =>
+  type === "piglet" || (type === "sow" && SOW_COLS.some((c) => c.key === timingKey && c.offset >= 0));
+
+/** In gestation, a Farrowing Day / After Farrowing / piglet record has no
+ *  date and can't be done — it's dated from the actual farrowing day. */
 const awaitingFarrowingError = ({ type, timingKey, scheduledDate, completing }, status) => {
-  if (status !== "gestation" || !isAfterFarrowingKey(type, timingKey)) return null;
+  if (status !== "gestation" || !isDatedAtFarrowingKey(type, timingKey)) return null;
   return completing || scheduledDate ? AWAITING_FARROWING_MESSAGE : null;
 };
 
@@ -142,19 +149,25 @@ const offsetCase = (cols) => `CASE timing_key ${cols.map((c) => `WHEN '${c.key}'
 
 /**
  * Re-dates a cycle's open (not completed) records from its actual farrowing
- * date: sow After Farrowing records and piglet records get farrowing date +
- * their column's offset (the column date). With `farrowingDate` null (the
- * farrowing record was deleted), sow After Farrowing records go back to "date
- * set after farrowing"; piglet records are left as they are.
+ * date: sow Farrowing Day / After Farrowing records and piglet records get
+ * farrowing date + their column's offset (the column date). With
+ * `farrowingDate` null (the farrowing record was deleted), those sow records
+ * and the piglet records go back to "date set when she farrows".
  * `exec` is a pg client/pool (run it inside the farrowing transaction).
  */
 const syncVaccinationDatesToFarrowing = async (exec, breedingId, farrowingDate) => {
-  const afterCols = SOW_COLS.filter((c) => c.offset > 0);
+  const afterCols = SOW_COLS.filter((c) => c.offset >= 0);
   if (!farrowingDate) {
     await exec.query(
       `UPDATE vaccination_records SET scheduled_date = NULL, updated_at = now()
        WHERE breeding_id = $1 AND type = 'sow' AND NOT completed AND timing_key = ANY($2)`,
       [breedingId, afterCols.map((c) => c.key)]
+    );
+    // Piglet plans wait for the farrowing day again too.
+    await exec.query(
+      `UPDATE vaccination_records SET scheduled_date = NULL, updated_at = now()
+       WHERE breeding_id = $1 AND type = 'piglet' AND NOT completed`,
+      [breedingId]
     );
     return;
   }
@@ -168,6 +181,32 @@ const syncVaccinationDatesToFarrowing = async (exec, breedingId, farrowingDate) 
      WHERE breeding_id = $1 AND type = 'piglet' AND NOT completed AND timing_key = ANY($3)`,
     [breedingId, farrowingDate, PIGLET_COLS.map((c) => c.key)]
   );
+  // Tasks linked to these plans follow their new dates.
+  await syncLinkedTaskDueDates(exec, { breedingId });
+};
+
+/**
+ * Marks the chosen Farrowing Day plan records done on the farrowing date —
+ * the "given at farrowing" checklist on Record Farrowing. Only this cycle's
+ * open sow Farrowing Day records are touched; anything else in `ids` is
+ * ignored. Run inside the farrowing transaction.
+ */
+const completeFarrowingDayPlan = async (exec, breedingId, ids, farrowingDate, completedBy, completedByUid = null) => {
+  const list = Array.isArray(ids) ? ids.filter((id) => typeof id === "string" && id) : [];
+  if (list.length === 0) return;
+  await exec.query(
+    `UPDATE vaccination_records
+     SET completed = true, completed_date = $3, completed_by = $4, completed_by_uid = $5, updated_at = now()
+     WHERE id = ANY($1) AND breeding_id = $2 AND type = 'sow' AND timing_key = 'farrowing' AND NOT completed`,
+    [list, breedingId, farrowingDate, completedBy, completedByUid]
+  );
+  // A task linked to a plan given at farrowing is done too.
+  await exec.query(
+    `UPDATE tasks SET completed = true, completed_at = now(), updated_at = now()
+     WHERE NOT completed AND vaccination_record_id = ANY($1)
+       AND vaccination_record_id IN (SELECT id FROM vaccination_records WHERE breeding_id = $2 AND completed)`,
+    [list, breedingId]
+  );
 };
 
 /** The date range a timing column covers for this cycle, or null when the
@@ -176,6 +215,75 @@ const slotRangeOf = (type, timingKey, refDate) => {
   if (!timingKey || !refDate) return null;
   const span = slotSpan(type === "piglet" ? PIGLET_COLS : SOW_COLS, timingKey);
   return span ? { minDate: addDays(refDate, span.start), maxDate: addDays(refDate, span.end) } : null;
+};
+
+// ── Transfer to Farrowing Pen ────────────────────────────────────────────
+// Every pregnant sow is moved, so it's planned automatically when the
+// pregnancy is confirmed (7 Days Before farrowing). It's a normal Practice
+// record — editable, deletable (and then not re-created) — recognised by
+// its name + column. It's done from its day, 7 days before farrowing (the
+// same window rule as every other record).
+const PEN_TRANSFER = { name: "Transfer to Farrowing Pen", category: "practice", timingKey: "7d-bf" };
+
+const isPenTransfer = (record) =>
+  record?.type === "sow" &&
+  record.timingKey === PEN_TRANSFER.timingKey &&
+  String(record.name || "").trim().toLowerCase() === PEN_TRANSFER.name.toLowerCase();
+
+/**
+ * Plans "Transfer to Farrowing Pen" for a just-confirmed breeding (row with
+ * id / sow_id / farm_id / owner_id / expected_farrowing_date), unless that
+ * cycle already has it. Dated 7 days before the expected farrowing (or today
+ * if that has passed but the window is still open); skipped when the whole
+ * window has passed. Run inside the confirmation transaction.
+ */
+const autoPlanPenTransfer = async (exec, breeding, today = manilaToday()) => {
+  const efd = breeding?.expected_farrowing_date;
+  if (!efd || breeding.completed) return;
+  const colDate = addDays(efd, -7);
+  const windowEnd = addDays(efd, -1);
+  const date = colDate >= today ? colDate : windowEnd >= today ? today : null;
+  if (!date) return;
+  const { rows } = await exec.query(
+    `SELECT 1 FROM vaccination_records
+     WHERE breeding_id = $1 AND type = 'sow' AND timing_key = $2 AND lower(trim(name)) = lower($3)
+     LIMIT 1`,
+    [breeding.id, PEN_TRANSFER.timingKey, PEN_TRANSFER.name]
+  );
+  if (rows && rows.length > 0) return;
+  await exec.query(
+    `INSERT INTO vaccination_records (
+       farm_id, owner_id, sow_id, breeding_id, type, name, category, notes, timing_key,
+       scheduled_date, completed, is_ad_hoc
+     )
+     VALUES ($1, $2, $3, $4, 'sow', $5, $6, '', $7, $8, false, false)`,
+    [
+      breeding.farm_id,
+      breeding.owner_id,
+      breeding.sow_id,
+      breeding.id,
+      PEN_TRANSFER.name,
+      PEN_TRANSFER.category,
+      PEN_TRANSFER.timingKey,
+      date,
+    ]
+  );
+};
+
+/**
+ * The expected farrowing date moved by `days` (breeding date / gestation
+ * days corrected): open, dated before-farrowing records move with it, keeping
+ * their place in their window. Run inside the breeding-update transaction.
+ */
+const shiftBeforeFarrowingDates = async (exec, breedingId, days) => {
+  if (!days) return;
+  await exec.query(
+    `UPDATE vaccination_records SET scheduled_date = scheduled_date + $2::int, updated_at = now()
+     WHERE breeding_id = $1 AND type = 'sow' AND NOT completed AND scheduled_date IS NOT NULL
+       AND timing_key = ANY($3)`,
+    [breedingId, days, SOW_COLS.filter((c) => c.offset < 0).map((c) => c.key)]
+  );
+  await syncLinkedTaskDueDates(exec, { breedingId });
 };
 
 /** Earliest date a record may be marked done: its column's window start,
@@ -214,7 +322,42 @@ const validateCompletedDate = (completedDate, record, refDate, today = manilaTod
   return null;
 };
 
+// ── "Record care given" (care not on the schedule) ──────────────────────
+// Its date must fall in the sow's CURRENT cycle and the stage she's in: in
+// gestation, from her breeding date (sow care only — the piglets aren't born
+// yet); after farrowing, from the farrowing date. Never in the future.
+
+const PIGLETS_NOT_BORN_MESSAGE = "Piglet care can be recorded once she farrows.";
+
+/** Pure: the allowed dates for care given on this cycle, or { error }.
+ *  `cycle` is { status, breeding } from sowStatusOf (snake_case row). */
+const recordGivenRange = (type, cycle, today = manilaToday()) => {
+  if (!cycle?.breeding) return { error: VIEW_ONLY_MESSAGE };
+  if (cycle.status === "gestation") {
+    if (type === "piglet") return { error: PIGLETS_NOT_BORN_MESSAGE };
+    return { min: cycle.breeding.breeding_date || null, max: today };
+  }
+  if (cycle.status === "lactating") return { min: cycle.breeding.farrowing_date || null, max: today };
+  return { error: VIEW_ONLY_MESSAGE };
+};
+
+/** Pure: why `date` can't be the date of care given, or null. */
+const validateRecordGivenDate = (date, type, cycle, today = manilaToday()) => {
+  const range = recordGivenRange(type, cycle, today);
+  if (range.error) return range.error;
+  if (date > range.max) return "completedDate cannot be in the future (Philippine time).";
+  if (range.min && date < range.min) {
+    return cycle.status === "gestation"
+      ? `Care given in this pregnancy can only be dated from her breeding date (${range.min}).`
+      : `Care given after farrowing can only be dated from the farrowing date (${range.min}).`;
+  }
+  return null;
+};
+
 module.exports = {
+  recordGivenRange,
+  validateRecordGivenDate,
+  PIGLETS_NOT_BORN_MESSAGE,
   LACTATION_WINDOW_DAYS,
   SOW_COLS,
   PIGLET_COLS,
@@ -231,6 +374,12 @@ module.exports = {
   PAST_PLAN_MESSAGE,
   AWAITING_FARROWING_MESSAGE,
   isAfterFarrowingKey,
+  isDatedAtFarrowingKey,
   awaitingFarrowingError,
   syncVaccinationDatesToFarrowing,
+  completeFarrowingDayPlan,
+  PEN_TRANSFER,
+  isPenTransfer,
+  autoPlanPenTransfer,
+  shiftBeforeFarrowingDates,
 };

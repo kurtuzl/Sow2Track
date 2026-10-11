@@ -210,6 +210,7 @@ class BreedingController extends ChangeNotifier {
     required int stillborn,
     required int mummified,
     String? notes,
+    List<String> completeVaccinationIds = const [],
   }) async {
     await _mutate(() async {
       await breedingApi.recordFarrowing(
@@ -220,6 +221,7 @@ class BreedingController extends ChangeNotifier {
         stillborn: stillborn,
         mummified: mummified,
         notes: notes,
+        completeVaccinationIds: completeVaccinationIds,
       );
     });
     await onFarrowingSynced?.call();

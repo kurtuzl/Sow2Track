@@ -10,7 +10,9 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
+import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
+import '../../state/vaccination_controller.dart';
 
 /// Figma `modals/FarrowingResultModal.tsx` → `POST /api/breedings/:id/farrow`.
 ///
@@ -56,6 +58,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
 
   String _farrowingDate = todayString();
   bool _saving = false;
+  final Set<String> _givenIds = {};
 
   @override
   void dispose() {
@@ -83,6 +86,9 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
     if (!_formKey.currentState!.validate()) return;
     if (_sumMismatch) return;
 
+    // Captured before the await: the farrowing dates (and may tick off)
+    // this cycle's vaccination plan, so it's refreshed afterwards.
+    final vax = readVaxController<VaccinationController>(context);
     setState(() => _saving = true);
     try {
       await context.read<BreedingController>().recordFarrowing(
@@ -93,7 +99,9 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
             stillborn: _int(_still),
             mummified: _int(_mummified),
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+            completeVaccinationIds: _givenIds.toList(),
           );
+      vax?.load(silent: true);
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('farrowingResultSaved'));
@@ -108,6 +116,10 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
   Widget build(BuildContext context) {
     final total = _int(_total);
     final sum = _int(_alive) + _int(_still) + _int(_mummified);
+    final plan = farrowingDayPlanFrom(
+      watchVaxController<VaccinationController>(context),
+      widget.breeding.id,
+    );
 
     return Form(
       key: _formKey,
@@ -150,6 +162,19 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
           if (_allEntered) ...[
             const SizedBox(height: 12),
             _SumHint(mismatch: _sumMismatch, total: total, sum: sum, alive: _int(_alive), still: _int(_still), mumm: _int(_mummified)),
+          ],
+          if (plan.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            FarrowingDayChecklist(
+              plan: plan,
+              selectedIds: _givenIds,
+              enabled: !_saving,
+              onToggle: (id) => setState(
+                () => _givenIds.contains(id)
+                    ? _givenIds.remove(id)
+                    : _givenIds.add(id),
+              ),
+            ),
           ],
           const SizedBox(height: 16),
           Align(

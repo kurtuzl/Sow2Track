@@ -6,6 +6,8 @@ import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
+import '../../models/vaccination_record.dart';
+import '../../sow_condition/vaccination/vax_record_card.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 
 /// "Task Details" sheet — Figma `Calendar.tsx` task-detail modal, top to
@@ -27,6 +29,108 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 /// backend's canReopenTask (only the person who completed a task may reopen
 /// it) and CaretakerDetailModal.tsx's `byOwner` gate on Web, so a task a
 /// Caretaker completed never gets an Undo button here.
+/// A planned vaccine / medication / practice on the Calendar, read-only: its
+/// type, sow, date, status and who it's assigned to. (A plan that has a task
+/// opens that task instead — completing the task completes the plan.)
+Future<void> openPlanDetailSheet(
+  BuildContext context, {
+  required VaccinationRecord plan,
+  String? sowLabel,
+  String? assigneeName,
+}) {
+  final style = vaxCategoryStyle(plan.category);
+  return showAppBottomSheet<void>(
+    context,
+    title: context.tRead('categoryVaccination'),
+    child: Builder(
+      builder: (context) => Column(
+        key: const Key('calPlanDetail'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.teal50,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                alignment: Alignment.center,
+                child: Icon(style.icon, size: 20, color: AppColors.teal700),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      plan.name,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.neutral900,
+                      ),
+                    ),
+                    Text(
+                      context.t(style.labelKey),
+                      style: const TextStyle(fontSize: 12, color: AppColors.teal700),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _PlanRow(label: context.t('relatedSow'), value: sowLabel ?? '—'),
+          _PlanRow(label: context.t('scheduledDateLabel'), value: context.fmtDate(plan.scheduledDate)),
+          _PlanRow(
+            label: context.t('statusLabel'),
+            value: plan.completed
+                ? '${context.t('filterCompleted')} · ${context.fmtDate(plan.completedDate)}'
+                : context.t('vaxPlannedStatus'),
+          ),
+          if (assigneeName != null) _PlanRow(label: context.t('assignTo'), value: assigneeName),
+          const SizedBox(height: 8),
+          Text(
+            context.t('calPlanDetailHint'),
+            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _PlanRow extends StatelessWidget {
+  const _PlanRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.neutral500)),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 Future<void> openTaskDetailSheet(
   BuildContext context, {
   required Task task,

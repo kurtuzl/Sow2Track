@@ -6,7 +6,11 @@ enum TaskCategory {
   feeding('feeding'),
   cleaning('cleaning'),
   healthMonitoring('health-monitoring'),
-  farrowing('farrowing');
+  farrowing('farrowing'),
+
+  /// Vaccination, Medication & Practice — always a task for one planned
+  /// record of a sow (`action: 'vaccination_record'`), Owner-created only.
+  vaccination('vaccination');
 
   const TaskCategory(this.wire);
 
@@ -48,10 +52,24 @@ class Task {
     this.createdByRole,
     this.createdByName,
     this.action,
+    this.vaccinationRecordId,
+    this.vaccinationRecord,
   });
 
   /// Explicit task subtype from the backend (`tasks.action`).
   static const healthAssessmentAction = 'health_assessment';
+
+  /// A task for one planned vaccine / medication / practice of its sow:
+  /// completing or undoing it completes or undoes the plan too, and its due
+  /// date is the plan's date (same rules as Web and the server).
+  static const vaccinationRecordAction = 'vaccination_record';
+
+  /// The plan a [vaccinationRecordAction] task is for.
+  final String? vaccinationRecordId;
+  final TaskPlanSummary? vaccinationRecord;
+
+  bool get isVaccinationRecordTask =>
+      action == vaccinationRecordAction && vaccinationRecordId != null;
 
   /// 'health_assessment' for a Health Assessment task — completed by
   /// submitting its sow's Health Risk Assessment, never by ticking it. Null
@@ -156,5 +174,48 @@ class Task {
         createdByRole: json['createdByRole'] as String?,
         createdByName: json['createdByName'] as String?,
         action: json['action'] as String?,
+        vaccinationRecordId: json['vaccinationRecordId'] as String?,
+        vaccinationRecord: json['vaccinationRecord'] is Map<String, dynamic>
+            ? TaskPlanSummary.fromJson(
+                json['vaccinationRecord'] as Map<String, dynamic>,
+              )
+            : null,
+      );
+}
+
+/// The plan a vaccination/medication/practice task is for — sent with the
+/// task (`serializeTask`'s `vaccinationRecord`).
+class TaskPlanSummary {
+  const TaskPlanSummary({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.type,
+    required this.timingKey,
+    required this.scheduledDate,
+    required this.completed,
+  });
+
+  final String id;
+  final String name;
+
+  /// `vaccine`, `medication` or `practice`.
+  final String category;
+
+  /// `sow` or `piglet`.
+  final String type;
+  final String? timingKey;
+  final String? scheduledDate;
+  final bool completed;
+
+  factory TaskPlanSummary.fromJson(Map<String, dynamic> json) =>
+      TaskPlanSummary(
+        id: json['id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        category: json['category'] as String? ?? 'vaccine',
+        type: json['type'] as String? ?? 'sow',
+        timingKey: json['timingKey'] as String?,
+        scheduledDate: json['scheduledDate'] as String?,
+        completed: json['completed'] as bool? ?? false,
       );
 }

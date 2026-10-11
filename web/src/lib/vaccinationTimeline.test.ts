@@ -258,7 +258,7 @@ describe('schedulableWindowOf', () => {
 
 describe('timingLabelOf', () => {
   it('builds the label + subLabel text for a known sow slot', () => {
-    expect(timingLabelOf(SOW_COLS, '2w-bf')).toBe('2 Wks Before Farr.')
+    expect(timingLabelOf(SOW_COLS, '2w-bf')).toBe('2 weeks before')
   })
   it('builds the label + subLabel text for a known piglet slot', () => {
     expect(timingLabelOf(PIGLET_COLS, 'd7')).toBe('Day 7 Week 1')

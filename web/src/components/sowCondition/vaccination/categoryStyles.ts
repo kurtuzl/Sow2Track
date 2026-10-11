@@ -1,4 +1,4 @@
-import { Syringe, Heart, Activity, type LucideIcon } from 'lucide-react'
+import { Hand, Pill, Syringe, type LucideIcon } from 'lucide-react'
 import type { VaccinationCategory } from '../../../lib/types'
 import type { TranslationKey } from '../../../lib/i18n/translations'
 
@@ -15,8 +15,10 @@ export interface CategoryStyle {
 // `lib/vaccinationTimeline.ts`'s `recordUrgency`.
 export const CATEGORY_STYLES: Record<VaccinationCategory, CategoryStyle> = {
   vaccine: { labelKey: 'vaccineCategory', Icon: Syringe },
-  medication: { labelKey: 'medicationCategory', Icon: Heart },
-  practice: { labelKey: 'practiceCategory', Icon: Activity },
+  // A pill (medicine) and a hand (hands-on practices: teeth cutting, pen
+  // transfer…) — never a heart or pulse line, which read as Health.
+  medication: { labelKey: 'medicationCategory', Icon: Pill },
+  practice: { labelKey: 'practiceCategory', Icon: Hand },
 }
 
 export const CATEGORY_ORDER: VaccinationCategory[] = ['vaccine', 'medication', 'practice']

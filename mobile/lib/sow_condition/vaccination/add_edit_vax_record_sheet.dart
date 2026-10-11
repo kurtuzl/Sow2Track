@@ -33,10 +33,12 @@ Future<void> openAddVaxRecordSheet(
   String? initialName,
   String? initialCategory,
   bool awaitingFarrowing = false,
+  bool recordGiven = false,
+  String? givenMinDate,
 }) {
   return _showVaxSheet(
     context,
-    title: context.tRead('addVaxRecordTitle'),
+    title: context.tRead(recordGiven ? 'careRecordGivenTitle' : 'addVaxRecordTitle'),
     child: _VaxRecordForm(
       record: null,
       sowId: sowId,
@@ -50,6 +52,8 @@ Future<void> openAddVaxRecordSheet(
       initialName: initialName,
       initialCategory: initialCategory,
       awaitingFarrowing: awaitingFarrowing,
+      recordGiven: recordGiven,
+      givenMinDate: givenMinDate,
     ),
   );
 }
@@ -62,6 +66,7 @@ Future<void> openEditVaxRecordSheet(
   VaccinationRecord record, {
   String? cycleAnchor,
   bool awaitingFarrowing = false,
+  String? givenMinDate,
 }) {
   return _showVaxSheet(
     context,
@@ -70,6 +75,7 @@ Future<void> openEditVaxRecordSheet(
       record: record,
       cycleAnchor: cycleAnchor,
       awaitingFarrowing: awaitingFarrowing,
+      givenMinDate: givenMinDate,
     ),
   );
 }
@@ -133,8 +139,11 @@ Future<void> _showVaxSheet(
                       tooltip: MaterialLocalizations.of(sheetContext)
                           .closeButtonTooltip,
                       onPressed: () => Navigator.of(sheetContext).pop(),
-                      icon: const Icon(Icons.close,
-                          size: 20, color: AppColors.neutral600),
+                      icon: const Icon(
+                        Icons.close,
+                        size: 20,
+                        color: AppColors.neutral600,
+                      ),
                     ),
                   ],
                 ),
@@ -168,7 +177,17 @@ class _VaxRecordForm extends StatefulWidget {
     this.initialName,
     this.initialCategory,
     this.awaitingFarrowing = false,
+    this.recordGiven = false,
+    this.givenMinDate,
   });
+
+  /// Care not on the schedule: the earliest date it can be dated (her
+  /// breeding date in gestation, the farrowing date after).
+  final String? givenMinDate;
+
+  /// "Record care given": already done (a caretaker without Care Planning,
+  /// or anyone logging care after the fact) — no planning fields.
+  final bool recordGiven;
 
   /// An After Farrowing record during gestation: no date (set from the
   /// actual farrowing day), and it can't be recorded as done yet.
@@ -212,11 +231,11 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
   /// that slot's own sub-range (same rule as Web).
   ({String minDate, String maxDate})? get _slotRange =>
       !widget.awaitingFarrowing &&
-              _isSlot &&
-              widget.type == VaccinationRecord.typeSow &&
-              (widget.cycleAnchor ?? '').isNotEmpty
-          ? slotDateRangeOf(sowCols, widget.timingKey!, widget.cycleAnchor!)
-          : null;
+          _isSlot &&
+          widget.type == VaccinationRecord.typeSow &&
+          (widget.cycleAnchor ?? '').isNotEmpty
+      ? slotDateRangeOf(sowCols, widget.timingKey!, widget.cycleAnchor!)
+      : null;
 
   @override
   void initState() {
@@ -225,7 +244,8 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
     _name = TextEditingController(text: r?.name ?? widget.initialName ?? '');
     _notes = TextEditingController(text: r?.notes ?? '');
     _completionNotes = TextEditingController(text: r?.completionNotes ?? '');
-    _category = r?.category ??
+    _category =
+        r?.category ??
         widget.initialCategory ??
         VaccinationRecord.categoryVaccine;
     _scheduledDate = r?.scheduledDate ?? widget.scheduledDate ?? '';
@@ -239,6 +259,7 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
       _scheduledDate = today;
     }
     _completedDate = r?.completedDate ?? todayString();
+    if (widget.recordGiven) _statusCompleted = true;
   }
 
   @override
@@ -257,16 +278,30 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
   /// done from the start of that week), else its scheduled date. Same rule
   /// as Web and the server.
   String? get _completableFrom => completableFromOf(
-        type: _isEdit ? _existing!.type : (widget.type ?? VaccinationRecord.typeSow),
-        timingKey: _isEdit ? _existing!.timingKey : widget.timingKey,
-        scheduledDate: _validScheduled ? _scheduledDate : null,
-        refDate: widget.cycleAnchor,
-      );
+    type: _isEdit
+        ? _existing!.type
+        : (widget.type ?? VaccinationRecord.typeSow),
+    timingKey: _isEdit ? _existing!.timingKey : widget.timingKey,
+    scheduledDate: _validScheduled ? _scheduledDate : null,
+    refDate: widget.cycleAnchor,
+    name: _name.text,
+  );
+  /// Earliest completion date: the slot's window, else (care not on the
+  /// schedule) the start of her current stage.
+  String? get _completedMin {
+    final from = _completableFrom;
+    if (from != null) return from;
+    final timingKey = _isEdit ? _existing!.timingKey : widget.timingKey;
+    return timingKey == null ? widget.givenMinDate : null;
+  }
+
   bool get _scheduledInFuture {
+    if (widget.recordGiven) return false;
     if (widget.awaitingFarrowing) return true;
     final from = _completableFrom;
     return from != null && from.compareTo(todayString()) > 0;
   }
+
   /// Planning is for today or later (Philippine time, same as Web and the
   /// server): a slot whose window has fully passed — or a fixed slot date
   /// already behind us — can only be recorded as done.
@@ -290,8 +325,7 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
 
   bool get _isCompleted =>
       _planningClosed || (!_scheduledInFuture && _statusCompleted);
-  bool get _showCompletion =>
-      _isEdit ? _existing!.completed : _isCompleted;
+  bool get _showCompletion => _isEdit ? _existing!.completed : _isCompleted;
 
   String _completedByValue() {
     final auth = context.read<AuthController>();
@@ -336,7 +370,8 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
           notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
           timingKey: _isSlot ? widget.timingKey : null,
           isAdHoc: completed,
-          scheduledDate: completed || _scheduledDate.isEmpty
+          scheduledDate:
+              completed || widget.awaitingFarrowing || _scheduledDate.isEmpty
               ? null
               : _scheduledDate,
           completedDate: completed ? _completedDate : null,
@@ -396,12 +431,14 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
     String? slotContext;
     if (_isSlot) {
       final dateText = widget.awaitingFarrowing
-          ? context.t('vaxDateAfterFarrowing')
+          ? (widget.timingKey == 'farrowing'
+                ? context.t('vaxOnFarrowingDay')
+                : context.t('vaxDateAfterFarrowing'))
           : slotRange == null
           ? formatDate(widget.scheduledDate)
           : slotRange.minDate == slotRange.maxDate
-              ? formatDate(slotRange.minDate)
-              : '${formatDate(slotRange.minDate)} – ${formatDate(slotRange.maxDate)}';
+          ? formatDate(slotRange.minDate)
+          : '${formatDate(slotRange.minDate)} – ${formatDate(slotRange.maxDate)}';
       slotContext = context.t('vaxModalSlotContext', {
         'sow': widget.sowLabel ?? '',
         'timing': widget.timingLabel ?? '',
@@ -412,23 +449,25 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
     final linkedLabel = _isSlot
         ? widget.timingLabel
         : _isLinkedEdit
-            ? timingLabelOf(
-                r!.type == VaccinationRecord.typePiglet ? pigletCols : sowCols,
-                r.timingKey!,
-              )
-            : null;
+        ? timingLabelOf(
+            r!.type == VaccinationRecord.typePiglet ? pigletCols : sowCols,
+            r.timingKey!,
+          )
+        : null;
     final linkedDate = _isSlot
         ? widget.scheduledDate
         : _isLinkedEdit
-            ? r!.scheduledDate
-            : null;
+        ? r!.scheduledDate
+        : null;
 
-    final showLockedDate = (!_isEdit && _isLinked && slotRange == null) ||
+    final showLockedDate =
+        (!_isEdit && _isLinked && slotRange == null) ||
         (_isEdit && !r!.completed && _isLinked);
     final showSlotPicker =
         !_isEdit && _isSlot && slotRange != null && !_planningClosed;
     final showFreePicker =
-        (!_isEdit && !_isLinked) || (_isEdit && !r!.completed && !_isLinked);
+        (!_isEdit && !_isLinked && !widget.recordGiven) ||
+        (_isEdit && !r!.completed && !_isLinked);
 
     final fields = <Widget>[
       if (slotContext != null) ...[
@@ -444,8 +483,11 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
             children: [
               const Padding(
                 padding: EdgeInsets.only(top: 1),
-                child: Icon(Icons.event_rounded,
-                    size: 16, color: AppColors.emerald600),
+                child: Icon(
+                  Icons.event_rounded,
+                  size: 16,
+                  color: AppColors.emerald600,
+                ),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -493,8 +535,9 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
             Expanded(
               child: _ChoiceButton(
                 icon: vaxCategoryStyle(vaxCategoryOrder[i]).icon,
-                label:
-                    context.t(vaxCategoryStyle(vaxCategoryOrder[i]).labelKey),
+                label: context.t(
+                  vaxCategoryStyle(vaxCategoryOrder[i]).labelKey,
+                ),
                 selected: _category == vaxCategoryOrder[i],
                 onTap: _saving
                     ? null
@@ -507,7 +550,10 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
       const SizedBox(height: 24),
 
       // ── Schedule: date + status (a completed record has neither) ──
-      if (showLockedDate || showSlotPicker || showFreePicker || !_isEdit) ...[
+      if (showLockedDate ||
+          showSlotPicker ||
+          showFreePicker ||
+          (!_isEdit && !widget.recordGiven)) ...[
         _SectionTitle(context.t('vaxScheduleSection')),
         const SizedBox(height: 10),
       ],
@@ -523,8 +569,11 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
           ),
           child: Row(
             children: [
-              const Icon(Icons.lock_rounded,
-                  size: 18, color: AppColors.neutral400),
+              const Icon(
+                Icons.lock_rounded,
+                size: 18,
+                color: AppColors.neutral400,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -539,10 +588,23 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
                       ),
                     ),
                     Text(
-                      widget.awaitingFarrowing
+                      widget.awaitingFarrowing &&
+                              (r?.timingKey ?? widget.timingKey) == 'farrowing'
+                          ? context.t('vaxOnFarrowingDayNote', {
+                              'date': formatDate(widget.cycleAnchor),
+                            })
+                          : widget.awaitingFarrowing
                           ? context.t('vaxDateAfterFarrowingNote', {
-                              'day': sowCols
-                                      .where((c) => c.key == (r?.timingKey ?? widget.timingKey))
+                              'day':
+                                  ((r?.type ?? widget.type) ==
+                                              VaccinationRecord.typePiglet
+                                          ? pigletCols
+                                          : sowCols)
+                                      .where(
+                                        (c) =>
+                                            c.key ==
+                                            (r?.timingKey ?? widget.timingKey),
+                                      )
                                       .firstOrNull
                                       ?.offsetDays ??
                                   '',
@@ -552,7 +614,9 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
                           ? const Key('vaxDateAfterFarrowing')
                           : null,
                       style: const TextStyle(
-                          fontSize: 12, color: AppColors.neutral500),
+                        fontSize: 12,
+                        color: AppColors.neutral500,
+                      ),
                     ),
                   ],
                 ),
@@ -574,10 +638,12 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
           onChanged: (v) => setState(() => _scheduledDate = v),
         ),
         const SizedBox(height: 6),
-        _Helper(context.t('vaxDateRangeHelper', {
-          'min': formatDate(_planMinDate),
-          'max': formatDate(slotRange.maxDate),
-        })),
+        _Helper(
+          context.t('vaxDateRangeHelper', {
+            'min': formatDate(_planMinDate),
+            'max': formatDate(slotRange.maxDate),
+          }),
+        ),
         const SizedBox(height: 14),
       ],
       if (showFreePicker) ...[
@@ -585,7 +651,8 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
           label: context.t('scheduledDateLabel'),
           value: _scheduledDate,
           enabled: !_saving,
-          minDate: _isEdit &&
+          minDate:
+              _isEdit &&
                   (r!.scheduledDate ?? '').isNotEmpty &&
                   r.scheduledDate!.compareTo(todayString()) < 0
               ? r.scheduledDate
@@ -594,7 +661,7 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
         ),
         const SizedBox(height: 14),
       ],
-      if (!_isEdit) ...[
+      if (!_isEdit && !widget.recordGiven) ...[
         _Label(context.t('vaxStatusLabel')),
         const SizedBox(height: 6),
         Row(
@@ -626,10 +693,13 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
         if (_scheduledInFuture) ...[
           const SizedBox(height: 6),
           _Helper(
-              context.t(widget.awaitingFarrowing
+            context.t(
+              widget.awaitingFarrowing
                   ? 'vaxDoneAfterFarrowingLabel'
-                  : 'vaxCannotCompleteBeforeScheduledNote'),
-              icon: Icons.info_outline_rounded),
+                  : 'vaxCannotCompleteBeforeScheduledNote',
+            ),
+            icon: Icons.info_outline_rounded,
+          ),
         ],
         if (_planningClosed) ...[
           const SizedBox(height: 6),
@@ -657,8 +727,11 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.check_circle_rounded,
-                      size: 16, color: AppColors.emerald600),
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    size: 16,
+                    color: AppColors.emerald600,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -677,16 +750,19 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
                 label: context.t('vaxCompletedDateLabel'),
                 value: _completedDate,
                 enabled: !_saving,
-                minDate: _completableFrom,
+                minDate: _completedMin,
                 maxDate: todayString(),
                 onChanged: (v) => setState(() => _completedDate = v),
               ),
-              if (_completableFrom != null) ...[
+              if (_completedMin != null) ...[
                 const SizedBox(height: 6),
-                _Helper(context.t('vaxDateRangeHelper', {
-                  'min': formatDate(_completableFrom),
-                  'max': formatDate(todayString()),
-                })),
+                _Helper(
+                  key: const Key('vaxCompletedRange'),
+                  context.t('vaxDateRangeHelper', {
+                    'min': formatDate(_completedMin),
+                    'max': formatDate(todayString()),
+                  }),
+                ),
               ],
               const SizedBox(height: 12),
               Row(
@@ -694,7 +770,9 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
                   Text(
                     context.t('vaxCompletedByLabel'),
                     style: const TextStyle(
-                        fontSize: 13, color: AppColors.neutral600),
+                      fontSize: 13,
+                      color: AppColors.neutral600,
+                    ),
                   ),
                   const Spacer(),
                   Text(
@@ -734,8 +812,9 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
         enabled: !_saving,
         minLines: 2,
         maxLines: 4,
-        decoration:
-            InputDecoration(hintText: context.t('recordNotesPlaceholder')),
+        decoration: InputDecoration(
+          hintText: context.t('recordNotesPlaceholder'),
+        ),
       ),
     ];
 
@@ -780,14 +859,14 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-        text.toUpperCase(),
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1,
-          color: AppColors.neutral400,
-        ),
-      );
+    text.toUpperCase(),
+    style: const TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1,
+      color: AppColors.neutral400,
+    ),
+  );
 }
 
 class _Label extends StatelessWidget {
@@ -796,13 +875,13 @@ class _Label extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-        text,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: AppColors.neutral700,
-        ),
-      );
+    text,
+    style: const TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: AppColors.neutral700,
+    ),
+  );
 }
 
 class _Helper extends StatelessWidget {
@@ -815,7 +894,10 @@ class _Helper extends StatelessWidget {
     final label = Text(
       text,
       style: const TextStyle(
-          fontSize: 12, height: 1.35, color: AppColors.neutral500),
+        fontSize: 12,
+        height: 1.35,
+        color: AppColors.neutral500,
+      ),
     );
     if (icon == null) return label;
     return Row(

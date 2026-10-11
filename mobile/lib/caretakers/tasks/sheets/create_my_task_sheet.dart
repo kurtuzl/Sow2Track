@@ -11,6 +11,7 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/snack.dart';
 import '../../../shared/widgets/time_field.dart';
 import '../../../state/my_task_controller.dart';
+import '../../../core/task_categories.dart';
 import '../../../tasks/widgets/task_form_fields.dart';
 
 /// The Caretaker's own "Create Task" sheet — visually mirrors Owner's
@@ -92,7 +93,7 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(hintText: context.t('taskTitlePlaceholder')),
             validator: (v) =>
-                (v == null || v.trim().isEmpty) ? context.t('taskTitleRequired') : null,
+                (v == null || v.trim().isEmpty) ? context.tRead('taskTitleRequired') : null,
           ),
           const SizedBox(height: 16),
           TaskFormLabel(context.t('categoryLabel')),
@@ -100,6 +101,7 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
           TaskCategoryDropdown(
             value: _category,
             enabled: !_saving,
+            categories: ordinaryTaskCategories,
             onChanged: (v) => setState(() => _category = v),
           ),
           const SizedBox(height: 16),

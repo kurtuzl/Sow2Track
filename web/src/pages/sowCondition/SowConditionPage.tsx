@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
   Activity,
   ArrowLeft,
@@ -14,7 +14,6 @@ import { HealthAssessmentModal } from '../../components/sowCondition/HealthAsses
 import { AssessmentHistoryModal } from '../../components/sowCondition/AssessmentHistoryModal'
 import { AssessmentViewModal } from '../../components/sowCondition/AssessmentViewModal'
 import { RISK_STYLES } from '../../components/sowCondition/riskStyles'
-import { VaccinationTab } from '../../components/sowCondition/vaccination/VaccinationTab'
 import { breedingApi } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
@@ -31,7 +30,6 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, HealthAssessment, RiskLevel, Sow } from '../../lib/types'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
-type HealthTab = 'assessment' | 'vaccination'
 
 const FILTER_CHIPS: { value: RiskFilter; labelKey: TranslationKey }[] = [
   { value: 'all', labelKey: 'allSowsFilter' },
@@ -41,11 +39,6 @@ const FILTER_CHIPS: { value: RiskFilter; labelKey: TranslationKey }[] = [
   { value: 'none', labelKey: 'notAssessedFilter' },
 ]
 
-const HEALTH_TABS: { id: HealthTab; labelKey: TranslationKey }[] = [
-  { id: 'assessment', labelKey: 'healthRiskAssessmentTitle' },
-  { id: 'vaccination', labelKey: 'vaccinationMedicationTabLabel' },
-]
-
 // Figma Make `SowCondition.tsx` — daily health-risk monitoring for every active
 // (confirmed, not completed) gestation. Events come from the real
 // `/api/health-assessments`, `/api/breedings` and `/api/sows` endpoints.
@@ -53,7 +46,11 @@ export function SowConditionPage() {
   const { t } = useLanguage()
   const navigate = useNavigate()
   const location = useLocation()
-  const navState = location.state as { sowId?: string; assessmentId?: string | null } | null
+  const navState = location.state as
+    // tab/vaxSowId: an old link to the former Vaccination tab — it now has
+    // its own page (/care), so those are sent there.
+    | { sowId?: string; assessmentId?: string | null; tab?: 'assessment' | 'vaccination'; vaxSowId?: string }
+    | null
   const focusedSowId = navState?.sowId
   // Set by a health notification (Health Assessment Created/Updated, Sow
   // Attention): the assessment it's about opens once the data has loaded.
@@ -66,7 +63,6 @@ export function SowConditionPage() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
-  const [activeTab, setActiveTab] = useState<HealthTab>('assessment')
   const [filter, setFilter] = useState<RiskFilter>('all')
   const [assessingBreedingId, setAssessingBreedingId] = useState<string | null>(
     null,
@@ -204,6 +200,11 @@ export function SowConditionPage() {
     ? assessments.filter((a) => a.breedingId === historyFor.breedingId)
     : []
 
+  // The former Vaccination tab is its own page now.
+  if (navState?.tab === 'vaccination') {
+    return <Navigate to="/care" replace state={{ vaxSowId: navState.vaxSowId }} />
+  }
+
   return (
     <div className="min-h-full bg-neutral-50">
       {/* Page header */}
@@ -224,33 +225,9 @@ export function SowConditionPage() {
             ? t('healthForSowTitle', { sow: sowData[0]?.breeding.sowNumber ?? t('sow') })
             : t('healthPageTitle')}
         </h1>
-        <p className="text-sm text-neutral-500">
-          {activeTab === 'assessment' ? t('dailyConditionMonitoring') : t('vaccinationMedicationSubtitle')}
-        </p>
+        <p className="text-sm text-neutral-500">{t('dailyConditionMonitoring')}</p>
 
-        {/* Tab bar — hidden on a sow-focused deep link, which always lands
-            on (and stays locked to) the Assessment view, same as before this
-            tab bar existed. */}
         {!focusedSowId && (
-          <div className="-mb-px mt-4 flex gap-0">
-            {HEALTH_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`border-b-2 px-5 py-2.5 text-sm font-semibold transition-colors ${
-                  activeTab === tab.id
-                    ? 'border-emerald-600 text-emerald-700'
-                    : 'border-transparent text-neutral-500 hover:text-neutral-700'
-                }`}
-              >
-                {t(tab.labelKey)}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {!focusedSowId && activeTab === 'assessment' && (
           <>
             {/* Today's condition stats */}
             <div className="mt-5 grid grid-cols-3 gap-3">
@@ -327,9 +304,6 @@ export function SowConditionPage() {
         </div>
       )}
 
-      {/* Assessment tab body — unchanged from before the tab bar existed,
-          just now gated on activeTab + status === 'ready'. */}
-      {activeTab === 'assessment' && (
       <div className="px-8 py-6">
         {status === 'ready' && (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
@@ -528,16 +502,6 @@ export function SowConditionPage() {
           </div>
         )}
       </div>
-      )}
-
-      {/* Vaccination & Medication tab — reuses the page's own sows/breedings
-          once loaded above; its own vaccination-records fetch/loading is
-          entirely VaccinationTab's own concern. */}
-      {activeTab === 'vaccination' && !focusedSowId && status === 'ready' && (
-        <div className="px-8 py-6">
-          <VaccinationTab sows={sows} breedings={breedings} />
-        </div>
-      )}
 
       {assessingBreeding && (
         <HealthAssessmentModal

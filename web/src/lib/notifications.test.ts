@@ -102,3 +102,11 @@ describe('notificationDestination', () => {
     })
   })
 })
+
+describe('careUpdatedByCaretaker', () => {
+  it('is kept, and opens that sow on Vaccination & Care', () => {
+    const note = n('careUpdatedByCaretaker', { sowId: 's1', data: { action: 'recorded', caretakerName: 'Kurtaker', name: 'Antibiotic', sowNumber: '115 ngani' } })
+    expect(normalizeNotifications([note])).toHaveLength(1)
+    expect(notificationDestination(note)).toEqual({ path: '/care', state: { vaxSowId: 's1' } })
+  })
+})

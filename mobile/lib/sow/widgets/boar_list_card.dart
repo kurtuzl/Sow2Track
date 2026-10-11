@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
-import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../models/boar.dart';
 import '../../state/boar_controller.dart';
@@ -27,7 +26,7 @@ class BoarListCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final registered = boar.registrationDate == null
         ? '—'
-        : formatDate(boar.registrationDate!);
+        : context.fmtDate(boar.registrationDate!);
 
     final boarCtrl = context.read<BoarController>();
     final totalAttempts = boarCtrl.attemptCountFor(boar.id);
@@ -210,7 +209,7 @@ class ArchivedBoarCard extends StatelessWidget {
               if (archivedAt != null) ...[
                 const SizedBox(height: 8),
                 Text(
-                  context.t('archivedOn', {'date': formatDate(archivedAt.toIso8601String())}),
+                  context.t('archivedOn', {'date': context.fmtDate(archivedAt.toIso8601String())}),
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.neutral400,

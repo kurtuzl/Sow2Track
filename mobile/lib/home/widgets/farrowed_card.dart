@@ -3,8 +3,8 @@ import 'package:provider/provider.dart';
 
 import '../../breeding/sheets/farrowing_record_sheet.dart';
 import '../../core/app_colors.dart';
-import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/card_icon_button.dart';
 import '../../shared/widgets/confirm_dialog.dart';
@@ -96,7 +96,7 @@ class FarrowedCard extends StatelessWidget {
                   'Farrowing Date',
                   breeding.farrowingDate == null
                       ? '—'
-                      : formatDate(breeding.farrowingDate),
+                      : context.fmtDate(breeding.farrowingDate),
                 ),
               ),
               const SizedBox(width: 12),

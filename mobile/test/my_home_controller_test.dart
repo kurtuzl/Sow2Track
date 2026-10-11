@@ -121,6 +121,7 @@ class _FakeMyHomeApi extends MyHomeApi {
     required int stillborn,
     required int mummified,
     String? notes,
+    List<String> completeVaccinationIds = const [],
   }) async {
     if (failWith != null) throw failWith!;
     lastFarrowedBreedingId = breedingId;

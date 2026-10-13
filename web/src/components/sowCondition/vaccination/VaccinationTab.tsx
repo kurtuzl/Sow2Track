@@ -1092,6 +1092,10 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
                   onEdit={setEditingRecord}
                   onDelete={setDeletingId}
                   onAssign={sec.editable ? openAssign : undefined}
+                  // She needs a caretaker first — said on the card, not after a click.
+                  assignBlockedReasonOf={(r) =>
+                    sows.find((s) => s.id === r.sowId)?.assignedTo ? undefined : t('vaxAssignNoCaretaker')
+                  }
                   onUnassign={sec.editable ? setUnassigning : undefined}
                 />
                 {/* Care that isn't on the schedule — e.g. medicine for a sick

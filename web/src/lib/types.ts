@@ -155,10 +155,17 @@ export interface BoarUpdateInput {
 export type PregnancyStatus = 'pending' | 'confirmed' | 'unsuccessful'
 
 /** One insemination attempt within a breeding record. */
+/** Why a confirmed pregnancy ended before farrowing ('sow-archived' is set
+ *  by the system when the sow is archived). */
+export type LostReason = 'returned-to-heat' | 'aborted' | 'other' | 'sow-archived'
+
 export interface BreedingAttempt {
   date: string
   boarId: string
   result: PregnancyStatus
+  /** Set when this pregnancy was lost (or ended by archiving the sow). */
+  lostDate?: string
+  lostReason?: LostReason
 }
 
 /** Who recorded a farrowing — derived and stored server-side, never client input. */

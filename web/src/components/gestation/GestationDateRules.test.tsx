@@ -152,16 +152,33 @@ describe('PendingBreedingCard — confirm + rebreed date rules', () => {
     )
   })
 
-  it('enables Confirm (no hint) once the breeding date has arrived', () => {
+  it('before Day 18: Confirm waits, saying from when (nobody can tell before the first heat check)', () => {
     renderWithLang(
       <PendingBreedingCard
         {...props}
         onConfirm={vi.fn()}
-        breeding={breeding({ breedingDate: getTodayString(), pregnancyStatus: 'pending' })}
+        breeding={breeding({ breedingDate: plusDays(-5), pregnancyStatus: 'pending' })}
+      />,
+    )
+    expect((screen.getByRole('button', { name: en.confirmPregnant }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('confirm-from-day').textContent).toBe(
+      t('confirmFromDay', { date: formatDisplayDate(plusDays(13), 'en') }),
+    )
+    // Unsuccessful stays allowed any time.
+    expect((screen.getByRole('button', { name: en.unsuccessful }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('enables Confirm (no hint) from Day 18', () => {
+    renderWithLang(
+      <PendingBreedingCard
+        {...props}
+        onConfirm={vi.fn()}
+        breeding={breeding({ breedingDate: plusDays(-18), pregnancyStatus: 'pending' })}
       />,
     )
     expect((screen.getByRole('button', { name: en.confirmPregnant }) as HTMLButtonElement).disabled).toBe(false)
     expect(screen.queryByTestId('confirm-available-from')).toBeNull()
+    expect(screen.queryByTestId('confirm-from-day')).toBeNull()
   })
 
   it('rebreed date picker runs from the unsuccessful attempt to today', () => {

@@ -111,3 +111,34 @@ describe('Sow details — correcting a farrowing record', () => {
     await waitFor(() => expect(breedingsApi.breedingApi.deleteFarrowing).toHaveBeenCalledWith('new'))
   })
 })
+
+describe('Sow details — archiving a pregnant sow', () => {
+  const active = (status: Breeding['pregnancyStatus']): Breeding =>
+    ({
+      id: 'cur', sowId: 's1', sowNumber: 'BELLA', breed: 'Landrace', breedingDate: '2026-08-01', gestationDays: 114,
+      expectedFarrowingDate: '2026-11-23', boarId: '', notes: '', pregnancyStatus: status,
+      breedingAttempts: [], completed: false, createdAt: '2026-08-01',
+    }) as Breeding
+
+  it('pregnant: Archive warns that it ends her pregnancy', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([active('confirmed')])
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: en.archive }))
+    expect(screen.getByTestId('archive-pregnant-warning').textContent).toMatch(/^BELLA is pregnant \(Day \d+\)\. Archiving ends this pregnancy/)
+  })
+
+  it('waiting for her check: says it ends the breeding; not bred: no warning', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([active('pending')])
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: en.archive }))
+    expect(screen.getByTestId('archive-pregnant-warning').textContent).toBe(
+      formatTranslation(en.archivePendingWarning, { sow: 'BELLA' }),
+    )
+    cleanup()
+
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([])
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: en.archive }))
+    expect(screen.queryByTestId('archive-pregnant-warning')).toBeNull()
+  })
+})

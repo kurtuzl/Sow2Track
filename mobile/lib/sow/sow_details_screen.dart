@@ -6,6 +6,7 @@ import '../core/app_colors.dart';
 import '../core/errors.dart';
 import '../i18n/t.dart';
 import '../models/breeding.dart';
+import '../state/breeding_controller.dart';
 import '../models/notification.dart';
 import '../models/vaccination_record.dart';
 import '../models/sow.dart';
@@ -95,13 +96,28 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
   }
 
   Future<void> _archive(Sow sow) async {
+    // Pregnant / waiting for her check: archiving ends it — say so.
+    final active = context
+        .read<BreedingController>()
+        .breedings
+        .where((b) => b.sowId == sow.id && !b.completed && b.pregnancyStatus != Breeding.statusUnsuccessful)
+        .firstOrNull;
+    final String ending;
+    if (active == null) {
+      ending = '';
+    } else if (active.pregnancyStatus == Breeding.statusPending) {
+      ending = '\n\n${context.tRead('archivePendingWarning', {'sow': sow.tagId})}';
+    } else {
+      final day = context.read<BreedingController>().gestationDay(active);
+      ending = '\n\n${context.tRead('archivePregnantWarning', {'sow': sow.tagId, 'n': day})}';
+    }
     final ok = await showConfirmDialog(
       context,
       icon: Icons.archive_rounded,
       iconColor: AppColors.amber600,
       iconBackground: AppColors.amber100,
       title: context.tRead('archiveSowTitle'),
-      message: context.tRead('archiveSowDescription'),
+      message: context.tRead('archiveSowDescription') + ending,
       confirmLabel: context.tRead('archive'),
       confirmColor: AppColors.amber500,
     );

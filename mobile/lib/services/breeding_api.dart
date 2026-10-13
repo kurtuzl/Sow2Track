@@ -56,6 +56,10 @@ class BreedingApi {
   Future<Breeding> markUnsuccessful(String id) =>
       _one(_client.post('/api/breedings/$id/unsuccessful'));
 
+  /// A confirmed pregnancy lost before farrowing — kept as a failed breeding.
+  Future<Breeding> markLost(String id, {required String lostDate, required String reason}) =>
+      _one(_client.post('/api/breedings/$id/lost', body: {'lostDate': lostDate, 'reason': reason}));
+
   Future<Breeding> rebreed(
     String id, {
     required String breedingDate,

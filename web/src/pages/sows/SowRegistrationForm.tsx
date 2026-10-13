@@ -6,6 +6,8 @@ import { TextField } from '../../components/ui/TextField'
 import { sowApi } from '../../lib/api/sows'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Sow, SowRegistrationInput } from '../../lib/types'
+import { StillNeeded } from '../../components/ui/FormNotes'
+import { useTakenIds } from '../../hooks/useTakenIds'
 
 const EMPTY: SowRegistrationInput = {
   tagId: '',
@@ -48,6 +50,17 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
   const [submitting, setSubmitting] = useState(false)
   const [addedThisSession, setAddedThisSession] = useState<string[]>([])
   const breedId = useId()
+  // Early warnings: a used ID and what's still needed, before Save.
+  const takenIds = useTakenIds('sow')
+  const typedId = form.tagId.trim()
+  const idTaken =
+    Boolean(typedId) &&
+    (takenIds.has(typedId.toLowerCase()) || addedThisSession.some((n) => n.toLowerCase() === typedId.toLowerCase()))
+  const missing = [
+    ...(typedId ? [] : [t('sow') + ' ID']),
+    ...(form.breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
+  ]
+  const blocked = idTaken || missing.length > 0
 
   function update<K extends keyof SowRegistrationInput>(
     key: K,
@@ -200,6 +213,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
           value={form.tagId}
           onChange={(e) => update('tagId', e.target.value)}
           placeholder="SOW-001"
+          error={idTaken ? t('idAlreadyUsed', { id: typedId }) : undefined}
         />
 
         <div>
@@ -267,13 +281,14 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
           placeholder={t('notesPlaceholder')}
         />
 
+        <StillNeeded items={missing} />
         {mode === 'single' ? (
-          <Button type="submit" loading={submitting} fullWidth size="lg">
+          <Button type="submit" loading={submitting} fullWidth size="lg" disabled={blocked}>
             {t('addSow')}
           </Button>
         ) : (
           <div className="flex gap-3">
-            <Button type="submit" loading={submitting} fullWidth size="lg">
+            <Button type="submit" loading={submitting} fullWidth size="lg" disabled={blocked}>
               {t('saveAndAddAnother')}
             </Button>
             <Button

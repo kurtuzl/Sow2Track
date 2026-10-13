@@ -9,6 +9,7 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
+import '../../shared/widgets/form_notes.dart';
 
 /// Figma `pages/SowProfile.tsx` → `AddBoarSheet` → `POST /api/boars`. Register
 /// Single or Register Multiple (Save & Add Another / Done, with a session chip
@@ -157,8 +158,20 @@ class _AddBoarFormState extends State<_AddBoarForm> {
 
   @override
   Widget build(BuildContext context) {
+    final taken = {
+      for (final b in context.watch<BoarController>().boars) b.boarNumber.trim().toLowerCase(),
+      for (final n in _added) n.trim().toLowerCase(),
+    };
+    final typed = _boarId.text.trim();
+    final missing = [
+      if (typed.isEmpty) context.t('boarId'),
+      if (_breed == _otherBreed && _otherBreedText.text.trim().isEmpty) context.t('otherBreed'),
+    ];
+    final blocked = missing.isNotEmpty || taken.contains(typed.toLowerCase());
     return Form(
       key: _formKey,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      onChanged: () => setState(() {}),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -183,13 +196,15 @@ class _AddBoarFormState extends State<_AddBoarForm> {
             enabled: !_saving,
             onBreedChanged: (v) => setState(() => _breed = v),
             otherBreedText: _otherBreedText,
+            takenIds: taken,
           ),
           const SizedBox(height: 24),
+          StillNeeded(items: missing),
           if (_mode == _Mode.single)
             PrimaryButton(
               label: '${context.t('add')} ${context.t('boar')}',
               loading: _saving,
-              onPressed: _submitSingle,
+              onPressed: blocked ? null : _submitSingle,
             )
           else
             Row(
@@ -198,7 +213,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
                   child: PrimaryButton(
                     label: context.t('saveAndAddAnother'),
                     loading: _saving,
-                    onPressed: _saveAndAddAnother,
+                    onPressed: blocked ? null : _saveAndAddAnother,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -350,8 +365,11 @@ class BoarFormFields extends StatelessWidget {
     required this.onBreedChanged,
     required this.otherBreedText,
     this.breedOptions = _breeds,
+    this.takenIds = const {},
   });
 
+  /// Boar IDs already used (lower-cased) — said while typing.
+  final Set<String> takenIds;
   final TextEditingController boarId;
   final TextEditingController weight;
   final TextEditingController notes;
@@ -375,7 +393,9 @@ class BoarFormFields extends StatelessWidget {
           decoration: const InputDecoration(hintText: 'BR-001'),
           validator: (v) => (v == null || v.trim().isEmpty)
               ? context.tRead('boarIdRequired')
-              : null,
+              : takenIds.contains(v.trim().toLowerCase())
+                  ? context.tRead('idAlreadyUsed', {'id': v.trim()})
+                  : null,
         ),
         const SizedBox(height: 16),
         _Label(context.t('breed')),

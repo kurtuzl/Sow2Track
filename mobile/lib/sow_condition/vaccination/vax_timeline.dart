@@ -48,6 +48,7 @@ class VaxTimeline extends StatefulWidget {
     required this.onEdit,
     required this.onDelete,
     this.onAssign,
+    this.assignBlockedReasonOf,
     this.onUnassign,
     this.readOnly = false,
     this.title,
@@ -93,6 +94,9 @@ class VaxTimeline extends StatefulWidget {
   final ValueChanged<VaccinationRecord> onEdit;
   final ValueChanged<VaccinationRecord> onDelete;
   final ValueChanged<VaccinationRecord>? onAssign;
+
+  /// Why a plan can't be assigned yet (shown on its card), or null.
+  final String? Function(VaccinationRecord)? assignBlockedReasonOf;
 
   /// "Unassign" a plan's caretaker task (the plan stays).
   final ValueChanged<VaccinationRecord>? onUnassign;
@@ -195,6 +199,7 @@ class _VaxTimelineState extends State<VaxTimeline> {
                 onEdit: widget.onEdit,
                 onDelete: widget.onDelete,
                 onAssign: widget.onAssign,
+                assignBlockedReasonOf: widget.assignBlockedReasonOf,
                 onUnassign: widget.onUnassign,
               ),
           ],
@@ -388,6 +393,7 @@ class _Slot extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     this.onAssign,
+    this.assignBlockedReasonOf,
     this.onUnassign,
   });
 
@@ -412,6 +418,9 @@ class _Slot extends StatelessWidget {
   final ValueChanged<VaccinationRecord> onEdit;
   final ValueChanged<VaccinationRecord> onDelete;
   final ValueChanged<VaccinationRecord>? onAssign;
+
+  /// Why a plan can't be assigned yet (shown on its card), or null.
+  final String? Function(VaccinationRecord)? assignBlockedReasonOf;
   final ValueChanged<VaccinationRecord>? onUnassign;
 
   @override
@@ -569,6 +578,7 @@ class _Slot extends StatelessWidget {
                       onEdit: () => onEdit(r),
                       onDelete: () => onDelete(r),
                       onAssign: onAssign == null ? null : () => onAssign!(r),
+                      assignBlockedReason: assignBlockedReasonOf?.call(r),
                       onUnassign: onUnassign == null ? null : () => onUnassign!(r),
                     ),
                   ),

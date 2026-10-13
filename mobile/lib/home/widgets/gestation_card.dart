@@ -17,6 +17,7 @@ import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
 import 'farrowing_handler_line.dart';
 import 'previous_plan_sheet.dart';
+import '../../breeding/sheets/pregnancy_lost_sheet.dart';
 
 /// A confirmed-gestation card — Figma `Home.tsx` confirmed section.
 class GestationCard extends StatelessWidget {
@@ -47,6 +48,26 @@ class GestationCard extends StatelessWidget {
   }
 
   Future<void> _delete(BuildContext context) async {
+    // Care marked done on it is kept — say so up front (no Delete offered).
+    final vax = readVaxController<VaccinationController>(context);
+    if (vax != null && vax.records.any((r) => r.breedingId == breeding.id && r.completed)) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          key: const Key('deleteBlockedDialog'),
+          title: Text(dialogContext.t('deleteBreedingRecordTitle')),
+          content: Text(dialogContext.t('deleteBlockedDoneCare')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(dialogContext.t('close')),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    if (!context.mounted) return;
     final ok = await showConfirmDialog(
       context,
       icon: Icons.delete_rounded,
@@ -215,6 +236,18 @@ class GestationCard extends StatelessWidget {
                 lockDateToToday: lockFarrowingDateToToday,
               ),
               child: Text(context.t('farrowed')),
+            ),
+          ),
+          // She came back into heat / aborted before farrowing.
+          Center(
+            child: TextButton(
+              key: const Key('pregnancyLost'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.neutral500,
+                textStyle: const TextStyle(fontSize: 12),
+              ),
+              onPressed: () => openPregnancyLostSheet(context, breeding),
+              child: Text(context.t('pregnancyLostButton')),
             ),
           ),
         ],

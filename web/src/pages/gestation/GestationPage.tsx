@@ -13,6 +13,7 @@ import { GestationCard } from '../../components/gestation/GestationCard'
 import { PendingBreedingCard } from '../../components/gestation/PendingBreedingCard'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { UsePreviousPlanModal } from '../../components/gestation/UsePreviousPlanModal'
+import { PregnancyLostModal } from '../../components/gestation/PregnancyLostModal'
 import { breedingApi, type RebreedInput } from '../../lib/api/breedings'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { farrowingDayPlanOf, penTransferOf } from '../../lib/vaccinationTimeline'
@@ -20,9 +21,10 @@ import { sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
 import { daysUntilFarrowing } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding, Caretaker, PreviousPlan, PreviousPlanItem, Sow, VaccinationRecord } from '../../lib/types'
+import type { Boar, Breeding, Caretaker, LostReason, PreviousPlan, PreviousPlanItem, Sow, VaccinationRecord } from '../../lib/types'
 import { FarrowingHandlerLine } from '../../components/gestation/FarrowingHandlerLine'
 import { caretakerApi } from '../../lib/api/caretakers'
+import { FieldNote } from '../../components/ui/FormNotes'
 
 export function GestationPage() {
   const { t } = useLanguage()
@@ -64,6 +66,25 @@ export function GestationPage() {
   // "Use last cycle's plan": offered per sow pregnant again; the one open.
   const [previousPlans, setPreviousPlans] = useState<PreviousPlan[]>([])
   const [previousPlanFor, setPreviousPlanFor] = useState<string | null>(null)
+  // "Pregnancy lost?" — the confirmed breeding being marked lost.
+  const [losing, setLosing] = useState<Breeding | null>(null)
+
+  async function handleLost(input: { lostDate: string; reason: LostReason }): Promise<boolean> {
+    if (!losing) return false
+    try {
+      const updated = await breedingApi.markLost(losing.id, input)
+      setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
+      toast.success(t('pregnancyLostToast', { sow: losing.sowNumber }))
+      setLosing(null)
+      // Her open plans for it are gone.
+      loadVaccinationRecords()
+      void loadPreviousPlans()
+      return true
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateBreeding'))
+      return false
+    }
+  }
 
   const loadPreviousPlans = useCallback(
     () =>
@@ -221,10 +242,12 @@ export function GestationPage() {
       />
     )
   }
-  const activeBreedings = useMemo(
-    () => breedings.filter((b) => !b.completed),
-    [breedings],
-  )
+  // An archived sow (died, sold) isn't worked on: her breedings stay out
+  // of both lists (archiving ends a pregnancy she was in).
+  const activeBreedings = useMemo(() => {
+    const archived = new Set(sows.filter((s) => s.archived).map((s) => s.id))
+    return breedings.filter((b) => !b.completed && !archived.has(b.sowId))
+  }, [breedings, sows])
   // Soonest first: the sow whose pregnancy check comes first (earliest
   // breeding) on top.
   const pending = useMemo(
@@ -358,6 +381,10 @@ export function GestationPage() {
       t('rebreedingRecordedMessage'),
     )
   }
+
+  const deleteBlocked = Boolean(
+    deletingId && vaccinationRecords.some((r) => r.breedingId === deletingId && r.completed),
+  )
 
   async function handleDelete() {
     if (!deletingId) return
@@ -619,6 +646,7 @@ export function GestationPage() {
                         caretakerSlot={farrowingLineFor(breeding)}
                         previousPlanCount={previousPlans.find((p) => p.breedingId === breeding.id)?.items.length ?? 0}
                         onUsePreviousPlan={() => setPreviousPlanFor(breeding.id)}
+                        onLost={() => setLosing(breeding)}
                       />
                     ))}
                   </div>
@@ -647,6 +675,8 @@ export function GestationPage() {
           onUpdated={handleUpdated}
         />
       )}
+
+      {losing && <PregnancyLostModal breeding={losing} onClose={() => setLosing(null)} onSave={handleLost} />}
 
       {previousPlanFor && (
         <UsePreviousPlanModal
@@ -677,6 +707,14 @@ export function GestationPage() {
             <p className="text-sm leading-relaxed text-neutral-500">
               {t('deleteBreedingRecordDescription')}
             </p>
+            {/* Care marked done on it is kept — say so before Delete. */}
+            {deleteBlocked && (
+              <div className="mt-3">
+                <FieldNote tone="error" testId="delete-blocked-note">
+                  {t('deleteBlockedDoneCare')}
+                </FieldNote>
+              </div>
+            )}
             <div className="mt-4 flex gap-3">
               <button
                 type="button"
@@ -688,7 +726,7 @@ export function GestationPage() {
               <button
                 type="button"
                 onClick={handleDelete}
-                disabled={busyId === deletingId}
+                disabled={busyId === deletingId || deleteBlocked}
                 className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {t('delete')}

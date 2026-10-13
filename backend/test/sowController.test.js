@@ -18,6 +18,7 @@ const {
   createSow,
   updateSow,
   deleteSow,
+  archiveEffects,
   isAssignableCaretaker,
   serializeFarmVisibleSow,
   buildCaretakerNotification,
@@ -454,12 +455,35 @@ test("updateSow — archiving sets archivedAt; restoring clears it", async () =>
     { rows: [SAMPLE_ROW] },
     { rows: [{ ...SAMPLE_ROW, archived: true, archived_at: new Date("2026-02-01T00:00:00.000Z") }] },
   ]);
+  const ended = [];
+  const saved = archiveEffects.endActivePregnancies;
+  archiveEffects.endActivePregnancies = async (sowId, farmId) => ended.push([sowId, farmId]);
   const res = makeRes();
-
-  await updateSow({ params: { id: "s1" }, ...REQ, body: { archived: true } }, res);
+  try {
+    await updateSow({ params: { id: "s1" }, ...REQ, body: { archived: true } }, res);
+  } finally {
+    archiveEffects.endActivePregnancies = saved;
+  }
 
   assert.equal(res.body.sow.archived, true);
   assert.equal(res.body.sow.archivedAt, "2026-02-01T00:00:00.000Z");
+  // Archived (died / sold): a pregnancy she's in ends.
+  assert.deepEqual(ended, [["s1", "farm-1"]]);
+});
+
+test("updateSow — an already-archived sow, or a plain edit, ends no pregnancy", async () => {
+  const ended = [];
+  const saved = archiveEffects.endActivePregnancies;
+  archiveEffects.endActivePregnancies = async (sowId) => ended.push(sowId);
+  try {
+    queueResponses([{ rows: [{ ...SAMPLE_ROW, archived: true }] }, { rows: [{ ...SAMPLE_ROW, archived: true }] }]);
+    await updateSow({ params: { id: "s1" }, ...REQ, body: { archived: true } }, makeRes());
+    queueResponses([{ rows: [SAMPLE_ROW] }, { rows: [SAMPLE_ROW] }]);
+    await updateSow({ params: { id: "s1" }, ...REQ, body: { notes: "x" } }, makeRes());
+  } finally {
+    archiveEffects.endActivePregnancies = saved;
+  }
+  assert.deepEqual(ended, []);
 });
 
 test("updateSow — 400 when assigning an archived sow", async () => {
@@ -650,10 +674,12 @@ test("deleteSow — 409 when PostgreSQL health_assessments still reference the s
 });
 
 test("deleteSow — 200 when no history exists anywhere", async () => {
-  queueResponses([
+  const calls = queueResponses([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
     { rows: [] },
     { rows: [] },
+    { rows: [] }, // no care marked done
+    {}, // DELETE her open plans
     {}, // DELETE FROM sows
   ]);
   const res = makeRes();
@@ -662,6 +688,25 @@ test("deleteSow — 200 when no history exists anywhere", async () => {
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
+  // A gilt's open plans (e.g. deworming) go with her, before the sow.
+  const plans = calls.findIndex((c) => /DELETE FROM vaccination_records WHERE sow_id = \$1 AND NOT completed/.test(c.sql));
+  const sow = calls.findIndex((c) => /DELETE FROM sows/.test(c.sql));
+  assert.ok(plans > 0 && plans < sow);
+});
+
+test("deleteSow — 409 with a plain message when care on her is marked done", async () => {
+  queueResponses([
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [] },
+    { rows: [] },
+    { rows: [{ x: 1 }] },
+  ]);
+  const res = makeRes();
+
+  await deleteSow({ params: { id: "s1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.message, /care marked as done/);
 });
 
 test("deleteSow — 409 if the DELETE itself hits a foreign-key violation (race fallback)", async () => {
@@ -669,6 +714,8 @@ test("deleteSow — 409 if the DELETE itself hits a foreign-key violation (race 
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
     { rows: [] },
     { rows: [] },
+    { rows: [] },
+    {},
     foreignKeyViolation(),
   ]);
   const res = makeRes();

@@ -62,6 +62,8 @@ interface Props {
   onDelete: (id: string) => void
   /** "Assign to caretaker" on a plan (opens Create Task for it). */
   onAssign?: (record: VaccinationRecord) => void
+  /** Why a plan can't be assigned yet (shown on the card), or undefined. */
+  assignBlockedReasonOf?: (record: VaccinationRecord) => string | undefined
   /** "Unassign" a plan's caretaker task (the plan stays). */
   onUnassign?: (record: VaccinationRecord) => void
 }
@@ -93,6 +95,7 @@ export function VaxTimeline({
   onEdit,
   onDelete,
   onAssign,
+  assignBlockedReasonOf,
   onUnassign,
 }: Props) {
   const { t } = useLanguage()
@@ -289,6 +292,7 @@ export function VaxTimeline({
                       onEdit={() => onEdit(r)}
                       onDelete={() => onDelete(r.id)}
                       onAssign={onAssign ? () => onAssign(r) : undefined}
+                      assignBlockedReason={assignBlockedReasonOf?.(r)}
                       onUnassign={onUnassign ? () => onUnassign(r) : undefined}
                     />
                   ))}

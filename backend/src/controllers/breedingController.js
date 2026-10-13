@@ -5,7 +5,9 @@ const {
   autoPlanPenTransfer,
   shiftBeforeFarrowingDates,
   daysBetween,
+  removePigletPlansIfNoLitter,
 } = require("../utils/vaccinationRules");
+const { LOST_REASONS, endPregnancy } = require("../utils/pregnancyLoss");
 const {
   DEFAULT_GESTATION_DAYS,
   MIN_GESTATION_DAYS,
@@ -16,6 +18,9 @@ const {
   validateEventDate,
   withCurrentAttemptDate,
   previousAttemptDate,
+  farrowingDayError,
+  litterSizeError,
+  confirmTooEarlyError,
 } = require("../utils/gestation");
 const { findMyActiveCaretaker, canRecordFarrowing, isAssignedSow } = require("../utils/caretakerAccess");
 
@@ -272,6 +277,8 @@ const parseFarrowingResult = (body) => {
       error: `Total Born (${value.totalBorn}) must equal Born Alive + Stillborn + Mummified (${sum}).`,
     };
   }
+  const litterError = litterSizeError(value.totalBorn);
+  if (litterError) return { error: litterError };
   const rawNotes =
     typeof body.farrowingNotes === "string"
       ? body.farrowingNotes
@@ -497,6 +504,17 @@ const getMyBreedings = async (req, res) => {
 // enforced by the database's uq_one_active_breeding_per_sow unique index
 // (partial, WHERE NOT completed); the pre-check below exists only to give a
 // precise, sow-number-naming message — the actual guarantee is the index.
+// The sow's latest farrowing date ("YYYY-MM-DD"), or null — other than
+// `exceptId`'s own.
+const latestFarrowingOf = async (sowId, farmId, exceptId = null) => {
+  const { rows } = await pool.query(
+    `SELECT max(farrowing_date)::text AS last FROM breedings
+     WHERE sow_id = $1 AND farm_id = $2 AND farrowing_date IS NOT NULL AND ($3::text IS NULL OR id <> $3)`,
+    [sowId, farmId, exceptId]
+  );
+  return rows?.[0]?.last ?? null;
+};
+
 const createBreeding = async (req, res) => {
   try {
     const body = req.body || {};
@@ -527,6 +545,15 @@ const createBreeding = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: `gestationDays must be an integer between ${MIN_GESTATION_DAYS} and ${MAX_GESTATION_DAYS}.`,
+      });
+    }
+
+    // Two cycles can't overlap: bred after her last farrowing.
+    const lastFarrowing = await latestFarrowingOf(sowId, req.farmId);
+    if (lastFarrowing && breedingDate <= lastFarrowing) {
+      return res.status(400).json({
+        success: false,
+        message: `The breeding date must be after her last farrowing (${lastFarrowing}).`,
       });
     }
 
@@ -673,6 +700,23 @@ const updateBreeding = async (req, res) => {
         message: `farrowingDate (${nextFarrowingDate}) cannot be before the breeding date (${nextBreedingDate}).`,
       });
     }
+    // Only when a date actually changes — an untouched old record is never
+    // blocked by this (e.g. a notes-only edit).
+    const farrowingDateChanged = isFarrowingEdit && farrowingValue.farrowingDate !== current.farrowing_date;
+    if (nextFarrowingDate && (breedingDateChanged || farrowingDateChanged)) {
+      const dayError = farrowingDayError(nextBreedingDate, nextFarrowingDate);
+      if (dayError) return res.status(400).json({ success: false, message: dayError });
+    }
+    // An active breeding can't be dated on or before her last farrowing.
+    if (breedingDateChanged && !current.completed) {
+      const lastFarrowing = await latestFarrowingOf(current.sow_id, req.farmId, req.params.id);
+      if (lastFarrowing && nextBreedingDate <= lastFarrowing) {
+        return res.status(400).json({
+          success: false,
+          message: `The breeding date must be after her last farrowing (${lastFarrowing}).`,
+        });
+      }
+    }
 
     if (body.boarId !== undefined) {
       const boarError = await checkBoar(pool, String(body.boarId).trim(), req);
@@ -801,6 +845,7 @@ const updateBreeding = async (req, res) => {
         if (farrowingValue.farrowingDate !== current.farrowing_date) {
           await syncVaccinationDatesToFarrowing(client, req.params.id, farrowingValue.farrowingDate);
         }
+        await removePigletPlansIfNoLitter(client, req.params.id, farrowingValue.bornAlive);
       }
       return updatedRows[0];
     });
@@ -852,6 +897,9 @@ const applyDecision = async (current, decision, actor, farmId) => {
       error: { status: 400, message: `Cannot confirm a pregnancy before its breeding date (${current.breeding_date}).` },
     };
   }
+  // Nobody can tell before the first heat check (Day 18).
+  const tooEarly = toConfirmed ? confirmTooEarlyError(current.breeding_date, manilaToday()) : null;
+  if (tooEarly) return { error: { status: 400, message: tooEarly } };
   // Captured BEFORE the update: a repeated call must not re-notify (or plan
   // the pen transfer again).
   const changed = current.pregnancy_status !== decision;
@@ -870,6 +918,68 @@ const applyDecision = async (current, decision, actor, farmId) => {
     return updatedRows[0];
   });
   return { saved, changed };
+};
+
+// POST /api/breedings/:id/lost — Owner. A confirmed pregnancy that ended
+// before farrowing (returned to heat / aborted / other): kept as a failed
+// breeding (Needs Rebreeding), not deleted — see utils/pregnancyLoss.js.
+// Body { lostDate: "YYYY-MM-DD", reason }.
+const markPregnancyLost = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [req.params.id]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    if (current.completed || current.pregnancy_status !== "confirmed") {
+      return res.status(409).json({
+        success: false,
+        message: "Only a confirmed pregnancy that hasn't farrowed can be marked lost.",
+      });
+    }
+    const body = req.body || {};
+    if (!LOST_REASONS.includes(body.reason)) {
+      return res.status(400).json({ success: false, message: `reason must be one of: ${LOST_REASONS.join(", ")}.` });
+    }
+    const lostDate = body.lostDate;
+    const dateError = validateEventDate(lostDate, "lostDate");
+    if (dateError) return res.status(400).json({ success: false, message: dateError });
+    if (lostDate < current.breeding_date) {
+      return res.status(400).json({
+        success: false,
+        message: `lostDate cannot be before the breeding date (${current.breeding_date}).`,
+      });
+    }
+
+    const decidedBy = {
+      uid: req.user.uid,
+      name: req.userProfile?.displayName || req.userProfile?.email || "Owner",
+      role: "Owner",
+    };
+    const saved = await withTransaction(async (client) => {
+      const row = await endPregnancy(client, current, { lostDate, lostReason: body.reason, decidedBy }, SELECT_COLUMNS);
+      await setSowStatus(client, current.sow_id, req.farmId, "Open");
+      return row;
+    });
+
+    try {
+      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [current.sow_id]);
+      const assignedTo = sowRows[0]?.assigned_to ?? null;
+      if (assignedTo) {
+        await notifyCaretaker(assignedTo, req.farmId, "breedingUnsuccessfulByOwner", {
+          sowId: current.sow_id,
+          breedingId: req.params.id,
+          sowNumber: current.sow_number,
+        });
+      }
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+    res.json({ success: true, breeding: serializeBreeding(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to mark the pregnancy lost." });
+  }
 };
 
 // POST /api/breedings/:id/confirm
@@ -1197,12 +1307,18 @@ const farrowBreeding = async (req, res) => {
     if (error) {
       return res.status(400).json({ success: false, message: error });
     }
+    // Only a confirmed pregnancy farrows.
+    if (current.pregnancy_status !== "confirmed") {
+      return res.status(409).json({ success: false, message: "Only a confirmed pregnancy can be recorded as farrowed." });
+    }
     if (value.farrowingDate < current.breeding_date) {
       return res.status(400).json({
         success: false,
         message: `farrowingDate cannot be before the breeding date (${current.breeding_date}).`,
       });
     }
+    const dayError = farrowingDayError(current.breeding_date, value.farrowingDate);
+    if (dayError) return res.status(400).json({ success: false, message: dayError });
 
     const farrowedBy = buildFarrowedBy("Owner", req.user.uid, req.userProfile);
 
@@ -1250,6 +1366,8 @@ const farrowBreeding = async (req, res) => {
         `${farrowedBy.name} • Owner`,
         req.user.uid
       );
+      // No live piglets: no piglet care to give.
+      await removePigletPlansIfNoLitter(client, req.params.id, value.bornAlive);
 
       return updatedRows[0];
     });
@@ -1391,12 +1509,18 @@ const farrowMyBreeding = async (req, res) => {
     if (error) {
       return res.status(400).json({ success: false, message: error });
     }
+    // Only a confirmed pregnancy farrows.
+    if (breedingRow.pregnancy_status !== "confirmed") {
+      return res.status(409).json({ success: false, message: "Only a confirmed pregnancy can be recorded as farrowed." });
+    }
     if (value.farrowingDate < breedingRow.breeding_date) {
       return res.status(400).json({
         success: false,
         message: `farrowingDate cannot be before the breeding date (${breedingRow.breeding_date}).`,
       });
     }
+    const dayError = farrowingDayError(breedingRow.breeding_date, value.farrowingDate);
+    if (dayError) return res.status(400).json({ success: false, message: dayError });
 
     const farrowedBy = buildFarrowedBy("Caretaker", req.user.uid, req.userProfile);
 
@@ -1441,6 +1565,8 @@ const farrowMyBreeding = async (req, res) => {
         `${farrowedBy.name} • Caretaker`,
         req.user.uid
       );
+      // No live piglets: no piglet care to give.
+      await removePigletPlansIfNoLitter(client, req.params.id, value.bornAlive);
 
       return updatedRows[0];
     });
@@ -1522,6 +1648,7 @@ const setFarrowingHandler = async (req, res) => {
 };
 
 module.exports = {
+  markPregnancyLost,
   setFarrowingHandler,
   listBreedings,
   createBreeding,

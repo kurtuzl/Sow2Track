@@ -131,6 +131,7 @@ Future<_FakeBreedingApi> _openAndSubmit(WidgetTester tester, List<Breeding> exis
   await tester.pumpAndSettle();
   await tester.tap(find.text('AUG 31 - Landrace').last);
   await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text(_en('chooseBoar')));
   await tester.tap(find.text(_en('chooseBoar')));
   await tester.pumpAndSettle();
   await tester.tap(find.text('BR-1 — Duroc').last);
@@ -157,7 +158,9 @@ void main() {
   testWidgets('farrowed 5 days ago: warns first; Cancel saves nothing', (tester) async {
     final api = await _openAndSubmit(tester, [_farrowed('s1', _plusDays(-5))]);
     expect(find.text(_en('nursingWarnTitle', {'sow': 'AUG 31'})), findsOneWidget);
-    expect(find.text(_en('nursingWarnBody', {'n': 5})), findsOneWidget);
+    // Said on the form already (early), and again in the last check.
+    expect(find.byKey(const Key('nursingNote')), findsOneWidget);
+    expect(find.text(_en('nursingWarnBody', {'n': 5})), findsNWidgets(2));
     await tester.tap(find.text(_en('cancel')));
     await tester.pumpAndSettle();
     expect(api.creates, 0);

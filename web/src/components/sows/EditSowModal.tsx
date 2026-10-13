@@ -7,6 +7,8 @@ import { TextField } from '../ui/TextField'
 import { sowApi } from '../../lib/api/sows'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Sow } from '../../lib/types'
+import { StillNeeded } from '../ui/FormNotes'
+import { useTakenIds } from '../../hooks/useTakenIds'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
 // or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
@@ -43,6 +45,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
   const breedId = useId()
   const previousGestationId = useId()
   const [tagId, setTagId] = useState(sow.tagId)
+  const takenIds = useTakenIds('sow', sow.id)
   const isKnownBreed = PREDEFINED_BREEDS.includes(sow.breed)
   const [breed, setBreed] = useState(isKnownBreed ? sow.breed : OTHER_BREED)
   const [otherBreedText, setOtherBreedText] = useState(isKnownBreed ? '' : sow.breed)
@@ -60,6 +63,15 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
     setHasPreviousGestation(checked)
     if (!checked) setPreviousGestationDaysText('')
   }
+
+  // Typed "previous gestation days" outside 105–125 — said under the field.
+  const previousGestationBad =
+    hasPreviousGestation &&
+    previousGestationDaysText.trim() !== '' &&
+    (() => {
+      const days = Number(previousGestationDaysText)
+      return !Number.isInteger(days) || days < MIN_GESTATION_DAYS || days > MAX_GESTATION_DAYS
+    })()
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -125,6 +137,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
           value={tagId}
           onChange={(e) => setTagId(e.target.value)}
           placeholder="SOW-001"
+          error={tagId.trim() && takenIds.has(tagId.trim().toLowerCase()) ? t('idAlreadyUsed', { id: tagId.trim() }) : undefined}
         />
 
         <div>
@@ -207,6 +220,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
                 value={previousGestationDaysText}
                 onChange={(e) => setPreviousGestationDaysText(e.target.value)}
                 placeholder="116"
+                error={previousGestationBad ? t('previousGestationDaysRange', { min: MIN_GESTATION_DAYS, max: MAX_GESTATION_DAYS }) : undefined}
               />
             </div>
           )}
@@ -220,7 +234,25 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
           placeholder={t('notesPlaceholder')}
         />
 
-        <Button type="submit" loading={submitting} fullWidth size="lg">
+        <StillNeeded
+          items={[
+            ...(tagId.trim() ? [] : [t('sow') + ' ID']),
+            ...(breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
+            ...(hasPreviousGestation && !previousGestationDaysText.trim() ? [t('previousGestationDays')] : []),
+          ]}
+        />
+        <Button
+          type="submit"
+          loading={submitting}
+          fullWidth
+          size="lg"
+          disabled={
+            !tagId.trim() ||
+            takenIds.has(tagId.trim().toLowerCase()) ||
+            (breed === OTHER_BREED && !otherBreedText.trim()) ||
+            (hasPreviousGestation && (!previousGestationDaysText.trim() || previousGestationBad))
+          }
+        >
           {t('updateSow')}
         </Button>
       </form>

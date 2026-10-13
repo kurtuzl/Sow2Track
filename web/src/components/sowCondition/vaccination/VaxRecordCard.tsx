@@ -27,6 +27,9 @@ interface Props {
   missed?: boolean
   /** Opens Create Task for this plan (a dated, open plan with no task yet). */
   onAssign?: () => void
+  /** Why it can't be assigned yet (e.g. the sow has no caretaker) — shown
+   *  under a greyed-out Assign, instead of an error after clicking. */
+  assignBlockedReason?: string
   /** Removes the caretaker's (open) task for this plan; the plan stays. */
   onUnassign?: () => void
 }
@@ -86,6 +89,7 @@ export function VaxRecordCard({
   awaitingFarrowing = false,
   missed = false,
   onAssign,
+  assignBlockedReason,
   onUnassign,
 }: Props) {
   const { t } = useLanguage()
@@ -191,12 +195,17 @@ export function VaxRecordCard({
           type="button"
           data-testid="vax-assign-to-caretaker"
           onClick={onAssign}
-          disabled={busy}
+          disabled={busy || Boolean(assignBlockedReason)}
           className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 py-2 text-xs font-semibold text-teal-700 transition-colors hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-60"
         >
           <UserPlus className="size-3" />
           {t('vaxAssignToCaretaker')}
         </button>
+      )}
+      {canAssign && assignBlockedReason && (
+        <p data-testid="vax-assign-blocked" className="text-center text-[11px] text-neutral-500">
+          {assignBlockedReason}
+        </p>
       )}
 
       <div className="flex gap-2">

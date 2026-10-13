@@ -8,9 +8,11 @@ import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi, type FarrowingResultInput } from '../../lib/api/breedings'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
+import { BIG_LITTER, MAX_LITTER, farrowingDayIssue } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding, VaccinationRecord } from '../../lib/types'
 import { CATEGORY_STYLES } from '../sowCondition/vaccination/categoryStyles'
+import { FieldNote, StillNeeded } from '../ui/FormNotes'
 
 interface FarrowingResultModalProps {
   breeding: Breeding
@@ -79,8 +81,30 @@ export function FarrowingResultModal({
   const sum = alive + still + mumm
   const sumMismatch = allEntered && sum !== total
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
+  // Real-farm limits: Day 105–125 (an unchanged date on an edit is left
+  // alone), 1–30 piglets. Shown here and Save waits until it's fixed.
+  const dayIssue =
+    farrowingDate && (!editMode || farrowingDate !== breeding.farrowingDate)
+      ? farrowingDayIssue(breeding.breedingDate, farrowingDate)
+      : null
+  const limitError = dayIssue
+    ? t(dayIssue.kind === 'early' ? 'farrowTooEarly' : 'farrowTooLate', { n: dayIssue.day })
+    : allEntered && total === 0
+      ? t('noPigletsAtAll')
+      : total > MAX_LITTER
+        ? t('litterTooBig', { n: total })
+        : null
+  // 26–30 piglets: asked once before saving.
+  const [bigLitterAsk, setBigLitterAsk] = useState(false)
+
+  async function handleSubmit(event: FormEvent | null, bigLitterOk = false) {
+    event?.preventDefault()
+    if (limitError) return
+    if (total > BIG_LITTER && !bigLitterOk) {
+      setBigLitterAsk(true)
+      return
+    }
+    setBigLitterAsk(false)
     if (!allEntered) {
       toast.error(t('farrowingCountsRequired'))
       return
@@ -191,6 +215,16 @@ export function FarrowingResultModal({
           />
         </div>
 
+        {/* No live piglets: nothing to give piglet care to. */}
+        {bornAlive !== '' && alive === 0 && (
+          <p
+            data-testid="no-live-piglets-note"
+            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+          >
+            {t('noLivePigletsNote')}
+          </p>
+        )}
+
         {allEntered && (
           <div
             className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${
@@ -247,7 +281,66 @@ export function FarrowingResultModal({
           placeholder={t('additionalObservationsPlaceholder')}
         />
 
-        <Button type="submit" fullWidth size="lg" loading={submitting}>
+        {!limitError && total > BIG_LITTER && total <= MAX_LITTER && (
+          <FieldNote tone="warn" testId="big-litter-note">
+            {t('bigLitterNote', { n: total })}
+          </FieldNote>
+        )}
+
+        {limitError && (
+          <div
+            data-testid="farrowing-limit-error"
+            className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            <AlertCircle className="mt-0.5 size-4 flex-shrink-0" />
+            <span>{limitError}</span>
+          </div>
+        )}
+
+        {bigLitterAsk && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+            <div
+              role="alertdialog"
+              data-testid="big-litter-check"
+              className="w-full max-w-sm rounded-2xl bg-white p-6 text-left shadow-xl"
+            >
+              <h3 className="mb-1 font-semibold text-neutral-900">{t('bigLitterTitle', { n: total })}</h3>
+              <p className="mb-4 text-sm leading-relaxed text-neutral-500">{t('bigLitterBody')}</p>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setBigLitterAsk(false)}
+                  className="flex-1 rounded-xl border border-neutral-300 py-2.5 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                >
+                  {t('cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSubmit(null, true)}
+                  className="flex-1 rounded-xl bg-emerald-600 py-2.5 font-semibold text-white transition-colors hover:bg-emerald-700"
+                >
+                  {t('saveAnyway')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <StillNeeded
+          items={[
+            ...(totalBorn === '' ? [t('totalBorn')] : []),
+            ...(bornAlive === '' ? [t('bornAlive')] : []),
+            ...(stillborn === '' ? [t('stillborn')] : []),
+            ...(mummified === '' ? [t('mummified')] : []),
+          ]}
+        />
+        <Button
+          type="submit"
+          fullWidth
+          size="lg"
+          loading={submitting}
+          disabled={Boolean(limitError) || !allEntered || sumMismatch}
+        >
           {editMode ? t('updateFarrowingRecord') : t('saveFarrowingResult')}
         </Button>
 

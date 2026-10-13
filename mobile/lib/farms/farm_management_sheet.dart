@@ -9,6 +9,7 @@ import '../i18n/t.dart';
 import '../models/farm.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
+import '../shared/widgets/form_notes.dart';
 import '../state/farm_controller.dart';
 
 // Excludes visually-ambiguous characters (0/O, 1/I) so the code is easy to
@@ -901,6 +902,15 @@ class _FarmFormState extends State<_FarmForm> {
   bool _saving = false;
 
   @override
+  void initState() {
+    super.initState();
+    // "Still needed" follows what's typed.
+    _name.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
   void dispose() {
     _name.dispose();
     _location.dispose();
@@ -971,6 +981,8 @@ class _FarmFormState extends State<_FarmForm> {
             ),
           ),
         ),
+        // "Still needed: Farm Name" until it's typed.
+        StillNeeded(items: [if (_name.text.trim().isEmpty) context.t('farmNameLabel')]),
         Container(
           decoration: const BoxDecoration(
             border: Border(top: BorderSide(color: AppColors.neutral100)),
@@ -995,7 +1007,7 @@ class _FarmFormState extends State<_FarmForm> {
               const SizedBox(width: 12),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: _saving ? null : _save,
+                  onPressed: _saving || _name.text.trim().isEmpty ? null : _save,
                   style: ElevatedButton.styleFrom(
                     minimumSize: const Size.fromHeight(48),
                     shape: RoundedRectangleBorder(

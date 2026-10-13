@@ -4,6 +4,36 @@ const {
   MAX_GESTATION_DAYS
 } = require("../utils/gestation");
 const { findMyActiveCaretaker, canViewSow } = require("../utils/caretakerAccess");
+const { manilaToday } = require("../utils/gestation");
+const { ARCHIVED_REASON, endPregnancy } = require("../utils/pregnancyLoss");
+
+// Archiving a sow (died, sold) ends a pregnancy she's in — confirmed or
+// waiting for her check — so it doesn't keep running: kept as a failed
+// breeding, her open plans and reminders stop. Restoring her later finds it
+// under Needs Rebreeding. Kept on an object so tests can stub it.
+const archiveEffects = {
+  async endActivePregnancies(sowId, farmId, decidedBy) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const { rows } = await client.query(
+        `SELECT id, breeding_attempts FROM breedings
+         WHERE sow_id = $1 AND farm_id = $2 AND NOT completed AND pregnancy_status IN ('pending', 'confirmed')`,
+        [sowId, farmId]
+      );
+      for (const breeding of rows) {
+        await endPregnancy(client, breeding, { lostDate: manilaToday(), lostReason: ARCHIVED_REASON, decidedBy }, "id");
+      }
+      await client.query("COMMIT");
+      return rows.length;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+};
 
 const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
 
@@ -477,6 +507,15 @@ const updateSow = async (req, res) => {
     const saved = result.rows[0];
     const previousAssignedTo = current.assigned_to ?? null;
 
+    // Archived while pregnant / waiting for her check: that pregnancy ends.
+    if (nextArchived === true && !current.archived) {
+      await archiveEffects.endActivePregnancies(req.params.id, req.farmId, {
+        uid: req.user.uid,
+        name: req.userProfile?.displayName || req.userProfile?.email || "Owner",
+        role: "Owner",
+      });
+    }
+
     // Her open tasks follow her: what the previous caretaker had for this sow
     // goes to the new one (or back to the Owner when she's unassigned), so
     // nothing is left with someone who can no longer do it (a caretaker can
@@ -599,14 +638,27 @@ const deleteSow = async (req, res) => {
       });
     }
 
+    // Care already given (e.g. a gilt's deworming marked done) is kept.
+    const { rows: doneCareRows } = await pool.query(
+      `SELECT 1 FROM vaccination_records WHERE sow_id = $1 AND completed LIMIT 1`,
+      [req.params.id]
+    );
+    if (doneCareRows.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message: "This sow has care marked as done and cannot be deleted. Archive her instead.",
+      });
+    }
+
     try {
+      // Her plans not done yet go with her (their tasks follow).
+      await pool.query(`DELETE FROM vaccination_records WHERE sow_id = $1 AND NOT completed`, [req.params.id]);
       await pool.query(`DELETE FROM sows WHERE id = $1`, [req.params.id]);
     } catch (deleteError) {
       if (isForeignKeyViolation(deleteError)) {
         return res.status(409).json({
           success: false,
-          message:
-            "This sow has breeding or health assessment records and cannot be deleted. Remove them first.",
+          message: "This sow still has records linked to her and cannot be deleted. Archive her instead.",
         });
       }
       throw deleteError;
@@ -620,6 +672,7 @@ const deleteSow = async (req, res) => {
 };
 
 module.exports = {
+  archiveEffects,
   getSows,
   getSowById,
   createSow,

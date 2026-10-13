@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Farm } from '../../lib/types'
+import { StillNeeded } from '../ui/FormNotes'
 
 interface Props {
   farm: Farm
@@ -144,6 +145,7 @@ export function EditFarmModal({ farm, onClose }: Props) {
             </div>
           </div>
 
+          <StillNeeded items={form.name.trim() ? [] : [t('farmNameLabel')]} />
           <div className="flex gap-3 pt-2">
             <button
               type="button"
@@ -154,7 +156,7 @@ export function EditFarmModal({ farm, onClose }: Props) {
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || !form.name.trim()}
               className="flex-1 rounded-xl bg-emerald-600 py-3.5 font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {t('saveChanges')}

@@ -9,6 +9,7 @@ import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
 import 'add_boar_sheet.dart';
+import '../../shared/widgets/form_notes.dart';
 
 /// Figma `pages/SowProfile.tsx` → `EditBoarModal` → `PATCH /api/boars/:id`. Same
 /// fields as Add Boar (no Register Single/Multiple toggle). Mirrors
@@ -96,8 +97,19 @@ class _EditBoarFormState extends State<_EditBoarForm> {
 
   @override
   Widget build(BuildContext context) {
+    final taken = {
+      for (final b in context.watch<BoarController>().boars)
+        if (b.id != widget.boar.id) b.boarNumber.trim().toLowerCase(),
+    };
+    final typed = _boarId.text.trim();
+    final missing = [
+      if (typed.isEmpty) context.t('boarId'),
+      if (_breed == boarOtherBreedOption && _otherBreedText.text.trim().isEmpty) context.t('otherBreed'),
+    ];
     return Form(
       key: _formKey,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      onChanged: () => setState(() {}),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -109,12 +121,14 @@ class _EditBoarFormState extends State<_EditBoarForm> {
             enabled: !_saving,
             onBreedChanged: (v) => setState(() => _breed = v),
             otherBreedText: _otherBreedText,
+            takenIds: taken,
           ),
           const SizedBox(height: 24),
+          StillNeeded(items: missing),
           PrimaryButton(
             label: context.t('saveChanges'),
             loading: _saving,
-            onPressed: _submit,
+            onPressed: missing.isNotEmpty || taken.contains(typed.toLowerCase()) ? null : _submit,
           ),
         ],
       ),

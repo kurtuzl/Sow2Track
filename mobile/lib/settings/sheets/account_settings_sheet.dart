@@ -9,6 +9,7 @@ import '../../shared/widgets/password_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/auth_controller.dart';
+import '../../shared/widgets/form_notes.dart';
 
 /// Figma Make `AccountSettingsModal`, scoped to Phase 1: Name (editable) +
 /// Email (editable, via Firebase's verification-link flow). Change Password
@@ -42,6 +43,18 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
       TextEditingController(text: _originalEmail);
   final _emailPassword = TextEditingController();
   bool _savingAccount = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // "Still needed" follows what's typed.
+    _name.addListener(_rebuild);
+    _emailPassword.addListener(_rebuild);
+  }
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
 
   bool get _emailChanged =>
       _email.text.trim().toLowerCase() != _originalEmail.toLowerCase();
@@ -135,10 +148,14 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
           ),
         ],
         const SizedBox(height: 24),
+        StillNeeded(items: [
+          if (_name.text.trim().isEmpty) context.t('fullNameLabel'),
+          if (_emailChanged && _emailPassword.text.isEmpty) context.t('currentPasswordLabel'),
+        ]),
         PrimaryButton(
           label: context.t('saveChanges'),
           loading: _savingAccount,
-          onPressed: _saveAccount,
+          onPressed: _name.text.trim().isEmpty || (_emailChanged && _emailPassword.text.isEmpty) ? null : _saveAccount,
         ),
       ],
     );

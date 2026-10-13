@@ -182,8 +182,8 @@ Future<_FakeBreedingApi> _pump(
             builder: (context) => openSheet
                 ? Center(
                     child: TextButton(
-                      onPressed: () =>
-                          openFarrowingResultSheet(context, _breeding),
+                      // Farrowing today is Day 114 (sows farrow Day 105–125).
+                      onPressed: () => openFarrowingResultSheet(context, _breedingDueIn(0)),
                       child: const Text('open'),
                     ),
                   )

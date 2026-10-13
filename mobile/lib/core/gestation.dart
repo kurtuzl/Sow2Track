@@ -116,3 +116,49 @@ int? nursingDayOf(List<Breeding> breedings, String sowId, String breedingDate) {
   final day = calendarDaysBetween(parseDate(dates.last)!, parseDate(breedingDate)!);
   return day < nursingWarningDays ? day : null;
 }
+
+/// How each reason a pregnancy was lost reads (`sow-archived` is set when the
+/// sow is archived). Mirrors Web's LOST_REASON_KEYS.
+const Map<String, String> lostReasonKeys = {
+  'returned-to-heat': 'lostReasonReturnedToHeat',
+  'aborted': 'lostReasonAborted',
+  'other': 'lostReasonOther',
+  'sow-archived': 'lostReasonSowArchived',
+};
+
+// ── Real-farm limits (same as the server and Web) ──────────────────────
+// Sows farrow 105–125 days after breeding (the same range as "previous
+// gestation days"); a litter has 1–30 piglets (over 25 is asked about); a
+// pregnancy can't be told before Day 18 (the first heat check).
+const int farrowMinDay = 105;
+const int farrowMaxDay = 125;
+const int maxLitter = 30;
+const int bigLitter = 25;
+const int confirmFromDay = 18;
+
+/// Why she can't have farrowed on [farrowingDate] — `early` / `late` and
+/// the day — or null when it's Day 105–125.
+({String kind, int day})? farrowingDayIssue(String breedingDate, String farrowingDate) {
+  final from = parseDate(breedingDate);
+  final to = parseDate(farrowingDate);
+  if (from == null || to == null) return null;
+  final day = calendarDaysBetween(from, to);
+  if (day < farrowMinDay) return (kind: 'early', day: day);
+  if (day > farrowMaxDay) return (kind: 'late', day: day);
+  return null;
+}
+
+/// The first day a pregnancy can be confirmed (Day 18).
+String confirmFromDate(String breedingDate) {
+  final d = parseDate(breedingDate)!;
+  return dateString(DateTime(d.year, d.month, d.day + confirmFromDay));
+}
+
+/// Her latest farrowing date, or null — a new breeding must come after it.
+String? lastFarrowingOf(List<Breeding> breedings, String sowId) {
+  final dates = [
+    for (final b in breedings)
+      if (b.sowId == sowId && b.farrowingDate != null) b.farrowingDate!,
+  ]..sort();
+  return dates.isEmpty ? null : dates.last;
+}

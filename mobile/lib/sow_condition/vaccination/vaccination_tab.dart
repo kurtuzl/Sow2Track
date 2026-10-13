@@ -1066,6 +1066,11 @@ class _VaccinationTabState extends State<VaccinationTab> {
                 onDelete: _delete,
                 // Owner only: a caretaker can't give tasks.
                 onAssign: sec.editable && !viewerIsCaretaker(context) ? _assign : null,
+                // She needs a caretaker first — said on the card, not after a tap.
+                assignBlockedReasonOf: (r) =>
+                    widget.sows.where((s) => s.id == r.sowId).firstOrNull?.assignedTo == null
+                        ? context.t('vaxAssignNoCaretaker')
+                        : null,
                 onUnassign: sec.editable && !viewerIsCaretaker(context) ? _unassign : null,
               ),
               // Care that isn't on the schedule — e.g. medicine for a sick

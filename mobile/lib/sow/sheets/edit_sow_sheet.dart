@@ -9,6 +9,7 @@ import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/sow_controller.dart';
 import 'add_sow_sheet.dart';
+import '../../shared/widgets/form_notes.dart';
 
 /// Figma `modals/EditSowModal.tsx` → `PATCH /api/sows/:id`. Same fields as Add
 /// Sow (no Register Single/Multiple toggle).
@@ -120,12 +121,25 @@ class _EditSowFormState extends State<_EditSowForm> {
 
   @override
   Widget build(BuildContext context) {
+    final taken = {
+      for (final s in context.watch<SowController>().sows)
+        if (s.id != widget.sow.id) s.tagId.trim().toLowerCase(),
+    };
+    final typed = _sowId.text.trim();
+    final missing = [
+      if (typed.isEmpty) '${context.t('sow')} ID',
+      if (_breed == sowOtherBreedOption && _otherBreedText.text.trim().isEmpty) context.t('otherBreed'),
+      if (_hasPreviousGestation && _previousGestationDays.text.trim().isEmpty) context.t('previousGestationDays'),
+    ];
     return Form(
       key: _formKey,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      onChanged: () => setState(() {}),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SowFormFields(
+            takenIds: taken,
             sowId: _sowId,
             weight: _weight,
             notes: _notes,
@@ -141,10 +155,11 @@ class _EditSowFormState extends State<_EditSowForm> {
             previousGestationDays: _previousGestationDays,
           ),
           const SizedBox(height: 24),
+          StillNeeded(items: missing),
           PrimaryButton(
             label: context.t('updateSow'),
             loading: _saving,
-            onPressed: _submit,
+            onPressed: missing.isNotEmpty || taken.contains(typed.toLowerCase()) ? null : _submit,
           ),
         ],
       ),

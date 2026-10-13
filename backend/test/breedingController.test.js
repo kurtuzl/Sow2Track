@@ -367,7 +367,7 @@ test("createBreeding — 400 on invalid gestationDays", async () => {
 });
 
 test("createBreeding — 409 when the sow already has an active breeding (pre-check)", async () => {
-  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, { rows: [{ x: 1 }] }]);
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, { rows: [{ last: null }] }, { rows: [{ x: 1 }] }]);
   const res = makeRes();
   await createBreeding(
     { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
@@ -377,7 +377,7 @@ test("createBreeding — 409 when the sow already has an active breeding (pre-ch
 });
 
 test("createBreeding — 404 when the boar is not found", async () => {
-  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, { rows: [] }, { rows: [] }]);
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, { rows: [{ last: null }] }, { rows: [] }, { rows: [] }]);
   const res = makeRes();
   await createBreeding(
     { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
@@ -389,6 +389,7 @@ test("createBreeding — 404 when the boar is not found", async () => {
 test("createBreeding — 409 when the boar is archived", async () => {
   queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ last: null }] }, // no earlier farrowing
     { rows: [] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: true }] },
   ]);
@@ -403,6 +404,7 @@ test("createBreeding — 409 when the boar is archived", async () => {
 test("createBreeding — 201 on success", async () => {
   const calls = queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ last: null }] }, // no earlier farrowing
     { rows: [] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] },
     { rows: [BREEDING_ROW] },
@@ -421,6 +423,7 @@ test("createBreeding — 201 on success", async () => {
 test("createBreeding — notifies the sow's assigned Caretaker", async () => {
   const calls = queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ last: null }] }, // no earlier farrowing
     { rows: [] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] },
     { rows: [BREEDING_ROW] },
@@ -453,6 +456,7 @@ test("createBreeding — for another farm's sow never reaches the notify step (c
 test("createBreeding — 409 via the DB's unique constraint as a race-safety fallback", async () => {
   queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
+    { rows: [{ last: null }] }, // no earlier farrowing
     { rows: [] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] },
     uniqueViolation(),
@@ -584,6 +588,7 @@ test("updateBreeding — re-sending the identical farrowing numbers is a no-op, 
 test("updateBreeding — meaningful basic-info edit (breedingDate changed) notifies the assigned Caretaker", async () => {
   const poolCalls = queuePool([
     { rows: [BREEDING_ROW] },
+    { rows: [{ last: null }] }, // no earlier farrowing
     { rows: [{ assigned_to: "c1" }] },
     {}, // notifyCaretaker's INSERT INTO notifications
   ]);
@@ -1033,7 +1038,7 @@ test("farrowBreeding — 400 when litter totals don't add up", async () => {
 
 test("farrowBreeding — 200, syncs previousGestationDays, and reopens the sow", async () => {
   const calls = queuePool([
-    { rows: [BREEDING_ROW] },
+    { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] },
     // (farrowBreeding's own caretaker-notification lookup, AFTER the
     // transaction commits) — this sow has no assigned caretaker, so no
     // notification should be sent.
@@ -1068,7 +1073,7 @@ test("farrowBreeding — 200, syncs previousGestationDays, and reopens the sow",
 });
 
 test("farrowBreeding — dates the cycle's after-farrowing vaccination records from the actual farrowing day", async () => {
-  queuePool([{ rows: [BREEDING_ROW] }, { rows: [{ assigned_to: null }] }]);
+  queuePool([{ rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] }, { rows: [{ assigned_to: null }] }]);
   const tx = queueTransaction([
     {}, // BEGIN
     { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-22" }] }, // UPDATE breedings
@@ -1097,7 +1102,7 @@ test("farrowBreeding — dates the cycle's after-farrowing vaccination records f
 });
 
 test("farrowBreeding — the ticked farrowing-day plan is marked done on the farrowing date", async () => {
-  queuePool([{ rows: [BREEDING_ROW] }, { rows: [{ assigned_to: null }] }]);
+  queuePool([{ rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] }, { rows: [{ assigned_to: null }] }]);
   const tx = queueTransaction([
     {},
     { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-25" }] },
@@ -1133,7 +1138,7 @@ test("farrowBreeding — the ticked farrowing-day plan is marked done on the far
 
 test("farrowBreeding — notifies the sow's assigned Caretaker", async () => {
   const calls = queuePool([
-    { rows: [BREEDING_ROW] },
+    { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] },
     { rows: [{ assigned_to: "c1" }] }, // sow lookup
     {}, // notifyCaretaker's INSERT INTO notifications
   ]);
@@ -1394,7 +1399,7 @@ test("farrowMyBreeding — 404 when the sow is unassigned", async () => {
 test("farrowMyBreeding — 200 and notifies the Owner (her caretaker, farrowing handed over)", async () => {
   const calls = queuePool([
     { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
-    { rows: [{ ...BREEDING_ROW, farrowing_caretaker_id: "c1" }] },
+    { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed", farrowing_caretaker_id: "c1" }] },
     { rows: [{ assigned_to: "c1" }] },
     {}, // notifyOwner's INSERT INTO notifications
   ]);

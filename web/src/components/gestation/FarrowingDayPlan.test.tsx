@@ -9,7 +9,8 @@ import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
 import * as breedingsApi from '../../lib/api/breedings'
 import type { Breeding, VaccinationRecord } from '../../lib/types'
-import { completableFromOf, isPenTransfer, penTransferStatus } from '../../lib/vaccinationTimeline'
+import { addDaysToDate, completableFromOf, isPenTransfer, penTransferStatus } from '../../lib/vaccinationTimeline'
+import { getTodayString } from '../../lib/dates'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../../lib/api/breedings', async (importOriginal) => {
@@ -35,6 +36,9 @@ const BREEDING: Breeding = {
   completed: false,
   createdAt: '2026-09-09T00:00:00.000Z',
 }
+
+// Farrowing today is Day 114 for this one (sows farrow Day 105–125).
+const DUE_TODAY: Breeding = { ...BREEDING, breedingDate: addDaysToDate(getTodayString(), -114) }
 
 const PLAN: VaccinationRecord = {
   id: 'ab',
@@ -96,7 +100,7 @@ describe('Record Farrowing — farrowing day checklist', () => {
   it('lists the plan; ticked items are sent to be marked done on the farrowing date', async () => {
     vi.mocked(breedingsApi.breedingApi.farrow).mockResolvedValue({ ...BREEDING, completed: true })
     const onSaved = vi.fn()
-    withLanguage(<FarrowingResultModal breeding={BREEDING} farrowingDayPlan={[PLAN]} onClose={vi.fn()} onSaved={onSaved} />)
+    withLanguage(<FarrowingResultModal breeding={DUE_TODAY} farrowingDayPlan={[PLAN]} onClose={vi.fn()} onSaved={onSaved} />)
 
     expect(screen.getByTestId('farrowing-day-plan')).toBeTruthy()
     fireEvent.click(screen.getByLabelText(/Antibiotic Injection/))
@@ -112,7 +116,7 @@ describe('Record Farrowing — farrowing day checklist', () => {
 
   it('unticked: nothing is marked done (it stays open, dated on the farrowing day)', async () => {
     vi.mocked(breedingsApi.breedingApi.farrow).mockReset().mockResolvedValue({ ...BREEDING, completed: true })
-    withLanguage(<FarrowingResultModal breeding={BREEDING} farrowingDayPlan={[PLAN]} onClose={vi.fn()} onSaved={vi.fn()} />)
+    withLanguage(<FarrowingResultModal breeding={DUE_TODAY} farrowingDayPlan={[PLAN]} onClose={vi.fn()} onSaved={vi.fn()} />)
     fillCounts()
     fireEvent.click(screen.getByRole('button', { name: en.saveFarrowingResult }))
     await waitFor(() => expect(breedingsApi.breedingApi.farrow).toHaveBeenCalled())

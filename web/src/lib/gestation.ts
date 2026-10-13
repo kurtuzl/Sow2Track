@@ -105,6 +105,53 @@ export function daysBetweenDates(from: string, to: string): number {
   return Math.round((parseISODate(to).getTime() - parseISODate(from).getTime()) / MS_PER_DAY)
 }
 
+// ── Real-farm limits (same as the server and Mobile) ─────────────────────
+// Sows farrow 105–125 days after breeding (the same range as "previous
+// gestation days"); a litter has 1–30 piglets (over 25 is asked about); a
+// pregnancy can't be told before Day 18 (the first heat check).
+export const FARROW_MIN_DAY = 105
+export const FARROW_MAX_DAY = 125
+export const MAX_LITTER = 30
+export const BIG_LITTER = 25
+export const CONFIRM_FROM_DAY = 18
+
+/** Why she can't have farrowed on `farrowingDate` — the day and which way
+ *  it's off — or null when it's Day 105–125. */
+export function farrowingDayIssue(
+  breedingDate: string,
+  farrowingDate: string,
+): { kind: 'early' | 'late'; day: number } | null {
+  const day = daysBetweenDates(breedingDate, farrowingDate)
+  if (day < FARROW_MIN_DAY) return { kind: 'early', day }
+  if (day > FARROW_MAX_DAY) return { kind: 'late', day }
+  return null
+}
+
+/** The first day a pregnancy can be confirmed (Day 18). */
+export function confirmFromDate(breedingDate: string): string {
+  return expectedFarrowingDate(breedingDate, CONFIRM_FROM_DAY)
+}
+
+/** Her latest farrowing date, or null — a new breeding must come after it. */
+export function lastFarrowingOf(breedings: Array<{ sowId: string; farrowingDate?: string | null }>, sowId: string): string | null {
+  return (
+    breedings
+      .filter((b) => b.sowId === sowId && b.farrowingDate)
+      .map((b) => b.farrowingDate as string)
+      .sort()
+      .pop() ?? null
+  )
+}
+
+/** How each reason a pregnancy was lost reads ('sow-archived' is set when
+ *  the sow is archived). */
+export const LOST_REASON_KEYS: Record<string, TranslationKey> = {
+  'returned-to-heat': 'lostReasonReturnedToHeat',
+  aborted: 'lostReasonAborted',
+  other: 'lostReasonOther',
+  'sow-archived': 'lostReasonSowArchived',
+}
+
 /** A sow bred within this many days of farrowing is still nursing her
  *  piglets — New Breeding warns first (sows usually come into heat 3–7
  *  days after weaning, around Day 25–35). */

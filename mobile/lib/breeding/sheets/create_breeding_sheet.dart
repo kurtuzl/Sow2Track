@@ -15,6 +15,7 @@ import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
 import '../../state/breeding_controller.dart';
+import '../../shared/widgets/form_notes.dart';
 
 const _standardGestationDays = 114;
 
@@ -58,6 +59,15 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
     super.dispose();
   }
 
+  String? _minBreedingDate(BuildContext context) {
+    final sowId = _sowId;
+    if (sowId == null) return null;
+    final last = lastFarrowingOf(context.read<BreedingController>().breedings, sowId);
+    if (last == null) return null;
+    final d = parseDate(last)!;
+    return dateString(DateTime(d.year, d.month, d.day + 1));
+  }
+
   Future<void> _submit(List<Sow> availableSows) async {
     if (!_formKey.currentState!.validate() || _sowId == null || _boarId == null) {
       if (_sowId == null) {
@@ -68,6 +78,13 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
       return;
     }
     final sow = availableSows.firstWhere((s) => s.id == _sowId);
+    // Two cycles can't overlap: bred after her last farrowing.
+    final lastFarrowing = lastFarrowingOf(context.read<BreedingController>().breedings, sow.id);
+    if (lastFarrowing != null && _breedingDate.compareTo(lastFarrowing) <= 0) {
+      showSnack(context, context.tRead('breedingAfterFarrowing', {'date': context.fmtDateRead(lastFarrowing)}),
+          isError: true);
+      return;
+    }
     // Still nursing her last litter: say so first.
     final day = nursingDayOf(context.read<BreedingController>().breedings, sow.id, _breedingDate);
     if (day != null) {
@@ -112,6 +129,21 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
     final boars = context.select<BoarController, List<Boar>>(
       (c) => c.activeBoars,
     );
+    // Early warnings for the picked sow + date (before Create, not after).
+    final all = context.read<BreedingController>().breedings;
+    final pickedSow = available.where((s) => s.id == _sowId).firstOrNull;
+    final lastFarrowing = _sowId == null ? null : lastFarrowingOf(all, _sowId!);
+    final canBreedFrom = _minBreedingDate(context);
+    final dateTooEarly =
+        canBreedFrom != null && _breedingDate.isNotEmpty && _breedingDate.compareTo(canBreedFrom) < 0;
+    final nursingNow = pickedSow != null && _breedingDate.isNotEmpty && !dateTooEarly
+        ? nursingDayOf(all, pickedSow.id, _breedingDate)
+        : null;
+    final missing = [
+      if (_sowId == null) context.t('sow'),
+      if (_breedingDate.isEmpty) context.t('breedingDate'),
+      if (_boarId == null) context.t('boar'),
+    ];
     return Form(
       key: _formKey,
       child: Column(
@@ -133,7 +165,13 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
                     child: Text('${s.tagId} - ${s.breed}'),
                   ),
               ],
-              onChanged: (v) => setState(() => _sowId = v),
+              onChanged: (v) => setState(() {
+                _sowId = v;
+                // Her last farrowing rules out the date (e.g. she farrowed
+                // today): start it empty.
+                final last = v == null ? null : lastFarrowingOf(context.read<BreedingController>().breedings, v);
+                if (last != null && _breedingDate.compareTo(last) <= 0) _breedingDate = '';
+              }),
             ),
           const SizedBox(height: 16),
           DateField(
@@ -141,8 +179,30 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
             value: _breedingDate,
             enabled: !_saving,
             maxDate: todayString(),
+            // Starts the day after her last farrowing.
+            minDate: _minBreedingDate(context),
             onChanged: (v) => setState(() => _breedingDate = v),
           ),
+          if (pickedSow != null && canBreedFrom != null && lastFarrowing != null && (dateTooEarly || _breedingDate.isEmpty)) ...[
+            const SizedBox(height: 8),
+            FieldNote(
+              key: const Key('breedingDateNote'),
+              tone: dateTooEarly ? NoteTone.error : NoteTone.info,
+              text: context.t('canBreedFrom', {
+                'sow': pickedSow.tagId,
+                'date': context.fmtDate(lastFarrowing),
+                'from': context.fmtDate(canBreedFrom),
+              }),
+            ),
+          ],
+          if (nursingNow != null) ...[
+            const SizedBox(height: 8),
+            FieldNote(
+              key: const Key('nursingNote'),
+              tone: NoteTone.warn,
+              text: context.t('nursingWarnBody', {'n': nursingNow}),
+            ),
+          ],
           const SizedBox(height: 16),
           _Label(context.t('gestationDaysLabel')),
           const SizedBox(height: 6),
@@ -182,10 +242,11 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
             decoration: InputDecoration(hintText: context.t('notesPlaceholder')),
           ),
           const SizedBox(height: 24),
+          StillNeeded(items: missing),
           PrimaryButton(
             label: context.t('createBreeding'),
             loading: _saving,
-            onPressed: available.isEmpty || boars.isEmpty
+            onPressed: available.isEmpty || boars.isEmpty || missing.isNotEmpty || dateTooEarly
                 ? null
                 : () => _submit(available),
           ),

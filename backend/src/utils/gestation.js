@@ -90,7 +90,55 @@ const withCurrentAttemptDate = (attempts, date) => {
 const previousAttemptDate = (attempts) =>
   Array.isArray(attempts) && attempts.length > 1 ? attempts[attempts.length - 2].date || null : null;
 
+// ── Real-farm limits (same on Web + Mobile) ─────────────────────────────
+// Sows farrow 105–125 days after breeding (the same range as "previous
+// gestation days"); a litter is at most 30 piglets (over 25 is asked about
+// on screen); a pregnancy can't be told before Day 18 (the first heat check).
+
+const MAX_LITTER = 30;
+const CONFIRM_FROM_DAY = 18;
+
+const DAY_MS = 86400000;
+const toUTC = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+/** Whole days from one "YYYY-MM-DD" to another. */
+const dayOf = (fromDate, toDate) => Math.round((toUTC(toDate) - toUTC(fromDate)) / DAY_MS);
+
+/** Pure: why she can't have farrowed on `farrowingDate`, or null. */
+const farrowingDayError = (breedingDate, farrowingDate) => {
+  const day = dayOf(breedingDate, farrowingDate);
+  if (day < MIN_GESTATION_DAYS) {
+    return `Too early to farrow (Day ${day}). Sows farrow ${MIN_GESTATION_DAYS}–${MAX_GESTATION_DAYS} days after breeding. If she lost the pregnancy, use "Pregnancy lost".`;
+  }
+  if (day > MAX_GESTATION_DAYS) {
+    return `Too late (Day ${day}). Sows farrow ${MIN_GESTATION_DAYS}–${MAX_GESTATION_DAYS} days after breeding. Check her breeding date.`;
+  }
+  return null;
+};
+
+/** Pure: why a litter of `totalBorn` can't be right, or null. */
+const litterSizeError = (totalBorn) => {
+  if (totalBorn === 0) return 'No piglets at all? Use "Pregnancy lost" instead.';
+  if (totalBorn > MAX_LITTER) {
+    return `${totalBorn} piglets is more than a sow can have (${MAX_LITTER} at most). Check the numbers.`;
+  }
+  return null;
+};
+
+/** Pure: why a pregnancy can't be confirmed yet on `today`, or null. */
+const confirmTooEarlyError = (breedingDate, today) => {
+  const day = dayOf(breedingDate, today);
+  if (day >= CONFIRM_FROM_DAY) return null;
+  const from = new Date(toUTC(breedingDate) + CONFIRM_FROM_DAY * DAY_MS).toISOString().slice(0, 10);
+  return `Too early to confirm (Day ${day}). You can confirm from Day ${CONFIRM_FROM_DAY} (${from}).`;
+};
+
 module.exports = {
+  MAX_LITTER,
+  CONFIRM_FROM_DAY,
+  dayOf,
+  farrowingDayError,
+  litterSizeError,
+  confirmTooEarlyError,
   DEFAULT_GESTATION_DAYS,
   MIN_GESTATION_DAYS,
   MAX_GESTATION_DAYS,

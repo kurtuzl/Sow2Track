@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
+import { StillNeeded } from '../ui/FormNotes'
 
 interface AccountSettingsModalProps {
   onClose: () => void
@@ -93,7 +94,19 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
           />
         )}
 
-        <Button type="submit" fullWidth size="lg" loading={savingAccount}>
+        <StillNeeded
+          items={[
+            ...(name.trim() ? [] : [t('fullNameLabel')]),
+            ...(emailChanged && !emailPassword ? [t('currentPasswordLabel')] : []),
+          ]}
+        />
+        <Button
+          type="submit"
+          fullWidth
+          size="lg"
+          loading={savingAccount}
+          disabled={!name.trim() || (emailChanged && !emailPassword)}
+        >
           {t('saveChanges')}
         </Button>
       </form>

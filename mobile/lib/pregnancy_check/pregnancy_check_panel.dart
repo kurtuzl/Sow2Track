@@ -8,6 +8,7 @@ import '../models/breeding.dart';
 import '../shared/widgets/app_bottom_sheet.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import 'heat_check_sheet.dart';
+import '../core/gestation.dart';
 
 typedef HeatCheckInput = ({String method, String result, String checkDate, String notes});
 
@@ -318,6 +319,14 @@ class PregnancyCheckPanel extends StatelessWidget {
             ),
           if (onConfirm != null && onUnsuccessful != null) ...[
             const SizedBox(height: 12),
+            if (todayString().compareTo(confirmFromDate(breeding.breedingDate)) < 0) ...[
+              Text(
+                context.t('confirmFromDay', {'date': context.fmtDate(confirmFromDate(breeding.breedingDate))}),
+                key: const Key('caretakerConfirmFromDay'),
+                style: const TextStyle(fontSize: 12, color: AppColors.amber700),
+              ),
+              const SizedBox(height: 8),
+            ],
             Row(
               children: [
                 Expanded(
@@ -325,7 +334,9 @@ class PregnancyCheckPanel extends StatelessWidget {
                       ? ElevatedButton.icon(
                           key: const Key('caretakerConfirmPregnant'),
                           style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
-                          onPressed: busy ? null : () => _confirm(context, mine.isEmpty),
+                          onPressed: busy || todayString().compareTo(confirmFromDate(breeding.breedingDate)) < 0
+                              ? null
+                              : () => _confirm(context, mine.isEmpty),
                           icon: const Icon(Icons.check_circle_rounded, size: 16),
                           label: Text(context.t('confirmPregnant')),
                         )
@@ -336,7 +347,9 @@ class PregnancyCheckPanel extends StatelessWidget {
                             side: const BorderSide(color: AppColors.emerald600, width: 1.5),
                             minimumSize: const Size.fromHeight(44),
                           ),
-                          onPressed: busy ? null : () => _confirm(context, mine.isEmpty),
+                          onPressed: busy || todayString().compareTo(confirmFromDate(breeding.breedingDate)) < 0
+                              ? null
+                              : () => _confirm(context, mine.isEmpty),
                           icon: const Icon(Icons.check_circle_rounded, size: 16),
                           label: Text(context.t('confirmPregnant')),
                         ),

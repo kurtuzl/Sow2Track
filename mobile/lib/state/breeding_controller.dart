@@ -90,8 +90,12 @@ class BreedingController extends ChangeNotifier {
     return list;
   }
 
-  List<Breeding> get activeBreedings =>
-      _sorted.where((b) => !b.completed).toList();
+  /// An archived sow (died, sold) isn't worked on: her breedings stay out of
+  /// the lists (archiving ends a pregnancy she was in).
+  List<Breeding> get activeBreedings {
+    final archived = {for (final s in _sows) if (s.archived) s.id};
+    return _sorted.where((b) => !b.completed && !archived.contains(b.sowId)).toList();
+  }
 
   /// Undefined pregnancyStatus is treated as confirmed (matches Home.tsx).
   List<Breeding> get confirmedBreedings => activeBreedings
@@ -196,6 +200,9 @@ class BreedingController extends ChangeNotifier {
 
   Future<void> markUnsuccessful(String id) =>
       _mutate(() async => breedingApi.markUnsuccessful(id));
+
+  Future<void> markLost(String id, {required String lostDate, required String reason}) =>
+      _mutate(() async => breedingApi.markLost(id, lostDate: lostDate, reason: reason));
 
   Future<void> rebreed(String id,
           {required String breedingDate, String? boarId}) =>

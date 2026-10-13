@@ -1,4 +1,4 @@
-import type { Breeding, BreedingInput } from '../types'
+import type { LostReason, Breeding, BreedingInput } from '../types'
 import { apiRequest } from './client'
 
 /**
@@ -39,6 +39,8 @@ export interface BreedingApi {
   update(id: string, patch: BreedingUpdateInput): Promise<Breeding>
   confirm(id: string): Promise<Breeding>
   markUnsuccessful(id: string): Promise<Breeding>
+  /** A confirmed pregnancy lost before farrowing — kept as a failed breeding. */
+  markLost(id: string, input: { lostDate: string; reason: LostReason }): Promise<Breeding>
   rebreed(id: string, input: RebreedInput): Promise<Breeding>
   /** Record the farrowing result and complete the gestation. */
   farrow(id: string, input: FarrowingResultInput): Promise<Breeding>
@@ -82,6 +84,13 @@ export const breedingApi: BreedingApi = {
       `/api/breedings/${id}/unsuccessful`,
       { method: 'POST' },
     )
+    return res.breeding
+  },
+  async markLost(id, input) {
+    const res = await apiRequest<{ breeding: Breeding }>(`/api/breedings/${id}/lost`, {
+      method: 'POST',
+      body: input,
+    })
     return res.breeding
   },
   async rebreed(id, input) {

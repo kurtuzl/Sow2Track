@@ -14,6 +14,8 @@ import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
 import '../../shared/widgets/confirm_dialog.dart';
+import '../../core/gestation.dart';
+import '../../shared/widgets/form_notes.dart';
 
 /// Figma `modals/FarrowingResultModal.tsx` → `POST /api/breedings/:id/farrow`.
 ///
@@ -133,9 +135,39 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
       _allEntered &&
       _int(_alive) + _int(_still) + _int(_mummified) != _int(_total);
 
+  /// Real-farm limits: Day 105–125 (an unchanged date on an edit is left
+  /// alone), 1–30 piglets. Shown on the form; Save waits until it's fixed.
+  String? _limitError(BuildContext context) {
+    final b = widget.breeding;
+    final issue = !widget.edit || _farrowingDate != b.farrowingDate
+        ? farrowingDayIssue(b.breedingDate, _farrowingDate)
+        : null;
+    if (issue != null) {
+      return context.t(issue.kind == 'early' ? 'farrowTooEarly' : 'farrowTooLate', {'n': issue.day});
+    }
+    final total = _int(_total);
+    if (_allEntered && total == 0) return context.t('noPigletsAtAll');
+    if (total > maxLitter) return context.t('litterTooBig', {'n': total});
+    return null;
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_sumMismatch) return;
+    if (_sumMismatch || _limitError(context) != null) return;
+    // 26–30 piglets: asked once before saving.
+    if (_int(_total) > bigLitter) {
+      final ok = await showConfirmDialog(
+        context,
+        icon: Icons.groups_rounded,
+        iconColor: AppColors.amber600,
+        iconBackground: AppColors.amber100,
+        title: context.tRead('bigLitterTitle', {'n': _int(_total)}),
+        message: context.tRead('bigLitterBody'),
+        confirmLabel: context.tRead('saveAnyway'),
+        confirmColor: AppColors.emerald600,
+      );
+      if (!ok || !mounted) return;
+    }
 
     // Captured before the await: the farrowing dates (and may tick off)
     // this cycle's vaccination plan, so it's refreshed afterwards.
@@ -233,6 +265,23 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
                       context.t('mummified'), _mummified, !_saving)),
             ],
           ),
+          // No live piglets: nothing to give piglet care to.
+          if (_alive.text.trim().isNotEmpty && _int(_alive) == 0) ...[
+            const SizedBox(height: 12),
+            Container(
+              key: const Key('noLivePigletsNote'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.amber50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.amber200),
+              ),
+              child: Text(
+                context.t('noLivePigletsNote'),
+                style: const TextStyle(fontSize: 13, color: AppColors.amber700),
+              ),
+            ),
+          ],
           if (_allEntered) ...[
             const SizedBox(height: 12),
             _SumHint(mismatch: _sumMismatch, total: total, sum: sum, alive: _int(_alive), still: _int(_still), mumm: _int(_mummified)),
@@ -269,11 +318,39 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
             decoration: InputDecoration(
                 hintText: context.t('additionalObservationsPlaceholder')),
           ),
+          if (_limitError(context) == null && _int(_total) > bigLitter && _int(_total) <= maxLitter) ...[
+            const SizedBox(height: 12),
+            FieldNote(
+              key: const Key('bigLitterNote'),
+              tone: NoteTone.warn,
+              text: context.t('bigLitterNote', {'n': _int(_total)}),
+            ),
+          ],
+          if (_limitError(context) case final error?) ...[
+            const SizedBox(height: 16),
+            Container(
+              key: const Key('farrowingLimitError'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.red50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.red200),
+              ),
+              child: Text(error, style: const TextStyle(fontSize: 13, color: AppColors.red700)),
+            ),
+          ],
           const SizedBox(height: 24),
+          StillNeeded(items: [
+            if (_total.text.trim().isEmpty) context.t('totalBorn'),
+            if (_alive.text.trim().isEmpty) context.t('bornAlive'),
+            if (_still.text.trim().isEmpty) context.t('stillborn'),
+            if (_mummified.text.trim().isEmpty) context.t('mummified'),
+          ]),
           PrimaryButton(
             label: context.t(widget.edit ? 'updateFarrowingRecord' : 'saveFarrowingResult'),
             loading: _saving,
-            onPressed: _sumMismatch ? null : _submit,
+            onPressed: !_allEntered || _sumMismatch || _limitError(context) != null ? null : _submit,
           ),
           if (widget.edit && context.watch<BreedingController>().isLatestCycle(widget.breeding)) ...[
             const SizedBox(height: 12),

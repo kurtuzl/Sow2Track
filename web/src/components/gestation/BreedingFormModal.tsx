@@ -6,9 +6,10 @@ import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
-import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate, nursingDayOf } from '../../lib/gestation'
+import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate, lastFarrowingOf, nursingDayOf } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow } from '../../lib/types'
+import { FieldNote, StillNeeded } from '../ui/FormNotes'
 
 const SELECT_CLASS =
   'block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
@@ -45,6 +46,26 @@ export function BreedingFormModal({
   // "Still nursing" warning: shown once per submit, until "Breed anyway".
   const [nursingDay, setNursingDay] = useState<number | null>(null)
 
+  // Early warnings for the picked sow + date (before Create, not after).
+  const pickedSow = availableSows.find((s) => s.id === sowId)
+  const lastFarrowing = sowId ? lastFarrowingOf(breedings, sowId) : null
+  const canBreedFrom = lastFarrowing ? expectedFarrowingDate(lastFarrowing, 1) : null
+  const dateTooEarly = Boolean(canBreedFrom && breedingDate && breedingDate < canBreedFrom)
+  const nursingNow = pickedSow && breedingDate && !dateTooEarly ? nursingDayOf(breedings, pickedSow.id, breedingDate) : null
+  const missing = [
+    ...(sowId ? [] : [t('sow')]),
+    ...(breedingDate ? [] : [t('breedingDate')]),
+    ...(boarId ? [] : [t('boar')]),
+  ]
+
+  // Picking a sow whose last farrowing rules out the date: start it empty
+  // (e.g. she farrowed today — no date can be right yet).
+  function pickSow(id: string) {
+    setSowId(id)
+    const last = id ? lastFarrowingOf(breedings, id) : null
+    if (last && breedingDate && breedingDate <= last) setBreedingDate('')
+  }
+
   const noSows = availableSows.length === 0
   const noBoars = availableBoars.length === 0
   const efdPreview =
@@ -73,6 +94,12 @@ export function BreedingFormModal({
     }
     if (!boarId) {
       toast.error(t('selectBoarError'))
+      return
+    }
+    // Two cycles can't overlap: bred after her last farrowing.
+    const lastFarrowing = lastFarrowingOf(breedings, sow.id)
+    if (lastFarrowing && breedingDate <= lastFarrowing) {
+      toast.error(t('breedingAfterFarrowing', { date: formatDisplayDate(lastFarrowing, language) }))
       return
     }
     // Still nursing her last litter: say so first.
@@ -158,7 +185,7 @@ export function BreedingFormModal({
               id={sowSelectId}
               required
               value={sowId}
-              onChange={(e) => setSowId(e.target.value)}
+              onChange={(e) => pickSow(e.target.value)}
               className={SELECT_CLASS}
             >
               <option value="">{t('chooseSow')}</option>
@@ -177,7 +204,22 @@ export function BreedingFormModal({
           value={breedingDate}
           onChange={setBreedingDate}
           maxDate={getTodayString()}
+          minDate={canBreedFrom ?? undefined}
         />
+        {pickedSow && canBreedFrom && lastFarrowing && (dateTooEarly || !breedingDate) && (
+          <FieldNote tone={dateTooEarly ? 'error' : 'info'} testId="breeding-date-note">
+            {t('canBreedFrom', {
+              sow: pickedSow.tagId,
+              date: formatDisplayDate(lastFarrowing, language),
+              from: formatDisplayDate(canBreedFrom, language),
+            })}
+          </FieldNote>
+        )}
+        {nursingNow !== null && (
+          <FieldNote tone="warn" testId="nursing-note">
+            {t('nursingWarnBody', { n: nursingNow })}
+          </FieldNote>
+        )}
 
         <div>
           <span className="mb-1.5 block text-sm font-medium text-neutral-700">
@@ -240,12 +282,13 @@ export function BreedingFormModal({
           </div>
         )}
 
+        <StillNeeded items={missing} />
         <Button
           type="submit"
           fullWidth
           size="lg"
           loading={submitting}
-          disabled={noSows || noBoars}
+          disabled={noSows || noBoars || missing.length > 0 || dateTooEarly}
         >
           {t('createBreeding')}
         </Button>

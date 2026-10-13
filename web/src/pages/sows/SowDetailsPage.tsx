@@ -31,7 +31,7 @@ import { CareRecordsModal } from '../../components/sows/CareRecordsModal'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { lactationOf, sowLifecycleOf, sowStageOf } from '../../lib/vaccinationTimeline'
 import { SowStageChip } from '../../components/sows/SowStageChip'
-import { gestationDay, gestationProgress } from '../../lib/gestation'
+import { daysBetweenDates, gestationDay, gestationProgress } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import { useAuth } from '../../hooks/useAuth'
 import type { TranslationKey } from '../../lib/i18n/translations'
@@ -812,6 +812,26 @@ export function SowDetailsPage() {
                 <p className="text-sm leading-relaxed text-neutral-500">
                   {t('archiveSowDescription')}
                 </p>
+                {/* Pregnant / waiting for her check: archiving ends it. */}
+                {(() => {
+                  const active = breedings.find((b) => !b.completed)
+                  if (!active || !sow || active.pregnancyStatus === 'unsuccessful') return null
+                  const text =
+                    active.pregnancyStatus === 'confirmed'
+                      ? t('archivePregnantWarning', {
+                          sow: sow.tagId,
+                          n: Math.max(0, daysBetweenDates(active.breedingDate, today)),
+                        })
+                      : t('archivePendingWarning', { sow: sow.tagId })
+                  return (
+                    <p
+                      data-testid="archive-pregnant-warning"
+                      className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-800"
+                    >
+                      {text}
+                    </p>
+                  )
+                })()}
               </div>
             </div>
             <div className="flex gap-3">

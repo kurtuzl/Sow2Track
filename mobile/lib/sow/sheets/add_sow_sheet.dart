@@ -9,6 +9,7 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/sow_controller.dart';
+import '../../shared/widgets/form_notes.dart';
 
 /// Figma `modals/AddSowModal.tsx` → `POST /api/sows`. Register Single or
 /// Register Multiple (Save & Add Another / Done, with a session chip list).
@@ -162,8 +163,20 @@ class _AddSowFormState extends State<_AddSowForm> {
 
   @override
   Widget build(BuildContext context) {
+    final taken = {
+      for (final s in context.watch<SowController>().sows) s.tagId.trim().toLowerCase(),
+      for (final n in _added) n.trim().toLowerCase(),
+    };
+    final typed = _sowId.text.trim();
+    final missing = [
+      if (typed.isEmpty) '${context.t('sow')} ID',
+      if (_breed == _otherBreed && _otherBreedText.text.trim().isEmpty) context.t('otherBreed'),
+    ];
+    final blocked = missing.isNotEmpty || taken.contains(typed.toLowerCase());
     return Form(
       key: _formKey,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      onChanged: () => setState(() {}),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -189,13 +202,15 @@ class _AddSowFormState extends State<_AddSowForm> {
             onBreedChanged: (v) => setState(() => _breed = v),
             otherBreedText: _otherBreedText,
             showPreviousGestationToggle: false,
+            takenIds: taken,
           ),
           const SizedBox(height: 24),
+          StillNeeded(items: missing),
           if (_mode == _Mode.single)
             PrimaryButton(
               label: context.t('addSow'),
               loading: _saving,
-              onPressed: _submitSingle,
+              onPressed: blocked ? null : _submitSingle,
             )
           else
             Row(
@@ -204,7 +219,7 @@ class _AddSowFormState extends State<_AddSowForm> {
                   child: PrimaryButton(
                     label: context.t('saveAndAddAnother'),
                     loading: _saving,
-                    onPressed: _saveAndAddAnother,
+                    onPressed: blocked ? null : _saveAndAddAnother,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -366,8 +381,11 @@ class _SowFields extends StatelessWidget {
     this.onHasPreviousGestationChanged,
     this.previousGestationDays,
     this.breedOptions = _breeds,
+    this.takenIds = const {},
   });
 
+  /// Sow IDs already used (lower-cased) — said while typing.
+  final Set<String> takenIds;
   final TextEditingController sowId;
   final TextEditingController weight;
   final TextEditingController notes;
@@ -395,7 +413,9 @@ class _SowFields extends StatelessWidget {
           decoration: const InputDecoration(hintText: 'SOW-001'),
           validator: (v) => (v == null || v.trim().isEmpty)
               ? context.tRead('sowIdRequired')
-              : null,
+              : takenIds.contains(v.trim().toLowerCase())
+                  ? context.tRead('idAlreadyUsed', {'id': v.trim()})
+                  : null,
         ),
         const SizedBox(height: 16),
         _Label(context.t('breed')),
@@ -510,7 +530,10 @@ class SowFormFields extends StatelessWidget {
     required this.onHasPreviousGestationChanged,
     required this.previousGestationDays,
     this.breedOptions = _breeds,
+    this.takenIds = const {},
   });
+
+  final Set<String> takenIds;
 
   final TextEditingController sowId;
   final TextEditingController weight;
@@ -538,6 +561,7 @@ class SowFormFields extends StatelessWidget {
       onHasPreviousGestationChanged: onHasPreviousGestationChanged,
       previousGestationDays: previousGestationDays,
       breedOptions: breedOptions,
+      takenIds: takenIds,
     );
   }
 }

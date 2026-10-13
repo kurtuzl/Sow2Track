@@ -193,6 +193,8 @@ interface GestationCardProps {
   /** How many plans from her last cycle can be used again (0/undefined = none). */
   previousPlanCount?: number
   onUsePreviousPlan?: () => void
+  /** She came back into heat / aborted before farrowing. */
+  onLost?: () => void
 }
 
 // Confirmed-gestation card — the gestation-tracking parts of the Figma Make
@@ -211,6 +213,7 @@ export function GestationCard({
   caretakerSlot,
   previousPlanCount = 0,
   onUsePreviousPlan,
+  onLost,
 }: GestationCardProps) {
   const { t, language } = useLanguage()
   const day = gestationDay(breeding.breedingDate)
@@ -355,6 +358,16 @@ export function GestationCard({
         >
           {t('farrowed')}
         </button>
+        {onLost && (
+          <button
+            type="button"
+            data-testid="pregnancy-lost"
+            onClick={onLost}
+            className="w-full text-center text-xs text-neutral-500 underline-offset-2 hover:text-red-600 hover:underline"
+          >
+            {t('pregnancyLostButton')}
+          </button>
+        )}
       </div>
     </div>
   )

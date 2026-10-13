@@ -25,6 +25,7 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
 import type { RebreedInput } from '../../lib/api/breedings'
 import { PregnancyCheckPanel } from './PregnancyCheckPanel'
+import { LOST_REASON_KEYS, confirmFromDate } from '../../lib/gestation'
 import {
   attemptChecks,
   checkStatusOf,
@@ -118,8 +119,13 @@ export function PendingBreedingCard({
   const attempts = breeding.breedingAttempts.length
   const today = getTodayString()
   const breedingInFuture = breeding.breedingDate > today
-  const failedAttemptDate =
-    breeding.breedingAttempts[breeding.breedingAttempts.length - 1]?.date ?? breeding.breedingDate
+  // Nobody can tell before the first heat check (Day 18).
+  const confirmFrom = confirmFromDate(breeding.breedingDate)
+  const confirmTooEarly = !breedingInFuture && today < confirmFrom
+  const lastAttempt = breeding.breedingAttempts[breeding.breedingAttempts.length - 1]
+  // A lost pregnancy: rebreeding guidance counts from when it was lost.
+  const lost = isUnsuccessful && lastAttempt?.lostDate ? lastAttempt : null
+  const failedAttemptDate = lost?.lostDate ?? lastAttempt?.date ?? breeding.breedingDate
   const boarSelectId = useId()
 
   const [rebreeding, setRebreeding] = useState(false)
@@ -250,7 +256,18 @@ export function PendingBreedingCard({
                 reminderHour={reminderHour}
               />
             )}
-            {isUnsuccessful && (
+            {lost && (
+              <span
+                data-testid="card-lost-chip"
+                className="mt-1 inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 ring-1 ring-inset ring-red-200"
+              >
+                {t('pregnancyLostChip', {
+                  date: formatDisplayDate(lost.lostDate ?? '', language),
+                  reason: t(LOST_REASON_KEYS[lost.lostReason ?? 'other'] ?? 'lostReasonOther'),
+                })}
+              </span>
+            )}
+            {isUnsuccessful && !lost && (
               <span
                 data-testid="card-heat-chip"
                 data-phase={heat.phase}
@@ -263,6 +280,16 @@ export function PendingBreedingCard({
         </div>
 
         {/* Actions */}
+        {!isUnsuccessful && !confirmTooEarly && showChecks && thisAttempt.length === 0 && (
+          <p data-testid="no-heat-check-yet" className="px-4 pt-1 text-xs text-amber-700">
+            {t('noHeatCheckYet')}
+          </p>
+        )}
+        {!isUnsuccessful && confirmTooEarly && (
+          <p data-testid="confirm-from-day" className="px-4 pt-1 text-xs text-amber-700">
+            {t('confirmFromDay', { date: formatDisplayDate(confirmFrom, language) })}
+          </p>
+        )}
         {!isUnsuccessful && breedingInFuture && (
           <p data-testid="confirm-available-from" className="px-4 pt-1 text-xs text-amber-700">
             {t('confirmAvailableFrom', { date: formatDisplayDate(breeding.breedingDate, language) })}
@@ -283,7 +310,7 @@ export function PendingBreedingCard({
               <button
                 type="button"
                 onClick={handleConfirmClick}
-                disabled={busy || breedingInFuture}
+                disabled={busy || breedingInFuture || confirmTooEarly}
                 data-suggested={suggestion === 'confirm' ? 'true' : undefined}
                 className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-medium transition-colors disabled:cursor-not-allowed ${
                   showChecks && suggestion !== 'confirm'

@@ -6,6 +6,8 @@ class BreedingAttempt {
     required this.date,
     required this.result,
     this.boarId,
+    this.lostDate,
+    this.lostReason,
   });
 
   final String date; // yyyy-MM-dd
@@ -14,11 +16,19 @@ class BreedingAttempt {
   /// `pending`, `confirmed`, or `unsuccessful`.
   final String result;
 
+  /// Set when this pregnancy was lost before farrowing (or ended by archiving
+  /// the sow): when, and `returned-to-heat` / `aborted` / `other` /
+  /// `sow-archived`.
+  final String? lostDate;
+  final String? lostReason;
+
   factory BreedingAttempt.fromJson(Map<String, dynamic> json) =>
       BreedingAttempt(
         date: json['date'] as String? ?? '',
         boarId: json['boarId'] as String?,
         result: json['result'] as String? ?? 'pending',
+        lostDate: json['lostDate'] as String?,
+        lostReason: json['lostReason'] as String?,
       );
 }
 

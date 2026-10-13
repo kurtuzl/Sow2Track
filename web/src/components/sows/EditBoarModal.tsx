@@ -7,6 +7,8 @@ import { TextField } from '../ui/TextField'
 import { boarApi } from '../../lib/api/boars'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar } from '../../lib/types'
+import { StillNeeded } from '../ui/FormNotes'
+import { useTakenIds } from '../../hooks/useTakenIds'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
 // or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
@@ -43,6 +45,9 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
   const [breed, setBreed] = useState(isKnownBreed ? boar.breed : OTHER_BREED)
   const [otherBreedText, setOtherBreedText] = useState(isKnownBreed ? '' : boar.breed)
   const [weight, setWeight] = useState(boar.weight)
+  const takenIds = useTakenIds('boar', boar.id)
+  const idTaken = Boolean(boarNumber.trim()) && takenIds.has(boarNumber.trim().toLowerCase())
+  const weightBad = weight !== '' && Number(weight) <= 0
   const [notes, setNotes] = useState(boar.notes)
   const [submitting, setSubmitting] = useState(false)
 
@@ -92,6 +97,7 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
           required
           value={boarNumber}
           onChange={(e) => setBoarNumber(e.target.value)}
+          error={idTaken ? t('idAlreadyUsed', { id: boarNumber.trim() }) : undefined}
           placeholder="BR-001"
         />
 
@@ -150,7 +156,19 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
           placeholder={t('notesPlaceholder')}
         />
 
-        <Button type="submit" loading={submitting} fullWidth size="lg">
+        <StillNeeded
+          items={[
+            ...(boarNumber.trim() ? [] : [t('boarId')]),
+            ...(breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
+          ]}
+        />
+        <Button
+          type="submit"
+          loading={submitting}
+          fullWidth
+          size="lg"
+          disabled={!boarNumber.trim() || idTaken || weightBad || (breed === OTHER_BREED && !otherBreedText.trim())}
+        >
           {t('saveChanges')}
         </Button>
       </form>

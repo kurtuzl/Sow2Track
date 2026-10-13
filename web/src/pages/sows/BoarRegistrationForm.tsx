@@ -7,6 +7,8 @@ import { boarApi } from '../../lib/api/boars'
 import { getTodayString } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, BoarRegistrationInput } from '../../lib/types'
+import { StillNeeded } from '../../components/ui/FormNotes'
+import { useTakenIds } from '../../hooks/useTakenIds'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
 // or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
@@ -50,6 +52,18 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
   const [submitting, setSubmitting] = useState(false)
   const [addedThisSession, setAddedThisSession] = useState<string[]>([])
   const breedId = useId()
+  // Early warnings: a used ID, a bad weight, and what's still needed.
+  const takenIds = useTakenIds('boar')
+  const typedId = form.boarNumber.trim()
+  const idTaken =
+    Boolean(typedId) &&
+    (takenIds.has(typedId.toLowerCase()) || addedThisSession.some((n) => n.toLowerCase() === typedId.toLowerCase()))
+  const weightBad = form.weight !== '' && Number(form.weight) <= 0
+  const missing = [
+    ...(typedId ? [] : [t('boarId')]),
+    ...(form.breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
+  ]
+  const blocked = idTaken || weightBad || missing.length > 0
 
   function update<K extends keyof BoarRegistrationInput>(
     key: K,
@@ -212,6 +226,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
           value={form.boarNumber}
           onChange={(e) => update('boarNumber', e.target.value)}
           placeholder="BR-001"
+          error={idTaken ? t('idAlreadyUsed', { id: typedId }) : undefined}
         />
 
         <div>
@@ -269,13 +284,14 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
           placeholder={t('notesPlaceholder')}
         />
 
+        <StillNeeded items={missing} />
         {mode === 'single' ? (
-          <Button type="submit" loading={submitting} fullWidth size="lg">
+          <Button type="submit" loading={submitting} fullWidth size="lg" disabled={blocked}>
             {t('add')} {t('boar')}
           </Button>
         ) : (
           <div className="flex gap-3">
-            <Button type="submit" loading={submitting} fullWidth size="lg">
+            <Button type="submit" loading={submitting} fullWidth size="lg" disabled={blocked}>
               {t('saveAndAddAnother')}
             </Button>
             <Button

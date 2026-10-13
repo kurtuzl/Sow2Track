@@ -1,0 +1,169 @@
+// Real-farm endings: a confirmed pregnancy that's lost before farrowing
+// (kept as a failed breeding, not deleted), and a litter with no live
+// piglets (no piglet care to give). Pool stubbed — no database.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const { pool } = require("../src/config/postgres");
+const { markPregnancyLost } = require("../src/controllers/breedingController");
+const { attemptsWithLoss, endPregnancy, LOST_REASONS } = require("../src/utils/pregnancyLoss");
+const { removePigletPlansIfNoLitter } = require("../src/utils/vaccinationRules");
+const { manilaToday } = require("../src/utils/gestation");
+
+const REQ = { farmId: "farm-1", user: { uid: "owner-1" }, userProfile: { displayName: "Kurt", role: "Owner" } };
+const makeRes = () => ({
+  statusCode: 200,
+  body: null,
+  status(code) {
+    this.statusCode = code;
+    return this;
+  },
+  json(payload) {
+    this.body = payload;
+    return this;
+  },
+});
+
+const fakeExec = () => {
+  const calls = [];
+  return {
+    calls,
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      return { rows: [{ id: "b1" }] };
+    },
+  };
+};
+
+// ── Pure / helpers ───────────────────────────────────────────────────────
+
+test("attemptsWithLoss — the latest attempt fails and keeps when/why; earlier ones untouched", () => {
+  const before = [
+    { date: "2026-05-01", boarId: "bo1", result: "unsuccessful" },
+    { date: "2026-06-01", boarId: "bo2", result: "confirmed" },
+  ];
+  const after = attemptsWithLoss(before, "2026-07-20", "aborted");
+  assert.deepEqual(after, [
+    { date: "2026-05-01", boarId: "bo1", result: "unsuccessful" },
+    { date: "2026-06-01", boarId: "bo2", result: "unsuccessful", lostDate: "2026-07-20", lostReason: "aborted" },
+  ]);
+  assert.equal(before[1].result, "confirmed"); // not mutated
+});
+
+test("endPregnancy — unsuccessful + loss kept, hand-over cleared, open plans removed (done care kept)", async () => {
+  const exec = fakeExec();
+  await endPregnancy(
+    exec,
+    { id: "b1", breeding_attempts: [{ date: "2026-06-01", result: "confirmed" }] },
+    { lostDate: "2026-07-20", lostReason: "returned-to-heat", decidedBy: { uid: "u", name: "Kurt", role: "Owner" } }
+  );
+  assert.match(exec.calls[0].sql, /pregnancy_status = 'unsuccessful'/);
+  assert.match(exec.calls[0].sql, /farrowing_caretaker_id = NULL/);
+  assert.deepEqual(JSON.parse(exec.calls[0].params[0])[0], {
+    date: "2026-06-01",
+    result: "unsuccessful",
+    lostDate: "2026-07-20",
+    lostReason: "returned-to-heat",
+  });
+  assert.match(exec.calls[1].sql, /DELETE FROM vaccination_records WHERE breeding_id = \$1 AND NOT completed/);
+});
+
+test("removePigletPlansIfNoLitter — only with 0 born alive, only open piglet plans", async () => {
+  const none = fakeExec();
+  await removePigletPlansIfNoLitter(none, "b1", 0);
+  assert.equal(none.calls.length, 1);
+  assert.match(none.calls[0].sql, /type = 'piglet' AND NOT completed/);
+
+  const some = fakeExec();
+  await removePigletPlansIfNoLitter(some, "b1", 3);
+  assert.equal(some.calls.length, 0);
+});
+
+// ── POST /api/breedings/:id/lost ─────────────────────────────────────────
+
+const CONFIRMED = {
+  id: "b1",
+  farm_id: "farm-1",
+  owner_id: "owner-1",
+  sow_id: "s1",
+  sow_number: "BELLA",
+  breeding_date: "2026-06-01",
+  expected_farrowing_date: "2026-09-23",
+  pregnancy_status: "confirmed",
+  breeding_attempts: [{ date: "2026-06-01", boarId: "bo1", result: "confirmed" }],
+  completed: false,
+};
+
+function stubDb(breeding, { assignedTo = null } = {}) {
+  const poolCalls = [];
+  const txCalls = [];
+  pool.query = async (sql, params) => {
+    poolCalls.push({ sql, params });
+    if (/FROM breedings WHERE id/.test(sql)) return { rows: breeding ? [breeding] : [] };
+    if (/SELECT assigned_to FROM sows/.test(sql)) return { rows: [{ assigned_to: assignedTo }] };
+    return { rows: [] };
+  };
+  pool.connect = async () => ({
+    query: async (sql, params) => {
+      txCalls.push({ sql, params });
+      if (/UPDATE breedings/.test(sql)) return { rows: [{ ...breeding, pregnancy_status: "unsuccessful" }] };
+      return { rows: [] };
+    },
+    release: () => {},
+  });
+  return { poolCalls, txCalls };
+}
+
+test("lost — a confirmed pregnancy becomes a failed breeding (kept), sow open, plans removed", async () => {
+  const { txCalls, poolCalls } = stubDb(CONFIRMED, { assignedTo: "c1" });
+  const res = makeRes();
+  await markPregnancyLost({ ...REQ, params: { id: "b1" }, body: { lostDate: "2026-07-20", reason: "returned-to-heat" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.breeding.pregnancyStatus, "unsuccessful");
+  assert.ok(txCalls.some((c) => /UPDATE breedings SET pregnancy_status = 'unsuccessful'/.test(c.sql)));
+  assert.ok(txCalls.some((c) => /DELETE FROM vaccination_records/.test(c.sql)));
+  assert.ok(txCalls.some((c) => /UPDATE sows SET status/.test(c.sql)));
+  assert.ok(!txCalls.some((c) => /DELETE FROM breedings/.test(c.sql)), "never deleted");
+  // Her caretaker hears about it.
+  assert.ok(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)));
+});
+
+test("lost — only a confirmed, not-farrowed pregnancy", async () => {
+  for (const breeding of [
+    { ...CONFIRMED, pregnancy_status: "pending" },
+    { ...CONFIRMED, completed: true },
+  ]) {
+    stubDb(breeding);
+    const res = makeRes();
+    await markPregnancyLost({ ...REQ, params: { id: "b1" }, body: { lostDate: "2026-07-20", reason: "aborted" } }, res);
+    assert.equal(res.statusCode, 409);
+  }
+});
+
+test("lost — reason must be one of the choices; date real, not before breeding, not future", async () => {
+  const cases = [
+    [{ lostDate: "2026-07-20", reason: "sow-archived" }, /reason must be one of/],
+    [{ lostDate: "2026-07-20" }, /reason must be one of/],
+    [{ lostDate: "2026-05-01", reason: "aborted" }, /before the breeding date/],
+    [{ lostDate: "9999-01-01", reason: "aborted" }, /future/],
+    [{ lostDate: "July 20", reason: "aborted" }, /real date/],
+  ];
+  for (const [body, message] of cases) {
+    stubDb(CONFIRMED);
+    const res = makeRes();
+    await markPregnancyLost({ ...REQ, params: { id: "b1" }, body }, res);
+    assert.equal(res.statusCode, 400, JSON.stringify(body));
+    assert.match(res.body.message, message);
+  }
+  assert.deepEqual(LOST_REASONS, ["returned-to-heat", "aborted", "other"]);
+  assert.ok(manilaToday() >= "2026-07-20");
+});
+
+test("lost — 404 for another farm's breeding", async () => {
+  stubDb({ ...CONFIRMED, farm_id: "farm-2" });
+  const res = makeRes();
+  await markPregnancyLost({ ...REQ, params: { id: "b1" }, body: { lostDate: "2026-07-20", reason: "aborted" } }, res);
+  assert.equal(res.statusCode, 404);
+});

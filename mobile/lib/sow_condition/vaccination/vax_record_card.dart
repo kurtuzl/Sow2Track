@@ -113,12 +113,17 @@ class VaxRecordCard extends StatefulWidget {
     this.awaitingFarrowing = false,
     this.missed = false,
     this.onAssign,
+    this.assignBlockedReason,
     this.onUnassign,
   });
 
   /// "Assign to caretaker" — opens Create Task for this plan (a dated, open
   /// plan with no task yet).
   final VoidCallback? onAssign;
+
+  /// Why it can't be assigned yet (e.g. the sow has no caretaker) — shown
+  /// under a greyed-out Assign, instead of an error after tapping.
+  final String? assignBlockedReason;
 
   /// "Unassign" — removes the caretaker's open task for this plan (the plan
   /// stays). The caller confirms first.
@@ -546,7 +551,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
               height: 38,
               child: OutlinedButton.icon(
                 key: const Key('vaxAssignToCaretaker'),
-                onPressed: busy ? null : widget.onAssign,
+                onPressed: busy || widget.assignBlockedReason != null ? null : widget.onAssign,
                 icon: const Icon(Icons.person_add_alt_rounded, size: 16),
                 label: Text(context.t('vaxAssignToCaretaker')),
                 style: OutlinedButton.styleFrom(
@@ -556,6 +561,15 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                 ),
               ),
             ),
+            if (widget.assignBlockedReason != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                widget.assignBlockedReason!,
+                key: const Key('vaxAssignBlocked'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+              ),
+            ],
           ],
         ],
       ),

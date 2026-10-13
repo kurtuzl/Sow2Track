@@ -354,6 +354,18 @@ const validateRecordGivenDate = (date, type, cycle, today = manilaToday()) => {
   return null;
 };
 
+// ── No live piglets ──────────────────────────────────────────────────────
+// A farrowing with no live piglets (all stillborn / mummified): her open
+// piglet plans go — there's no litter to give them to. Her own after-
+// farrowing care stays; piglet care already marked done stays as history.
+const removePigletPlansIfNoLitter = async (exec, breedingId, bornAlive) => {
+  if (Number(bornAlive) !== 0) return;
+  await exec.query(
+    `DELETE FROM vaccination_records WHERE breeding_id = $1 AND type = 'piglet' AND NOT completed`,
+    [breedingId]
+  );
+};
+
 // ── "Use last cycle's plan" ──────────────────────────────────────────────
 // When a sow is pregnant again, the Owner can plan again what was on her
 // last farrowed cycle's timeline — planned or recorded as done there (not
@@ -417,6 +429,7 @@ const previousPlanSuggestions = (previousRecords, currentRecords, expectedFarrow
 };
 
 module.exports = {
+  removePigletPlansIfNoLitter,
   planKeyOf,
   carryOverDateOf,
   previousPlanSuggestions,

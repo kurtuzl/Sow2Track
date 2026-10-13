@@ -112,13 +112,24 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
   /// The breeding date hasn't arrived yet (Philippine time) — a pregnancy
   /// can't be confirmed before it (the server rejects it too).
   bool get _breedingInFuture => b.breedingDate.compareTo(todayString()) > 0;
+
+  /// Nobody can tell before the first heat check (Day 18).
+  bool get _confirmTooEarly =>
+      !_breedingInFuture && todayString().compareTo(confirmFromDate(b.breedingDate)) < 0;
   bool get _isUnsuccessful =>
       b.pregnancyStatus == Breeding.statusUnsuccessful;
 
   /// The unsuccessful attempt's date — the rebreed date can't precede it,
   /// and the return-to-heat count starts from it.
   String get _failedAttemptDate =>
-      b.breedingAttempts.isNotEmpty ? b.breedingAttempts.last.date : b.breedingDate;
+      _lost?.lostDate ?? (b.breedingAttempts.isNotEmpty ? b.breedingAttempts.last.date : b.breedingDate);
+
+  /// A lost pregnancy (rebreeding guidance counts from when it was lost).
+  BreedingAttempt? get _lost {
+    if (!_isUnsuccessful || b.breedingAttempts.isEmpty) return null;
+    final last = b.breedingAttempts.last;
+    return last.lostDate != null ? last : null;
+  }
 
   /// Rebreed form in a bottom sheet (same as Web's modal) — the card never
   /// grows. The sheet returns the chosen date + boar; null on cancel.
@@ -305,7 +316,25 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                   ),
                 ],
                 // At-a-glance return-to-heat status (counted to today).
-                if (_isUnsuccessful) ...[
+                if (_lost != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: const Key('cardLostChip'),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppColors.red50,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: AppColors.red200),
+                    ),
+                    child: Text(
+                      context.t('pregnancyLostChip', {
+                        'date': context.fmtDate(_lost!.lostDate),
+                        'reason': context.t(lostReasonKeys[_lost!.lostReason] ?? 'lostReasonOther'),
+                      }),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.red700),
+                    ),
+                  ),
+                ] else if (_isUnsuccessful) ...[
                   const SizedBox(height: 8),
                   _CardHeatChip(failedAttemptDate: _failedAttemptDate),
                 ],
@@ -345,6 +374,22 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (!_confirmTooEarly && showChecks && thisAttempt.isEmpty) ...[
+                        Text(
+                          context.t('noHeatCheckYet'),
+                          key: const Key('noHeatCheckYet'),
+                          style: const TextStyle(fontSize: 12, color: AppColors.amber700),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      if (_confirmTooEarly) ...[
+                        Text(
+                          context.t('confirmFromDay', {'date': context.fmtDate(confirmFromDate(b.breedingDate))}),
+                          key: const Key('confirmFromDay'),
+                          style: const TextStyle(fontSize: 12, color: AppColors.amber700),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       if (_breedingInFuture) ...[
                         Text(
                           context.t('confirmAvailableFrom', {'date': context.fmtDate(b.breedingDate)}),
@@ -361,7 +406,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                               icon: Icons.check_circle_rounded,
                               // Outline until the checks say she can be confirmed.
                               outlined: showChecks && suggestion != 'confirm',
-                              onPressed: _busy || _breedingInFuture
+                              onPressed: _busy || _breedingInFuture || _confirmTooEarly
                                   ? null
                                   : () async {
                                       if (!await _okToConfirm(thisAttempt, showChecks) || !context.mounted) return;

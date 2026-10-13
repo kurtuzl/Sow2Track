@@ -1149,6 +1149,7 @@ test("deleteFarrowingRecord — 409 when there is no farrowing record", async ()
 test("deleteFarrowingRecord — clears the record, resyncs, and reopens gestation if previously confirmed", async () => {
   const poolCalls = queuePool([
     { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "confirmed" }] },
+    { rows: [] }, // no later breeding
     { rows: [{ assigned_to: null }] }, // sow lookup, AFTER the transaction — no caretaker, no notify
   ]);
   const calls = queueTransaction([
@@ -1172,6 +1173,7 @@ test("deleteFarrowingRecord — clears the record, resyncs, and reopens gestatio
 test("deleteFarrowingRecord — notifies the sow's assigned Caretaker when gestation actually reopens", async () => {
   const poolCalls = queuePool([
     { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "confirmed" }] },
+    { rows: [] }, // no later breeding
     { rows: [{ assigned_to: "c1" }] }, // sow lookup
     {}, // notifyCaretaker's INSERT INTO notifications
   ]);
@@ -1198,6 +1200,7 @@ test("deleteFarrowingRecord — notifies the sow's assigned Caretaker when gesta
 test("deleteFarrowingRecord — pregnancy_status NOT confirmed means gestation does not reopen, so no notification", async () => {
   const poolCalls = queuePool([
     { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "pending" }] },
+    { rows: [] }, // no later breeding
   ]);
   queueTransaction([
     {},
@@ -1212,8 +1215,19 @@ test("deleteFarrowingRecord — pregnancy_status NOT confirmed means gestation d
   await deleteFarrowingRecord({ params: { id: "b1" }, ...REQ }, res);
 
   assert.equal(res.statusCode, 200);
-  // No post-transaction sow lookup should even fire.
-  assert.equal(poolCalls.length, 1);
+  // Only the record + later-breeding lookups — no post-transaction sow lookup.
+  assert.equal(poolCalls.length, 2);
+});
+
+test("deleteFarrowingRecord — 409 when she was bred again after it (only her latest farrowing can be removed)", async () => {
+  queuePool([
+    { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "confirmed" }] },
+    { rows: [{ "?column?": 1 }] }, // a later breeding
+  ]);
+  const res = makeRes();
+  await deleteFarrowingRecord({ params: { id: "b1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.code, "LATER_BREEDING_EXISTS");
 });
 
 // ── farrowMyBreeding (Caretaker) ─────────────────────────────────────────

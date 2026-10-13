@@ -1,0 +1,113 @@
+// Correcting a recorded farrowing (e.g. a caretaker's mistake): Edit on any
+// farrowed cycle; Remove only on her latest one (bred again since: it stays).
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { SowDetailsPage } from './SowDetailsPage'
+import { LanguageContext } from '../../context/language-context'
+import { AuthContext, type AuthContextValue } from '../../context/auth-context'
+import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
+import * as breedingsApi from '../../lib/api/breedings'
+import * as sowsApi from '../../lib/api/sows'
+import * as boarsApi from '../../lib/api/boars'
+import * as assessmentsApi from '../../lib/api/healthAssessments'
+import * as vaxApi from '../../lib/api/vaccinationRecords'
+import * as checksApi from '../../lib/api/pregnancyChecks'
+import type { Breeding, Sow } from '../../lib/types'
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('../../lib/api/breedings', async (o) => {
+  const a = await o<typeof import('../../lib/api/breedings')>()
+  return { ...a, breedingApi: { ...a.breedingApi, list: vi.fn(), deleteFarrowing: vi.fn() } }
+})
+vi.mock('../../lib/api/sows', async (o) => {
+  const a = await o<typeof import('../../lib/api/sows')>()
+  return { ...a, sowApi: { ...a.sowApi, get: vi.fn() } }
+})
+vi.mock('../../lib/api/boars', async (o) => {
+  const a = await o<typeof import('../../lib/api/boars')>()
+  return { ...a, boarApi: { ...a.boarApi, list: vi.fn() } }
+})
+vi.mock('../../lib/api/healthAssessments', async (o) => {
+  const a = await o<typeof import('../../lib/api/healthAssessments')>()
+  return { ...a, healthAssessmentApi: { ...a.healthAssessmentApi, list: vi.fn() } }
+})
+vi.mock('../../lib/api/vaccinationRecords', async (o) => {
+  const a = await o<typeof import('../../lib/api/vaccinationRecords')>()
+  return { ...a, vaccinationRecordApi: { ...a.vaccinationRecordApi, list: vi.fn() } }
+})
+vi.mock('../../lib/api/pregnancyChecks', async (o) => {
+  const a = await o<typeof import('../../lib/api/pregnancyChecks')>()
+  return { ...a, pregnancyCheckApi: { ...a.pregnancyCheckApi, list: vi.fn() } }
+})
+
+const en = translations.en
+const SOW = { id: 's1', tagId: 'BELLA', breed: 'Landrace', status: 'Lactating', archived: false } as unknown as Sow
+const farrowed = (id: string, bred: string, farrowed: string): Breeding =>
+  ({
+    id, sowId: 's1', sowNumber: 'BELLA', breed: 'Landrace', breedingDate: bred, gestationDays: 114,
+    expectedFarrowingDate: farrowed, boarId: '', notes: '', pregnancyStatus: 'confirmed',
+    breedingAttempts: [], completed: true, farrowingDate: farrowed, totalBorn: 12, bornAlive: 11,
+    stillborn: 1, mummified: 0, createdAt: bred,
+  }) as Breeding
+
+function renderPage() {
+  const t = (key: TranslationKey, values?: Record<string, string | number>) => {
+    const template = en[key] ?? key
+    return values ? formatTranslation(template, values) : template
+  }
+  render(
+    <MemoryRouter initialEntries={['/sows/s1']}>
+      <AuthContext.Provider value={{ user: { uid: 'owner-1' } } as unknown as AuthContextValue}>
+        <LanguageContext.Provider value={{ language: 'en', setLanguage: vi.fn(async () => {}), t }}>
+          <Routes>
+            <Route path="/sows/:id" element={<SowDetailsPage />} />
+          </Routes>
+        </LanguageContext.Provider>
+      </AuthContext.Provider>
+    </MemoryRouter>,
+  )
+}
+
+beforeEach(() => {
+  vi.mocked(sowsApi.sowApi.get).mockResolvedValue(SOW)
+  vi.mocked(boarsApi.boarApi.list).mockResolvedValue([])
+  vi.mocked(assessmentsApi.healthAssessmentApi.list).mockResolvedValue([])
+  vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+  vi.mocked(checksApi.pregnancyCheckApi.list).mockResolvedValue([])
+  vi.mocked(breedingsApi.breedingApi.deleteFarrowing).mockReset()
+})
+afterEach(cleanup)
+
+describe('Sow details — correcting a farrowing record', () => {
+  it('a quiet "Edit farrowing" on every farrowed cycle; Remove sits inside the form, latest cycle only', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      farrowed('old', '2025-01-01', '2025-04-25'),
+      farrowed('new', '2026-05-01', '2026-08-23'),
+    ])
+    renderPage()
+    expect((await screen.findByTestId('edit-farrowing-new')).textContent).toContain(en.editFarrowingShort)
+    // No loud buttons in her history.
+    expect(screen.queryByText(en.removeFarrowingRecord)).toBeNull()
+
+    fireEvent.click(screen.getByTestId('edit-farrowing-old'))
+    expect(screen.queryByTestId('remove-farrowing-link')).toBeNull() // bred again since
+    fireEvent.click(screen.getByRole('button', { name: /close/i }))
+
+    fireEvent.click(screen.getByTestId('edit-farrowing-new'))
+    expect(screen.getByTestId('remove-farrowing-link').textContent).toBe(en.removeFarrowingLink)
+  })
+
+  it('Remove asks first, then removes the record', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([farrowed('new', '2026-05-01', '2026-08-23')])
+    vi.mocked(breedingsApi.breedingApi.deleteFarrowing).mockResolvedValue(farrowed('new', '2026-05-01', '2026-08-23'))
+    renderPage()
+    fireEvent.click(await screen.findByTestId('edit-farrowing-new'))
+    fireEvent.click(screen.getByTestId('remove-farrowing-link'))
+    const dialog = screen.getByTestId('remove-farrowing-confirm')
+    expect(within(dialog).getByText(en.removeFarrowingMessage)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: en.removeFarrowingRecord }))
+    await waitFor(() => expect(breedingsApi.breedingApi.deleteFarrowing).toHaveBeenCalledWith('new'))
+  })
+})

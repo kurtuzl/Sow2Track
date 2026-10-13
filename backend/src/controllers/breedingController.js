@@ -1276,6 +1276,20 @@ const deleteFarrowingRecord = async (req, res) => {
       });
     }
 
+    // Only her latest cycle: if she was bred again after this farrowing,
+    // removing it would leave two open breedings.
+    const { rows: laterRows } = await pool.query(
+      `SELECT 1 FROM breedings WHERE sow_id = $1 AND id <> $2 AND breeding_date > $3 LIMIT 1`,
+      [current.sow_id, current.id, current.breeding_date]
+    );
+    if (laterRows.length > 0) {
+      return res.status(409).json({
+        success: false,
+        code: "LATER_BREEDING_EXISTS",
+        message: "She was bred again after this farrowing. Only her latest farrowing record can be removed.",
+      });
+    }
+
     // The exact same condition the transaction below uses to decide whether
     // to actually put the sow back "In Gestation" — reused here so the
     // notification only fires when this deletion genuinely reopens the

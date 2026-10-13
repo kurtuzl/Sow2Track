@@ -28,6 +28,8 @@ interface FarrowingResultModalProps {
   farrowingDayPlan?: VaccinationRecord[]
   onClose: () => void
   onSaved: (breeding: Breeding) => void
+  /** Edit mode, her latest cycle only: a quiet "Remove this record" link. */
+  onRemove?: () => void
 }
 
 // Figma Make `FarrowingResultModal`: farrowing date + litter counts with a live
@@ -39,6 +41,7 @@ export function FarrowingResultModal({
   farrowingDayPlan = [],
   onClose,
   onSaved,
+  onRemove,
 }: FarrowingResultModalProps) {
   const { t, language } = useLanguage()
   const [farrowingDate, setFarrowingDate] = useState(
@@ -247,6 +250,21 @@ export function FarrowingResultModal({
         <Button type="submit" fullWidth size="lg" loading={submitting}>
           {editMode ? t('updateFarrowingRecord') : t('saveFarrowingResult')}
         </Button>
+
+        {editMode && onRemove && (
+          <p className="text-center text-xs text-neutral-500">
+            {t('removeFarrowingPrompt')}{' '}
+            <button
+              type="button"
+              data-testid="remove-farrowing-link"
+              onClick={onRemove}
+              disabled={submitting}
+              className="font-semibold text-red-600 hover:underline"
+            >
+              {t('removeFarrowingLink')}
+            </button>
+          </p>
+        )}
       </form>
     </Modal>
   )

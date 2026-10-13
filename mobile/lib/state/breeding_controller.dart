@@ -227,6 +227,43 @@ class BreedingController extends ChangeNotifier {
     await onFarrowingSynced?.call();
   }
 
+  /// Corrects a recorded farrowing (e.g. a caretaker's mistake).
+  Future<void> updateFarrowing(
+    String id, {
+    required String farrowingDate,
+    required int totalBorn,
+    required int bornAlive,
+    required int stillborn,
+    required int mummified,
+    String notes = '',
+  }) async {
+    await _mutate(() async {
+      await breedingApi.updateFarrowing(
+        id,
+        farrowingDate: farrowingDate,
+        totalBorn: totalBorn,
+        bornAlive: bornAlive,
+        stillborn: stillborn,
+        mummified: mummified,
+        notes: notes,
+      );
+    });
+    await onFarrowingSynced?.call();
+  }
+
+  /// Removes a farrowing recorded by mistake: she goes back to In Gestation
+  /// (only her latest cycle — the server checks).
+  Future<void> removeFarrowing(String id) async {
+    await _mutate(() async {
+      await breedingApi.deleteFarrowingRecord(id);
+    });
+    await onFarrowingSynced?.call();
+  }
+
+  /// Whether [b] is her latest cycle (not bred again since).
+  bool isLatestCycle(Breeding b) =>
+      !breedings.any((o) => o.sowId == b.sowId && o.id != b.id && o.breedingDate.compareTo(b.breedingDate) > 0);
+
   Future<void> deleteBreeding(String id) =>
       _mutate(() => breedingApi.delete(id));
 }

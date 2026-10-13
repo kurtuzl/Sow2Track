@@ -4,6 +4,7 @@ import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
+import 'farrowing_result_sheet.dart';
 
 /// Read-only view of a completed breeding's farrowing result
 /// ("View Farrowing Record" on the Farrowed card).
@@ -78,9 +79,35 @@ Future<void> openFarrowingRecordSheet(BuildContext context, Breeding breeding) {
             ),
           ),
         ],
+        const SizedBox(height: 16),
+        _FarrowingRecordActions(breeding: breeding),
       ],
     ),
   );
+}
+
+/// Correcting it (e.g. a caretaker's mistake): one Edit button — Remove
+/// (her latest cycle only) is inside the edit form. Same as Web.
+class _FarrowingRecordActions extends StatelessWidget {
+  const _FarrowingRecordActions({required this.breeding});
+
+  final Breeding breeding;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      key: const Key('editFarrowingRecord'),
+      onPressed: () {
+        // Close this sheet, then open the form from the screen beneath.
+        final nav = Navigator.of(context);
+        nav.pop();
+        openFarrowingResultSheet(nav.context, breeding, edit: true);
+      },
+      icon: const Icon(Icons.edit_rounded, size: 16),
+      label: Text(context.t('editFarrowingRecord')),
+      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+    );
+  }
 }
 
 class _Cell extends StatelessWidget {

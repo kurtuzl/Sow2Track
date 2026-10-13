@@ -88,6 +88,25 @@ class BreedingApi {
           'completeVaccinationIds': completeVaccinationIds,
       }));
 
+  /// Corrects a recorded farrowing (Owner) — same as Web's updateFarrowing.
+  Future<Breeding> updateFarrowing(
+    String id, {
+    required String farrowingDate,
+    required int totalBorn,
+    required int bornAlive,
+    required int stillborn,
+    required int mummified,
+    String notes = '',
+  }) =>
+      _one(_client.patch('/api/breedings/$id', body: {
+        'farrowingDate': farrowingDate,
+        'totalBorn': totalBorn,
+        'bornAlive': bornAlive,
+        'stillborn': stillborn,
+        'mummified': mummified,
+        'farrowingNotes': notes,
+      }));
+
   Future<Breeding> deleteFarrowingRecord(String id) =>
       _one(_client.delete('/api/breedings/$id/farrow'));
 

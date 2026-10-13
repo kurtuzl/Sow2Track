@@ -13,6 +13,7 @@ import '../../shared/widgets/snack.dart';
 import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
+import '../../shared/widgets/confirm_dialog.dart';
 
 /// Figma `modals/FarrowingResultModal.tsx` → `POST /api/breedings/:id/farrow`.
 ///
@@ -24,13 +25,16 @@ Future<void> openFarrowingResultSheet(
   BuildContext context,
   Breeding breeding, {
   bool lockDateToToday = false,
+  // Correct an already-recorded farrowing (Owner).
+  bool edit = false,
 }) {
   return showAppBottomSheet<void>(
     context,
-    title: context.tRead('farrowingResult'),
+    title: context.tRead(edit ? 'editFarrowingRecord' : 'farrowingResult'),
     child: _FarrowingResultForm(
       breeding: breeding,
       lockDateToToday: lockDateToToday,
+      edit: edit,
     ),
   );
 }
@@ -39,7 +43,10 @@ class _FarrowingResultForm extends StatefulWidget {
   const _FarrowingResultForm({
     required this.breeding,
     this.lockDateToToday = false,
+    this.edit = false,
   });
+
+  final bool edit;
 
   final Breeding breeding;
   final bool lockDateToToday;
@@ -59,6 +66,50 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
   String _farrowingDate = todayString();
   bool _saving = false;
   final Set<String> _givenIds = {};
+
+  /// Edit mode, her latest cycle only: "Recorded on the wrong sow? Remove
+  /// this record" — asks first; she goes back to In Gestation.
+  Future<void> _remove() async {
+    final c = context.read<BreedingController>();
+    final ok = await showConfirmDialog(
+      context,
+      icon: Icons.delete_outline_rounded,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red50,
+      title: context.tRead('removeFarrowingTitle'),
+      message: context.tRead('removeFarrowingMessage'),
+      confirmLabel: context.tRead('removeFarrowingRecord'),
+      confirmColor: AppColors.red600,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _saving = true);
+    final nav = Navigator.of(context);
+    try {
+      await c.removeFarrowing(widget.breeding.id);
+      if (!nav.mounted) return;
+      nav.pop();
+      showSnack(nav.context, nav.context.tRead('farrowingRecordRemoved'));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Editing: start from what was recorded.
+    final b = widget.breeding;
+    if (widget.edit) {
+      _farrowingDate = b.farrowingDate ?? _farrowingDate;
+      _total.text = b.totalBorn?.toString() ?? '';
+      _alive.text = b.bornAlive?.toString() ?? '';
+      _still.text = (b.stillborn ?? 0).toString();
+      _mummified.text = (b.mummified ?? 0).toString();
+      _notes.text = b.farrowingNotes ?? '';
+    }
+  }
 
   @override
   void dispose() {
@@ -90,6 +141,27 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
     // this cycle's vaccination plan, so it's refreshed afterwards.
     final vax = readVaxController<VaccinationController>(context);
     setState(() => _saving = true);
+    if (widget.edit) {
+      try {
+        await context.read<BreedingController>().updateFarrowing(
+              widget.breeding.id,
+              farrowingDate: _farrowingDate,
+              totalBorn: _int(_total),
+              bornAlive: _int(_alive),
+              stillborn: _int(_still),
+              mummified: _int(_mummified),
+              notes: _notes.text.trim(),
+            );
+        if (!mounted) return;
+        Navigator.of(context).pop();
+        showSnack(context, context.tRead('farrowingRecordUpdated'));
+      } catch (error) {
+        if (!mounted) return;
+        setState(() => _saving = false);
+        showSnack(context, describeError(error), isError: true);
+      }
+      return;
+    }
     try {
       await context.read<BreedingController>().recordFarrowing(
             widget.breeding.id,
@@ -116,10 +188,12 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
   Widget build(BuildContext context) {
     final total = _int(_total);
     final sum = _int(_alive) + _int(_still) + _int(_mummified);
-    final plan = farrowingDayPlanFrom(
-      watchVaxController<VaccinationController>(context),
-      widget.breeding.id,
-    );
+    final plan = widget.edit
+        ? const <Never>[]
+        : farrowingDayPlanFrom(
+            watchVaxController<VaccinationController>(context),
+            widget.breeding.id,
+          );
 
     return Form(
       key: _formKey,
@@ -197,10 +271,27 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
           ),
           const SizedBox(height: 24),
           PrimaryButton(
-            label: context.t('saveFarrowingResult'),
+            label: context.t(widget.edit ? 'updateFarrowingRecord' : 'saveFarrowingResult'),
             loading: _saving,
             onPressed: _sumMismatch ? null : _submit,
           ),
+          if (widget.edit && context.watch<BreedingController>().isLatestCycle(widget.breeding)) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('${context.t('removeFarrowingPrompt')} ',
+                    style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+                InkWell(
+                  key: const Key('removeFarrowingRecord'),
+                  onTap: _saving ? null : _remove,
+                  child: Text(context.t('removeFarrowingLink'),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.red600)),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

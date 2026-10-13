@@ -17,6 +17,8 @@ import {
   XCircle,
 } from 'lucide-react'
 import { EditSowModal } from '../../components/sows/EditSowModal'
+import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
+import { Modal } from '../../components/ui/Modal'
 import { GestationAssessmentsModal } from '../../components/sowCondition/GestationAssessmentsModal'
 import { breedingApi } from '../../lib/api/breedings'
 import { boarApi } from '../../lib/api/boars'
@@ -70,6 +72,10 @@ export function SowDetailsPage() {
   const [errorMessage, setErrorMessage] = useState('')
 
   const [showEdit, setShowEdit] = useState(false)
+  // Correcting a recorded farrowing (e.g. a caretaker's mistake).
+  const [editingFarrowing, setEditingFarrowing] = useState<Breeding | null>(null)
+  const [removingFarrowing, setRemovingFarrowing] = useState<Breeding | null>(null)
+  const [removing, setRemoving] = useState(false)
   const [viewAssessmentsFor, setViewAssessmentsFor] = useState<Breeding | null>(
     null,
   )
@@ -445,13 +451,27 @@ export function SowDetailsPage() {
                       <span className="text-sm font-semibold text-neutral-700">
                         {t('cycleNumber', { n: cycleNumber })}
                       </span>
-                      {badge && (
-                        <span
-                          className={`rounded-full px-2 py-1 text-xs font-medium ${badge.cls}`}
-                        >
-                          {t(badge.labelKey)}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {/* Correcting a recorded farrowing (Owner) — quiet,
+                         *  since it's rare; Remove is inside the form. */}
+                        {!isActive && breeding.farrowingDate && (
+                          <button
+                            type="button"
+                            data-testid={`edit-farrowing-${breeding.id}`}
+                            onClick={() => setEditingFarrowing(breeding)}
+                            className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800"
+                          >
+                            <Pencil className="size-3.5" /> {t('editFarrowingShort')}
+                          </button>
+                        )}
+                        {badge && (
+                          <span
+                            className={`rounded-full px-2 py-1 text-xs font-medium ${badge.cls}`}
+                          >
+                            {t(badge.labelKey)}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="mb-3 grid grid-cols-2 gap-2">
@@ -539,6 +559,7 @@ export function SowDetailsPage() {
                         </>
                       )}
                     </div>
+
 
                     {isActive && breeding.pregnancyStatus === 'confirmed' && (
                       <div className="mb-3">
@@ -686,6 +707,65 @@ export function SowDetailsPage() {
           )}
         </div>
       </div>
+
+      {editingFarrowing && (
+        <FarrowingResultModal
+          breeding={editingFarrowing}
+          editMode
+          onClose={() => setEditingFarrowing(null)}
+          onSaved={() => {
+            setEditingFarrowing(null)
+            void loadData()
+          }}
+          onRemove={
+            // Only her latest cycle (bred again since: it stays).
+            breedings.some((o) => o.id !== editingFarrowing.id && o.breedingDate > editingFarrowing.breedingDate)
+              ? undefined
+              : () => {
+                  setRemovingFarrowing(editingFarrowing)
+                  setEditingFarrowing(null)
+                }
+          }
+        />
+      )}
+
+      {removingFarrowing && (
+        <Modal open onClose={() => !removing && setRemovingFarrowing(null)} title={t('removeFarrowingTitle')}>
+          <div className="space-y-5 p-6" data-testid="remove-farrowing-confirm">
+            <p className="text-sm leading-relaxed text-neutral-600">{t('removeFarrowingMessage')}</p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                disabled={removing}
+                onClick={() => setRemovingFarrowing(null)}
+                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 hover:bg-neutral-50"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={removing}
+                onClick={async () => {
+                  setRemoving(true)
+                  try {
+                    await breedingApi.deleteFarrowing(removingFarrowing.id)
+                    toast.success(t('farrowingRecordRemoved'))
+                    setRemovingFarrowing(null)
+                    void loadData()
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : t('couldNotSaveFarrowingResult'))
+                  } finally {
+                    setRemoving(false)
+                  }
+                }}
+                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {t('removeFarrowingRecord')}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {showEdit && (
         <EditSowModal

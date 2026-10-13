@@ -1106,12 +1106,30 @@ const deleteBreeding = async (req, res) => {
       });
     }
 
+    // Care already given on this cycle is kept — say so plainly.
+    const { rows: doneCareRows } = await pool.query(
+      `SELECT 1 FROM vaccination_records WHERE breeding_id = $1 AND completed LIMIT 1`,
+      [req.params.id]
+    );
+    if (doneCareRows.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "This breeding has care marked as done (e.g. Transfer to Farrowing Pen). Undo or delete it in Vaccination & Care first.",
+      });
+    }
+
     try {
       await withTransaction(async (client) => {
         const { rows: otherActiveRows } = await client.query(
           `SELECT 1 FROM breedings WHERE sow_id = $1 AND id != $2 AND farm_id = $3 AND NOT completed LIMIT 1`,
           [current.sow_id, req.params.id, req.farmId]
         );
+        // Its plans not done yet (incl. the automatic farrowing-pen move) go
+        // with it; their caretaker tasks follow (ON DELETE CASCADE).
+        await client.query(`DELETE FROM vaccination_records WHERE breeding_id = $1 AND NOT completed`, [
+          req.params.id,
+        ]);
         await client.query(`DELETE FROM breedings WHERE id = $1`, [req.params.id]);
         if (otherActiveRows.length === 0) {
           await setSowStatus(client, current.sow_id, req.farmId, "Open");
@@ -1121,8 +1139,7 @@ const deleteBreeding = async (req, res) => {
       if (isForeignKeyViolation(txError)) {
         return res.status(409).json({
           success: false,
-          message:
-            "This breeding has health assessment records and cannot be deleted. Remove them first.",
+          message: "This breeding still has records linked to it and cannot be deleted. Remove them first.",
         });
       }
       throw txError;

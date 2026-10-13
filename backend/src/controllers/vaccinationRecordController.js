@@ -483,6 +483,116 @@ const createRecord = async (req, res) => {
   }
 };
 
+// ── "Use last cycle's plan" (Owner) ─────────────────────────────────────
+// For each sow pregnant again (confirmed, not farrowed), what the Owner
+// planned for her last FARROWED cycle — see rules.previousPlanSuggestions.
+
+const previousPlans = {
+  // Each current pregnancy paired with the sow's latest farrowed cycle before it.
+  async loadPairs(req, breedingId = null) {
+    const { rows } = await pool.query(
+      `SELECT DISTINCT ON (cur.id) cur.id AS breeding_id, cur.sow_id,
+         cur.expected_farrowing_date::text AS expected_farrowing_date,
+         prev.id AS previous_breeding_id, prev.farrowing_date::text AS previous_farrowing_date
+       FROM breedings cur
+       JOIN breedings prev ON prev.sow_id = cur.sow_id AND prev.id <> cur.id
+         AND prev.farrowing_date IS NOT NULL AND prev.breeding_date < cur.breeding_date
+       WHERE cur.farm_id = $1 AND cur.owner_id = $2 AND NOT cur.completed
+         AND cur.pregnancy_status = 'confirmed' AND ($3::text IS NULL OR cur.id = $3)
+       ORDER BY cur.id, prev.farrowing_date DESC`,
+      [req.farmId, req.user.uid, breedingId]
+    );
+    return rows;
+  },
+  async loadRecords(breedingIds) {
+    const { rows } = await pool.query(
+      `SELECT breeding_id, type, name, category, notes, timing_key, is_ad_hoc
+       FROM vaccination_records WHERE breeding_id = ANY($1)`,
+      [breedingIds]
+    );
+    return rows;
+  },
+};
+
+const loadPreviousPlans = async (req, breedingId = null) => {
+  const pairs = await previousPlans.loadPairs(req, breedingId);
+  if (pairs.length === 0) return [];
+  const rows = await previousPlans.loadRecords(pairs.flatMap((p) => [p.breeding_id, p.previous_breeding_id]));
+  const byBreeding = {};
+  for (const row of rows) {
+    (byBreeding[row.breeding_id] ||= []).push({
+      type: row.type,
+      name: row.name,
+      category: row.category,
+      notes: row.notes || "",
+      timingKey: row.timing_key ?? null,
+      isAdHoc: row.is_ad_hoc,
+    });
+  }
+  const today = manilaToday();
+  return pairs
+    .map((p) => ({
+      breedingId: p.breeding_id,
+      sowId: p.sow_id,
+      previousFarrowingDate: p.previous_farrowing_date,
+      items: rules.previousPlanSuggestions(
+        byBreeding[p.previous_breeding_id] || [],
+        byBreeding[p.breeding_id] || [],
+        p.expected_farrowing_date,
+        today
+      ),
+    }))
+    .filter((p) => p.items.length > 0);
+};
+
+// GET /api/vaccination-records/previous-plans — Owner-only.
+const listPreviousPlans = async (req, res) => {
+  try {
+    res.json({ success: true, plans: await loadPreviousPlans(req) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load last cycle's plans." });
+  }
+};
+
+// POST /api/vaccination-records/previous-plans/:breedingId — Owner-only.
+// Body { items: [{ type, timingKey, name }] } — the ticked ones (only items
+// actually offered are planned). Each goes through the normal create rules.
+const applyPreviousPlan = async (req, res) => {
+  try {
+    const picked = req.body?.items;
+    if (!Array.isArray(picked) || picked.length === 0) {
+      return res.status(400).json({ success: false, message: "Pick at least one plan." });
+    }
+    const [plan] = await loadPreviousPlans(req, req.params.breedingId);
+    if (!plan) {
+      return res.status(404).json({ success: false, message: "There's no plan from her last cycle to use." });
+    }
+    const wanted = new Set(picked.map((p) => rules.planKeyOf(p || {})));
+    const records = [];
+    let skipped = 0;
+    for (const item of plan.items) {
+      if (!wanted.has(rules.planKeyOf(item))) continue;
+      const { error, row } = await insertRecord(
+        { ...item, breedingId: plan.breedingId },
+        {
+          ownerId: req.user.uid,
+          farmId: req.farmId,
+          sowId: plan.sowId,
+          breedingId: plan.breedingId,
+          createdByUid: req.user.uid,
+        }
+      );
+      if (error) skipped++;
+      else records.push(serializeRecord(row));
+    }
+    res.status(201).json({ success: true, records, skipped });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to plan from her last cycle." });
+  }
+};
+
 // POST /api/vaccination-records/mine — Caretaker-only. Same two resolution
 // paths as createRecord above, each re-checked against the caller's own
 // active assignment (never a client-supplied permission).
@@ -971,6 +1081,9 @@ const loadRecordForUpdate = async (exec, id) => {
 };
 
 module.exports = {
+  listPreviousPlans,
+  applyPreviousPlan,
+  previousPlans,
   listLinkableRecords,
   cycleAccess,
   applyComplete,

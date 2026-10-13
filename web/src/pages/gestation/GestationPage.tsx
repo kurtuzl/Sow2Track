@@ -12,6 +12,7 @@ import { EditBreedingModal } from '../../components/gestation/EditBreedingModal'
 import { GestationCard } from '../../components/gestation/GestationCard'
 import { PendingBreedingCard } from '../../components/gestation/PendingBreedingCard'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
+import { UsePreviousPlanModal } from '../../components/gestation/UsePreviousPlanModal'
 import { breedingApi, type RebreedInput } from '../../lib/api/breedings'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { farrowingDayPlanOf, penTransferOf } from '../../lib/vaccinationTimeline'
@@ -19,7 +20,7 @@ import { sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
 import { daysUntilFarrowing } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding, Caretaker, Sow, VaccinationRecord } from '../../lib/types'
+import type { Boar, Breeding, Caretaker, PreviousPlan, PreviousPlanItem, Sow, VaccinationRecord } from '../../lib/types'
 import { FarrowingHandlerLine } from '../../components/gestation/FarrowingHandlerLine'
 import { caretakerApi } from '../../lib/api/caretakers'
 
@@ -60,6 +61,39 @@ export function GestationPage() {
   // Only for each card's Farrowing Day plan — never blocks the page.
   const [vaccinationRecords, setVaccinationRecords] = useState<VaccinationRecord[]>([])
   const [markingMovedId, setMarkingMovedId] = useState<string | null>(null)
+  // "Use last cycle's plan": offered per sow pregnant again; the one open.
+  const [previousPlans, setPreviousPlans] = useState<PreviousPlan[]>([])
+  const [previousPlanFor, setPreviousPlanFor] = useState<string | null>(null)
+
+  const loadPreviousPlans = useCallback(
+    () =>
+      vaccinationRecordApi
+        .previousPlans()
+        .then((plans) => {
+          setPreviousPlans(plans)
+          return plans
+        })
+        .catch(() => {
+          setPreviousPlans([])
+          return [] as PreviousPlan[]
+        }),
+    [],
+  )
+
+  async function handleApplyPreviousPlan(items: PreviousPlanItem[]): Promise<boolean> {
+    if (!previousPlanFor) return false
+    try {
+      const { records } = await vaccinationRecordApi.applyPreviousPlan(previousPlanFor, items)
+      toast.success(t('previousPlanAppliedToast', { n: records.length }))
+      setPreviousPlanFor(null)
+      loadVaccinationRecords()
+      void loadPreviousPlans()
+      return true
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('previousPlanFailed'))
+      return false
+    }
+  }
 
   async function handleMarkMoved(record: VaccinationRecord) {
     setMarkingMovedId(record.id)
@@ -168,7 +202,8 @@ export function GestationPage() {
     void loadData()
     loadVaccinationRecords()
     loadPregnancyChecks()
-  }, [loadData, loadVaccinationRecords, loadPregnancyChecks])
+    void loadPreviousPlans()
+  }, [loadData, loadVaccinationRecords, loadPregnancyChecks, loadPreviousPlans])
 
   // Who looks after her and who records this farrowing (confirmed cards).
   const farrowingLineFor = (breeding: Breeding) => {
@@ -303,9 +338,13 @@ export function GestationPage() {
   function handleConfirm(id: string) {
     // Confirming plans "Transfer to Farrowing Pen" on the server — reload the
     // plans so the card shows it straight away (no page refresh needed).
-    void runAction(id, () => breedingApi.confirm(id), t('pregnancyConfirmedMessage')).then(
-      loadVaccinationRecords,
-    )
+    // Then, if she has a plan from her last farrowing, offer it right away.
+    void runAction(id, () => breedingApi.confirm(id), t('pregnancyConfirmedMessage')).then(() => {
+      loadVaccinationRecords()
+      void loadPreviousPlans().then((plans) => {
+        if (plans.some((p) => p.breedingId === id)) setPreviousPlanFor(id)
+      })
+    })
   }
 
   function handleUnsuccessful(id: string) {
@@ -578,6 +617,8 @@ export function GestationPage() {
                         }}
                         markingMoved={markingMovedId !== null && markingMovedId === penTransferOf(vaccinationRecords, breeding.id)?.id}
                         caretakerSlot={farrowingLineFor(breeding)}
+                        previousPlanCount={previousPlans.find((p) => p.breedingId === breeding.id)?.items.length ?? 0}
+                        onUsePreviousPlan={() => setPreviousPlanFor(breeding.id)}
                       />
                     ))}
                   </div>
@@ -595,6 +636,7 @@ export function GestationPage() {
         availableSows={availableSows}
         availableBoars={availableBoars}
         onCreated={handleCreated}
+        breedings={breedings}
       />
 
       {editing && (
@@ -603,6 +645,17 @@ export function GestationPage() {
           boars={boars}
           onClose={() => setEditing(null)}
           onUpdated={handleUpdated}
+        />
+      )}
+
+      {previousPlanFor && (
+        <UsePreviousPlanModal
+          key={previousPlanFor}
+          open
+          sowNumber={breedings.find((b) => b.id === previousPlanFor)?.sowNumber ?? ''}
+          plan={previousPlans.find((p) => p.breedingId === previousPlanFor) ?? null}
+          onClose={() => setPreviousPlanFor(null)}
+          onApply={handleApplyPreviousPlan}
         />
       )}
 

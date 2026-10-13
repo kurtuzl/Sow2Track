@@ -1,5 +1,7 @@
 const express = require("express");
 const {
+  listPreviousPlans,
+  applyPreviousPlan,
   listLinkableRecords,
   listRecords,
   getMyRecords,
@@ -35,6 +37,9 @@ router.use(verifyToken, requireRole(["Owner"]), resolveFarm);
 
 router.get("/", listRecords);
 router.get("/linkable", listLinkableRecords);
+// "Use last cycle's plan" for sows pregnant again.
+router.get("/previous-plans", listPreviousPlans);
+router.post("/previous-plans/:breedingId", applyPreviousPlan);
 router.post("/", createRecord);
 router.patch("/:id", updateRecord);
 router.post("/:id/complete", completeRecord);

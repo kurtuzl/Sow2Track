@@ -644,6 +644,25 @@ export interface VaccinationRecordTask {
  *  `{ breedingId, sowId }` is required by the backend: `breedingId` alone for
  *  a cycle-scoped record (sowId is derived from it), or `sowId` alone for a
  *  `type: 'sow'` record with no cycle. */
+/** One plan from a sow's last farrowed cycle, offered again on her new
+ *  pregnancy ("Use last cycle's plan"). scheduledDate is already moved to
+ *  this cycle; null = dated when she farrows. */
+export interface PreviousPlanItem {
+  type: VaccinationRecordType
+  name: string
+  category: VaccinationCategory
+  notes: string
+  timingKey: string
+  scheduledDate: string | null
+}
+
+export interface PreviousPlan {
+  breedingId: string
+  sowId: string
+  previousFarrowingDate: string
+  items: PreviousPlanItem[]
+}
+
 export interface VaccinationRecordInput {
   breedingId?: string
   sowId?: string

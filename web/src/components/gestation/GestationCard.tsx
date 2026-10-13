@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Calendar, Check, Home, Lock, Pencil, RotateCcw, Syringe, TrendingUp, Trash2 } from 'lucide-react'
+import { Calendar, Check, History, Home, Lock, Pencil, RotateCcw, Syringe, TrendingUp, Trash2 } from 'lucide-react'
 import type { Breeding, VaccinationRecord } from '../../lib/types'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { penTransferStatus } from '../../lib/vaccinationTimeline'
@@ -190,6 +190,9 @@ interface GestationCardProps {
   markingMoved?: boolean
   /** "Caretaker: … · Change" under her name (Owner). */
   caretakerSlot?: ReactNode
+  /** How many plans from her last cycle can be used again (0/undefined = none). */
+  previousPlanCount?: number
+  onUsePreviousPlan?: () => void
 }
 
 // Confirmed-gestation card — the gestation-tracking parts of the Figma Make
@@ -206,6 +209,8 @@ export function GestationCard({
   onUndoMoved,
   markingMoved = false,
   caretakerSlot,
+  previousPlanCount = 0,
+  onUsePreviousPlan,
 }: GestationCardProps) {
   const { t, language } = useLanguage()
   const day = gestationDay(breeding.breedingDate)
@@ -330,7 +335,19 @@ export function GestationCard({
 
       {/* Pushed to the bottom so Farrowed lines up across a row, with or
           without the pen-move box. */}
-      <div className="mt-auto pt-4">
+      <div className="mt-auto space-y-2 pt-4">
+        {/* Plan this pregnancy like her last one — one tap, then confirm. */}
+        {previousPlanCount > 0 && onUsePreviousPlan && (
+          <button
+            type="button"
+            data-testid="use-previous-plan"
+            onClick={onUsePreviousPlan}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-700 transition-colors duration-150 hover:bg-emerald-100"
+          >
+            <History className="size-4" />
+            {t('previousPlanCardButton', { n: previousPlanCount })}
+          </button>
+        )}
         <button
           type="button"
           onClick={onFarrowed}

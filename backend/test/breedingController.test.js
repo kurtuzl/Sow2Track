@@ -894,8 +894,8 @@ test("deleteBreeding — 409 when PostgreSQL health_assessments still reference 
 });
 
 test("deleteBreeding — 200 and reopens the sow when it had no other active breeding", async () => {
-  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }]);
-  const calls = queueTransaction([{}, { rows: [] }, {}, {}, {}]);
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }, { rows: [] }]);
+  const calls = queueTransaction([{}, { rows: [] }, {}, {}, {}, {}]);
   const res = makeRes();
 
   await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
@@ -905,8 +905,8 @@ test("deleteBreeding — 200 and reopens the sow when it had no other active bre
 });
 
 test("deleteBreeding — does not touch the sow when another active breeding remains", async () => {
-  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }]);
-  const calls = queueTransaction([{}, { rows: [{ x: 1 }] }, {}, {}]);
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }, { rows: [] }]);
+  const calls = queueTransaction([{}, { rows: [{ x: 1 }] }, {}, {}, {}]);
   const res = makeRes();
 
   await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
@@ -916,8 +916,8 @@ test("deleteBreeding — does not touch the sow when another active breeding rem
 });
 
 test("deleteBreeding — 409 if the DELETE itself hits a foreign-key violation (race fallback)", async () => {
-  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }]);
-  queueTransaction([{}, { rows: [] }, foreignKeyViolation()]);
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }, { rows: [] }]);
+  queueTransaction([{}, { rows: [] }, {}, foreignKeyViolation()]);
   const res = makeRes();
 
   await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
@@ -929,10 +929,11 @@ test("deleteBreeding — a CONFIRMED pregnancy notifies the sow's assigned Caret
   const calls = queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1", sow_number: "SOW-01", pregnancy_status: "confirmed" }] },
     { rows: [] }, // no health_assessments referencing it
+    { rows: [] }, // no care marked done
     { rows: [{ assigned_to: "c1" }] }, // sow lookup, AFTER the transaction
     {}, // notifyCaretaker's INSERT INTO notifications
   ]);
-  queueTransaction([{}, { rows: [] }, {}, {}, {}]);
+  queueTransaction([{}, { rows: [] }, {}, {}, {}, {}]);
   const res = makeRes();
 
   await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
@@ -948,9 +949,10 @@ test("deleteBreeding — a CONFIRMED pregnancy notifies the sow's assigned Caret
 test("deleteBreeding — a PENDING (not yet confirmed) breeding sends no notification", async () => {
   const calls = queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1", sow_number: "SOW-01", pregnancy_status: "pending" }] },
-    { rows: [] },
+    { rows: [] }, // no health_assessments referencing it
+    { rows: [] }, // no care marked done
   ]);
-  queueTransaction([{}, { rows: [] }, {}, {}, {}]);
+  queueTransaction([{}, { rows: [] }, {}, {}, {}, {}]);
   const res = makeRes();
 
   await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
@@ -962,15 +964,41 @@ test("deleteBreeding — a PENDING (not yet confirmed) breeding sends no notific
 test("deleteBreeding — an UNSUCCESSFUL breeding sends no notification", async () => {
   const calls = queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1", sow_number: "SOW-01", pregnancy_status: "unsuccessful" }] },
-    { rows: [] },
+    { rows: [] }, // no health_assessments referencing it
+    { rows: [] }, // no care marked done
   ]);
-  queueTransaction([{}, { rows: [] }, {}, {}, {}]);
+  queueTransaction([{}, { rows: [] }, {}, {}, {}, {}]);
   const res = makeRes();
 
   await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
 
   assert.equal(res.statusCode, 200);
   assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("deleteBreeding — its open plans (e.g. the automatic pen move) are removed with it", async () => {
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }, { rows: [] }]);
+  const calls = queueTransaction([{}, { rows: [] }, {}, {}, {}, {}]);
+  const res = makeRes();
+
+  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 200);
+  const plans = calls.findIndex((c) => /DELETE FROM vaccination_records WHERE breeding_id = \$1 AND NOT completed/.test(c.sql));
+  const breeding = calls.findIndex((c) => /DELETE FROM breedings/.test(c.sql));
+  assert.ok(plans > 0 && plans < breeding, "open plans removed before the breeding");
+});
+
+test("deleteBreeding — 409 with a plain message when care on it is marked done", async () => {
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1" }] }, { rows: [] }, { rows: [{ x: 1 }] }]);
+  const calls = queueTransaction([]);
+  const res = makeRes();
+
+  await deleteBreeding({ params: { id: "b1" }, ...REQ }, res);
+
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.message, /care marked as done/);
+  assert.equal(calls.length, 0);
 });
 
 // ── farrowBreeding ───────────────────────────────────────────────────────

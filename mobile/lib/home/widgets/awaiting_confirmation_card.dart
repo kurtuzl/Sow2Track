@@ -23,6 +23,7 @@ import '../../state/boar_controller.dart';
 import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
+import 'previous_plan_sheet.dart';
 
 /// Figma `Home.tsx` "Awaiting Confirmation" card: pending → Confirm Pregnant /
 /// Unsuccessful; unsuccessful → Rebreed Sow (inline form).
@@ -369,16 +370,36 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                                       // the plans so the card shows it.
                                       final vax = readVaxController<
                                           VaccinationController>(context);
-                                      _run(
+                                      // This card leaves Awaiting once she's
+                                      // confirmed — open the offer from the
+                                      // app's own navigator instead.
+                                      final navContext = Navigator.of(context, rootNavigator: true).context;
+                                      await _run(
                                         () async {
                                           await c.confirmPregnancy(b.id);
                                           await vax?.load(silent: true);
+                                          if (vax is! MyVaccinationController) {
+                                            await vax?.loadPreviousPlans();
+                                          }
                                         },
                                         context.tRead(
                                           'pregnancyConfirmedFor',
                                           {'sow': b.sowNumber},
                                         ),
                                       );
+                                      // Her plan from last farrowing, offered
+                                      // right away (all ticked, one tap).
+                                      final plan = vax is MyVaccinationController
+                                          ? null
+                                          : vax?.previousPlanFor(b.id);
+                                      if (plan != null && vax != null && navContext.mounted) {
+                                        await openUsePreviousPlanSheet(
+                                          navContext,
+                                          vax: vax,
+                                          breeding: b,
+                                          plan: plan,
+                                        );
+                                      }
                                     },
                             ),
                           ),

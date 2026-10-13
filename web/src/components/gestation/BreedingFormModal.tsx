@@ -6,7 +6,7 @@ import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
-import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate } from '../../lib/gestation'
+import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate, nursingDayOf } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow } from '../../lib/types'
 
@@ -21,6 +21,8 @@ interface BreedingFormModalProps {
   /** Non-archived registered boars — the breeding links to the selected boar's id. */
   availableBoars: Boar[]
   onCreated: (breeding: Breeding) => void
+  /** Every breeding (incl. farrowed) — to warn when she's still nursing. */
+  breedings?: Breeding[]
 }
 
 export function BreedingFormModal({
@@ -29,6 +31,7 @@ export function BreedingFormModal({
   availableSows,
   availableBoars,
   onCreated,
+  breedings = [],
 }: BreedingFormModalProps) {
   const { t, language } = useLanguage()
   const sowSelectId = useId()
@@ -39,6 +42,8 @@ export function BreedingFormModal({
   const [boarId, setBoarId] = useState('')
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  // "Still nursing" warning: shown once per submit, until "Breed anyway".
+  const [nursingDay, setNursingDay] = useState<number | null>(null)
 
   const noSows = availableSows.length === 0
   const noBoars = availableBoars.length === 0
@@ -59,8 +64,8 @@ export function BreedingFormModal({
     onClose()
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
+  async function handleSubmit(event: FormEvent | null, nursingOk = false) {
+    event?.preventDefault()
     const sow = availableSows.find((s) => s.id === sowId)
     if (!sow) {
       toast.error(t('selectSowError'))
@@ -70,6 +75,13 @@ export function BreedingFormModal({
       toast.error(t('selectBoarError'))
       return
     }
+    // Still nursing her last litter: say so first.
+    const day = nursingDayOf(breedings, sow.id, breedingDate)
+    if (day !== null && !nursingOk) {
+      setNursingDay(day)
+      return
+    }
+    setNursingDay(null)
 
     setSubmitting(true)
     try {
@@ -94,8 +106,41 @@ export function BreedingFormModal({
     }
   }
 
+  const nursingSow = availableSows.find((s) => s.id === sowId)
+
   return (
     <Modal open={open} onClose={handleClose} title={t('createBreeding')}>
+      {nursingDay !== null && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="alertdialog"
+            aria-labelledby="nursing-warn-title"
+            data-testid="nursing-warning"
+            className="w-full max-w-sm rounded-2xl bg-white p-6 text-left shadow-xl"
+          >
+            <h3 id="nursing-warn-title" className="mb-1 font-semibold text-neutral-900">
+              {t('nursingWarnTitle', { sow: nursingSow?.tagId ?? '' })}
+            </h3>
+            <p className="mb-4 text-sm leading-relaxed text-neutral-500">{t('nursingWarnBody', { n: nursingDay })}</p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setNursingDay(null)}
+                className="flex-1 rounded-xl border border-neutral-300 py-2.5 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSubmit(null, true)}
+                className="flex-1 rounded-xl bg-amber-600 py-2.5 font-semibold text-white transition-colors hover:bg-amber-700"
+              >
+                {t('breedAnyway')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
         <div>
           <label

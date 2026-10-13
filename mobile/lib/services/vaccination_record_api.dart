@@ -1,4 +1,5 @@
 import '../core/api_client.dart';
+import '../models/previous_plan.dart';
 import '../models/vaccination_record.dart';
 
 /// Wraps the `/api/vaccination-records` endpoints — the same ones the Web
@@ -104,6 +105,28 @@ class VaccinationRecordApi {
         .whereType<Map<String, dynamic>>()
         .map(VaccinationRecord.fromJson)
         .toList();
+  }
+
+  /// Owner: sows pregnant again, each with what was planned for her last
+  /// farrowed cycle (`GET /previous-plans`).
+  Future<List<PreviousPlan>> previousPlans() async {
+    final data = await _client.get('$_base/previous-plans') as Map<String, dynamic>;
+    final items = data['plans'] as List<dynamic>? ?? const [];
+    return items.whereType<Map<String, dynamic>>().map(PreviousPlan.fromJson).toList();
+  }
+
+  /// Owner: plans the ticked [items] from her last cycle on this pregnancy
+  /// (`POST /previous-plans/:breedingId`). Returns the created records.
+  Future<List<VaccinationRecord>> applyPreviousPlan(
+    String breedingId,
+    List<PreviousPlanItem> items,
+  ) async {
+    final data = await _client.post(
+      '$_base/previous-plans/$breedingId',
+      body: {'items': [for (final i in items) i.toPickJson()]},
+    ) as Map<String, dynamic>;
+    final records = data['records'] as List<dynamic>? ?? const [];
+    return records.whereType<Map<String, dynamic>>().map(VaccinationRecord.fromJson).toList();
   }
 
   Future<VaccinationRecord> _one(Future<dynamic> request) async {

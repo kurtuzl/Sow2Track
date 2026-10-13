@@ -1,4 +1,6 @@
 import type {
+  PreviousPlan,
+  PreviousPlanItem,
   VaccinationRecord,
   VaccinationRecordInput,
   VaccinationRecordUpdateInput,
@@ -28,6 +30,13 @@ export interface VaccinationRecordApi {
   /** The plans a caretaker task can be made for — one sow's, or (no sowId)
    *  the whole farm's: open, dated, the sow's current cycle, no task yet. */
   linkable(sowId?: string, taskId?: string): Promise<VaccinationRecord[]>
+  /** Sows pregnant again, each with what was planned for her last farrowed cycle. */
+  previousPlans(): Promise<PreviousPlan[]>
+  /** Plans the ticked items from her last cycle on this pregnancy. */
+  applyPreviousPlan(
+    breedingId: string,
+    items: PreviousPlanItem[],
+  ): Promise<{ records: VaccinationRecord[]; skipped: number }>
 }
 
 export const vaccinationRecordApi: VaccinationRecordApi = {
@@ -65,6 +74,20 @@ export const vaccinationRecordApi: VaccinationRecordApi = {
   },
   async remove(id) {
     await apiRequest<null>(`/api/vaccination-records/${id}`, { method: 'DELETE' })
+  },
+  async previousPlans() {
+    const res = await apiRequest<{ plans: PreviousPlan[] }>('/api/vaccination-records/previous-plans')
+    return res.plans
+  },
+  async applyPreviousPlan(breedingId, items) {
+    const res = await apiRequest<{ records: VaccinationRecord[]; skipped: number }>(
+      `/api/vaccination-records/previous-plans/${breedingId}`,
+      {
+        method: 'POST',
+        body: { items: items.map(({ type, timingKey, name }) => ({ type, timingKey, name })) },
+      },
+    )
+    return { records: res.records, skipped: res.skipped }
   },
   async linkable(sowId, taskId) {
     const query = new URLSearchParams({ ...(sowId ? { sowId } : {}), ...(taskId ? { taskId } : {}) })

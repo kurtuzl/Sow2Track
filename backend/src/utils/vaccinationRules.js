@@ -354,7 +354,72 @@ const validateRecordGivenDate = (date, type, cycle, today = manilaToday()) => {
   return null;
 };
 
+// ── "Use last cycle's plan" ──────────────────────────────────────────────
+// When a sow is pregnant again, the Owner can plan again what was on her
+// last farrowed cycle's timeline — planned or recorded as done there (not
+// the recommended schedule, not "other care" given off the timeline, not the
+// automatic pen move), each moved to this cycle's dates. Offered until
+// planning for this cycle has started.
+
+const planKeyOf = (r) => `${r.type}|${r.timingKey}|${String(r.name || "").trim().toLowerCase()}`;
+
+const colOf = (type, timingKey) => (type === "piglet" ? PIGLET_COLS : SOW_COLS).find((c) => c.key === timingKey);
+
+/** Something on a timeline slot — planned, or recorded as done there (not
+ *  "other care" given off the timeline, not the automatic pen move). */
+const isOwnSlotPlan = (r) => Boolean(r.timingKey) && Boolean(colOf(r.type, r.timingKey)) && !isPenTransfer(r);
+
+/**
+ * Pure: the date a carried-over plan gets on a cycle IN GESTATION — null
+ * for one dated at farrowing (it waits for the actual farrowing day); the
+ * column date before farrowing, or today while its window is still open;
+ * undefined once its window has passed (it can't be planned any more).
+ */
+const carryOverDateOf = (type, timingKey, expectedFarrowingDate, today = manilaToday()) => {
+  if (isDatedAtFarrowingKey(type, timingKey)) return null;
+  const col = colOf(type, timingKey);
+  const range = slotRangeOf(type, timingKey, expectedFarrowingDate);
+  if (!col || !range) return undefined;
+  const colDate = addDays(expectedFarrowingDate, col.offset);
+  if (colDate >= today) return colDate;
+  return range.maxDate >= today ? today : undefined;
+};
+
+/**
+ * Pure: what to offer from the last farrowed cycle's records for the current
+ * one (records are { type, name, category, notes, timingKey, isAdHoc }).
+ * Nothing once this cycle has a plan of its own; never a duplicate; never a
+ * slot whose window has already passed. Sow plans first, each in timeline
+ * order.
+ */
+const previousPlanSuggestions = (previousRecords, currentRecords, expectedFarrowingDate, today = manilaToday()) => {
+  if (!expectedFarrowingDate || currentRecords.some(isOwnSlotPlan)) return [];
+  const seen = new Set(currentRecords.map(planKeyOf));
+  const items = [];
+  for (const r of previousRecords) {
+    if (!isOwnSlotPlan(r)) continue;
+    const key = planKeyOf(r);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const scheduledDate = carryOverDateOf(r.type, r.timingKey, expectedFarrowingDate, today);
+    if (scheduledDate === undefined) continue;
+    items.push({
+      type: r.type,
+      name: String(r.name).trim(),
+      category: r.category,
+      notes: r.notes || "",
+      timingKey: r.timingKey,
+      scheduledDate,
+    });
+  }
+  const order = (i) => (i.type === "piglet" ? 1000 : 0) + colOf(i.type, i.timingKey).offset;
+  return items.sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
+};
+
 module.exports = {
+  planKeyOf,
+  carryOverDateOf,
+  previousPlanSuggestions,
   recordGivenRange,
   validateRecordGivenDate,
   PIGLETS_NOT_BORN_MESSAGE,

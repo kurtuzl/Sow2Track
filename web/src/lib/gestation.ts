@@ -105,6 +105,29 @@ export function daysBetweenDates(from: string, to: string): number {
   return Math.round((parseISODate(to).getTime() - parseISODate(from).getTime()) / MS_PER_DAY)
 }
 
+/** A sow bred within this many days of farrowing is still nursing her
+ *  piglets — New Breeding warns first (sows usually come into heat 3–7
+ *  days after weaning, around Day 25–35). */
+export const NURSING_WARNING_DAYS = 21
+
+/** "Day N after she farrowed" for a new breeding on `breedingDate`, when
+ *  that's within NURSING_WARNING_DAYS of her latest farrowing; else null.
+ *  Same rule as Mobile's `nursingDayOf`. */
+export function nursingDayOf(
+  breedings: Array<{ sowId: string; farrowingDate?: string | null }>,
+  sowId: string,
+  breedingDate: string,
+): number | null {
+  const last = breedings
+    .filter((b) => b.sowId === sowId && b.farrowingDate && b.farrowingDate <= breedingDate)
+    .map((b) => b.farrowingDate as string)
+    .sort()
+    .pop()
+  if (!last) return null
+  const day = daysBetweenDates(last, breedingDate)
+  return day < NURSING_WARNING_DAYS ? day : null
+}
+
 export type ReturnToHeatPhase = 'before' | 'window' | 'beyond'
 
 export interface ReturnToHeatStatus {

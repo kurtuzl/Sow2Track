@@ -1,3 +1,4 @@
+import '../models/breeding.dart';
 import 'date_utils.dart';
 
 /// 1-based gestation week for [day] — Week 1 covers Days 1-7, Week 2 covers
@@ -95,4 +96,23 @@ ReturnToHeatStatus returnToHeatStatus(String failedBreedingDate, [String? today]
             : ReturnToHeatPhase.beyond,
     progress: pct > 100 ? 100 : pct,
   );
+}
+
+/// A sow bred within this many days of farrowing is still nursing her
+/// piglets — New Breeding warns first (sows usually come into heat 3–7 days
+/// after weaning, around Day 25–35). Mirrors Web's NURSING_WARNING_DAYS.
+const int nursingWarningDays = 21;
+
+/// "Day N after she farrowed" for a new breeding on [breedingDate], when
+/// that's within [nursingWarningDays] of her latest farrowing; else null.
+/// Same rule as Web's `nursingDayOf`.
+int? nursingDayOf(List<Breeding> breedings, String sowId, String breedingDate) {
+  final dates = [
+    for (final b in breedings)
+      if (b.sowId == sowId && b.farrowingDate != null && b.farrowingDate!.compareTo(breedingDate) <= 0)
+        b.farrowingDate!,
+  ]..sort();
+  if (dates.isEmpty) return null;
+  final day = calendarDaysBetween(parseDate(dates.last)!, parseDate(breedingDate)!);
+  return day < nursingWarningDays ? day : null;
 }

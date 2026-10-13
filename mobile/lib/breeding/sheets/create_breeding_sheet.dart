@@ -4,10 +4,12 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../core/gestation.dart';
 import '../../i18n/t.dart';
 import '../../models/boar.dart';
 import '../../models/sow.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
+import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
@@ -66,6 +68,21 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
       return;
     }
     final sow = availableSows.firstWhere((s) => s.id == _sowId);
+    // Still nursing her last litter: say so first.
+    final day = nursingDayOf(context.read<BreedingController>().breedings, sow.id, _breedingDate);
+    if (day != null) {
+      final ok = await showConfirmDialog(
+        context,
+        icon: Icons.child_friendly_outlined,
+        iconColor: AppColors.amber600,
+        iconBackground: AppColors.amber100,
+        title: context.tRead('nursingWarnTitle', {'sow': sow.tagId}),
+        message: context.tRead('nursingWarnBody', {'n': day}),
+        confirmLabel: context.tRead('breedAnyway'),
+        confirmColor: AppColors.amber600,
+      );
+      if (!ok || !mounted) return;
+    }
     setState(() => _saving = true);
     try {
       await context.read<BreedingController>().createBreeding(

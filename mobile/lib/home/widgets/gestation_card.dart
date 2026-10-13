@@ -16,6 +16,7 @@ import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
 import 'farrowing_handler_line.dart';
+import 'previous_plan_sheet.dart';
 
 /// A confirmed-gestation card — Figma `Home.tsx` confirmed section.
 class GestationCard extends StatelessWidget {
@@ -186,6 +187,11 @@ class GestationCard extends StatelessWidget {
               watchVaxController<VaccinationController>(context),
               breeding.id,
             ),
+          ),
+          // Plan this pregnancy like her last one — one tap, then confirm.
+          UsePreviousPlanButton(
+            vax: watchVaxController<VaccinationController>(context),
+            breeding: breeding,
           ),
           const SizedBox(height: 12),
           SizedBox(

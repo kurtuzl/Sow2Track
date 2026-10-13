@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../core/errors.dart';
+import '../models/previous_plan.dart';
 import '../models/vaccination_record.dart';
 import '../services/vaccination_record_api.dart';
 
@@ -51,6 +52,38 @@ class VaccinationController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---- "Use last cycle's plan" (Owner) ----
+
+  List<PreviousPlan> _previousPlans = const [];
+  bool _previousPlansRequested = false;
+  bool get previousPlansRequested => _previousPlansRequested;
+
+  /// What can be planned again on [breedingId] from her last cycle, or null.
+  PreviousPlan? previousPlanFor(String breedingId) =>
+      _previousPlans.where((p) => p.breedingId == breedingId).firstOrNull;
+
+  /// Never fails — no offers on an error.
+  Future<List<PreviousPlan>> loadPreviousPlans() async {
+    _previousPlansRequested = true;
+    try {
+      _previousPlans = await api.previousPlans();
+    } catch (_) {
+      _previousPlans = const [];
+    }
+    notifyListeners();
+    return _previousPlans;
+  }
+
+  /// Plans the ticked [items]; returns how many were planned.
+  Future<int> applyPreviousPlan(String breedingId, List<PreviousPlanItem> items) async {
+    final created = await api.applyPreviousPlan(breedingId, items);
+    for (final r in created) {
+      upsertLocal(r);
+    }
+    await loadPreviousPlans();
+    return created.length;
+  }
+
   Future<void> ensureLoaded() async {
     if (_initialised) return;
     await load();
@@ -62,6 +95,8 @@ class VaccinationController extends ChangeNotifier {
       return;
     }
     _records = const [];
+    _previousPlans = const [];
+    _previousPlansRequested = false;
     _initialised = false;
     _status = VaxLoadStatus.idle;
     _error = null;

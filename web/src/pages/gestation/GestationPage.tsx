@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
+import { getMyProfile } from '../../lib/api/users'
+import { AssignHeatCheckModal } from '../../components/gestation/AssignHeatCheckModal'
+import type { OpenHeatTask, PregnancyCheck, PregnancyCheckInput } from '../../lib/pregnancyCheck'
 import { PiggyBank, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
@@ -26,7 +31,17 @@ export function GestationPage() {
 
   const [createOpen, setCreateOpen] = useState(false)
   // Which list is shown, and (on Awaiting) which decision group.
-  const [view, setView] = useState<'gestation' | 'awaiting'>('gestation')
+  const location = useLocation()
+  // A heat check notification opens Awaiting Confirmation.
+  const [view, setView] = useState<'gestation' | 'awaiting'>(() =>
+    (location.state as { view?: string } | null)?.view === 'awaiting' ? 'awaiting' : 'gestation',
+  )
+  const [pregnancyChecks, setPregnancyChecks] = useState<PregnancyCheck[]>([])
+  const [openHeatTasks, setOpenHeatTasks] = useState<OpenHeatTask[]>([])
+  // "Heat check reminders" (Settings) — for the reminder line on each card.
+  const [heatRemindersOn, setHeatRemindersOn] = useState<boolean | undefined>(undefined)
+  const [heatReminderHour, setHeatReminderHour] = useState<number | undefined>(undefined)
+  const [assigningCheck, setAssigningCheck] = useState<Breeding | null>(null)
   const [awaitingFilter, setAwaitingFilter] = useState<'needs-rebreeding' | 'awaiting-check' | null>(null)
   const [editing, setEditing] = useState<Breeding | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -70,6 +85,55 @@ export function GestationPage() {
       .catch(() => setVaccinationRecords([]))
   }, [])
 
+  // Heat checks never block the page — an empty list just shows no checks.
+  useEffect(() => {
+    let alive = true
+    getMyProfile()
+      .then((res) => {
+        if (!alive) return
+        setHeatRemindersOn(res.user.notificationSettings?.heatCheckReminders !== false)
+        setHeatReminderHour(res.user.notificationSettings?.heatCheckReminderHour)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const loadPregnancyChecks = useCallback(() => {
+    void pregnancyCheckApi
+      .overview()
+      .then((o) => {
+        setPregnancyChecks(o.checks)
+        setOpenHeatTasks(o.openTasks)
+      })
+      .catch(() => setPregnancyChecks([]))
+  }, [])
+
+  async function handleRecordCheck(breedingId: string, input: PregnancyCheckInput): Promise<boolean> {
+    try {
+      const saved = await pregnancyCheckApi.record(breedingId, input)
+      setPregnancyChecks((prev) => [...prev, saved])
+      // Recording completes her Heat Check task — no need to reload everything.
+      setOpenHeatTasks((prev) => prev.filter((o) => o.sowId !== saved.sowId))
+      toast.success(t('heatCheckSaved'))
+      return true
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))
+      return false
+    }
+  }
+
+  async function handleDeleteCheck(id: string) {
+    try {
+      await pregnancyCheckApi.remove(id)
+      setPregnancyChecks((prev) => prev.filter((c) => c.id !== id))
+      toast.success(t('heatCheckDeleted'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))
+    }
+  }
+
   const loadData = useCallback(async () => {
     try {
       const [sowList, boarList, breedingList] = await Promise.all([
@@ -93,7 +157,8 @@ export function GestationPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
     loadVaccinationRecords()
-  }, [loadData, loadVaccinationRecords])
+    loadPregnancyChecks()
+  }, [loadData, loadVaccinationRecords, loadPregnancyChecks])
 
   const activeBreedings = useMemo(
     () => breedings.filter((b) => !b.completed),
@@ -398,6 +463,13 @@ export function GestationPage() {
                             onEdit={() => setEditing(breeding)}
                             onDelete={() => setDeletingId(breeding.id)}
                             availableBoars={availableBoars}
+                            checks={pregnancyChecks}
+                            remindersOn={heatRemindersOn}
+                            reminderHour={heatReminderHour}
+                            onAssignCheck={() => setAssigningCheck(breeding)}
+                            openHeatTask={openHeatTasks.find((o) => o.sowId === breeding.sowId) ?? null}
+                            onRecordCheck={(input) => handleRecordCheck(breeding.id, input)}
+                            onDeleteCheck={(id) => void handleDeleteCheck(id)}
                           />
                         ))}
                       </div>
@@ -503,6 +575,18 @@ export function GestationPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {assigningCheck && (
+        <AssignHeatCheckModal
+          breeding={assigningCheck}
+          sow={sows.find((x) => x.id === assigningCheck.sowId)}
+          checks={pregnancyChecks}
+          openTask={openHeatTasks.find((o) => o.sowId === assigningCheck.sowId) ?? null}
+          onClose={() => setAssigningCheck(null)}
+          onCreated={loadPregnancyChecks}
+          heatHour={heatReminderHour}
+        />
       )}
     </div>
   )

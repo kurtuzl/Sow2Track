@@ -23,9 +23,17 @@ class NotificationPreferences {
     required this.farrowingPrepDays,
     required this.taskReminderDays,
     required this.taskReminderMinutes,
+    this.heatCheckReminders = true,
+    this.heatCheckReminderHour = 6,
   });
 
+  /// The hour (0–23, Philippine time) heat check reminders go out.
+  final int heatCheckReminderHour;
+
   final bool farrowingReminders;
+
+  /// Day 18 / Day 38 heat check reminders (on unless turned off).
+  final bool heatCheckReminders;
   final bool taskReminders;
   final bool sowAttentionAlerts;
   final bool caretakerActivity;
@@ -56,6 +64,8 @@ class NotificationPreferences {
         taskReminderDays: (json['taskReminderDays'] as num?)?.toInt() ?? 1,
         taskReminderMinutes:
             (json['taskReminderMinutes'] as num?)?.toInt() ?? 15,
+        heatCheckReminders: json['heatCheckReminders'] as bool? ?? true,
+        heatCheckReminderHour: (json['heatCheckReminderHour'] as num?)?.toInt() ?? 6,
       );
 
   Map<String, dynamic> toJson() => {
@@ -66,6 +76,8 @@ class NotificationPreferences {
         'farrowingPrepDays': farrowingPrepDays,
         'taskReminderDays': taskReminderDays,
         'taskReminderMinutes': taskReminderMinutes,
+        'heatCheckReminders': heatCheckReminders,
+        'heatCheckReminderHour': heatCheckReminderHour,
       };
 
   NotificationPreferences copyWith({
@@ -76,6 +88,8 @@ class NotificationPreferences {
     int? farrowingPrepDays,
     int? taskReminderDays,
     int? taskReminderMinutes,
+    bool? heatCheckReminders,
+    int? heatCheckReminderHour,
   }) =>
       NotificationPreferences(
         farrowingReminders: farrowingReminders ?? this.farrowingReminders,
@@ -85,6 +99,8 @@ class NotificationPreferences {
         farrowingPrepDays: farrowingPrepDays ?? this.farrowingPrepDays,
         taskReminderDays: taskReminderDays ?? this.taskReminderDays,
         taskReminderMinutes: taskReminderMinutes ?? this.taskReminderMinutes,
+        heatCheckReminders: heatCheckReminders ?? this.heatCheckReminders,
+        heatCheckReminderHour: heatCheckReminderHour ?? this.heatCheckReminderHour,
       );
 }
 

@@ -3,6 +3,7 @@ const {
   findMyActiveCaretaker,
   isTaskVisibleToCaretaker: sharedIsTaskVisibleToCaretaker,
 } = require("../utils/caretakerAccess");
+const { heatCheckReminderOf, windowsOf, REMINDER_FROM_HOUR, manilaHour } = require("../utils/pregnancyCheck");
 
 // Mirrors userController.js's DEFAULT_NOTIFICATION_SETTINGS exactly, kept as
 // a local copy (not imported) so this file never needs to modify
@@ -12,6 +13,10 @@ const DEFAULT_NOTIFICATION_SETTINGS = {
   taskReminders: true,
   sowAttentionAlerts: true,
   caretakerActivity: true,
+  // Heat check reminders (guided pregnancy check) — its own switch.
+  heatCheckReminders: true,
+  // The hour (Philippine time, 0–23) heat check reminders go out.
+  heatCheckReminderHour: 6,
   farrowingPrepDays: 7,
   taskReminderDays: 1,
   taskReminderMinutes: 15,
@@ -237,15 +242,95 @@ const generateFarrowingReminders = async (req, settings, today) => {
   }
 };
 
+// ── Heat check reminders (Day 18 and Day 38) ─────────────────────────────
+// Breedings waiting for their pregnancy check, with this attempt's checks.
+const WAITING_BREEDINGS_SQL = `
+  SELECT b.id, b.sow_id, b.sow_number, b.owner_id, b.breeding_date::text AS breeding_date,
+    COALESCE(json_agg(json_build_object('checkDate', pc.check_date::text, 'result', pc.result, 'createdAt', pc.created_at))
+      FILTER (WHERE pc.id IS NOT NULL), '[]') AS checks,
+    -- Caretakers with an open Heat Check task for this sow (its own reminder
+    -- replaces this one for them).
+    ARRAY(SELECT t.assigned_to FROM tasks t
+          WHERE t.sow_id = b.sow_id AND t.action = 'heat_check' AND NOT t.completed AND t.assigned_to IS NOT NULL)
+      AS heat_task_assignees,
+    -- Any open Heat Check task (its reminder replaces these, for everyone).
+    EXISTS(SELECT 1 FROM tasks t WHERE t.sow_id = b.sow_id AND t.action = 'heat_check' AND NOT t.completed)
+      AS has_heat_task,
+    (SELECT s.assigned_to FROM sows s WHERE s.id = b.sow_id) AS sow_caretaker
+  FROM breedings b
+  LEFT JOIN pregnancy_checks pc ON pc.breeding_id = b.id AND pc.attempt_date = b.breeding_date
+  WHERE b.farm_id = $1 AND NOT b.completed AND b.pregnancy_status = 'pending'
+  GROUP BY b.id`;
+
+// An unread "due soon" / "overdue" for a task that's done or gone — hidden.
+const STALE_TASK_REMINDER = `(NOT n.read AND n.type IN ('taskReminder', 'taskOverdue')
+                           AND (t.id IS NULL OR t.completed))`;
+
+const loadWaitingBreedings = async (farmId) => (await pool.query(WAITING_BREEDINGS_SQL, [farmId])).rows;
+
+/** Pure: the heat check reminder due today for this breeding, or null —
+ *  its own "Heat check reminders" setting, from its time (default 6 AM,
+ *  Philippine time).
+ *  `suffix` keeps a caretaker's copy separate from the Owner's. */
+const evaluateHeatCheckReminder = (row, settings, today, suffix = "", hour = manilaHour()) => {
+  if (settings.heatCheckReminders === false) return null;
+  const fromHour = Number.isInteger(settings.heatCheckReminderHour) ? settings.heatCheckReminderHour : REMINDER_FROM_HOUR;
+  if (hour < fromHour) return null;
+  const due = heatCheckReminderOf(row.id, row.breeding_date, row.checks, today);
+  if (!due) return null;
+  const windows = windowsOf(row.breeding_date);
+  const window = due.round === 1 ? windows.first : windows.second;
+  return {
+    eventKey: due.eventKey + suffix,
+    notification: {
+      type: due.type,
+      sowId: row.sow_id,
+      breedingId: row.id,
+      data: { sowNumber: row.sow_number || "", from: window.from, to: window.to, round: due.round },
+    },
+  };
+};
+
+/** Pure: the Owner's heat check reminder. A sow with a Heat Check task:
+ *  none (the task reminds whoever does it). A sow with a caretaker: only the
+ *  last-day nudge — she still hasn't been checked. A sow with no caretaker:
+ *  all of them. */
+const ownerHeatCheckReminder = (row, settings, today, hour) => {
+  if (row.has_heat_task) return null;
+  const result = evaluateHeatCheckReminder(row, settings, today, "", hour);
+  if (!result) return null;
+  if (row.sow_caretaker && result.notification.type !== "heatCheckLastDay") return null;
+  return result;
+};
+
+const generateHeatCheckReminders = async (req, settings, today, rows) => {
+  const list = rows ?? (await loadWaitingBreedings(req.farmId));
+  for (const row of list) {
+    if (row.owner_id && row.owner_id !== req.user.uid) continue;
+    const result = ownerHeatCheckReminder(row, settings, today);
+    if (result) await upsertNotification(req, result.eventKey, result.notification);
+  }
+};
+
 const generateTaskNotifications = async (req, settings, today, now = Date.now()) => {
   const { rows } = await pool.query(
-    `SELECT id, sow_id, title, due_date::text AS due_date, due_time
+    `SELECT id, sow_id, title, due_date::text AS due_date, due_time, assigned_to
      FROM tasks WHERE farm_id = $1 AND owner_id = $2 AND NOT completed`,
     [req.farmId, req.user.uid]
   );
   for (const row of rows) {
-    const task = { sowId: row.sow_id, title: row.title, dueDate: row.due_date, dueTime: row.due_time, completed: false };
+    const task = {
+      sowId: row.sow_id,
+      title: row.title,
+      dueDate: row.due_date,
+      dueTime: row.due_time,
+      completed: false,
+      assignedTo: row.assigned_to ?? null,
+    };
     const result = evaluateTaskNotification(task, row.id, settings, today, now);
+    // "Due soon" goes only to whoever does the task: a caretaker's task
+    // reminds the caretaker, not the Owner (who still hears if it's overdue).
+    if (result && task.assignedTo && result.notification.type === "taskReminder") continue;
     if (result) await upsertNotification(req, result.eventKey, result.notification);
   }
 };
@@ -274,9 +359,14 @@ const listNotifications = async (req, res) => {
     await generateFarrowingReminders(req, settings, today);
     await generateTaskNotifications(req, settings, today);
     await generateSowAttentionAlerts(req, settings);
+    await generateHeatCheckReminders(req, settings, today);
 
     const { rows } = await pool.query(
-      `SELECT * FROM notifications WHERE farm_id = $1 AND owner_id = $2 ORDER BY created_at DESC`,
+      `SELECT n.* FROM notifications n LEFT JOIN tasks t ON t.id = n.task_id
+       WHERE n.farm_id = $1 AND n.owner_id = $2
+         AND NOT (${STALE_TASK_REMINDER}
+                  OR (NOT n.read AND n.type = 'taskReminder' AND t.assigned_to IS NOT NULL))
+       ORDER BY n.created_at DESC`,
       [req.farmId, req.user.uid]
     );
     const notifications = rows.map(serializeNotification);
@@ -546,6 +636,20 @@ const generateMyFarrowingReminders = async (caretaker, settings, today, assigned
   }
 };
 
+// Heat check reminders for the caretaker's own sows — `rows` optional,
+// same pre-fetched pattern as generateMyFarrowingReminders above.
+const generateMyHeatCheckReminders = async (caretaker, settings, today, assignedSowIds, rows) => {
+  const list = rows ?? (await loadWaitingBreedings(caretaker.farmId));
+  for (const row of list) {
+    if (!row.sow_id || !assignedSowIds.has(row.sow_id)) continue;
+    // An open Heat Check task for this sow — theirs or someone else's (e.g.
+    // the Owner took it) — reminds whoever does it instead.
+    if (row.has_heat_task || (row.heat_task_assignees ?? []).length > 0) continue;
+    const result = evaluateHeatCheckReminder(row, settings, today, `:ct:${caretaker.id}`);
+    if (result) await upsertMyNotification(caretaker.id, caretaker.farmId, result.eventKey, result.notification);
+  }
+};
+
 // `taskRows` is optional — same pre-fetched pattern as
 // generateMyFarrowingReminders above.
 const generateMyTaskNotifications = async (caretaker, settings, today, assignedSowIds, now = Date.now(), taskRows) => {
@@ -553,7 +657,7 @@ const generateMyTaskNotifications = async (caretaker, settings, today, assignedS
     taskRows ??
     (
       await pool.query(
-        `SELECT id, sow_id, assigned_to, title, due_date::text AS due_date, due_time
+        `SELECT id, sow_id, assigned_to, title, due_date::text AS due_date, due_time, action
          FROM tasks WHERE farm_id = $1 AND NOT completed`,
         [caretaker.farmId]
       )
@@ -562,6 +666,7 @@ const generateMyTaskNotifications = async (caretaker, settings, today, assignedS
     const task = {
       sowId: row.sow_id,
       assignedTo: row.assigned_to,
+      action: row.action ?? null,
       title: row.title,
       dueDate: row.due_date,
       dueTime: row.due_time,
@@ -630,6 +735,7 @@ const getMyNotifications = async (req, res) => {
       await generateMyFarrowingReminders(caretaker, settings, today, assignedSowIds);
       await generateMyTaskNotifications(caretaker, settings, today, assignedSowIds);
       await generateMySowAttentionAlerts(caretaker, settings, assignedSowIds);
+      await generateMyHeatCheckReminders(caretaker, settings, today, assignedSowIds);
     }
 
     // No 30-value cap here the way Firestore's "in" operator had — PostgreSQL's
@@ -637,7 +743,12 @@ const getMyNotifications = async (req, res) => {
     // the SERVER's own resolved req.user.uid — never client-supplied — so
     // this can only ever match the caller's own direct-uid notifications.
     const { rows } = await pool.query(
-      `SELECT * FROM notifications WHERE caretaker_id = ANY($1::text[]) OR recipient_uid = $2 ORDER BY created_at DESC`,
+      `SELECT n.* FROM notifications n LEFT JOIN tasks t ON t.id = n.task_id
+       WHERE (n.caretaker_id = ANY($1::text[]) OR recipient_uid = $2)
+         AND NOT (${STALE_TASK_REMINDER}
+                  OR (NOT n.read AND n.type IN ('taskReminder', 'taskOverdue')
+                      AND t.assigned_to IS NOT NULL AND t.assigned_to IS DISTINCT FROM n.caretaker_id))
+       ORDER BY n.created_at DESC`,
       [myIds, req.user.uid]
     );
 
@@ -721,6 +832,8 @@ module.exports = {
   evaluateFarrowingReminder,
   evaluateTaskNotification,
   evaluateSowAttention,
+  evaluateHeatCheckReminder,
+  ownerHeatCheckReminder,
   evaluateMyFarrowingReminder,
   evaluateMyTaskReminder,
   evaluateMyTaskOverdue,
@@ -744,4 +857,7 @@ module.exports = {
   generateMyFarrowingReminders,
   generateMyTaskNotifications,
   generateMySowAttentionAlerts,
+  generateHeatCheckReminders,
+  generateMyHeatCheckReminders,
+  loadWaitingBreedings,
 };

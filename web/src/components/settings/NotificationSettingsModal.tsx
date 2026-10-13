@@ -13,6 +13,8 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 
 interface NotificationSettingsModalProps {
   onClose: () => void
+  /** Open straight on Notification Timing (from a task form's "Change"). */
+  timingOnly?: boolean
 }
 
 const DEFAULT_SETTINGS: NotificationSettings = {
@@ -20,6 +22,7 @@ const DEFAULT_SETTINGS: NotificationSettings = {
   taskReminders: true,
   sowAttentionAlerts: true,
   caretakerActivity: true,
+  heatCheckReminders: true,
   farrowingPrepDays: 7,
   taskReminderDays: 1,
   taskReminderMinutes: 15,
@@ -27,7 +30,7 @@ const DEFAULT_SETTINGS: NotificationSettings = {
 
 type ToggleKey = keyof Pick<
   NotificationSettings,
-  'farrowingReminders' | 'taskReminders' | 'sowAttentionAlerts' | 'caretakerActivity'
+  'farrowingReminders' | 'taskReminders' | 'sowAttentionAlerts' | 'caretakerActivity' | 'heatCheckReminders'
 >
 
 // Descriptions exactly as the Figma prototype's `notificationOptions` array.
@@ -59,6 +62,11 @@ const OPTIONS: {
     labelKey: 'caretakerActivityLabel',
     descriptionKey: 'caretakerActivityDesc',
   },
+  {
+    key: 'heatCheckReminders',
+    labelKey: 'heatCheckRemindersLabel',
+    descriptionKey: 'heatCheckRemindersDesc',
+  },
 ]
 
 // Figma Make `NotificationSettingsModal` — Phase 2: persists via
@@ -72,7 +80,7 @@ const OPTIONS: {
 // (farrowingPrepDays/taskReminderMinutes) — passed down as props, never
 // fetched or saved independently by that modal. See NotificationTimingModal's
 // own top-of-file comment for why (a prior lost-update bug).
-export function NotificationSettingsModal({ onClose }: NotificationSettingsModalProps) {
+export function NotificationSettingsModal({ onClose, timingOnly = false }: NotificationSettingsModalProps) {
   const { t } = useLanguage()
   const [settings, setSettings] = useState<NotificationSettings>(DEFAULT_SETTINGS)
   const [loading, setLoading] = useState(true)
@@ -97,15 +105,17 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   }, [])
 
   function handleToggle(key: ToggleKey) {
-    setSettings((prev) => ({ ...prev, [key]: !prev[key] }))
+    // Heat check reminders may be missing on an older account: that means on.
+    setSettings((prev) => ({ ...prev, [key]: prev[key] === false }))
   }
 
-  async function handleSave() {
+  // Saves the whole form; then closes this window (or just Timing).
+  async function handleSave(after: () => void = onClose) {
     setSaving(true)
     try {
       await updateMyProfile({ notificationSettings: settings })
       toast.success(t('notificationSettingsSaved'))
-      onClose()
+      after()
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : t('couldNotSaveNotificationSettings'),
@@ -113,6 +123,20 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
     } finally {
       setSaving(false)
     }
+  }
+
+  // Opened from a form's "Change" link: just the Timing window — saving or
+  // closing it returns to the form.
+  if (timingOnly) {
+    return loading ? null : (
+      <NotificationTimingModal
+        settings={settings}
+        onChange={setSettings}
+        onClose={onClose}
+        saving={saving}
+        onSave={() => handleSave(onClose)}
+      />
+    )
   }
 
   return (
@@ -132,14 +156,14 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
               disabled={loading}
               onClick={() => handleToggle(option.key)}
               role="switch"
-              aria-checked={settings[option.key]}
+              aria-checked={settings[option.key] !== false}
               className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${
-                settings[option.key] ? 'bg-emerald-600' : 'bg-neutral-300'
+                settings[option.key] !== false ? 'bg-emerald-600' : 'bg-neutral-300'
               }`}
             >
               <span
                 className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
-                  settings[option.key] ? 'translate-x-6' : 'translate-x-1'
+                  settings[option.key] !== false ? 'translate-x-6' : 'translate-x-1'
                 }`}
               />
             </button>
@@ -161,7 +185,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
         <button
           type="button"
           disabled={saving}
-          onClick={handleSave}
+          onClick={() => handleSave()}
           className="mt-6 w-full rounded-xl bg-emerald-600 py-4 font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {t('saveSettingsButton')}
@@ -173,6 +197,8 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           settings={settings}
           onChange={setSettings}
           onClose={() => setShowTiming(false)}
+          saving={saving}
+          onSave={() => handleSave(() => setShowTiming(false))}
         />
       )}
     </Modal>

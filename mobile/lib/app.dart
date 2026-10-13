@@ -19,6 +19,7 @@ import 'services/my_home_api.dart';
 import 'services/my_notification_api.dart';
 import 'services/my_task_api.dart';
 import 'services/notification_api.dart';
+import 'services/pregnancy_check_api.dart';
 import 'services/sow_api.dart';
 import 'services/task_api.dart';
 import 'services/user_api.dart';
@@ -37,6 +38,7 @@ import 'state/my_notification_controller.dart';
 import 'state/my_sow_condition_controller.dart';
 import 'state/my_task_controller.dart';
 import 'state/notification_controller.dart';
+import 'state/pregnancy_check_controller.dart';
 import 'state/sow_controller.dart';
 import 'state/task_controller.dart';
 import 'state/vaccination_controller.dart';
@@ -83,6 +85,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   late final NotificationController _notificationController;
   late final VaccinationController _vaccinationController;
   late final MyVaccinationController _myVaccinationController;
+  late final PregnancyCheckController _pregnancyCheckController;
+  late final MyPregnancyCheckController _myPregnancyCheckController;
   GoRouter? _router;
 
   /// UID of the account the data controllers currently hold data for. Tracked so
@@ -150,6 +154,18 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _vaccinationController = VaccinationController(api: _vaccinationRecordApi);
     _myVaccinationController =
         MyVaccinationController(api: VaccinationRecordApi.mine(_apiClient));
+    Future<({bool on, int hour})> heatRemindersOn() async {
+      final s = (await _userApi.fetchPreferences()).notificationSettings;
+      return (on: s.heatCheckReminders, hour: s.heatCheckReminderHour);
+    }
+    _pregnancyCheckController = PregnancyCheckController(
+      api: PregnancyCheckApi(_apiClient),
+      loadRemindersOn: heatRemindersOn,
+    );
+    _myPregnancyCheckController = MyPregnancyCheckController(
+      api: PregnancyCheckApi.mine(_apiClient),
+      loadRemindersOn: heatRemindersOn,
+    );
 
     // When the authenticated Firebase account changes (or signs out), drop the
     // herd / breeding data cached for the previous account so Mobile can never
@@ -180,6 +196,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     _notificationController.reset();
     _vaccinationController.reset();
     _myVaccinationController.reset();
+    _pregnancyCheckController.reset();
+    _myPregnancyCheckController.reset();
     if (uid != null) {
       _farmController.load();
     }
@@ -202,6 +220,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
     // Not eagerly reloaded: the Vaccination tab reloads itself whenever it
     // builds against an idle (just-reset) controller.
     _vaccinationController.reset();
+    _pregnancyCheckController.reset();
 
     _sowController.load();
     _boarController.load();
@@ -281,6 +300,12 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
         ),
         ChangeNotifierProvider<MyVaccinationController>.value(
           value: _myVaccinationController,
+        ),
+        ChangeNotifierProvider<PregnancyCheckController>.value(
+          value: _pregnancyCheckController,
+        ),
+        ChangeNotifierProvider<MyPregnancyCheckController>.value(
+          value: _myPregnancyCheckController,
         ),
         Provider<AuthService>.value(value: _authService),
         Provider<UserApi>.value(value: _userApi),

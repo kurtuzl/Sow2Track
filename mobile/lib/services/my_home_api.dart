@@ -1,5 +1,6 @@
 import '../core/api_client.dart';
 import '../models/assessment_history.dart';
+import '../models/assessment_recheck.dart';
 import '../models/breeding.dart';
 import '../models/health_assessment.dart';
 import '../models/sow.dart';
@@ -13,6 +14,12 @@ class MyHomeApi {
   MyHomeApi(this._client);
 
   final ApiClient _client;
+
+  /// One of their assessments' photos (lists send only the count).
+  Future<List<String>> myAssessmentPhotos(String id) async {
+    final data = await _client.get('/api/health-assessments/mine/$id/photos') as Map<String, dynamic>;
+    return (data['photos'] as List<dynamic>? ?? const []).whereType<String>().toList();
+  }
 
   Future<List<Sow>> mySows() async {
     final data = await _client.get('/api/sows/mine') as Map<String, dynamic>;
@@ -121,6 +128,70 @@ class MyHomeApi {
   Future<List<AssessmentHistoryEntry>> myAssessmentHistory(String breedingId) async {
     final data = await _client.get(
       '/api/health-assessments/mine/history?breedingId=${Uri.encodeQueryComponent(breedingId)}',
+    ) as Map<String, dynamic>;
+    return (data['history'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AssessmentHistoryEntry.fromJson)
+        .toList();
+  }
+
+  /// Schedule recheck: the sow's open Health Assessment task, or whether this
+  /// assessment can schedule one.
+  Future<AssessmentRecheckState> myRecheck(String id) async {
+    final data = await _client.get('/api/health-assessments/mine/$id/recheck')
+        as Map<String, dynamic>;
+    return AssessmentRecheckState.fromJson(data);
+  }
+
+  /// Creates the follow-up Health Assessment task for the sow's caretaker (the caller).
+  Future<AssessmentRecheck> scheduleMyRecheck(
+    String id, {
+    required String dueDate,
+    required String dueTime,
+    required String title,
+    required String description,
+    // Unused — a caretaker's recheck is always their own.
+    String? assignTo,
+  }) async {
+    final data = await _client.post('/api/health-assessments/mine/$id/recheck', body: {
+      'dueDate': dueDate,
+      'dueTime': dueTime,
+      'title': title,
+      'description': description,
+    }) as Map<String, dynamic>;
+    return AssessmentRecheck.fromJson(data['recheck'] as Map<String, dynamic>);
+  }
+
+  /// Health Assessment v2 for one of the caretaker's own sows, at any stage.
+  Future<HealthAssessment> createMyAssessmentV2({
+    required String sowId,
+    required Map<String, dynamic> answers,
+    String? notes,
+    List<String>? photos,
+    String? taskId,
+  }) async {
+    final data = await _client.post('/api/health-assessments/mine', body: {
+      'formVersion': 2,
+      'sowId': sowId,
+      ...answers,
+      'notes': ?notes,
+      'photos': ?photos,
+      'taskId': ?taskId,
+    }) as Map<String, dynamic>;
+    return HealthAssessment.fromJson(data['assessment'] as Map<String, dynamic>);
+  }
+
+  /// Edits a v2 assessment of one of the caretaker's own sows.
+  Future<HealthAssessment> updateMyAssessmentV2(String id, Map<String, dynamic> answers, {String? notes}) async {
+    final data = await _client.patch('/api/health-assessments/mine/$id', body: {...answers, 'notes': ?notes})
+        as Map<String, dynamic>;
+    return HealthAssessment.fromJson(data['assessment'] as Map<String, dynamic>);
+  }
+
+  /// A never-bred sow's (Open-stage) assessments — they have no cycle.
+  Future<List<AssessmentHistoryEntry>> myHistoryForSow(String sowId) async {
+    final data = await _client.get(
+      '/api/health-assessments/mine/history?sowId=${Uri.encodeQueryComponent(sowId)}',
     ) as Map<String, dynamic>;
     return (data['history'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()

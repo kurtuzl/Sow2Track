@@ -18,7 +18,8 @@ export function healthAssessmentTaskError(
   caretakerId: string | null,
 ): { key: TranslationKey; sow?: string } | null {
   if (sowIds.length === 0) return { key: 'healthAssessmentTaskNeedsSow' }
-  if (!caretakerId) return { key: 'healthAssessmentTaskNeedsCaretaker' }
+  // The Owner's own: they can assess any sow.
+  if (!caretakerId) return null
   for (const id of sowIds) {
     const sow = sows.find((s) => s.id === id)
     if (!sow || sow.assignedTo !== caretakerId) {

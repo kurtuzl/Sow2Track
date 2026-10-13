@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/api_client.dart';
 import 'package:mobile/core/api_exception.dart';
+import 'package:mobile/core/vaccination_timeline.dart';
 import 'package:mobile/models/breeding.dart';
 import 'package:mobile/models/health_assessment.dart';
 import 'package:mobile/models/sow.dart';
@@ -215,7 +216,7 @@ void main() {
       expect(c.counts.none, 1);
     });
 
-    test('completed breeding is excluded from rows', () async {
+    test('a sow whose breeding is finished (weaned long ago) is Open — still listed', () async {
       final api = _FakeMyHomeApi(
         sows: [_sow('s1')],
         breedings: [
@@ -226,7 +227,11 @@ void main() {
 
       await c.load();
 
-      expect(c.rows, isEmpty);
+      expect(c.rows, hasLength(1));
+      expect(c.rows.single.assessStage, 'open');
+      expect(c.rows.single.stage, SowLifecycle.none);
+      // Filed under her last cycle.
+      expect(c.rows.single.breeding?.id, 'b1');
     });
 
     test('latest assessment (newest assessmentDate) drives the row risk band',

@@ -7,15 +7,32 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { CaretakerDetailModal } from './CaretakerDetailModal'
+import { MemoryRouter } from 'react-router-dom'
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
 import type { Caretaker, Sow, Task } from '../../lib/types'
 import * as caretakersApi from '../../lib/api/caretakers'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+// s1 is in a confirmed pregnancy (can be assessed); any other sow is Open.
+vi.mock('../../lib/api/breedings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api/breedings')>()
+  return {
+    ...actual,
+    breedingApi: {
+      ...actual.breedingApi,
+      list: vi.fn(async () => [
+        {
+          id: 'b1', sowId: 's1', sowNumber: 'S-001', breed: 'Yorkshire', breedingDate: '2026-08-01', gestationDays: 114,
+          expectedFarrowingDate: '2026-11-23', pregnancyStatus: 'confirmed', completed: false, breedingAttempts: [], boarId: '', notes: '',
+        },
+      ]),
+    },
+  }
+})
 vi.mock('../../lib/api/caretakers', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/caretakers')>()
-  return { ...actual, caretakerApi: { ...actual.caretakerApi, setCarePermission: vi.fn() } }
+  return { ...actual, caretakerApi: { ...actual.caretakerApi, setCarePermission: vi.fn(), setPregnancyPermission: vi.fn() } }
 })
 
 const CARETAKER: Caretaker = {
@@ -76,6 +93,7 @@ function renderModal(
         onCaretakerUpdated={onCaretakerUpdated}
       />
     </LanguageContext.Provider>,
+    { wrapper: MemoryRouter },
   )
   return { ...utils, onAssignSows }
 }
@@ -95,12 +113,24 @@ describe('CaretakerDetailModal — Responsibilities (Sow Assignment, no Farrowin
     expect(screen.getAllByText(translations.en.assignedSowsScopeLabel)).toHaveLength(2)
   })
 
-  it('has no Farrowing Permission toggle anymore — the only switch is Care Planning', () => {
+  it('has no Farrowing Permission toggle anymore — the switches are Care Planning and Decide Pregnancy', () => {
     renderModal({}, [ASSIGNED_SOW])
 
-    expect(screen.getAllByRole('switch')).toHaveLength(1)
-    expect(screen.getByRole('switch').getAttribute('aria-label')).toBe(translations.en.carePlanningLabel)
+    const labels = screen.getAllByRole('switch').map((s) => s.getAttribute('aria-label'))
+    expect(labels).toEqual([translations.en.carePlanningLabel, translations.en.decidePregnancyLabel])
     expect(screen.queryByText(/permission/i)).toBeNull()
+  })
+
+  it('Decide Pregnancy: off by default; turning it on saves it and updates the caretaker', async () => {
+    const onUpdated = vi.fn()
+    vi.mocked(caretakersApi.caretakerApi.setPregnancyPermission).mockResolvedValue({ ...CARETAKER, canDecidePregnancy: true })
+    renderModal({}, [], [], onUpdated)
+    const toggle = screen.getByTestId('decide-pregnancy-switch')
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByText(translations.en.decidePregnancyOffHelp)).toBeTruthy()
+    fireEvent.click(toggle)
+    await waitFor(() => expect(caretakersApi.caretakerApi.setPregnancyPermission).toHaveBeenCalledWith(CARETAKER.id, true))
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ canDecidePregnancy: true })))
   })
 
   it('Care Planning: off by default; turning it on saves it and updates the caretaker', async () => {
@@ -239,6 +269,7 @@ describe('CaretakerDetailModal — focus from a task notification', () => {
           initialFocusTaskId={focusTaskId}
         />
       </LanguageContext.Provider>,
+      { wrapper: MemoryRouter },
     )
   }
 
@@ -250,5 +281,50 @@ describe('CaretakerDetailModal — focus from a task notification', () => {
   it('highlights an active task', () => {
     renderFocused([completedTask({ id: 'tB', completed: false, completedAt: null, dueDate: '2099-01-01' })], 'tB')
     expect(document.getElementById('caretaker-task-tB')?.className).toContain('ring-emerald-400')
+  })
+})
+
+describe('CaretakerDetailModal — Health Assessment tasks', () => {
+  it('an open Health Assessment task offers "Do Assessment" instead of Mark Done', async () => {
+    const due = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)
+    renderModal({}, [ASSIGNED_SOW], [
+      completedTask({
+        id: 'ha1',
+        title: 'Health Assessment - S-001',
+        category: 'health-monitoring',
+        action: 'health_assessment',
+        sowId: 's1',
+        dueDate: due,
+        completed: false,
+        completedAt: null,
+        completedByRole: null,
+      }),
+      completedTask({ id: 'n1', title: 'Clean pen', dueDate: due, completed: false, completedAt: null, completedByRole: null }),
+    ])
+    expect(screen.getByTestId('do-assessment-ha1').textContent).toContain(translations.en.doAssessmentButton)
+    // The ordinary task keeps its Mark Done; only one Mark Done in total.
+    expect(screen.getAllByRole('button', { name: translations.en.markDoneButton })).toHaveLength(1)
+  })
+})
+
+describe('CaretakerDetailModal — a Health Assessment task whose sow was archived', () => {
+  it('offers Mark Done again (no assessment is possible)', async () => {
+    const due = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)
+    const OPEN_SOW = { ...ASSIGNED_SOW, id: 's9', tagId: 'S-009', status: 'Open', archived: true } as Sow
+    renderModal({}, [ASSIGNED_SOW, OPEN_SOW], [
+      completedTask({
+        id: 'ha9',
+        title: 'Health Assessment - S-009',
+        category: 'health-monitoring',
+        action: 'health_assessment',
+        sowId: 's9',
+        dueDate: due,
+        completed: false,
+        completedAt: null,
+        completedByRole: null,
+      }),
+    ])
+    await waitFor(() => expect(screen.queryByTestId('do-assessment-ha9')).toBeNull())
+    expect(screen.getAllByRole('button', { name: translations.en.markDoneButton })).toHaveLength(1)
   })
 })

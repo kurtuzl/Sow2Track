@@ -2,6 +2,7 @@ import {
   Bell,
   CalendarClock,
   CheckCircle2,
+  ClipboardCheck,
   ClipboardList,
   Edit,
   HeartPulse,
@@ -57,6 +58,12 @@ const TYPE_STYLE: Record<AppNotification['type'], { Icon: typeof Bell; className
   healthAssessmentCreated: { Icon: Stethoscope, className: 'bg-emerald-50 text-emerald-600' },
   healthAssessmentUpdated: { Icon: Stethoscope, className: 'bg-emerald-50 text-emerald-600' },
   careUpdatedByCaretaker: { Icon: Syringe, className: 'bg-teal-50 text-teal-700' },
+  heatCheckDue: { Icon: ClipboardCheck, className: 'bg-blue-50 text-blue-600' },
+  secondHeatCheckDue: { Icon: ClipboardCheck, className: 'bg-blue-50 text-blue-600' },
+  heatCheckRecorded: { Icon: ClipboardCheck, className: 'bg-purple-50 text-purple-600' },
+  heatCheckLastDay: { Icon: ClipboardCheck, className: 'bg-amber-50 text-amber-600' },
+  pregnancyConfirmedByCaretaker: { Icon: CheckCircle2, className: 'bg-purple-50 text-purple-600' },
+  breedingUnsuccessfulByCaretaker: { Icon: PiggyBank, className: 'bg-purple-50 text-purple-600' },
 }
 
 // Resolves a notification's translated title/body. The sow number / task
@@ -84,6 +91,12 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     healthAssessmentCreated: 'healthAssessmentCreatedLabel',
     healthAssessmentUpdated: 'healthAssessmentUpdatedLabel',
     careUpdatedByCaretaker: 'careUpdatedByCaretakerLabel',
+    heatCheckDue: 'heatCheckDueLabel',
+    secondHeatCheckDue: 'secondHeatCheckDueLabel',
+    heatCheckRecorded: 'heatCheckRecordedLabel',
+    heatCheckLastDay: 'heatCheckLastDayLabel',
+    pregnancyConfirmedByCaretaker: 'pregnancyConfirmedByCaretakerLabel',
+    breedingUnsuccessfulByCaretaker: 'breedingUnsuccessfulByCaretakerLabel',
   }
   const title = t(titleKeys[type])
 
@@ -171,6 +184,42 @@ function useNotificationText(notification: AppNotification): { title: string; bo
         sow: data.sowNumber || '',
       })
       break
+    case 'heatCheckDue':
+    case 'secondHeatCheckDue':
+      body = t(type === 'heatCheckDue' ? 'notifHeatCheckDueBody' : 'notifSecondHeatCheckDueBody', {
+        sow: data.sowNumber || '',
+        from: formatDate(data.from),
+        to: formatDate(data.to),
+      })
+      break
+    case 'heatCheckLastDay':
+      body = t(data.round === 2 ? 'notifHeatCheckLastDaySecondBody' : 'notifHeatCheckLastDayBody', {
+        sow: data.sowNumber || '',
+      })
+      break
+    case 'pregnancyConfirmedByCaretaker':
+    case 'breedingUnsuccessfulByCaretaker':
+      body = t(
+        type === 'pregnancyConfirmedByCaretaker'
+          ? 'notifPregnancyConfirmedByCaretakerBody'
+          : 'notifBreedingUnsuccessfulByCaretakerBody',
+        { name: data.caretakerName || '', sow: data.sowNumber || '' },
+      )
+      break
+    case 'heatCheckRecorded': {
+      const values = { name: data.caretakerName || '', sow: data.sowNumber || '', day: data.day ?? 0 }
+      body = t(
+        data.result === 'heat'
+          ? 'notifHeatCheckRecordedHeat'
+          : data.result === 'pregnant'
+            ? 'notifScanRecordedPregnant'
+            : data.result === 'not-pregnant'
+              ? 'notifScanRecordedNotPregnant'
+              : 'notifHeatCheckRecordedNoHeat',
+        values,
+      )
+      break
+    }
     case 'careUpdatedByCaretaker': {
       const values = { name: data.caretakerName || '', care: data.name || '', sow: data.sowNumber || '', n: data.count ?? 1 }
       body =

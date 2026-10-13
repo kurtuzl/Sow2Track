@@ -4,7 +4,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { ApiError } from '../../lib/api/client'
 import { TasksPage } from './TasksPage'
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
@@ -17,7 +18,7 @@ import type { Task } from '../../lib/types'
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../../lib/api/tasks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/tasks')>()
-  return { ...actual, taskApi: { ...actual.taskApi, list: vi.fn(), listCaretakerManagement: vi.fn() } }
+  return { ...actual, taskApi: { ...actual.taskApi, list: vi.fn(), listCaretakerManagement: vi.fn(), complete: vi.fn() } }
 })
 vi.mock('../../lib/api/sows', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/sows')>()
@@ -420,5 +421,63 @@ describe('TasksPage header — status filter row + full-width category dropdown 
     expect(screen.queryByText('Task over')).toBeNull()
     expect(select.className).toContain('border-emerald-200')
     expect(screen.getByTestId('task-category-icon').getAttribute('class')).toContain('text-emerald-600')
+  })
+})
+
+describe("Tasks page — the Owner's own recheck (Health Assessment task)", () => {
+  function SowConditionProbe() {
+    const location = useLocation()
+    return <div data-testid="sow-condition-state">{JSON.stringify(location.state)}</div>
+  }
+  function renderWithRoutes() {
+    const lang = {
+      language: 'en' as const,
+      setLanguage: vi.fn(async () => {}),
+      t: (key: TranslationKey, values?: Record<string, string | number>) => {
+        const template = en[key] ?? key
+        return values ? formatTranslation(template, values) : template
+      },
+    }
+    render(
+      <MemoryRouter initialEntries={['/tasks']}>
+        <LanguageContext.Provider value={lang}>
+          <Routes>
+            <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/sow-condition" element={<SowConditionProbe />} />
+          </Routes>
+        </LanguageContext.Provider>
+      </MemoryRouter>,
+    )
+  }
+  const recheck = task('rc', '2099-01-01', {
+    title: 'Health Assessment Recheck - AYUN',
+    category: 'health-monitoring',
+    sowId: 's1',
+    action: 'health_assessment',
+  })
+
+  it('shows Do Assessment, which opens the sow\'s assessment carrying the task', async () => {
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([recheck])
+    renderWithRoutes()
+    fireEvent.click(await screen.findByTestId('task-do-assessment-rc'))
+    const state = JSON.parse((await screen.findByTestId('sow-condition-state')).textContent || '{}')
+    expect(state).toEqual({ sowId: 's1', assessTaskId: 'rc' })
+  })
+
+  it('ticking it while the sow can be assessed goes to her assessment instead of an error', async () => {
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([recheck])
+    vi.mocked(tasksApi.taskApi.complete).mockRejectedValue(
+      new ApiError('Complete this task by doing the Health Assessment for its sow.', 409, 'HEALTH_ASSESSMENT_TASK'),
+    )
+    renderWithRoutes()
+    await screen.findByText('Health Assessment Recheck - AYUN')
+    fireEvent.click(within(card('rc')).getAllByRole('button')[0])
+    expect(await screen.findByTestId('sow-condition-state')).toBeTruthy()
+  })
+
+  it('an ordinary task has no Do Assessment', async () => {
+    renderPage()
+    await screen.findByText('Task later')
+    expect(screen.queryByTestId('task-do-assessment-later')).toBeNull()
   })
 })

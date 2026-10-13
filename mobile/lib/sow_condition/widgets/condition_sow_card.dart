@@ -4,7 +4,10 @@ import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
 import '../../core/date_utils.dart';
 import '../../core/gestation.dart';
+import '../assessment_display.dart';
 import '../../i18n/t.dart';
+import 'health_stage_filter.dart';
+import '../../models/breeding.dart';
 import '../../models/health_assessment.dart';
 import '../../state/health_assessment_controller.dart';
 
@@ -20,7 +23,12 @@ class ConditionSowCard extends StatelessWidget {
     required this.onView,
     required this.onHistory,
     required this.onAssess,
+    this.pendingTaskText,
   });
+
+  /// A caretaker's pending Health Assessment task for this sow — assessing
+  /// here completes it. Null when there is none.
+  final String? pendingTaskText;
 
   final ConditionRow row;
   final int gestationDay;
@@ -34,7 +42,8 @@ class ConditionSowCard extends StatelessWidget {
     final b = row.breeding;
     final latest = row.latest;
     final cfg = latest == null ? null : riskStyle(latest.riskLevel);
-    final breed = row.sow?.breed ?? b.breed;
+    final breed = row.sow?.breed ?? b?.breed ?? '';
+    final lactation = row.lactation;
 
     return Container(
       decoration: BoxDecoration(
@@ -62,7 +71,7 @@ class ConditionSowCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            b.sowNumber,
+                            row.sowNumber,
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w600,
@@ -72,21 +81,35 @@ class ConditionSowCard extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             '${breed.isEmpty ? '—' : breed} · '
-                            '${context.t('gestationDayInline', {'day': gestationDay})}',
+                            '${switch (lactation != null ? 'lactating' : row.assessStage) {
+                              'lactating' => context.t('lactatingSectionTitle'),
+                              'gestation' => context.t('gestationDayInline', {'day': gestationDay}),
+                              'bred' => context.t('stageBredDay', {'day': gestationDay}),
+                              _ when row.breeding != null &&
+                                      !row.breeding!.completed &&
+                                      row.breeding!.pregnancyStatus == Breeding.statusUnsuccessful =>
+                                context.t('stageNeedsRebreeding'),
+                              _ => context.t('stageOpen'),
+                            }}',
+                            key: Key('healthStageLine-${row.sowId}'),
                             style: const TextStyle(
                               fontSize: 14,
                               color: AppColors.neutral500,
                             ),
                           ),
+                          if (lactation != null || (row.assessStage == 'gestation' && b != null)) ...[
                           const SizedBox(height: 2),
                           Text(
-                            context.t('expectedFarrowingInline',
-                                {'date': formatDate(b.expectedFarrowingDate)}),
+                            lactation != null
+                                ? context.t('weaningOnLabel', {'date': formatDate(lactation.weaningDate)})
+                                : context.t('expectedFarrowingInline',
+                                    {'date': formatDate(b!.expectedFarrowingDate)}),
                             style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.neutral400,
                             ),
                           ),
+                          ],
                         ],
                       ),
                     ),
@@ -95,6 +118,9 @@ class ConditionSowCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
+                if (lactation != null && b != null)
+                  LactationProgress(key: ValueKey('lactation-${b.id}'), lactation: lactation)
+                else if (row.assessStage == 'gestation' && b != null) ...[
                 // Gestation progress
                 Row(
                   children: [
@@ -163,6 +189,7 @@ class ConditionSowCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                ],
                 if (latest != null) ...[
                   const SizedBox(height: 8),
                   Text.rich(
@@ -189,6 +216,34 @@ class ConditionSowCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                // Monitor / Needs Attention with no follow-up yet.
+                if (latest != null && latest.riskLevel != HealthAssessment.riskLow && latest.actionTaken.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: Key('sowNoAction-${row.sowId}'),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.amber50,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(color: Color(0xFFF59E0B), shape: BoxShape.circle),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            context.t('noActionRecordedYet'),
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.amber900),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -208,7 +263,7 @@ class ConditionSowCard extends StatelessWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      latest.riskIndicators.join(' · '),
+                      assessmentSigns(context, latest).map((sign) => signText(context, sign)).join(' · '),
                       style: TextStyle(
                         fontSize: 12,
                         height: 1.4,
@@ -253,6 +308,30 @@ class ConditionSowCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (pendingTaskText != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: Key('sowPendingTask-${row.sowId}'),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.emerald50,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.assignment_turned_in_rounded, size: 14, color: AppColors.emerald700),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            pendingTaskText!,
+                            style: const TextStyle(fontSize: 12, color: AppColors.emerald800),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 _PrimaryButton(
                   icon: latest != null

@@ -12,6 +12,8 @@ import { useLanguage } from '../../hooks/useLanguage'
 import { useSowStages } from '../../hooks/useSowStages'
 import { sowStageLabelKey } from '../../lib/sowStageLabels'
 import { HealthAssessmentTaskToggle } from '../tasks/HealthAssessmentTaskToggle'
+import { useSowStageDetails } from '../../hooks/useSowStageDetails'
+import { taskSowIneligibility } from '../../lib/taskSowEligibility'
 import { PlanDueDate, VaxPlanTaskFields } from '../tasks/VaxPlanTaskPicker'
 import {
   VACCINATION_CATEGORY,
@@ -57,7 +59,10 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
   const [errors, setErrors] = useState<{ title?: string; dueDate?: string; sow?: string }>({})
   // Health Assessment task — the caretaker completes it by submitting the
   // sow's Health Risk Assessment (never by ticking it).
-  const [isHealthAssessment, setIsHealthAssessment] = useState(false)
+  // On by default: a Health Monitoring task for a caretaker is usually "check
+  // this sow" — turn it off for a plain health task.
+  const [isHealthAssessment, setIsHealthAssessment] = useState(true)
+  const stageDetails = useSowStageDetails()
   const healthAssessment = isHealthAssessment && category === HEALTH_MONITORING_CATEGORY
   // Vaccination, Medication & Practice: one of this caretaker's sows with
   // planned care, one of her plans; due on the plan's date.
@@ -302,7 +307,12 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
               htmlFor="caretaker-task-sow"
               className="mb-1.5 block text-sm font-medium text-neutral-700"
             >
-              {t('relatedSowLabel')} <span className="font-normal text-neutral-400">({t('optional')})</span>
+              {t('relatedSowLabel')}{' '}
+              {healthAssessment ? (
+                <span className="text-red-500">*</span>
+              ) : (
+                <span className="font-normal text-neutral-400">({t('optional')})</span>
+              )}
             </label>
             <select
               id="caretaker-task-sow"
@@ -313,8 +323,41 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
               }}
               className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
-              <option value="">{t('noSpecificSow')}</option>
-              {activeSows.map((sow) => (
+              {healthAssessment ? (
+                // A Health Assessment task: this caretaker's sows — the ones
+                // that can be assessed now first, the rest greyed with why.
+                <>
+                  <option value="">{t('selectSow')}</option>
+                  {(['ok', 'no'] as const).map((group) => {
+                    const mine = activeSows.filter((s) => s.assignedTo === caretaker.id)
+                    const list = mine.filter(
+                      (s) => (taskSowIneligibility(s, true, caretaker.id, stageDetails(s.id).stage) === null) === (group === 'ok'),
+                    )
+                    if (list.length === 0) return null
+                    return (
+                      <optgroup key={group} label={t(group === 'ok' ? 'healthCanBeAssessed' : 'healthNotAssessable')}>
+                        {list.map((sow) => {
+                          const info = stageDetails(sow.id)
+                          const reason = taskSowIneligibility(sow, true, caretaker.id, info.stage)
+                          return (
+                            <option key={sow.id} value={sow.id} disabled={reason !== null}>
+                              {sow.tagId} — {sow.breed || '—'} ·{' '}
+                              {reason
+                                ? t(reason, { name: caretaker.name })
+                                : info.stage === 'lactating'
+                                  ? t('healthSowLactationDay', { day: info.day ?? '—' })
+                                  : t('healthSowGestationDay', { day: info.day ?? '—' })}
+                            </option>
+                          )
+                        })}
+                      </optgroup>
+                    )
+                  })}
+                </>
+              ) : (
+                <option value="">{t('noSpecificSow')}</option>
+              )}
+              {!healthAssessment && activeSows.map((sow) => (
                 <option key={sow.id} value={sow.id}>
                   {sow.tagId} — {sow.breed || '—'} ·{' '}
                   {stageOf(sow.id)

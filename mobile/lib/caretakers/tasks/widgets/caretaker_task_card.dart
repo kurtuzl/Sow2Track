@@ -285,6 +285,33 @@ class CaretakerTaskCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                // Heat Check task — the circle opens her page to record it.
+                if (task.isHeatCheck && !completed) ...[
+                  const SizedBox(height: 8),
+                  InkWell(
+                    key: Key('caretakerDoHeatCheck-${task.id}'),
+                    onTap: busy ? null : onToggle,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.assignment_turned_in_outlined, size: 16, color: AppColors.emerald700),
+                          const SizedBox(width: 4),
+                          Text(
+                            context.t('doHeatCheckButton'),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.emerald700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 // Health Assessment task — same card, plus a subtle cue that
                 // the circle opens the sow's assessment instead of ticking it.
                 if (task.isHealthAssessment && !completed) ...[

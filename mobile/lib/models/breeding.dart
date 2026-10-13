@@ -39,6 +39,24 @@ class FarrowedBy {
       );
 }
 
+/// Who confirmed the pregnancy / marked the breeding unsuccessful.
+class PregnancyDecidedBy {
+  const PregnancyDecidedBy({required this.role, required this.userId, required this.name, this.at});
+
+  /// `"Owner"` or `"Caretaker"`.
+  final String role;
+  final String? userId;
+  final String name;
+  final String? at;
+
+  factory PregnancyDecidedBy.fromJson(Map<String, dynamic> json) => PregnancyDecidedBy(
+        role: json['role'] as String? ?? '',
+        userId: json['userId'] as String?,
+        name: json['name'] as String? ?? '',
+        at: json['at'] as String?,
+      );
+}
+
 /// Mirrors `breedingController.serializeBreeding` for
 /// `GET/POST/PATCH /api/breedings` and the
 /// `/:id/{confirm,unsuccessful,rebreed,farrow}` actions.
@@ -65,6 +83,7 @@ class Breeding {
     this.mummified,
     this.farrowingNotes,
     this.farrowedBy,
+    this.decidedBy,
     this.actualGestationDays,
     this.createdAt,
   });
@@ -99,6 +118,9 @@ class Breeding {
   /// Who recorded the farrowing — null for legacy records recorded before
   /// this field existed.
   final FarrowedBy? farrowedBy;
+
+  /// Null: not decided yet (or decided before this was recorded).
+  final PregnancyDecidedBy? decidedBy;
 
   /// Whole days from breedingDate to farrowingDate, computed by the backend.
   /// Null while not completed.
@@ -169,6 +191,9 @@ class Breeding {
         farrowingNotes: json['farrowingNotes'] as String?,
         farrowedBy: json['farrowedBy'] is Map<String, dynamic>
             ? FarrowedBy.fromJson(json['farrowedBy'] as Map<String, dynamic>)
+            : null,
+        decidedBy: json['decidedBy'] is Map<String, dynamic>
+            ? PregnancyDecidedBy.fromJson(json['decidedBy'] as Map<String, dynamic>)
             : null,
         actualGestationDays: (json['actualGestationDays'] as num?)?.toInt(),
         createdAt: json['createdAt'] is String

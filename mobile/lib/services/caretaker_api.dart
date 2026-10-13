@@ -33,6 +33,14 @@ class CaretakerApi {
     ),
   );
 
+  /// Decide Pregnancy switch (Caretaker Details → Responsibilities).
+  Future<Caretaker> setPregnancyPermission(String id, bool canDecidePregnancy) => _one(
+    _client.patch(
+      '/api/caretakers/$id/pregnancy-permission',
+      body: {'canDecidePregnancy': canDecidePregnancy},
+    ),
+  );
+
   Future<void> delete(String id) => _client.delete('/api/caretakers/$id');
 
   /// Phase 9 — declines a caretaker's pending leave request; they remain

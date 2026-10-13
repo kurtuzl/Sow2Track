@@ -1,0 +1,745 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_colors.dart';
+import '../../core/assessment.dart';
+import '../../core/date_utils.dart';
+import '../../core/errors.dart';
+import '../../i18n/t.dart';
+import '../../models/assessment_history.dart';
+import '../../models/assessment_recheck.dart';
+import '../../models/health_assessment.dart';
+import '../../shared/widgets/snack.dart';
+import '../../state/auth_controller.dart';
+import '../action_taken.dart';
+import '../assessed_by.dart';
+import '../assessment_display.dart';
+import '../assessment_trend.dart';
+import 'assessment_audit_info.dart';
+import 'assessment_common.dart';
+import 'schedule_recheck.dart';
+
+/// Figma Make `AssessmentViewModal`, shared by the Owner and Caretaker sheets
+/// (they differ only in their endpoints), written for clarity: the sow with
+/// her result (kept in the header), the result card (with how it compares
+/// with her last check), Signs noticed, the app's Suggested next step, then
+/// the Follow-up as a checklist — "What was done?" (Action Taken) and "Check
+/// her again" (Schedule recheck) — notes, photos and the task it completed.
+/// Same as Web.
+class AssessmentViewBody extends StatefulWidget {
+  const AssessmentViewBody({
+    super.key,
+    required this.assessment,
+    required this.saveAction,
+    required this.loadHistory,
+    required this.viewer,
+    this.loadSowHistory,
+    this.footer,
+    this.banner,
+    this.recheck,
+  });
+
+  final HealthAssessment assessment;
+
+  /// Saves Action Taken (Owner or Caretaker endpoint) → the updated record.
+  final Future<HealthAssessment> Function(String id, String actionTaken) saveAction;
+
+  /// Her cycle's Condition History (Owner or Caretaker endpoint): the
+  /// previous assessment to compare with, and this one's task.
+  final Future<List<AssessmentHistoryEntry>> Function(String breedingId) loadHistory;
+
+  /// A never-bred sow's (Open-stage) assessments — they have no cycle.
+  final Future<List<AssessmentHistoryEntry>> Function(String sowId)? loadSowHistory;
+  final HistoryViewer viewer;
+
+  /// Schedule recheck (Owner or Caretaker endpoint); null hides it.
+  final RecheckActions? recheck;
+
+  /// Shown after everything (the result screen's View History / Done).
+  final Widget? footer;
+
+  /// Shown above the result (the Caretaker's "Task Completed" banner).
+  final Widget? banner;
+
+  @override
+  State<AssessmentViewBody> createState() => _AssessmentViewBodyState();
+}
+
+class _AssessmentViewBodyState extends State<AssessmentViewBody> {
+  late HealthAssessment _assessment = widget.assessment;
+  // Action Taken is a follow-up: shown as "Not recorded yet" + "Add Action
+  // Taken" until someone records it — never an open field by default.
+  bool _editingAction = false;
+  late final TextEditingController _actionDraft =
+      TextEditingController(text: widget.assessment.actionTaken);
+  bool _saving = false;
+  List<AssessmentHistoryEntry> _history = const [];
+  // "Check her again" — reported by ScheduleRecheck once it knows.
+  bool _recheckAvailable = false;
+  bool _recheckScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    try {
+      final a = widget.assessment;
+      final load = a.breedingId.isNotEmpty ? widget.loadHistory(a.breedingId) : widget.loadSowHistory?.call(a.sowId);
+      if (load == null) return;
+      final history = await load;
+      if (mounted) setState(() => _history = history);
+    } catch (_) {
+      // Context only — the assessment itself still shows.
+    }
+  }
+
+  @override
+  void dispose() {
+    _actionDraft.dispose();
+    super.dispose();
+  }
+
+  void _startEditAction() => setState(() => _editingAction = true);
+
+  void _cancelEditAction() {
+    setState(() {
+      _actionDraft.text = _assessment.actionTaken;
+      _editingAction = false;
+    });
+  }
+
+  Future<void> _saveAction() async {
+    final text = _actionDraft.text.trim();
+    if (text.isEmpty || _saving) return;
+    setState(() => _saving = true);
+    try {
+      final updated = await widget.saveAction(_assessment.id, text);
+      if (!mounted) return;
+      setState(() {
+        _assessment = updated;
+        _saving = false;
+        _editingAction = false;
+      });
+      showSnack(context, context.tRead('actionRecorded'));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    // The original's fields (a saved Action Taken may come back partial).
+    final a = widget.assessment;
+    final cfg = riskStyle(a.riskLevel);
+    final comparison = compareWithPrevious(a, _history);
+    final signs = assessmentSigns(context, a);
+    final taskEntry = a.taskId == null
+        ? null
+        : _history.where((e) => e.assessment.id == a.id && e.task != null).firstOrNull;
+    final at = a.createdAt?.toLocal();
+    final when = [
+      '${formatDate(a.assessmentDate)}${at == null ? '' : ', ${DateFormat('h:mm a').format(at)}'}',
+      assessmentDayText(context, a),
+    ].join(' · ');
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: media.size.height * 0.92),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // The sow + close, always reachable while the content scrolls.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    a.sowNumber,
+                    key: const Key('assessmentSow'),
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.neutral900),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                // The result stays visible while the content scrolls.
+                Container(
+                  key: const Key('assessmentHeaderResult'),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: cfg.bg,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: cfg.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(cfg.icon, size: 13, color: cfg.text),
+                      const SizedBox(width: 4),
+                      Text(
+                        context.t(cfg.labelKey),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cfg.text),
+                      ),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  tooltip: context.t('close'),
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close, size: 20, color: AppColors.neutral500),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.banner != null)
+                    Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), child: widget.banner),
+                  // The result — the headline.
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: cfg.headerBg,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: AppColors.white.withValues(alpha: 0.2),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(cfg.icon, size: 24, color: AppColors.white),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                context.t(cfg.labelKey),
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        _heroMeta(const Key('assessmentWhen'), Icons.calendar_today_rounded, when),
+                        const SizedBox(height: 4),
+                        _heroMeta(
+                          const Key('assessedBy'),
+                          Icons.person_rounded,
+                          '${context.t('assessedByLabel')}: ${assessedByText(context, a)}',
+                        ),
+                        if (a.notImproving) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            key: const Key('assessmentNotImproving'),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppColors.white.withValues(alpha: 0.9),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.trending_down_rounded, size: 14, color: AppColors.red700),
+                                const SizedBox(width: 4),
+                                Text(
+                                  context.t('notImprovingBadge'),
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.red700),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        if (comparison != null) ...[
+                          const SizedBox(height: 12),
+                          _trend(comparison.trend, comparison.previous),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + media.padding.bottom),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AssessmentSectionLabel(
+                          signs.isEmpty
+                              ? context.t('signsNoticedLabel')
+                              : '${context.t('signsNoticedLabel')} (${signs.length})',
+                          uppercase: true,
+                        ),
+                        const SizedBox(height: 8),
+                        if (signs.isNotEmpty)
+                          RiskIndicators(
+                            riskLevel: a.riskLevel,
+                            indicators: [for (final sign in signs) signText(context, sign)],
+                            compact: true,
+                          )
+                        else
+                          Row(
+                            key: const Key('noRiskIndicators'),
+                            children: [
+                              const Icon(Icons.check_circle_outline_rounded, size: 16, color: AppColors.emerald700),
+                              const SizedBox(width: 8),
+                              Text(
+                                context.t('signsNoticedNone'),
+                                style: const TextStyle(fontSize: 14, color: AppColors.emerald700),
+                              ),
+                            ],
+                          ),
+                        const SizedBox(height: 20),
+                        // The app's suggestion — not something anyone did.
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            AssessmentSectionLabel(context.t('suggestedNextStepLabel'), uppercase: true),
+                            const SizedBox(width: 8),
+                            Text(
+                              context.t('fromTheAppNote'),
+                              style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        SuggestedNextStep(assessment: a),
+                        const SizedBox(height: 20),
+                        _followUpBlock(),
+                        if (a.notes.trim().isNotEmpty) ...[
+                          const SizedBox(height: 20),
+                          AssessmentSectionLabel(context.t('notes'), uppercase: true),
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: AppColors.neutral50,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: AppColors.neutral200),
+                            ),
+                            child: Text(
+                              a.notes.trim(),
+                              style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.neutral700),
+                            ),
+                          ),
+                        ],
+                        if (a.photosTotal > 0) ...[
+                          const SizedBox(height: 20),
+                          AssessmentSectionLabel(
+                              context.t('photosCountParen', {'n': a.photosTotal}),
+                              uppercase: true),
+                          const SizedBox(height: 8),
+                          LazyAssessmentPhotoGrid(assessment: a),
+                        ],
+                        // The task it completed — background detail, last.
+                        if (taskEntry != null) ...[
+                          const SizedBox(height: 20),
+                          AssessmentFromTaskLine(
+                            entry: taskEntry,
+                            viewer: widget.viewer,
+                            viewerUid: context.read<AuthController?>()?.uid,
+                          ),
+                        ],
+                        if (widget.footer != null) ...[
+                          const SizedBox(height: 24),
+                          widget.footer!,
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _trend(AssessmentTrend trend, HealthAssessment previous) {
+    final (icon, key) = switch (trend) {
+      AssessmentTrend.better => (Icons.trending_up_rounded, 'trendBetter'),
+      AssessmentTrend.same => (Icons.trending_flat_rounded, 'trendSame'),
+      AssessmentTrend.worse => (Icons.trending_down_rounded, 'trendWorse'),
+    };
+    final prev = context.t('trendLastCheck', {
+      'result': context.t(riskStyle(previous.riskLevel).labelKey),
+      'date': formatDate(previous.assessmentDate),
+    });
+    return Container(
+      key: const Key('assessmentTrend'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 16, color: AppColors.white),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.t(key),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.white),
+                ),
+                const SizedBox(height: 2),
+                Text(prev, style: const TextStyle(fontSize: 12, color: AppColors.white)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _label(String key) => Text(
+        context.t(key).toUpperCase(),
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: AppColors.neutral500,
+          letterSpacing: 0.4,
+        ),
+      );
+
+  Widget _editButton() => TextButton.icon(
+        onPressed: _startEditAction,
+        style: TextButton.styleFrom(
+          padding: EdgeInsets.zero,
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          foregroundColor: AppColors.neutral500,
+        ),
+        icon: const Icon(Icons.edit_rounded, size: 12),
+        label: Text(context.t('edit'), style: const TextStyle(fontSize: 12)),
+      );
+
+  /// Action Taken + Schedule recheck. Normal with nothing recorded: just an
+  /// optional "Add a note" link.
+  Widget _followUpBlock() {
+    final a = _assessment;
+    final isNormal = widget.assessment.riskLevel == HealthAssessment.riskLow;
+    final hasAction = a.actionTaken.isNotEmpty;
+    if (isNormal && !_editingAction && !hasAction) {
+      return Row(
+        children: [
+          Expanded(child: _label('actionTaken')),
+          TextButton.icon(
+            key: const Key('addActionNote'),
+            onPressed: _startEditAction,
+            style: TextButton.styleFrom(foregroundColor: AppColors.emerald700),
+            icon: const Icon(Icons.add_rounded, size: 16),
+            label: Text(
+              context.t('addActionNote'),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // Normal with something recorded: the plain Action Taken card.
+    if (isNormal) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.neutral50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.neutral200),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: _label('actionTaken')),
+                if (!_editingAction && hasAction) _editButton(),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (_editingAction) ..._editor() else ..._savedAction(a),
+          ],
+        ),
+      );
+    }
+
+    // A checklist: what was done, and when she'll be checked again.
+    final recheck = widget.recheck;
+    final recheckAvailable = recheck != null && _recheckAvailable;
+    final total = recheckAvailable ? 2 : 1;
+    final done = (hasAction ? 1 : 0) + (recheckAvailable && _recheckScheduled ? 1 : 0);
+    final complete = done == total;
+
+    return Container(
+      key: const Key('assessmentFollowUp'),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: complete ? AppColors.white : AppColors.amber50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: complete ? AppColors.neutral200 : AppColors.amber200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Row(
+              children: [
+                Expanded(child: _label('followUpLabel')),
+                if (total > 1)
+                  Text(
+                    context.t('followUpProgress', {'done': done, 'total': total}),
+                    key: const Key('followUpProgress'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: complete ? AppColors.emerald700 : AppColors.amber700,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          // 1 · What was done? (Action Taken)
+          Padding(
+            key: const Key('followUpAction'),
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    _checkIcon(hasAction),
+                    const SizedBox(width: 8),
+                    Expanded(child: _itemTitle('followUpWhatWasDone')),
+                    if (!_editingAction && hasAction) _editButton(),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.only(left: 26),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_editingAction)
+                        ..._editor()
+                      else if (hasAction)
+                        ..._savedAction(a)
+                      else
+                        // Not an error — a follow-up not done yet.
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                context.t('actionTakenNotRecorded'),
+                                style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              key: const Key('recordAction'),
+                              onPressed: _startEditAction,
+                              icon: const Icon(Icons.add_rounded, size: 16),
+                              label: Text(context.t('recordActionButton')),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.emerald700,
+                                backgroundColor: AppColors.white,
+                                side: const BorderSide(color: AppColors.emerald600),
+                                visualDensity: VisualDensity.compact,
+                                textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // 2 · Check her again (Schedule recheck) — kept mounted so it can
+          // load; shown only when it applies (not an older assessment, not
+          // past weaning).
+          if (recheck != null)
+            Offstage(
+              offstage: !recheckAvailable,
+              child: Container(
+                key: const Key('followUpRecheck'),
+                padding: const EdgeInsets.all(16),
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: AppColors.neutral200)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        _checkIcon(_recheckScheduled),
+                        const SizedBox(width: 8),
+                        Expanded(child: _itemTitle('followUpCheckAgain')),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 26),
+                      child: ScheduleRecheck(
+                        assessment: widget.assessment,
+                        actions: recheck,
+                        onStatus: (available, scheduled) {
+                          if (!mounted) return;
+                          setState(() {
+                            _recheckAvailable = available;
+                            _recheckScheduled = scheduled;
+                          });
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _checkIcon(bool done) => Icon(
+        done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+        size: 18,
+        color: done ? AppColors.emerald600 : AppColors.neutral400,
+      );
+
+  Widget _itemTitle(String key) => Text(
+        context.t(key),
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral800),
+      );
+
+  List<Widget> _editor() => [
+        TextField(
+          controller: _actionDraft,
+          maxLines: 3,
+          enabled: !_saving,
+          autofocus: true,
+          style: const TextStyle(fontSize: 14),
+          decoration: InputDecoration(hintText: context.t('describeActionPlaceholder')),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          context.t('actionQuickPicksLabel'),
+          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: AppColors.neutral500),
+        ),
+        const SizedBox(height: 6),
+        ActionQuickPicks(controller: _actionDraft, enabled: !_saving),
+        const SizedBox(height: 10),
+        const SavedAsYouHint(),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _saving ? null : _saveAction,
+                icon: const Icon(Icons.save_rounded, size: 14),
+                label: Text(_saving ? context.t('savingEllipsis') : context.t('save')),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.emerald600,
+                  foregroundColor: AppColors.white,
+                  disabledBackgroundColor: AppColors.neutral300,
+                  elevation: 0,
+                  minimumSize: const Size.fromHeight(40),
+                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _saving ? null : _cancelEditAction,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.neutral700,
+                  side: const BorderSide(color: AppColors.neutral300),
+                  minimumSize: const Size.fromHeight(40),
+                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                child: Text(context.t('cancel')),
+              ),
+            ),
+          ],
+        ),
+      ];
+
+  List<Widget> _savedAction(HealthAssessment a) {
+    final recordedBy = actionRecordedByText(context, a);
+    return [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.assignment_turned_in_rounded, size: 16, color: AppColors.emerald600),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              a.actionTaken,
+              style: const TextStyle(fontSize: 14, height: 1.4, color: AppColors.neutral700),
+            ),
+          ),
+        ],
+      ),
+      if (recordedBy.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text(
+          recordedBy,
+          key: const Key('actionRecordedBy'),
+          style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+        ),
+      ],
+      if (a.actionTakenAt != null) ...[
+        const SizedBox(height: 2),
+        Text(
+          context.t('actionTakenUpdatedAt', {
+            'when': formatRecentDateTime(context, a.actionTakenAt!),
+          }),
+          style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+        ),
+      ],
+    ];
+  }
+
+  Widget _heroMeta(Key key, IconData icon, String text) {
+    const color = AppColors.white;
+    return Row(
+      key: key,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 6),
+        Expanded(child: Text(text, style: const TextStyle(fontSize: 13, color: color))),
+      ],
+    );
+  }
+}

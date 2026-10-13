@@ -52,53 +52,52 @@ Future<void> _pump(
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  testWidgets('lists only active caretakers as assignable options', (tester) async {
+  // "Who will do it?" — Me plus active caretakers, as buttons.
+  testWidgets('lists Me and only active caretakers as buttons', (tester) async {
     await _pump(tester, [
       _caretaker('c-active', 'Active Maria', 'active'),
       _caretaker('c-pending', 'Pending Juan', 'pending'),
       _caretaker('c-declined', 'Declined Ana', 'declined'),
     ]);
-
-    await tester.tap(find.byType(DropdownButtonFormField<String?>));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('who-me')), findsOneWidget);
+    expect(find.text('Me'), findsOneWidget);
     expect(find.text('Active Maria'), findsOneWidget);
     expect(find.text('Pending Juan'), findsNothing);
     expect(find.text('Declined Ana'), findsNothing);
   });
 
-  testWidgets('shows only "Unassigned" when there are no active caretakers', (tester) async {
+  testWidgets('shows only "Me" when there are no active caretakers', (tester) async {
     await _pump(tester, [
       _caretaker('c-pending', 'Pending Juan', 'pending'),
       _caretaker('c-declined', 'Declined Ana', 'declined'),
     ]);
-
-    await tester.tap(find.byType(DropdownButtonFormField<String?>));
     await tester.pumpAndSettle();
 
+    expect(find.text('Me'), findsOneWidget);
     expect(find.text('Pending Juan'), findsNothing);
     expect(find.text('Declined Ana'), findsNothing);
   });
 
-  testWidgets(
-      'keeps an existing pending assignee visible as the current selection, '
-      'but not choosable elsewhere as a new one', (tester) async {
-    final caretakers = [
+  testWidgets('keeps an existing pending assignee shown (selected), once', (tester) async {
+    await _pump(tester, [
       _caretaker('c-active', 'Active Maria', 'active'),
       _caretaker('c-pending', 'Pending Juan', 'pending'),
-    ];
-    await _pump(tester, caretakers, value: 'c-pending');
+    ], value: 'c-pending');
+    await tester.pumpAndSettle();
 
-    // Still shown as the current selection, collapsed in the closed field.
     expect(find.text('Pending Juan'), findsOneWidget);
+    expect(find.text('Active Maria'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('who-c-pending')), matching: find.byIcon(Icons.radio_button_checked)),
+        findsOneWidget);
+  });
 
-    // Opening the menu shows it once as a menu entry (plus the closed
-    // field's own label underneath) alongside the active caretaker — never
-    // duplicated as if it were a separately re-addable option.
+  testWidgets('many caretakers: a list instead, with Me first', (tester) async {
+    await _pump(tester, [for (var i = 0; i < 6; i++) _caretaker('c$i', 'Care $i', 'active')]);
     await tester.tap(find.byType(DropdownButtonFormField<String?>));
     await tester.pumpAndSettle();
-
-    expect(find.text('Pending Juan'), findsNWidgets(2));
-    expect(find.text('Active Maria'), findsOneWidget);
+    expect(find.text('Me'), findsWidgets);
+    expect(find.text('Care 5'), findsWidgets);
   });
 }

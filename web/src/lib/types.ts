@@ -196,6 +196,9 @@ export interface Breeding {
   farrowingNotes?: string
   /** Who recorded the farrowing — null for legacy records recorded before this field existed. */
   farrowedBy?: FarrowedBy | null
+  /** Who confirmed the pregnancy / marked the breeding unsuccessful (null:
+   *  not decided yet, or decided before this was recorded). */
+  decidedBy?: { role: 'Owner' | 'Caretaker'; userId: string | null; name: string; at: string | null } | null
   /** Whole days from breedingDate to farrowingDate, computed by the backend. Null while not completed. */
   actualGestationDays?: number | null
   createdAt: string
@@ -226,6 +229,9 @@ export type TaskCategory =
   /** Vaccination, Medication & Practice — always a task for one planned
    *  record of a sow (action 'vaccination_record'). */
   | 'vaccination'
+  /** Heat Check — completed by recording the heat check for its sow
+   *  (action 'heat_check'). */
+  | 'heat-check'
 
 /** A caretaking task, optionally tied to a sow. Owner-only in this slice. */
 /** Explicit task subtype. 'health_assessment' = a Health Monitoring task
@@ -234,7 +240,7 @@ export type TaskCategory =
  *  'vaccination_record' = a Health Monitoring task for one planned vaccine /
  *  medication / practice of its sow: completing or undoing it completes or
  *  undoes that plan too, and its due date is the plan's date. */
-export type TaskAction = 'health_assessment' | 'vaccination_record'
+export type TaskAction = 'health_assessment' | 'vaccination_record' | 'heat_check'
 
 /** The plan a 'vaccination_record' task is for — sent with the task. */
 export interface TaskVaccinationRecordSummary {
@@ -379,6 +385,8 @@ export interface Caretaker {
   /** Care Planning (Responsibilities): may also plan, change and remove
    *  vaccination / medication / practice care for assigned sows. */
   canManageCare?: boolean
+  /** May Confirm Pregnant / mark Unsuccessful on their own sows. */
+  canDecidePregnancy?: boolean
 }
 
 // ── Slice 4: Sow Condition / Health Assessment ─────────────────────────────
@@ -386,13 +394,43 @@ export interface Caretaker {
 /** The six daily-condition checklist answers (Figma `assessmentUtils.ts`). */
 export type AppetiteValue = 'normal' | 'reduced' | 'no-appetite'
 export type ActivityLevelValue = 'normal' | 'less-active' | 'very-inactive'
-export type MovementValue = 'normal' | 'difficulty-walking'
+export type MovementValue = 'normal' | 'difficulty-walking' | 'cannot-stand'
 export type PhysicalConditionValue = 'no-concern' | 'swelling' | 'wound-or-injury'
-export type BehaviorValue = 'normal' | 'unusual'
+/** 'unusual': the original form; restless / isolating / aggressive: v2. */
+export type BehaviorValue = 'normal' | 'unusual' | 'restless' | 'isolating' | 'aggressive'
 export type OtherSignsValue = 'none' | 'unusual-discharge' | 'other-concern'
 
 /** Overall risk band derived from the checklist answers. */
 export type RiskLevel = 'low' | 'medium' | 'high'
+
+// Health Assessment v2 (the stage-aware checklist).
+export type AssessmentStage = 'gestation' | 'lactating' | 'open' | 'bred'
+export type WaterIntakeValue = 'normal' | 'less' | 'unsure'
+export type BodyConditionValue = 'thin' | 'good' | 'fat'
+export type ManureValue = 'normal' | 'hard' | 'watery' | 'bloody'
+export type BreathingSign = 'coughing' | 'heavy-breathing'
+export type BodySign = 'swelling' | 'wound' | 'sores' | 'vulva-injury' | 'skin-redness'
+/** 'discharge' | 'bloody-discharge' | 'straining' | 'abortion-signs': the
+ *  earlier options, only on assessments saved with them. */
+export type PregnancySign =
+  | 'pus-discharge'
+  | 'bleeding'
+  | 'early-farrowing'
+  | 'discharge'
+  | 'bloody-discharge'
+  | 'straining'
+  | 'abortion-signs'
+export type UdderSign = 'hard-hot-red' | 'refuses-nursing' | 'piglets-hungry' | 'bad-discharge'
+
+/** What the apps show to explain a result: practical tips (translation
+ *  codes, most urgent first), signs that can be normal for her stage, and
+ *  whether she's close to farrowing / just farrowed. */
+export interface AssessmentAdvice {
+  tips: string[]
+  softCodes: string[]
+  nearFarrowing: boolean
+  earlyPostpartum: boolean
+}
 
 /**
  * A daily health / condition assessment recorded against an active (confirmed,
@@ -401,7 +439,9 @@ export type RiskLevel = 'low' | 'medium' | 'high'
  */
 export interface HealthAssessment {
   id: string
-  breedingId: string
+  /** The cycle it belongs to — null only for an Open-stage assessment of a
+   *  never-bred sow. */
+  breedingId: string | null
   sowId: string
   sowNumber: string
   assessmentDate: string
@@ -409,12 +449,16 @@ export interface HealthAssessment {
   appetite: AppetiteValue
   activityLevel: ActivityLevelValue
   movement: MovementValue
-  physicalCondition: PhysicalConditionValue
+  /** The original (v1) form only. */
+  physicalCondition?: PhysicalConditionValue | null
   behavior: BehaviorValue
-  otherSigns: OtherSignsValue
+  /** The original (v1) form only. */
+  otherSigns?: OtherSignsValue | null
   notes: string
   /** Base64 image data URLs, at most 5. */
   photos: string[]
+  /** How many photos it has — lists send only this (photos load on view). */
+  photoCount?: number
   riskLevel: RiskLevel
   riskIndicators: string[]
   recommendation: string
@@ -425,6 +469,12 @@ export interface HealthAssessment {
   /** When Action Taken was last saved — null/absent if never recorded (or
    *  saved before this was tracked). */
   actionTakenAt?: string | null
+  /** The account that saved Action Taken (null for older entries) — for
+   *  "Recorded by You". */
+  actionTakenByUid?: string | null
+  /** Assessed after farrowing (until weaning): her day of lactation then;
+   *  null for an assessment in gestation. */
+  daysAfterFarrowing?: number | null
   submittedBy: string
   submittedByName: string
   /** The farm owner's uid — `submittedBy === ownerId` means the Owner assessed it. */
@@ -439,6 +489,26 @@ export interface HealthAssessment {
   undone?: boolean
   undoneAt?: string | null
   undoneByName?: string | null
+  /** 1 = the original six questions; 2 = the stage-aware checklist. */
+  formVersion?: 1 | 2
+  /** Her stage when assessed. */
+  stage?: AssessmentStage
+  // Water, breathing, manure and temperature: no longer asked; still shown
+  // on assessments saved with them.
+  waterIntake?: WaterIntakeValue | null
+  breathing?: BreathingSign[]
+  bodyCondition?: BodyConditionValue | null
+  bodySigns?: BodySign[]
+  pregnancySigns?: PregnancySign[]
+  udderSigns?: UdderSign[]
+  manure?: ManureValue | null
+  temperatureC?: number | null
+  /** The same warning sign as at her previous check (raised one level). */
+  notImproving?: boolean
+  /** Warning-sign codes (translated by the app); `riskIndicators` holds
+   *  their English labels. */
+  indicatorCodes?: string[]
+  advice?: AssessmentAdvice
 }
 
 /** One Condition History entry (`GET /api/health-assessments/history`):
@@ -454,6 +524,10 @@ export interface HealthAssessmentHistoryEntry extends HealthAssessment {
     createdAt: string | null
     createdByName: string
     assignedToName: string
+    /** null: the Owner's own task (a recheck they took). */
+    assignedTo?: string | null
+    /** The assignee's account — to tell whether they did it themselves. */
+    assignedToUid?: string | null
     dueDate: string | null
     dueTime: string | null
   } | null
@@ -473,10 +547,31 @@ export interface HealthAssessmentInput {
   notes?: string
   photos?: string[]
   actionTaken?: string
+  /** A Health Assessment task this assessment completes ("Do Assessment"). */
+  taskId?: string
 }
 
-/** Partial assessment edit — used by the Condition History modal. */
-export interface HealthAssessmentUpdateInput {
+/** v2 answers — sent with `formVersion: 2` and the sow; the server decides
+ *  her stage, the cycle and the result. */
+export interface HealthAssessmentInputV2 {
+  formVersion: 2
+  sowId: string
+  appetite: AppetiteValue
+  activityLevel: ActivityLevelValue
+  movement: MovementValue
+  bodyCondition: BodyConditionValue
+  bodySigns: BodySign[]
+  pregnancySigns: PregnancySign[]
+  udderSigns: UdderSign[]
+  behavior: BehaviorValue
+  notes?: string
+  photos?: string[]
+  taskId?: string
+}
+
+/** Partial assessment edit — used by the Condition History modal (v2 rows
+ *  send the v2 answers). */
+export interface HealthAssessmentUpdateInput extends Partial<Omit<HealthAssessmentInputV2, 'formVersion' | 'sowId' | 'taskId'>> {
   appetite?: AppetiteValue
   activityLevel?: ActivityLevelValue
   movement?: MovementValue
@@ -610,6 +705,15 @@ export type NotificationType =
   | 'healthAssessmentUpdated'
   // A caretaker recorded / planned / changed / removed care (data.action).
   | 'careUpdatedByCaretaker'
+  // Guided pregnancy check: Day 18 / Day 38 reminders, and a caretaker's check.
+  | 'heatCheckDue'
+  | 'secondHeatCheckDue'
+  | 'heatCheckRecorded'
+  // The window's last day, still not checked (data.round 1 / 2).
+  | 'heatCheckLastDay'
+  // A caretaker (with the Owner's switch on) decided a pregnancy.
+  | 'pregnancyConfirmedByCaretaker'
+  | 'breedingUnsuccessfulByCaretaker'
 
 export interface AppNotification {
   id: string
@@ -638,8 +742,54 @@ export interface AppNotification {
     action?: 'recorded' | 'planned' | 'changed' | 'deleted'
     name?: string
     count?: number
+    /** heatCheckDue / secondHeatCheckDue: the window. */
+    from?: string
+    to?: string
+    /** heatCheckRecorded: what the caretaker saw, on which day. */
+    method?: string
+    result?: string
+    day?: number
+    /** heatCheckDue / secondHeatCheckDue / heatCheckLastDay: 1st or 2nd check. */
+    round?: number
   }
   read: boolean
   readAt: string | null
   createdAt: string | null
+}
+
+/** Schedule recheck — the sow's open Health Assessment task (the follow-up
+ *  scheduled from View Assessment, or any other one already open). */
+export interface AssessmentRecheck {
+  taskId: string
+  title: string
+  dueDate: string
+  dueTime: string
+  assignedTo: string | null
+  assigneeName: string | null
+}
+
+/** Why an assessment can't schedule a recheck (GET …/:id/recheck). */
+export type RecheckBlockReason = 'normal' | 'notLatest' | 'notAssessable' | 'noCaretaker' | 'scheduled'
+
+export interface AssessmentRecheckState {
+  recheck: AssessmentRecheck | null
+  canSchedule: boolean
+  reason: RecheckBlockReason | null
+  /** Last allowed due date (weaning day after farrowing), else null. */
+  lastDay: string | null
+  /** Today in Philippine time (`YYYY-MM-DD`). */
+  today: string
+  /** The sow's caretaker (who gets it by default), or null. */
+  caretakerName: string | null
+  /** The Owner may do the recheck themself ("Me"). */
+  canAssignToMe: boolean
+}
+
+export interface AssessmentRecheckInput {
+  /** 'me': the Owner does it (their own task); else the sow's caretaker. */
+  assignTo?: 'me' | 'caretaker'
+  dueDate: string
+  dueTime: string
+  title: string
+  description: string
 }

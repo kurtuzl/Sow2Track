@@ -25,6 +25,10 @@ const DEFAULT_NOTIFICATION_SETTINGS = {
   taskReminders: true,
   sowAttentionAlerts: true,
   caretakerActivity: true,
+  // Heat check reminders (guided pregnancy check) — its own switch.
+  heatCheckReminders: true,
+  // The hour (Philippine time, 0–23) heat check reminders go out.
+  heatCheckReminderHour: 6,
   farrowingPrepDays: 7,
   taskReminderDays: 1,
   taskReminderMinutes: 15

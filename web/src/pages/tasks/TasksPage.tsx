@@ -3,12 +3,14 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import {
   CalendarDays,
   CheckCircle2,
+  ClipboardCheck,
   ChevronDown,
   Circle,
   Clock,
   Edit,
   ListFilter,
   Plus,
+  Stethoscope,
   Trash2,
   User,
 } from 'lucide-react'
@@ -17,6 +19,10 @@ import { Button } from '../../components/ui/Button'
 import { CreateTaskModal } from '../../components/tasks/CreateTaskModal'
 import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { taskApi } from '../../lib/api/tasks'
+import { ApiError } from '../../lib/api/client'
+import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
+import { isHeatCheckTask } from '../../lib/heatCheckTasks'
+import { useSowStages } from '../../hooks/useSowStages'
 import { sowApi } from '../../lib/api/sows'
 import { caretakerApi } from '../../lib/api/caretakers'
 import {
@@ -90,6 +96,8 @@ export function TasksPage() {
   const { t, language } = useLanguage()
   const location = useLocation()
   const navigate = useNavigate()
+  // Heat Check tasks: is the sow still waiting for her pregnancy check?
+  const stageOf = useSowStages()
   const [tasks, setTasks] = useState<Task[]>([])
   const [sows, setSows] = useState<Sow[]>([])
   const [caretakers, setCaretakers] = useState<Caretaker[]>([])
@@ -270,6 +278,17 @@ export function TasksPage() {
     setEditingTask(null)
   }
 
+  // The Owner's own Health Assessment task (a recheck they took) is done by
+  // assessing its sow — same "Do Assessment" as on the Calendar.
+  function doAssessment(task: Task) {
+    navigate('/sow-condition', { state: { sowId: task.sowId, assessTaskId: task.id } })
+  }
+
+  // A Heat Check task is done by recording the check (Awaiting Check).
+  function doHeatCheck() {
+    navigate('/gestation', { state: { view: 'awaiting' } })
+  }
+
   async function toggleCompletion(task: Task) {
     setBusyId(task.id)
     try {
@@ -290,6 +309,15 @@ export function TasksPage() {
       )
       toast.success(updated.completed ? t('taskCompletedMessage') : t('taskMarkedIncomplete'))
     } catch (error) {
+      // Ticking a Health Assessment task whose sow can be assessed: assess her.
+      if (error instanceof ApiError && error.reason === 'HEALTH_ASSESSMENT_TASK' && task.sowId) {
+        doAssessment(task)
+        return
+      }
+      if (error instanceof ApiError && error.reason === 'HEAT_CHECK_TASK') {
+        doHeatCheck()
+        return
+      }
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateTaskGeneric'))
     } finally {
       setBusyId(null)
@@ -641,6 +669,33 @@ export function TasksPage() {
                           </span>
                         </div>
 
+                        {!task.completed && isHealthAssessmentTask(task) && task.sowId && (
+                          <button
+                            type="button"
+                            data-testid={`task-do-assessment-${task.id}`}
+                            onClick={() => doAssessment(task)}
+                            className="mt-3 flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                          >
+                            <Stethoscope className="size-3.5" />
+                            {t('doAssessmentButton')}
+                          </button>
+                        )}
+                        {!task.completed && isHeatCheckTask(task) && task.sowId &&
+                          (stageOf(task.sowId) === 'awaiting' || stageOf(task.sowId) === null ? (
+                            <button
+                              type="button"
+                              data-testid={`task-do-heat-check-${task.id}`}
+                              onClick={doHeatCheck}
+                              className="mt-3 flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                            >
+                              <ClipboardCheck className="size-3.5" />
+                              {t('doHeatCheckButton')}
+                            </button>
+                          ) : (
+                            <p data-testid={`task-not-needed-${task.id}`} className="mt-3 text-xs font-medium text-neutral-500">
+                              {t('taskNotNeeded')}
+                            </p>
+                          ))}
                       </div>
 
                       <div className="flex flex-shrink-0 gap-1">

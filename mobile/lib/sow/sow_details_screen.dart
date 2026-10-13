@@ -13,6 +13,7 @@ import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
 import '../sow_condition/sheets/gestation_assessments_sheet.dart';
 import '../state/auth_controller.dart';
+import '../state/pregnancy_check_controller.dart';
 import '../state/boar_controller.dart';
 import '../state/farm_controller.dart';
 import '../state/health_assessment_controller.dart';
@@ -236,6 +237,9 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                           ),
                         ),
                         ReproductiveHistory(
+                          checksOf: (b) =>
+                              watchPregnancyChecks<PregnancyCheckController>(context)?.forBreeding(b.id) ??
+                              const [],
                           breedings: history,
                           dayOf: c.gestationDay,
                           progressOf: c.progressPercent,

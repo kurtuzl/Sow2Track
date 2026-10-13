@@ -8,6 +8,7 @@ import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../services/user_api.dart';
 import '../../state/auth_controller.dart';
+import '../../state/pregnancy_check_controller.dart';
 import 'notification_timing_sheet.dart';
 
 /// Figma Make `NotificationSettingsModal` — Phase 2: persists via
@@ -76,17 +77,28 @@ class _NotificationSettingsFormState extends State<_NotificationSettingsForm> {
     });
   }
 
-  Future<void> _save() async {
+  /// Saves the whole form; closes this sheet unless [close] is false (the
+  /// Timing sheet closes itself).
+  Future<bool> _save({bool close = true}) async {
     setState(() => _saving = true);
     try {
       await context.read<UserApi>().updateMe(notificationSettings: _settings);
-      if (!mounted) return;
-      Navigator.of(context).pop();
+      if (!mounted) return false;
+      // The heat check cards show whether reminders are on.
+      for (final c in [
+        _maybe<PregnancyCheckController>(context),
+        _maybe<MyPregnancyCheckController>(context),
+      ]) {
+        c?.setRemindersOn(_settings.heatCheckReminders, _settings.heatCheckReminderHour);
+      }
+      if (close) Navigator.of(context).pop();
       showSnack(context, context.tRead('notificationSettingsSaved'));
+      return true;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       showSnack(context, context.tRead('couldNotSaveNotificationSettings'),
           isError: true);
+      return false;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -123,6 +135,15 @@ class _NotificationSettingsFormState extends State<_NotificationSettingsForm> {
         value: _settings.sowAttentionAlerts,
         onChanged: (v) =>
             setState(() => _settings = _settings.copyWith(sowAttentionAlerts: v)),
+      ),
+      _ToggleSpec(
+        labelKey: 'heatCheckRemindersLabel',
+        ownerDescriptionKey: 'heatCheckRemindersDesc',
+        caretakerDescriptionKey: 'heatCheckRemindersDesc',
+        ownerOnly: false,
+        value: _settings.heatCheckReminders,
+        onChanged: (v) =>
+            setState(() => _settings = _settings.copyWith(heatCheckReminders: v)),
       ),
       _ToggleSpec(
         labelKey: 'caretakerActivityLabel',
@@ -191,6 +212,7 @@ class _NotificationSettingsFormState extends State<_NotificationSettingsForm> {
             context,
             settings: _settings,
             onChanged: (next) => setState(() => _settings = next),
+            onSave: () => _save(close: false),
           ),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -224,9 +246,17 @@ class _NotificationSettingsFormState extends State<_NotificationSettingsForm> {
         PrimaryButton(
           label: context.t('saveSettingsButton'),
           loading: _saving,
-          onPressed: _save,
+          onPressed: () => _save(),
         ),
       ],
     );
+  }
+}
+
+T? _maybe<T>(BuildContext context) {
+  try {
+    return context.read<T>();
+  } on ProviderNotFoundException {
+    return null;
   }
 }

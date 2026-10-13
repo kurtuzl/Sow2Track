@@ -17,6 +17,8 @@ import '../../shared/widgets/pill.dart';
 import '../../sow/widgets/reproductive_history.dart';
 import '../../state/caretaker_sows_controller.dart';
 import '../../state/my_home_controller.dart';
+import '../../state/pregnancy_check_controller.dart';
+import '../home/widgets/caretaker_pregnancy_check_card.dart';
 import '../sow_condition/sheets/caretaker_assessment_history_sheet.dart';
 import '../../core/date_utils.dart';
 import '../../core/vaccination_timeline.dart';
@@ -370,6 +372,10 @@ class _DetailBody extends StatelessWidget {
         if (r.sowId == sow.id) r,
     ];
     final currentCareId = currentCareBreedingId(sowBreedings);
+    final checks = watchPregnancyChecks<MyPregnancyCheckController>(context);
+    final waiting = breeding != null && breeding.pregnancyStatus == Breeding.statusPending &&
+        breeding.breedingDate.compareTo(todayString()) <= 0;
+    final waitingBreeding = waiting ? breeding : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -382,6 +388,14 @@ class _DetailBody extends StatelessWidget {
         const SizedBox(height: 24),
         _GestationCard(breeding: breeding, home: home, isMine: isMine),
         const SizedBox(height: 24),
+        // Waiting for her pregnancy check: record what you saw — the Owner decides.
+        if (isMine && waitingBreeding != null && checks != null) ...[
+          _Card(
+            title: context.t('pregnancyCheckTitle'),
+            child: CaretakerPregnancyCheckCard(breeding: waitingBreeding, showSow: false),
+          ),
+          const SizedBox(height: 24),
+        ],
         // Her care for the stage she's in now (her own sow only).
         if (isMine && vax != null)
           SowStageCare(
@@ -396,6 +410,7 @@ class _DetailBody extends StatelessWidget {
             ),
           ),
         ReproductiveHistory(
+          checksOf: (b) => checks?.forBreeding(b.id) ?? const [],
           breedings: sowBreedings,
           dayOf: home.gestationDay,
           progressOf: home.progressPercent,

@@ -10,6 +10,7 @@ const {
   validateHealthAssessmentTask,
 } = require("../utils/healthAssessmentTasks");
 const { recordHealthActivity } = require("../utils/healthActivity");
+const { sowAssessableStage, NOT_ASSESSABLE_MESSAGE } = require("../utils/assessmentStage");
 const {
   VACCINATION_RECORD_ACTION,
   VACCINATION_CATEGORY,
@@ -20,6 +21,17 @@ const {
   summarizeRecord,
 } = require("../utils/vaccinationRecordTasks");
 const vaccinationRecords = require("./vaccinationRecordController");
+const {
+  HEAT_CHECK_ACTION,
+  HEAT_CHECK_CATEGORY,
+  NOT_WAITING_MESSAGE,
+  DUPLICATE_MESSAGE,
+  openHeatCheckTaskOf,
+  isHeatCheckTask,
+  validateHeatCheckTask,
+  waitingBreedingOf,
+  removeTaskChecks,
+} = require("../utils/heatCheckTasks");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -33,6 +45,9 @@ const CATEGORIES = [
   // Vaccination, Medication & Practice — always a task for one planned
   // record (tasks.action = 'vaccination_record'); Owner-created only.
   "vaccination",
+  // Heat Check — completed by recording a heat check for the sow
+  // (tasks.action = 'heat_check').
+  "heat-check",
 ];
 
 const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
@@ -89,7 +104,11 @@ const inFarm = (row, req) =>
 // null for a not-yet-completed task. Exported for unit testing.
 const resolveCompletedByIdentity = (row) => {
   if (!row || !row.completed) return null;
-  if (row.completed_by) return { uid: row.completed_by, role: "caretaker" };
+  // The Owner's own uid in completed_by is still the Owner (e.g. a Health
+  // Assessment task the Owner completed through "Do Assessment").
+  if (row.completed_by && row.completed_by !== row.owner_id) {
+    return { uid: row.completed_by, role: "caretaker" };
+  }
   return { uid: row.owner_id, role: "owner" };
 };
 
@@ -283,6 +302,39 @@ const undoLinkedPlan = async (client, taskRow) => {
   if (error) throw httpError(error.status, error.message);
 };
 
+// A Health Assessment task undone: the assessment that completed it is
+// flagged undone (current state only — the row and its history stay) and an
+// 'undone' history entry is appended. Run inside the task's transaction.
+const undoTaskAssessment = async (client, taskId, { actorUid, actorName, caretakerId = null }) => {
+  const { rows: linked } = await client.query(
+    `SELECT id, farm_id, owner_id, sow_id, sow_number, risk_level FROM health_assessments
+     WHERE task_id = $1 AND undone_at IS NULL
+     ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+    [taskId]
+  );
+  const assessment = linked[0];
+  if (!assessment) return;
+  await client.query(
+    `UPDATE health_assessments
+     SET undone_at = now(), undone_by = $2, undone_by_name = $3, updated_at = now()
+     WHERE id = $1`,
+    [assessment.id, actorUid, actorName]
+  );
+  await recordHealthActivity(client, {
+    farmId: assessment.farm_id,
+    ownerId: assessment.owner_id,
+    sowId: assessment.sow_id,
+    assessmentId: assessment.id,
+    taskId,
+    caretakerId,
+    actorUid,
+    actorName,
+    action: "undone",
+    sowNumber: assessment.sow_number,
+    riskLevel: assessment.risk_level,
+  });
+};
+
 // GET /api/tasks — every task in the request's active farm that is NOT
 // assigned to a Caretaker, sorted by due date/time (nearest first).
 const listTasks = async (req, res) => {
@@ -412,7 +464,11 @@ const buildCaretakerNotification = (type, fields) => {
     breedingId: null,
     taskId: type === "taskDeletedByOwner" || type === "taskUnassigned" ? null : fields.taskId ?? null,
     healthAssessmentId: null,
-    data: { taskTitle: fields.taskTitle || "" },
+    data: {
+      taskTitle: fields.taskTitle || "",
+      // A Health Assessment task the Owner completed by doing the assessment.
+      ...(fields.viaAssessment ? { viaAssessment: true, sowNumber: fields.sowNumber || "" } : {}),
+    },
   };
 };
 
@@ -522,6 +578,24 @@ const createTask = async (req, res) => {
       vaccinationRecordId = record.id;
       dueDate = record.scheduled_date;
       category = VACCINATION_CATEGORY;
+    } else if (body.action === HEAT_CHECK_ACTION) {
+      // Heat Check task — for a sow waiting for her pregnancy check; the
+      // sow's caretaker, or nobody (the Owner's own).
+      const invalid = validateHeatCheckTask({
+        category,
+        sowId,
+        assignedTo,
+        sowAssignedTo: await sowAssignedTo(sowId),
+      });
+      if (invalid) return res.status(400).json({ success: false, message: invalid });
+      if (!(await waitingBreedingOf(sowId))) {
+        return res.status(400).json({ success: false, message: NOT_WAITING_MESSAGE });
+      }
+      // One open Heat Check task per sow.
+      if (await openHeatCheckTaskOf(sowId)) {
+        return res.status(409).json({ success: false, reason: "HEAT_CHECK_TASK_EXISTS", message: DUPLICATE_MESSAGE });
+      }
+      action = HEAT_CHECK_ACTION;
     } else if (body.action !== undefined && body.action !== null) {
       if (body.action !== HEALTH_ASSESSMENT_ACTION) {
         return res.status(400).json({ success: false, message: "Invalid task action." });
@@ -531,8 +605,14 @@ const createTask = async (req, res) => {
         sowId,
         assignedTo,
         sowAssignedTo: await sowAssignedTo(sowId),
+        // The Owner may keep one for themselves (they can assess any sow).
+        ownerOwn: !assignedTo,
       });
       if (invalid) return res.status(400).json({ success: false, message: invalid });
+      // Only for a sow that can be assessed now (in gestation / after farrowing).
+      if (!(await sowAssessableStage(sowId))) {
+        return res.status(400).json({ success: false, message: NOT_ASSESSABLE_MESSAGE });
+      }
       action = HEALTH_ASSESSMENT_ACTION;
     }
 
@@ -698,20 +778,41 @@ const updateTask = async (req, res) => {
       const finalAssignedTo = nextAssignedTo !== undefined ? nextAssignedTo : current.assigned_to ?? null;
       let nextAction = current.action ?? null;
       if (body.action !== undefined) {
-        if (body.action !== null && body.action !== HEALTH_ASSESSMENT_ACTION) {
+        if (body.action !== null && body.action !== HEALTH_ASSESSMENT_ACTION && body.action !== HEAT_CHECK_ACTION) {
           return res.status(400).json({ success: false, message: "Invalid task action." });
         }
         nextAction = body.action;
-        if (nextAction) {
-          const invalid = validateHealthAssessmentTask({
+        if (nextAction === HEAT_CHECK_ACTION) {
+          const invalid = validateHeatCheckTask({
             category: finalCategory,
             sowId: finalSowId,
             assignedTo: finalAssignedTo,
             sowAssignedTo: await sowAssignedTo(finalSowId),
           });
           if (invalid) return res.status(400).json({ success: false, message: invalid });
+          if (finalSowId !== current.sow_id && !(await waitingBreedingOf(finalSowId))) {
+            return res.status(400).json({ success: false, message: NOT_WAITING_MESSAGE });
+          }
+        } else if (nextAction) {
+          const invalid = validateHealthAssessmentTask({
+            category: finalCategory,
+            sowId: finalSowId,
+            assignedTo: finalAssignedTo,
+            sowAssignedTo: await sowAssignedTo(finalSowId),
+            // The Owner may keep it (or take it back) for themselves.
+            ownerOwn: !finalAssignedTo && current.action === HEALTH_ASSESSMENT_ACTION,
+          });
+          if (invalid) return res.status(400).json({ success: false, message: invalid });
+          // Moved to another sow: she must be assessable now.
+          if (finalSowId !== current.sow_id && !(await sowAssessableStage(finalSowId))) {
+            return res.status(400).json({ success: false, message: NOT_ASSESSABLE_MESSAGE });
+          }
         }
-      } else if (nextAction && (finalCategory !== HEALTH_MONITORING_CATEGORY || !finalSowId)) {
+      } else if (
+        nextAction &&
+        (!finalSowId ||
+          finalCategory !== (nextAction === HEAT_CHECK_ACTION ? HEAT_CHECK_CATEGORY : HEALTH_MONITORING_CATEGORY))
+      ) {
         nextAction = null;
       }
       if (nextAction !== (current.action ?? null)) {
@@ -787,7 +888,9 @@ const updateTask = async (req, res) => {
     // already always sees this task) — a Caretaker who is both the task's
     // direct assignee AND the old/new sow's caretaker must not get a second,
     // redundant notification for the same event.
-    if (nextSowId !== undefined) {
+    // (Not for the Owner's own Health Assessment task — no caretaker sees it.)
+    const ownersOwnAssessmentTask = isHealthAssessmentTask(saved) && !finalAssignedTo;
+    if (nextSowId !== undefined && !ownersOwnAssessmentTask) {
       const oldSowId = current.sow_id ?? null;
       const newSowId = nextSowId;
       if (oldSowId !== newSowId) {
@@ -854,6 +957,27 @@ const completeTask = async (req, res) => {
     // comment on that column: completed-task/history lists sort by exact
     // completion time, and same-day completions need a real order between
     // them.
+    // A Health Assessment task is completed by doing the sow's Health Risk
+    // Assessment ("Do Assessment" → POST /api/health-assessments with taskId),
+    // never by ticking it — so it is never "done" without an assessment.
+    // …unless the sow can't be assessed any more (farrowed past weaning, or
+    // the pregnancy failed) — then the Owner may close it.
+    if (isHealthAssessmentTask(current) && (await sowAssessableStage(current.sow_id))) {
+      return res.status(409).json({
+        success: false,
+        reason: "HEALTH_ASSESSMENT_TASK",
+        message: "Complete this task by doing the Health Assessment for its sow.",
+      });
+    }
+    // A Heat Check task is completed by recording the heat check — unless the
+    // pregnancy was already decided ("Not needed any more"); then it may close.
+    if (isHeatCheckTask(current) && (await waitingBreedingOf(current.sow_id))) {
+      return res.status(409).json({
+        success: false,
+        reason: "HEAT_CHECK_TASK",
+        message: "Complete this task by recording the heat check for its sow.",
+      });
+    }
     const completeSql = `UPDATE tasks SET completed = true, completed_at = now(), updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`;
     let saved;
     if (isVaccinationRecordTask(current)) {
@@ -915,7 +1039,23 @@ const reopenTask = async (req, res) => {
     const reopenSql = `UPDATE tasks SET completed = false, completed_at = NULL, completion_notes = NULL, completed_by = NULL,
          updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`;
     let saved;
-    if (isVaccinationRecordTask(current)) {
+    if (isHeatCheckTask(current)) {
+      // Undo: the heat check that completed it is removed too.
+      saved = await withTransaction(async (client) => {
+        await removeTaskChecks(client, req.params.id);
+        const { rows: reopened } = await client.query(reopenSql, [req.params.id]);
+        return reopened[0];
+      });
+    } else if (isHealthAssessmentTask(current)) {
+      // Undo: the assessment that completed it is undone too (current state
+      // only — history kept), in the same transaction. Same as the caretaker.
+      const ownerName = req.userProfile?.displayName || req.userProfile?.email || "Owner";
+      saved = await withTransaction(async (client) => {
+        await undoTaskAssessment(client, req.params.id, { actorUid: req.user.uid, actorName: ownerName });
+        const { rows: reopened } = await client.query(reopenSql, [req.params.id]);
+        return reopened[0];
+      });
+    } else if (isVaccinationRecordTask(current)) {
       // The plan is undone in the same transaction.
       try {
         saved = await withTransaction(async (client) => {
@@ -1009,7 +1149,8 @@ const getMyTasks = async (req, res) => {
        WHERE farm_id = $1
          AND (
            assigned_to = $2
-           OR (assigned_to IS NULL AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2))
+           OR (assigned_to IS NULL AND (action IS NULL OR action NOT IN ('health_assessment', 'heat_check'))
+               AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2))
          )`,
       [caretaker.farm_id, caretaker.id]
     );
@@ -1044,6 +1185,14 @@ const completeMyTask = async (req, res) => {
         success: false,
         reason: "HEALTH_ASSESSMENT_TASK",
         message: "Complete this task by submitting the Health Assessment for its sow.",
+      });
+    }
+    // A Heat Check task is completed by recording the heat check.
+    if (isHeatCheckTask(row)) {
+      return res.status(409).json({
+        success: false,
+        reason: "HEAT_CHECK_TASK",
+        message: "Complete this task by recording the heat check for its sow.",
       });
     }
     const body = req.body || {};
@@ -1112,7 +1261,18 @@ const reopenMyTask = async (req, res) => {
     }
 
     let saved;
-    if (isHealthAssessmentTask(row)) {
+    if (isHeatCheckTask(row)) {
+      // Undo: the heat check that completed it is removed too.
+      saved = await withTransaction(async (client) => {
+        await removeTaskChecks(client, req.params.id);
+        const { rows: reopened } = await client.query(
+          `UPDATE tasks SET completed = false, completed_at = NULL, completion_notes = NULL, completed_by = NULL,
+             updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+          [req.params.id]
+        );
+        return reopened[0];
+      });
+    } else if (isHealthAssessmentTask(row)) {
       // Health Assessment task Undo — ONE transaction:
       //   task: Completed → Pending (createdAt / due date untouched);
       //   the assessment that completed it: flagged undone (current state
@@ -1127,34 +1287,11 @@ const reopenMyTask = async (req, res) => {
       }
       const actorName = actingCaretakerName(req);
       saved = await withTransaction(async (client) => {
-        const { rows: linked } = await client.query(
-          `SELECT id, farm_id, owner_id, sow_id, sow_number, risk_level FROM health_assessments
-           WHERE task_id = $1 AND undone_at IS NULL
-           ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
-          [req.params.id]
-        );
-        const assessment = linked[0];
-        if (assessment) {
-          await client.query(
-            `UPDATE health_assessments
-             SET undone_at = now(), undone_by = $2, undone_by_name = $3, updated_at = now()
-             WHERE id = $1`,
-            [assessment.id, req.user.uid, actorName]
-          );
-          await recordHealthActivity(client, {
-            farmId: assessment.farm_id,
-            ownerId: assessment.owner_id,
-            sowId: assessment.sow_id,
-            assessmentId: assessment.id,
-            taskId: req.params.id,
-            caretakerId: caretaker.id,
-            actorUid: req.user.uid,
-            actorName,
-            action: "undone",
-            sowNumber: assessment.sow_number,
-            riskLevel: assessment.risk_level,
-          });
-        }
+        await undoTaskAssessment(client, req.params.id, {
+          actorUid: req.user.uid,
+          actorName,
+          caretakerId: caretaker.id,
+        });
         const { rows: reopened } = await client.query(
           `UPDATE tasks SET completed = false, completed_at = NULL, completion_notes = NULL, completed_by = NULL,
              updated_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,

@@ -23,11 +23,29 @@ import { useViewerUid } from '../../hooks/useViewerUid'
 import { assessedByText } from '../../lib/assessedBy'
 import type { HealthAssessment, HealthAssessmentHistoryEntry } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
+import { groupBySection } from '../../lib/assessmentSections'
 import { AssessmentAuditInfo } from './AssessmentAuditInfo'
+import { ActionQuickPicks, SavedAsYouHint } from './ActionTaken'
+import { actionRecordedByText, assessmentDayText } from '../../lib/actionTaken'
+import {
+  formFromAssessment,
+  isFormV2Complete,
+  signsOf,
+  suggestionFor,
+  toInputV2,
+  type AssessmentFormV2,
+} from '../../lib/assessmentRules'
+import { AssessmentChecklist } from './AssessmentChecklist'
+import { AssessmentPhotos } from './AssessmentPhotos'
 
 interface Props {
-  breedingId: string
+  /** Her cycle — null for a never-bred sow's (Open-stage) assessments. */
+  breedingId: string | null
+  sowId: string
   sowNumber: string
+  /** Her cycle's number (Cycle #1 = her first) — the same as Reproductive
+   *  History. Absent: just the sow. */
+  cycleNumber?: number | null
   assessments: HealthAssessment[]
   onClose: () => void
   onChanged: (assessment: HealthAssessment) => void
@@ -39,9 +57,9 @@ function toForm(a: HealthAssessment): AssessmentForm {
     appetite: a.appetite,
     activityLevel: a.activityLevel,
     movement: a.movement,
-    physicalCondition: a.physicalCondition,
-    behavior: a.behavior,
-    otherSigns: a.otherSigns,
+    physicalCondition: a.physicalCondition ?? '',
+    behavior: a.behavior as AssessmentForm['behavior'],
+    otherSigns: a.otherSigns ?? '',
     notes: a.notes ?? '',
   }
 }
@@ -84,7 +102,9 @@ function EditOption({
 // band from the merged answers.
 export function AssessmentHistoryModal({
   breedingId,
+  sowId,
   sowNumber,
+  cycleNumber,
   assessments,
   onClose,
   onChanged,
@@ -95,6 +115,8 @@ export function AssessmentHistoryModal({
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState<AssessmentForm | null>(null)
+  // Editing an assessment made with the stage-aware checklist (v2).
+  const [editFormV2, setEditFormV2] = useState<AssessmentFormV2 | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionEditId, setActionEditId] = useState<string | null>(null)
@@ -106,11 +128,13 @@ export function AssessmentHistoryModal({
   const [history, setHistory] = useState<HealthAssessmentHistoryEntry[] | null>(null)
   const loadHistory = useCallback(async () => {
     try {
-      setHistory(await healthAssessmentApi.history(breedingId))
+      setHistory(
+        breedingId ? await healthAssessmentApi.history(breedingId) : await healthAssessmentApi.historyForSow(sowId),
+      )
     } catch {
       // Keep showing the current assessments; history detail is additive.
     }
-  }, [breedingId])
+  }, [breedingId, sowId])
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadHistory()
@@ -119,20 +143,51 @@ export function AssessmentHistoryModal({
   const rows = useMemo(
     () =>
       ((history ?? assessments) as (HealthAssessment | HealthAssessmentHistoryEntry)[])
-        .filter((a) => a.breedingId === breedingId)
+        .filter((a) => a.breedingId === breedingId && a.sowId === sowId)
         .sort((a, b) => b.assessmentDate.localeCompare(a.assessmentDate)),
-    [history, assessments, breedingId],
+    [history, assessments, breedingId, sowId],
   )
 
   function startEdit(assessment: HealthAssessment) {
     setEditingId(assessment.id)
-    setEditForm(toForm(assessment))
+    if (assessment.formVersion === 2) setEditFormV2(formFromAssessment(assessment))
+    else setEditForm(toForm(assessment))
     setExpandedId(assessment.id)
   }
 
   function cancelEdit() {
     setEditingId(null)
     setEditForm(null)
+    setEditFormV2(null)
+  }
+
+  async function saveEditV2(assessment: HealthAssessment) {
+    if (!editFormV2 || busy) return
+    setBusy(true)
+    try {
+      const stage = assessment.stage ?? 'gestation'
+      // Same answers as a new submission, minus who/what (sow, task, photos).
+      const input = toInputV2(editFormV2, stage, assessment.sowId)
+      const updated = await healthAssessmentApi.update(assessment.id, {
+        appetite: input.appetite,
+        activityLevel: input.activityLevel,
+        movement: input.movement,
+        bodyCondition: input.bodyCondition,
+        bodySigns: input.bodySigns,
+        pregnancySigns: input.pregnancySigns,
+        udderSigns: input.udderSigns,
+        behavior: input.behavior,
+        notes: editFormV2.notes.trim(),
+      })
+      onChanged(updated)
+      void loadHistory()
+      toast.success(t('assessmentUpdated'))
+      cancelEdit()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateAssessment'))
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function saveEdit(assessment: HealthAssessment) {
@@ -144,9 +199,9 @@ export function AssessmentHistoryModal({
         activityLevel: editForm.activityLevel as HealthAssessment['activityLevel'],
         movement: editForm.movement as HealthAssessment['movement'],
         physicalCondition:
-          editForm.physicalCondition as HealthAssessment['physicalCondition'],
+          editForm.physicalCondition as NonNullable<HealthAssessment['physicalCondition']>,
         behavior: editForm.behavior as HealthAssessment['behavior'],
-        otherSigns: editForm.otherSigns as HealthAssessment['otherSigns'],
+        otherSigns: editForm.otherSigns as NonNullable<HealthAssessment['otherSigns']>,
         notes: editForm.notes.trim(),
       })
       onChanged(updated)
@@ -223,7 +278,14 @@ export function AssessmentHistoryModal({
             <h2 className="text-lg font-semibold text-neutral-900">
               {t('conditionHistoryTitle')}
             </h2>
-            <p className="text-xs text-neutral-500">{sowNumber}</p>
+            <p className="text-xs text-neutral-500" data-testid="history-cycle">
+              {sowNumber}
+              {breedingId === null
+                ? ` · ${t('beforeFirstBreeding')}`
+                : cycleNumber
+                  ? ` · ${t('cycleNumber', { n: cycleNumber })}`
+                  : ''}
+            </p>
           </div>
           <button
             type="button"
@@ -247,8 +309,13 @@ export function AssessmentHistoryModal({
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {rows.map((assessment) => {
+            <div className="space-y-6">
+              {groupBySection(rows).map((section) => (
+                <div key={section.key} data-testid={`history-section-${section.key}`} className="space-y-3">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                    {t(section.labelKey)} ({section.items.length})
+                  </div>
+                  {section.items.map((assessment) => {
                 const cfg = RISK_STYLES[assessment.riskLevel]
                 const isExpanded = expandedId === assessment.id
                 const isEditing = editingId === assessment.id
@@ -256,10 +323,8 @@ export function AssessmentHistoryModal({
                 // is read-only and no longer the current assessment.
                 const isUndone = Boolean(assessment.undone)
                 const entry = 'activities' in assessment ? assessment : null
-                const mainConcern =
-                  assessment.riskIndicators.length > 0
-                    ? assessment.riskIndicators[0]
-                    : t('noConcernsReported')
+                const signs = signsOf(assessment, t)
+                const mainConcern = signs.length > 0 ? signs[0].label : t('noConcernsReported')
 
                 return (
                   <div
@@ -311,23 +376,23 @@ export function AssessmentHistoryModal({
                       <div className="space-y-3 border-t border-neutral-100 px-4 pb-4 pt-3">
                         {entry && <AssessmentAuditInfo entry={entry} />}
                         <div className="text-xs text-neutral-500">
-                          {t('gestationDayLabel')} {assessment.gestationDay}
+                          {assessmentDayText(assessment, t)}
                           {t('assessedByInline', { who: assessedByText(assessment, viewerUid, t) })}
                         </div>
 
-                        {assessment.riskIndicators.length > 0 ? (
+                        {signs.length > 0 ? (
                           <div>
                             <div className="mb-1.5 text-xs font-semibold text-neutral-700">
-                              {t('riskIndicatorsLabel')}
+                              {t('signsNoticedLabel')}
                             </div>
                             <div className="space-y-1.5">
-                              {assessment.riskIndicators.map((ind) => (
+                              {signs.map((sign) => (
                                 <div
-                                  key={ind}
+                                  key={sign.code}
                                   className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${cfg.bg} ${cfg.text} ${cfg.border}`}
                                 >
                                   <cfg.Icon className={`size-3.5 ${cfg.text}`} />
-                                  {ind}
+                                  {sign.soft ? `${sign.label} · ${t('canBeNormalNow')}` : sign.label}
                                 </div>
                               ))}
                             </div>
@@ -341,34 +406,19 @@ export function AssessmentHistoryModal({
 
                         <div>
                           <div className="mb-1.5 text-xs font-semibold text-neutral-700">
-                            {t('recommendationLabel')}
+                            {t('suggestedNextStepLabel')}
                           </div>
-                          <p className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs italic leading-relaxed text-blue-900">
-                            &ldquo;{assessment.recommendation}&rdquo;
+                          <p className="rounded-xl bg-neutral-50 p-3 text-xs leading-relaxed text-neutral-700">
+                            {suggestionFor(assessment, 'owner', t).main}
                           </p>
                         </div>
 
-                        {assessment.photos.length > 0 && (
-                          <div>
-                            <div className="mb-1.5 text-xs font-semibold text-neutral-700">
-                              {t('photosCountParen', { n: assessment.photos.length })}
-                            </div>
-                            <div className="grid grid-cols-3 gap-1.5">
-                              {assessment.photos.map((photo, i) => (
-                                <div
-                                  key={i}
-                                  className="aspect-square overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100"
-                                >
-                                  <img
-                                    src={photo}
-                                    alt={t('assessmentPhotoAlt', { n: i + 1 })}
-                                    className="h-full w-full object-cover"
-                                  />
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
+                        <AssessmentPhotos
+                          assessment={assessment}
+                          labelClassName="mb-1.5 text-xs font-semibold text-neutral-700"
+                          gridClassName="grid grid-cols-3 gap-1.5"
+                          tileClassName="aspect-square overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100"
+                        />
 
                         {assessment.notes && (
                           <div>
@@ -409,11 +459,9 @@ export function AssessmentHistoryModal({
                                 className="w-full resize-none rounded-lg border border-neutral-300 px-2.5 py-2 text-xs transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
                                 placeholder={t('describeActionShortPlaceholder')}
                               />
+                              <ActionQuickPicks draft={actionDraft} onChange={setActionDraft} />
                               <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1 text-xs text-neutral-400">
-                                  <User className="size-3" />
-                                  {assessment.submittedByName || '—'}
-                                </div>
+                                <SavedAsYouHint />
                                 <div className="flex gap-1.5">
                                   <button
                                     type="button"
@@ -443,7 +491,7 @@ export function AssessmentHistoryModal({
                                 <div className="flex items-center gap-1 border-t border-neutral-200 pt-1">
                                   <User className="size-3 text-neutral-400" />
                                   <span className="text-xs text-neutral-500">
-                                    {assessment.actionTakenBy}
+                                    {actionRecordedByText(assessment, viewerUid, t)}
                                   </span>
                                 </div>
                               )}
@@ -478,7 +526,56 @@ export function AssessmentHistoryModal({
                       </div>
                     )}
 
-                    {/* Expanded — inline edit form */}
+                    {/* Expanded — inline edit (stage-aware checklist) */}
+                    {isExpanded && isEditing && editFormV2 && (
+                      <div className="space-y-4 border-t border-neutral-100 px-4 pb-4 pt-3" data-testid="history-edit-v2">
+                        <div className="text-xs font-semibold text-neutral-700">
+                          {t('editAssessmentDash', { date: formatDate(assessment.assessmentDate) })}
+                        </div>
+                        <AssessmentChecklist
+                          compact
+                          form={editFormV2}
+                          onChange={setEditFormV2}
+                          days={{
+                            stage: assessment.stage ?? 'gestation',
+                            gestationDay: assessment.gestationDay,
+                            daysAfterFarrowing: assessment.daysAfterFarrowing ?? null,
+                          }}
+                        />
+                        <div>
+                          <div className="mb-1.5 text-xs font-medium text-neutral-700">
+                            {t('notes')} ({t('optional')})
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={editFormV2.notes}
+                            onChange={(e) => setEditFormV2({ ...editFormV2, notes: e.target.value })}
+                            className="w-full resize-none rounded-xl border border-neutral-300 px-3 py-2 text-xs transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            placeholder={t('additionalObservationsPlaceholder')}
+                          />
+                        </div>
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={!isFormV2Complete(editFormV2, assessment.stage ?? 'gestation') || busy}
+                            onClick={() => saveEditV2(assessment)}
+                            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
+                          >
+                            <Save className="size-3.5" />
+                            {t('saveChanges')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={cancelEdit}
+                            className="flex-1 rounded-xl border border-neutral-300 py-2.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                          >
+                            {t('cancel')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Expanded — inline edit form (the original six questions) */}
                     {isExpanded && isEditing && editForm && (
                       <div className="space-y-4 border-t border-neutral-100 px-4 pb-4 pt-3">
                         <div className="text-xs font-semibold text-neutral-700">
@@ -545,7 +642,9 @@ export function AssessmentHistoryModal({
                     )}
                   </div>
                 )
-              })}
+                  })}
+                </div>
+              ))}
             </div>
           )}
         </div>

@@ -21,11 +21,15 @@ import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
 import '../tasks/sheets/complete_task_sheet.dart';
 import '../widgets/not_joined_farm_view.dart';
+import '../sows/caretaker_sow_detail_screen.dart';
 import '../../calendar/widgets/calendar_controls.dart';
 import '../../calendar/widgets/upcoming_events.dart';
 import 'widgets/caretaker_expected_farrowing_sheet.dart';
 import 'widgets/caretaker_month_grid.dart';
 import 'widgets/caretaker_task_detail_sheet.dart';
+import '../../state/pregnancy_check_controller.dart';
+import '../../calendar/widgets/heat_window_sheet.dart';
+import '../sow_condition/caretaker_health_screen.dart';
 
 /// Caretaker Calendar — Figma Make `pages/Calendar.tsx`'s caretaker branch is
 /// the visual source of truth. Like every Caretaker page in Figma's
@@ -127,6 +131,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
         ),
         (label: context.t(calCategoryConfig(CalCategory.farrowing).labelKey), value: CalCategory.farrowing),
         (label: context.t(calCategoryConfig(CalCategory.vaccination).labelKey), value: CalCategory.vaccination),
+        (label: context.t(calCategoryConfig(CalCategory.heatCheck).labelKey), value: CalCategory.heatCheck),
       ];
 
   @override
@@ -144,6 +149,8 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     final taskC = context.watch<MyTaskController>();
     final homeC = context.watch<MyHomeController>();
     final planC = context.watch<MyVaccinationController>();
+    // Heat check windows of their own sows.
+    final heatChecks = watchPregnancyChecks<MyPregnancyCheckController>(context);
     if (!planC.initialised && planC.status == VaxLoadStatus.idle) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && planC.status == VaxLoadStatus.idle) planC.load(silent: true);
@@ -162,6 +169,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       sows: homeC.sows,
       includeCompletedTasks: true,
       plans: planC.records,
+      checks: heatChecks?.checks ?? const [],
     );
     // Overdue, then upcoming, then farrowing/other active events, with
     // completed tasks sinking to their own group at the bottom — see
@@ -279,10 +287,26 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
   }
 
   void _openDetail(MyTaskController taskC, CalEvent event) {
+    final heat = event.heat;
+    if (heat != null) {
+      openHeatWindowSheet(
+        context,
+        heat: heat,
+        breeding: context.read<MyHomeController>().breedings.where((b) => b.id == heat.breedingId).firstOrNull,
+        // Their own sow: they check her.
+        caretakerId: null,
+        caretakerName: null,
+        checks: context.read<MyPregnancyCheckController?>()?.checks ?? const [],
+        // Recording is theirs only when the Owner turned on Decide Pregnancy.
+        canRecord: context.read<MyCaretakerController>().record?.canDecidePregnancy ?? false,
+        canAssign: false,
+      );
+      return;
+    }
     if (event.type == CalEventType.farrowing) {
       showAppBottomSheet<void>(
         context,
-        title: context.tRead('expectedFarrowingTitle'),
+        title: context.tRead(event.tentative ? 'expectedFarrowingIfPregnant' : 'expectedFarrowingTitle'),
         child: CaretakerExpectedFarrowingSheet(breedingId: event.sourceId),
       );
       return;
@@ -335,6 +359,22 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
 
   Future<void> _markTaskDone(MyTaskController taskC, Task task) async {
     Navigator.of(context).pop(); // close the task-detail sheet first
+    // A Health Assessment task: her assessment (submitting completes it).
+    if (task.isHealthAssessment) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => CaretakerHealthScreen(task: task)),
+      );
+      if (mounted) await taskC.load(silent: true);
+      return;
+    }
+    // A Heat Check task: her page, where the check is recorded.
+    if (task.isHeatCheck) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => CaretakerSowDetailScreen(sowId: task.sowId!)),
+      );
+      if (mounted) await taskC.load(silent: true);
+      return;
+    }
     final notes = await openCompleteTaskSheet(context);
     if (notes == null || !mounted) return; // sheet cancelled
     try {

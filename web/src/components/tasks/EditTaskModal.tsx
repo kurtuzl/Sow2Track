@@ -13,6 +13,8 @@ import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
+import { SowTaskEditModal } from './SowTaskEditModal'
+import { WhoPicker } from './WhoPicker'
 
 interface EditTaskModalProps {
   task: Task
@@ -31,9 +33,28 @@ interface EditTaskModalProps {
   onUpdated: (task: Task) => void
 }
 
+/** A Heat Check / Health Assessment task opens a simple form (who, when, a
+ *  note, its name — the sow and kind of task stay); any other task the full
+ *  one. */
+export function EditTaskModal(props: EditTaskModalProps) {
+  const { task } = props
+  if ((task.action === 'heat_check' || task.action === 'health_assessment') && task.sowId) {
+    return (
+      <SowTaskEditModal
+        task={task}
+        sows={props.sows}
+        caretakers={props.caretakers ?? []}
+        onClose={props.onClose}
+        onUpdated={props.onUpdated}
+      />
+    )
+  }
+  return <GeneralEditTaskModal {...props} />
+}
+
 // Figma Make `EditTaskModal`: same fields as Create, but a single Related Sow
 // dropdown instead of a multi-select (editing applies to one task record).
-export function EditTaskModal({
+function GeneralEditTaskModal({
   task,
   sows,
   caretakers = [],
@@ -108,6 +129,32 @@ export function EditTaskModal({
             <p className="text-xs text-neutral-500">{t('vaxTaskEditLocked')}</p>
           </div>
         )}
+        <div>
+          <label
+            htmlFor="edit-task-category"
+            className="mb-1.5 block text-sm font-medium text-neutral-700"
+          >
+            {t('categoryLabel')}
+          </label>
+          <select
+            id="edit-task-category"
+            value={category}
+            disabled={forPlan}
+            onChange={(e) => setCategory(e.target.value as TaskCategory)}
+            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            {TASK_CATEGORY_OPTIONS.filter(
+              (option) =>
+                (forPlan || option.value !== 'vaccination') &&
+                (option.value !== 'heat-check' || task.category === 'heat-check'),
+            ).map((option) => (
+              <option key={option.value} value={option.value}>
+                {t(option.labelKey)}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <TextField
           label={
             <>
@@ -123,69 +170,6 @@ export function EditTaskModal({
           }}
           placeholder={t('taskTitleExamplePlaceholder')}
         />
-
-        <TextArea
-          label={t('descriptionLabel')}
-          rows={3}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder={t('taskDescriptionPlaceholder')}
-        />
-
-        <div className="grid grid-cols-2 gap-4">
-          {forPlan ? (
-            <PlanDueDate date={dueDate} label={t('dueDateStar')} />
-          ) : (
-            <DateField
-              label={t('dueDateStar')}
-              required
-              error={errors.dueDate}
-              value={dueDate}
-              onChange={(value) => {
-                setDueDate(value)
-                setErrors((p) => ({ ...p, dueDate: undefined }))
-              }}
-            />
-          )}
-          <div>
-            <label
-              htmlFor="edit-task-due-time"
-              className="mb-1.5 block text-sm font-medium text-neutral-700"
-            >
-              {t('dueTimeLabel')}
-            </label>
-            <input
-              id="edit-task-due-time"
-              type="time"
-              required
-              value={dueTime}
-              onChange={(e) => setDueTime(e.target.value)}
-              className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label
-            htmlFor="edit-task-category"
-            className="mb-1.5 block text-sm font-medium text-neutral-700"
-          >
-            {t('categoryLabel')}
-          </label>
-          <select
-            id="edit-task-category"
-            value={category}
-            disabled={forPlan}
-            onChange={(e) => setCategory(e.target.value as TaskCategory)}
-            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            {TASK_CATEGORY_OPTIONS.filter((option) => forPlan || option.value !== 'vaccination').map((option) => (
-              <option key={option.value} value={option.value}>
-                {t(option.labelKey)}
-              </option>
-            ))}
-          </select>
-        </div>
 
         <div>
           <label
@@ -211,27 +195,51 @@ export function EditTaskModal({
           </select>
         </div>
 
+        <WhoPicker caretakers={assignmentOptions} value={assignedTo} onChange={setAssignedTo} />
+
         <div>
-          <label
-            htmlFor="edit-task-assigned-to"
-            className="mb-1.5 block text-sm font-medium text-neutral-700"
-          >
-            {t('assignTo')} <span className="font-normal text-neutral-400">({t('optional')})</span>
-          </label>
-          <select
-            id="edit-task-assigned-to"
-            value={assignedTo}
-            onChange={(e) => setAssignedTo(e.target.value)}
-            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            <option value="">{t('unassignedLabel')}</option>
-            {assignmentOptions.map((caretaker) => (
-              <option key={caretaker.id} value={caretaker.id}>
-                {caretaker.name}
-              </option>
-            ))}
-          </select>
+          <p className="mb-1.5 text-sm font-medium text-neutral-700">{t('heatWhenLabel')}</p>
+          <div className="grid grid-cols-2 gap-4">
+            {forPlan ? (
+              <PlanDueDate date={dueDate} label={t('dueDateStar')} />
+            ) : (
+              <DateField
+                label={t('dueDateStar')}
+                required
+                error={errors.dueDate}
+                value={dueDate}
+                onChange={(value) => {
+                  setDueDate(value)
+                  setErrors((p) => ({ ...p, dueDate: undefined }))
+                }}
+              />
+            )}
+            <div>
+              <label
+                htmlFor="edit-task-due-time"
+                className="mb-1.5 block text-sm font-medium text-neutral-700"
+              >
+                {t('dueTimeLabel')}
+              </label>
+              <input
+                id="edit-task-due-time"
+                type="time"
+                required
+                value={dueTime}
+                onChange={(e) => setDueTime(e.target.value)}
+                className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+          </div>
         </div>
+
+        <TextArea
+          label={t('descriptionOptional')}
+          rows={3}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder={t('taskDescriptionPlaceholder')}
+        />
 
         <Button type="submit" fullWidth size="lg" loading={submitting}>
           {t('updateTask')}

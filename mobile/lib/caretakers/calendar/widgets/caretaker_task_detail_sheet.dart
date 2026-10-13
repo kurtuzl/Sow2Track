@@ -190,8 +190,21 @@ class _CaretakerTaskDetail extends StatelessWidget {
         if (!task.completed)
           ElevatedButton.icon(
             onPressed: onMarkDone,
-            icon: const Icon(Icons.check_circle_rounded, size: 16),
-            label: Text(context.t('markDone')),
+            icon: Icon(
+              task.isHealthAssessment
+                  ? Icons.monitor_heart_rounded
+                  : task.isHeatCheck
+                      ? Icons.fact_check_rounded
+                      : Icons.check_circle_rounded,
+              size: 16,
+            ),
+            // A Health Assessment task is done by assessing; a Heat Check
+            // task by recording the check.
+            label: Text(context.t(task.isHealthAssessment
+                ? 'doAssessmentButton'
+                : task.isHeatCheck
+                    ? 'recordHeatCheck'
+                    : 'markDone')),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.emerald600,
               foregroundColor: AppColors.white,

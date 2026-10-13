@@ -1,28 +1,38 @@
-// Health Monitoring task sows: the caretaker's own assigned sows, In
-// Gestation only. Other categories: any sow.
+// Health Assessment task sows: the caretaker's own assigned sows, any stage
+// (In Gestation, After Farrowing, Open, waiting for her check) — only an
+// archived sow can't be assessed. Any other task: any sow.
 
 import { describe, it, expect } from 'vitest'
-import { taskSowIneligibility } from './taskSowEligibility'
+import { canBeAssessed, taskSowIneligibility } from './taskSowEligibility'
 import type { Sow } from './types'
 
-const sow = (assignedTo: string | null, status: string): Sow =>
-  ({ id: 's', tagId: 'S', breed: '', weight: '', status, notes: '', archived: false, assignedTo, createdAt: '' }) as Sow
+const sow = (assignedTo: string | null, status: string, archived = false): Sow =>
+  ({ id: 's', tagId: 'S', breed: '', weight: '', status, notes: '', archived, assignedTo, createdAt: '' }) as Sow
 
 describe('taskSowIneligibility', () => {
-  it('Health Monitoring + caretaker: only their In Gestation sows', () => {
-    expect(taskSowIneligibility(sow('c1', 'In Gestation'), 'health-monitoring', 'c1')).toBeNull()
-    expect(taskSowIneligibility(sow('c1', 'Open'), 'health-monitoring', 'c1')).toBe('healthSowNotInGestation')
-    expect(taskSowIneligibility(sow('c2', 'In Gestation'), 'health-monitoring', 'c1')).toBe('sowNotThisCaretaker')
-    expect(taskSowIneligibility(sow(null, 'In Gestation'), 'health-monitoring', 'c1')).toBe('sowNotThisCaretaker')
+  it('Health Assessment + caretaker: their sows, at any stage', () => {
+    expect(taskSowIneligibility(sow('c1', 'In Gestation'), true, 'c1', 'gestation')).toBeNull()
+    expect(taskSowIneligibility(sow('c1', 'Open'), true, 'c1', 'lactating')).toBeNull()
+    expect(taskSowIneligibility(sow('c1', 'Open'), true, 'c1', 'none')).toBeNull()
+    expect(taskSowIneligibility(sow('c1', 'In Gestation'), true, 'c1', 'awaiting')).toBeNull()
+    expect(taskSowIneligibility(sow('c2', 'In Gestation'), true, 'c1', 'gestation')).toBe('sowNotThisCaretaker')
+    expect(taskSowIneligibility(sow(null, 'In Gestation'), true, 'c1', 'gestation')).toBe('sowNotThisCaretaker')
   })
 
-  it('Health Monitoring without a caretaker: the gestation rule still applies', () => {
-    expect(taskSowIneligibility(sow(null, 'In Gestation'), 'health-monitoring', '')).toBeNull()
-    expect(taskSowIneligibility(sow(null, 'Open'), 'health-monitoring', '')).toBe('healthSowNotInGestation')
+  it('no caretaker yet: any active sow; an archived one is not available', () => {
+    expect(taskSowIneligibility(sow(null, 'In Gestation'), true, '')).toBeNull()
+    expect(taskSowIneligibility(sow(null, 'Open'), true, '')).toBeNull()
+    expect(taskSowIneligibility(sow(null, 'Open', true), true, '')).toBe('healthSowNotInGestation')
   })
 
-  it('other categories: any sow', () => {
-    expect(taskSowIneligibility(sow('c2', 'Open'), 'cleaning', 'c1')).toBeNull()
-    expect(taskSowIneligibility(sow(null, 'Open'), 'general', '')).toBeNull()
+  it('the switch off (or another category): any sow', () => {
+    expect(taskSowIneligibility(sow('c2', 'Open'), false, 'c1', 'none')).toBeNull()
+    expect(taskSowIneligibility(sow(null, 'Open'), false, '')).toBeNull()
+  })
+
+  it('canBeAssessed: any active sow, at any stage', () => {
+    expect(canBeAssessed(sow('c1', 'Open'), 'lactating')).toBe(true)
+    expect(canBeAssessed(sow('c1', 'Open'), 'none')).toBe(true)
+    expect(canBeAssessed(sow('c1', 'Open', true), 'none')).toBe(false)
   })
 })

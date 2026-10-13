@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import '../core/assessment_rules.dart';
 import '../core/date_utils.dart';
 import '../core/errors.dart';
+import '../core/vaccination_timeline.dart';
 import '../models/breeding.dart';
 import '../models/health_assessment.dart';
 import '../models/sow.dart';
@@ -23,10 +25,29 @@ class MyConditionRow {
     required this.latest,
     required this.assessedToday,
     required this.assessmentCount,
+    this.stage = SowLifecycle.gestation,
+    this.assessStage = 'gestation',
+    this.lactation,
   });
 
-  final Breeding breeding;
+  /// Which Health tab she's on: In Gestation, After Farrowing, or
+  /// [SowLifecycle.none] for Open & waiting (Open, or bred and waiting for
+  /// her pregnancy check).
+  final SowLifecycle stage;
+
+  /// Her stage for the assessment: gestation | lactating | bred | open.
+  final String assessStage;
+
+  /// After Farrowing: her day of lactation and weaning date.
+  final ({int day, int total, String weaningDate})? lactation;
+
+  /// Her current cycle (In Gestation / Bred / After Farrowing), or her last
+  /// one when Open — null for a never-bred sow.
+  final Breeding? breeding;
   final Sow? sow;
+
+  String get sowId => sow?.id ?? breeding?.sowId ?? '';
+  String get sowNumber => sow?.tagId ?? breeding?.sowNumber ?? '';
   final HealthAssessment? latest;
   final bool assessedToday;
   final int assessmentCount;
@@ -129,34 +150,55 @@ class MySowConditionController extends ChangeNotifier {
     return rows;
   }
 
+  /// Condition History's list before the full history loads: one cycle's
+  /// assessments, or (no cycle, [breedingId] '') a never-bred sow's.
+  List<HealthAssessment> historyRowsFor(String breedingId, String sowId) => breedingId.isNotEmpty
+      ? assessmentsForBreeding(breedingId)
+      : [for (final a in assessmentsForSow(sowId)) if (a.breedingId.isEmpty) a];
+
+  /// Every assessment for one sow (across all her cycles), newest first.
+  List<HealthAssessment> assessmentsForSow(String sowId) {
+    final rows = _assessments.where((a) => a.sowId == sowId).toList();
+    rows.sort(HealthAssessment.newestFirst);
+    return rows;
+  }
+
   // ---- derived views (mirror Owner HealthAssessmentController) ----
 
-  /// Active (confirmed, not completed) gestations only. An unset
-  /// `pregnancyStatus` is treated as confirmed. `myBreedings()` is already
-  /// scoped server-side to this caretaker's own assigned sows.
-  List<Breeding> get _visibleBreedings => _breedings.where((b) {
-        if (b.completed) return false;
-        if (b.pregnancyStatus.isNotEmpty &&
-            b.pregnancyStatus != Breeding.statusConfirmed) {
-          return false;
-        }
-        return true;
-      }).toList();
 
   static const Map<String, int> _riskRank = {'high': 0, 'medium': 1, 'low': 2};
 
+  MyConditionRow _rowFor(Sow sow, String today) {
+    final st = assessmentStageOf([for (final b in _breedings) if (b.sowId == sow.id) b], today);
+    final breeding = st.breeding;
+    // Her latest assessment, whatever the stage it was made in.
+    final forSow = assessmentsForSow(sow.id);
+    return MyConditionRow(
+      stage: switch (st.stage) {
+        'gestation' => SowLifecycle.gestation,
+        'lactating' => SowLifecycle.lactating,
+        _ => SowLifecycle.none,
+      },
+      assessStage: st.stage,
+      lactation: st.stage == 'lactating' && breeding != null ? lactationOf([breeding], today) : null,
+      breeding: breeding,
+      sow: sow,
+      latest: forSow.isEmpty ? null : forSow.first,
+      assessedToday: forSow.any((a) => a.assessmentDate == today),
+      assessmentCount: forSow.length,
+    );
+  }
+
+
+  /// Every active sow, at every stage — In Gestation, After Farrowing, and
+  /// Open & waiting — with her stage and the cycle a new assessment belongs
+  /// to (same rule as the server).
   List<MyConditionRow> get rows {
     final today = todayString();
-    final list = _visibleBreedings.map((breeding) {
-      final forBreeding = assessmentsForBreeding(breeding.id);
-      return MyConditionRow(
-        breeding: breeding,
-        sow: sowById(breeding.sowId),
-        latest: forBreeding.isEmpty ? null : forBreeding.first,
-        assessedToday: forBreeding.any((a) => a.assessmentDate == today),
-        assessmentCount: forBreeding.length,
-      );
-    }).toList();
+    final list = [
+      for (final sow in _sows)
+        if (!sow.archived) _rowFor(sow, today),
+    ];
 
     list.sort((a, b) {
       final ra = a.latest == null ? 3 : (_riskRank[a.latest!.riskLevel] ?? 3);
@@ -167,9 +209,13 @@ class MySowConditionController extends ChangeNotifier {
   }
 
   /// Latest-assessment risk-band tallies across the visible rows.
-  ({int low, int medium, int high, int none}) get counts {
+  ({int low, int medium, int high, int none}) get counts => countsFor(null);
+
+  /// The same tallies for one stage's rows (null = every row).
+  ({int low, int medium, int high, int none}) countsFor(SowLifecycle? stage) {
     var low = 0, medium = 0, high = 0, none = 0;
     for (final row in rows) {
+      if (stage != null && row.stage != stage) continue;
       switch (row.latest?.riskLevel) {
         case 'low':
           low++;
@@ -234,6 +280,33 @@ class MySowConditionController extends ChangeNotifier {
       actionTaken: trimmedAction.isEmpty ? null : trimmedAction,
       taskId: taskId,
     );
+    await load(silent: true);
+    return saved;
+  }
+
+  /// Health Assessment v2 — one of the caretaker's own sows, at any stage.
+  Future<HealthAssessment> createAssessmentV2({
+    required String sowId,
+    required Map<String, dynamic> answers,
+    String? notes,
+    List<String>? photos,
+    String? taskId,
+  }) async {
+    final trimmed = (notes ?? '').trim();
+    final saved = await api.createMyAssessmentV2(
+      sowId: sowId,
+      answers: answers,
+      notes: trimmed.isEmpty ? null : trimmed,
+      photos: (photos != null && photos.isNotEmpty) ? photos : null,
+      taskId: taskId,
+    );
+    await load(silent: true);
+    return saved;
+  }
+
+  /// Edits a v2 assessment's answers (Condition History).
+  Future<HealthAssessment> updateAssessmentV2(String id, Map<String, dynamic> answers, {String? notes}) async {
+    final saved = await api.updateMyAssessmentV2(id, answers, notes: notes?.trim());
     await load(silent: true);
     return saved;
   }

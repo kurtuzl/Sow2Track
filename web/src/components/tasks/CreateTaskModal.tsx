@@ -9,7 +9,7 @@ import { DateField } from '../ui/DateField'
 import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { getTodayString } from '../../lib/dates'
-import { taskSowIneligibility } from '../../lib/taskSowEligibility'
+import { canBeAssessed, taskSowIneligibility } from '../../lib/taskSowEligibility'
 import { useLanguage } from '../../hooks/useLanguage'
 import { useSowStages } from '../../hooks/useSowStages'
 import { SowStageChip } from '../sows/SowStageChip'
@@ -18,6 +18,19 @@ import {
   HEALTH_MONITORING_CATEGORY,
   healthAssessmentTaskError,
 } from '../../lib/healthAssessmentTasks'
+import { HEAT_CHECK_CATEGORY, heatCheckSowIneligibility } from '../../lib/heatCheckTasks'
+import { HeatCheckTaskFields, type HeatWho } from './HeatCheckTaskFields'
+import { AutoTaskName } from './AutoTaskName'
+import { WhoPicker } from './WhoPicker'
+import { ReminderNote } from './ReminderNote'
+import { NotificationSettingsModal } from '../settings/NotificationSettingsModal'
+import { formatTimeString12h } from '../../lib/dates'
+import { breedingApi } from '../../lib/api/breedings'
+import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
+import { attemptChecks, dayOf as checkDayOf, nextCheckWindow, type OpenHeatTask, type PregnancyCheck, heatCheckTimeOf } from '../../lib/pregnancyCheck'
+import type { Breeding } from '../../lib/types'
+import { getMyProfile } from '../../lib/api/users'
+import { formatReadableDate } from '../../lib/dates'
 import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 
 interface CreateTaskModalProps {
@@ -36,7 +49,7 @@ interface CreateTaskModalProps {
 // Figma Make `CreateTaskModal`: title, category, a searchable multi-select of
 // active sows (creates one task per selected sow), description, due date + time.
 export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: CreateTaskModalProps) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const activeSows = sows.filter((s) => !s.archived)
   const assignable = caretakers.filter((c) => c.status === 'active')
 
@@ -53,8 +66,74 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
   const [errors, setErrors] = useState<{ title?: string; dueDate?: string; sow?: string }>({})
   // Health Assessment task(s) — one per selected sow, each completed by the
   // assigned caretaker submitting that sow's Health Risk Assessment.
-  const [isHealthAssessment, setIsHealthAssessment] = useState(false)
+  // On by default: a Health Monitoring task for a caretaker is usually "check
+  // this sow" — turn it off for a plain health task.
+  const [isHealthAssessment, setIsHealthAssessment] = useState(true)
   const healthAssessment = isHealthAssessment && category === HEALTH_MONITORING_CATEGORY
+  // Heat Check task(s) — one per selected sow waiting for her pregnancy
+  // check; done by recording the check. No assignee = the Owner's own.
+  const heatCheck = category === HEAT_CHECK_CATEGORY
+  const [heatWho, setHeatWho] = useState<HeatWho>('caretaker')
+  // The due date follows the sow's check window until the Owner changes it.
+  const [dueTouched, setDueTouched] = useState(false)
+  // Heat shows best in the morning, at feeding — 7:00 AM unless changed.
+  const [timeTouched, setTimeTouched] = useState(false)
+  // "Reminder: 15 min before" — the Owner's Task reminder setting.
+  const [taskReminderMinutes, setTaskReminderMinutes] = useState<number | null>(null)
+  // The farm's Heat Check Time (Settings): new heat check tasks start then.
+  const [heatHour, setHeatHour] = useState<number | null>(null)
+  // "Change" on the reminder line opens Notification Timing; its new times
+  // apply here when it closes.
+  const [showTiming, setShowTiming] = useState(false)
+  const [prefsVersion, setPrefsVersion] = useState(0)
+  const [heatData, setHeatData] = useState<{
+    breedings: Breeding[]
+    checks: PregnancyCheck[]
+    openTasks: OpenHeatTask[]
+  } | null>(null)
+  useEffect(() => {
+    if (!heatCheck || heatData) return
+    let alive = true
+    Promise.all([breedingApi.list(), pregnancyCheckApi.overview()])
+      .then(([breedings, overview]) => alive && setHeatData({ breedings, ...overview }))
+      .catch(() => alive && setHeatData({ breedings: [], checks: [], openTasks: [] }))
+    return () => {
+      alive = false
+    }
+  }, [heatCheck, heatData])
+  useEffect(() => {
+    if (!heatCheck) return
+    let alive = true
+    getMyProfile()
+      .then((res) => {
+        if (!alive) return
+        setTaskReminderMinutes(res.user.notificationSettings?.taskReminderMinutes ?? 15)
+        setHeatHour(res.user.notificationSettings?.heatCheckReminderHour ?? 6)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [heatCheck, prefsVersion])
+  const today = getTodayString()
+  const waitingBreedingOf = (sowId: string) =>
+    heatData?.breedings.find((b) => b.sowId === sowId && !b.completed && b.pregnancyStatus === 'pending') ?? null
+  const heatWindowOf = (sowId: string) => {
+    const b = waitingBreedingOf(sowId)
+    return b ? nextCheckWindow(b.breedingDate, attemptChecks(heatData!.checks, b.id, b.breedingDate), today) : null
+  }
+  /** Her window's first day (not before today). */
+  const heatDueOf = (sowId: string) => {
+    const w = heatWindowOf(sowId)
+    return w ? (w.from > today ? w.from : today) : null
+  }
+  const firstHeatDue = heatCheck && selectedSowIds.length > 0 ? heatDueOf(selectedSowIds[0]) : null
+  const effectiveDueDate = heatCheck && !dueTouched && firstHeatDue ? firstHeatDue : dueDate
+  const effectiveDueTime = heatCheck && !timeTouched ? heatCheckTimeOf(heatHour) : dueTime
+  const firstWindow = heatCheck && selectedSowIds.length > 0 ? heatWindowOf(selectedSowIds[0]) : null
+  const outsideWindow =
+    firstWindow !== null && (effectiveDueDate < firstWindow.from || effectiveDueDate > firstWindow.to)
+  const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
   const dropdownRef = useRef<HTMLDivElement>(null)
   // Each sow's stage tag (In Gestation / Lactating / Open).
   const stageOf = useSowStages()
@@ -68,21 +147,36 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
   // Monitoring the Assigned section is split into In Gestation / Open.
   const assignedSows = filteredSows.filter((s) => s.assignedTo)
   const notAssignedSows = filteredSows.filter((s) => !s.assignedTo)
-  const isHealthMonitoring = category === HEALTH_MONITORING_CATEGORY
-  const sowSections: { key: string; heading: string; sows: Sow[] }[] = isHealthMonitoring
+  // A Health Assessment task: sows that can be assessed (every active sow, at
+  // any stage) first; an archived one greyed with why.
+  const sowSections: { key: string; heading: string; sows: Sow[] }[] = heatCheck
+    ? [
+        {
+          key: 'heat-waiting',
+          heading: t('heatCheckSowsWaiting'),
+          sows: filteredSows.filter((s) => !s.archived && stageOf(s.id) === 'awaiting'),
+        },
+        {
+          key: 'heat-other',
+          heading: t('healthNotAssessable'),
+          sows: filteredSows.filter((s) => s.archived || stageOf(s.id) !== 'awaiting'),
+        },
+      ].filter((section) => section.key !== 'heat-other' || section.sows.length > 0)
+    : healthAssessment
     ? [
         {
           key: 'assigned-in-gestation',
-          heading: `${t('assignedSowsLabel')} · ${t('inGestation')}`,
-          sows: assignedSows.filter((s) => s.status === 'In Gestation'),
+          heading: `${t('assignedSowsLabel')} · ${t('healthCanBeAssessed')}`,
+          sows: assignedSows.filter((s) => canBeAssessed(s, stageOf(s.id))),
         },
         {
           key: 'assigned-open',
-          heading: `${t('assignedSowsLabel')} · ${t('openStatus')}`,
-          sows: assignedSows.filter((s) => s.status !== 'In Gestation'),
+          heading: `${t('assignedSowsLabel')} · ${t('healthNotAssessable')}`,
+          sows: assignedSows.filter((s) => !canBeAssessed(s, stageOf(s.id))),
         },
         { key: 'not-assigned', heading: t('notAssignedSowsLabel'), sows: notAssignedSows },
-      ]
+        // "Not available" only appears when a sow is (an archived one).
+      ].filter((section) => section.key !== 'assigned-open' || section.sows.length > 0)
     : [
         { key: 'assigned', heading: t('assignedSowsLabel'), sows: assignedSows },
         { key: 'not-assigned', heading: t('notAssignedSowsLabel'), sows: notAssignedSows },
@@ -94,14 +188,20 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
   // Health Monitoring: only the selected caretaker's sows (caretakers can
   // only assess their own assigned sows), and only In Gestation (Health
   // Assessment needs an active gestation). Other categories: any sow.
-  const isSelectable = (sow: Sow) => taskSowIneligibility(sow, category, assignedTo) === null
+  // Heat Check: only sows waiting for their check (and the chosen
+  // caretaker's own).
+  const ineligibility = (sow: Sow, assessment: boolean, heat: boolean, caretakerId: string) =>
+    heat
+      ? heatCheckSowIneligibility(sow, caretakerId, stageOf(sow.id))
+      : taskSowIneligibility(sow, assessment, caretakerId, stageOf(sow.id))
+  const isSelectable = (sow: Sow) => ineligibility(sow, healthAssessment, heatCheck, assignedTo) === null
 
   /** Drops selections a new category/caretaker no longer allows. */
-  function pruneSelection(cat: TaskCategory, caretakerId: string) {
+  function pruneSelection(assessment: boolean, caretakerId: string, heat: boolean = heatCheck) {
     setSelectedSowIds((prev) =>
       prev.filter((id) => {
         const sow = activeSows.find((s) => s.id === id)
-        return sow ? taskSowIneligibility(sow, cat, caretakerId) === null : false
+        return sow ? ineligibility(sow, assessment, heat, caretakerId) === null : false
       }),
     )
   }
@@ -133,8 +233,9 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
     const nextErrors: { title?: string; dueDate?: string; sow?: string } = {}
     // A Health Assessment task may leave the title blank — each task then
     // defaults to "Health Assessment - <its sow's tag>".
-    if (!title.trim() && !healthAssessment) nextErrors.title = t('taskTitleRequired')
-    if (!dueDate) nextErrors.dueDate = t('dueDateRequired')
+    if (!title.trim() && !healthAssessment && !heatCheck) nextErrors.title = t('taskTitleRequired')
+    if (heatCheck && selectedSowIds.length === 0) nextErrors.sow = t('heatCheckTaskNeedsSow')
+    if (!effectiveDueDate) nextErrors.dueDate = t('dueDateRequired')
     if (healthAssessment) {
       const invalid = healthAssessmentTaskError(activeSows, selectedSowIds, assignedTo || null)
       if (invalid) nextErrors.sow = t(invalid.key, { sow: invalid.sow ?? '' })
@@ -150,15 +251,28 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
       description: description.trim(),
       category,
       dueDate,
-      dueTime,
+      dueTime: effectiveDueTime,
       assignedTo: assignedTo || null,
       ...(healthAssessment ? { action: 'health_assessment' as const } : {}),
+      ...(heatCheck ? { action: 'heat_check' as const } : {}),
     }
     const titleFor = (sowId: string) =>
       base.title ||
-      t('healthAssessmentTaskDefaultTitle', {
+      t(heatCheck ? 'heatCheckTaskDefaultTitle' : 'healthAssessmentTaskDefaultTitle', {
         sow: activeSows.find((s) => s.id === sowId)?.tagId ?? '',
       })
+
+    // Heat Check: per sow — her caretaker (or yourself), due on her own
+    // window's first day unless the Owner picked a date.
+    const heatFields = (sowId: string) => {
+      if (!heatCheck) return {}
+      const sow = activeSows.find((x) => x.id === sowId)
+      const caretaker = assignable.find((c) => c.id === sow?.assignedTo)
+      return {
+        assignedTo: heatWho === 'caretaker' && caretaker ? caretaker.id : null,
+        dueDate: dueTouched ? dueDate : (heatDueOf(sowId) ?? effectiveDueDate),
+      }
+    }
 
     setSubmitting(true)
     try {
@@ -166,7 +280,9 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
         selectedSowIds.length === 0
           ? [await taskApi.create(base)]
           : await Promise.all(
-              selectedSowIds.map((sowId) => taskApi.create({ ...base, title: titleFor(sowId), sowId })),
+              selectedSowIds.map((sowId) =>
+                taskApi.create({ ...base, title: titleFor(sowId), sowId, ...heatFields(sowId) }),
+              ),
             )
       toast.success(
         created.length > 1
@@ -183,6 +299,16 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
   }
 
   return (
+    <>
+    {showTiming && (
+      <NotificationSettingsModal
+        timingOnly
+        onClose={() => {
+          setShowTiming(false)
+          setPrefsVersion((v) => v + 1)
+        }}
+      />
+    )}
     <Modal open onClose={onClose} title={t('createTask')}>
       {/* The fields scroll inside the Modal panel's single scroll
        *  container (see `../ui/Modal`); the submit button sits in its own
@@ -191,22 +317,6 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
        *  scrolling past a long field list (e.g. several selected sows). */}
       <form onSubmit={handleSubmit} noValidate>
         <div className="space-y-5 p-6">
-          <TextField
-            label={
-              <>
-                {t('taskTitleLabel')} <span className="text-red-500">*</span>
-              </>
-            }
-            required
-            error={errors.title}
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value)
-              setErrors((p) => ({ ...p, title: undefined }))
-            }}
-            placeholder={t('taskTitlePlaceholder')}
-          />
-
           <div>
             <label
               htmlFor="task-category"
@@ -220,7 +330,11 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
               onChange={(e) => {
                 const next = e.target.value as TaskCategory
                 setCategory(next)
-                pruneSelection(next, assignedTo)
+                pruneSelection(
+                  isHealthAssessment && next === HEALTH_MONITORING_CATEGORY,
+                  assignedTo,
+                  next === HEAT_CHECK_CATEGORY,
+                )
               }}
               className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
@@ -237,39 +351,81 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
             checked={isHealthAssessment}
             onChange={(checked) => {
               setIsHealthAssessment(checked)
+              pruneSelection(checked && category === HEALTH_MONITORING_CATEGORY, assignedTo)
               setErrors((p) => ({ ...p, sow: undefined }))
             }}
           />
 
-          <div>
-            <label
-              htmlFor="task-assigned-to"
-              className="mb-1.5 block text-sm font-medium text-neutral-700"
-            >
-              {t('assignTo')} <span className="font-normal text-neutral-400">({t('optional')})</span>
-            </label>
-            <select
-              id="task-assigned-to"
-              value={assignedTo}
+          {!heatCheck && !healthAssessment && (
+            <TextField
+              label={
+                <>
+                  {t('taskTitleLabel')} <span className="text-red-500">*</span>
+                </>
+              }
+              required
+              error={errors.title}
+              value={title}
               onChange={(e) => {
-                setAssignedTo(e.target.value)
-                pruneSelection(category, e.target.value)
+                setTitle(e.target.value)
+                setErrors((p) => ({ ...p, title: undefined }))
               }}
-              className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              <option value="">{t('unassignedLabel')}</option>
-              {assignable.map((caretaker) => (
-                <option key={caretaker.id} value={caretaker.id}>
-                  {caretaker.name}
-                </option>
-              ))}
-            </select>
-          </div>
+              placeholder={t('taskTitlePlaceholder')}
+            />
+          )}
+
+          {heatCheck && (
+            <p data-testid="heat-check-task-help" className="-mt-2 rounded-xl bg-blue-50 px-3 py-2 text-xs text-blue-800">
+              {t('heatCheckTaskHelp')}
+            </p>
+          )}
+
+          {heatCheck && (
+            <HeatCheckTaskFields
+              sows={activeSows.filter((x) => stageOf(x.id) === 'awaiting')}
+              caretakers={assignable}
+              openTasks={heatData?.openTasks ?? []}
+              selectedSowIds={selectedSowIds}
+              onSelect={(ids) => {
+                setSelectedSowIds(ids)
+                setErrors((p) => ({ ...p, sow: undefined }))
+              }}
+              who={heatWho}
+              onWho={setHeatWho}
+              windowHint={selectedSowIds.length === 1 ? heatWindowOf(selectedSowIds[0]) : null}
+              dayOf={(sowId) => {
+                const b = waitingBreedingOf(sowId)
+                return b ? checkDayOf(b.breedingDate, today) : null
+              }}
+              error={errors.sow}
+            />
+          )}
+
+
+
+          {!heatCheck && (
+            <WhoPicker
+              caretakers={assignable}
+              value={assignedTo}
+              onChange={(value) => {
+                setAssignedTo(value)
+                pruneSelection(healthAssessment, value)
+                // An old "assign it to …" message no longer applies.
+                setErrors((p) => ({ ...p, sow: undefined }))
+              }}
+            />
+          )}
 
           {/* Related Sows — multi-select */}
+          {!heatCheck && (
           <div ref={dropdownRef} className="relative">
             <label className="mb-1.5 block text-sm font-medium text-neutral-700">
-              {t('relatedSowsLabel')} <span className="font-normal text-neutral-400">({t('optional')})</span>
+              {t('relatedSowsLabel')}{' '}
+              {healthAssessment ? (
+                <span className="text-red-500">*</span>
+              ) : (
+                <span className="font-normal text-neutral-400">({t('optional')})</span>
+              )}
             </label>
 
             <button
@@ -354,7 +510,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
                   </div>
                 </div>
 
-                {isHealthMonitoring && (
+                {healthAssessment && (
                   <p
                     data-testid="health-sow-restriction"
                     className="space-y-0.5 border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800"
@@ -380,7 +536,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
                       </li>,
                       ...group.map((sow) => {
                         const selected = selectedSowIds.includes(sow.id)
-                        const reason = taskSowIneligibility(sow, category, assignedTo)
+                        const reason = ineligibility(sow, healthAssessment, heatCheck, assignedTo)
                         const selectable = reason === null
                         const owner = caretakerName(sow.assignedTo)
                         const status = reason
@@ -440,25 +596,26 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
               </div>
             )}
           </div>
+          )}
 
-          <TextArea
-            label={t('descriptionOptional')}
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder={t('addMoreDetailsPlaceholder')}
-          />
+          {/* Heat Check: "When?" only once a sow is picked. */}
+          {(!heatCheck || selectedSowIds.length > 0) && (
+          <div>
+          <p className="mb-1.5 text-sm font-medium text-neutral-700">{t('heatWhenLabel')}</p>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <DateField
               label={t('dueDateStar')}
               required
               error={errors.dueDate}
-              value={dueDate}
+              value={effectiveDueDate}
               onChange={(value) => {
                 setDueDate(value)
+                setDueTouched(true)
                 setErrors((p) => ({ ...p, dueDate: undefined }))
               }}
+              minDate={heatCheck ? today : undefined}
+              highlightRange={firstWindow ? { from: firstWindow.from, to: firstWindow.to } : undefined}
             />
             <div>
               <label
@@ -471,12 +628,68 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
                 id="task-due-time"
                 type="time"
                 required
-                value={dueTime}
-                onChange={(e) => setDueTime(e.target.value)}
+                value={effectiveDueTime}
+                onChange={(e) => {
+                  setDueTime(e.target.value)
+                  setTimeTouched(true)
+                }}
                 className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
           </div>
+          </div>
+          )}
+          {heatCheck && selectedSowIds.length > 0 && (
+            <div className="-mt-3 space-y-1 text-xs">
+              {outsideWindow && firstWindow && (
+                <p data-testid="heat-outside-window" className="text-amber-700">
+                  {t('heatOutsideWindow', { from: short(firstWindow.from), to: short(firstWindow.to) })}
+                </p>
+              )}
+              {(() => {
+                // Who gets the reminder, and when: her caretaker (their own
+                // setting) or you (yours — known once your settings load).
+                const single = selectedSowIds.length === 1 ? activeSows.find((x) => x.id === selectedSowIds[0]) : null
+                const caretaker = single ? assignable.find((c) => c.id === single.assignedTo) : null
+                if (heatWho === 'caretaker' && caretaker) {
+                  return (
+                    <ReminderNote
+                      text={t('remindCaretakerBefore', { name: caretaker.name, time: formatTimeString12h(effectiveDueTime) })}
+                      onChange={() => setShowTiming(true)}
+                    />
+                  )
+                }
+                // Several sows with their own caretakers: no single line.
+                if (taskReminderMinutes === null || (heatWho === 'caretaker' && !single)) return null
+                const [h, m] = effectiveDueTime.split(':').map(Number)
+                const at = new Date(2000, 0, 1, h, m - taskReminderMinutes)
+                const time = formatTimeString12h(
+                  `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`,
+                )
+                return <ReminderNote text={t('remindYouAt', { time })} onChange={() => setShowTiming(true)} />
+              })()}
+            </div>
+          )}
+
+          <TextArea
+            label={t(heatCheck ? 'noteOptional' : 'descriptionOptional')}
+            rows={heatCheck ? 2 : 3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder={t(heatCheck ? 'notePlaceholder' : 'addMoreDetailsPlaceholder')}
+          />
+
+          {(heatCheck || healthAssessment) && (
+            <AutoTaskName
+              autoName={
+                t(heatCheck ? 'heatCheckTaskDefaultTitle' : 'healthAssessmentTaskDefaultTitle', {
+                  sow: activeSows.find((x) => x.id === selectedSowIds[0])?.tagId ?? '…',
+                }) + (selectedSowIds.length > 1 ? ' …' : '')
+              }
+              value={title}
+              onChange={setTitle}
+            />
+          )}
         </div>
 
         {/* Sticky footer — mirrors the Modal header's own `sticky top-0`
@@ -491,5 +704,6 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
         </div>
       </form>
     </Modal>
+    </>
   )
 }

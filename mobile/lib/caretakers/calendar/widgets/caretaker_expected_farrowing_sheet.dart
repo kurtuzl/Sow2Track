@@ -5,6 +5,7 @@ import '../../../models/breeding.dart';
 import '../../../state/my_home_controller.dart';
 import '../../home/widgets/caretaker_farrowing_result_sheet.dart';
 import '../../home/widgets/caretaker_gestation_card.dart';
+import '../../home/widgets/caretaker_pregnancy_check_card.dart';
 
 /// The "Expected Farrowing" bottom-sheet body for the Caretaker Calendar —
 /// mirrors Owner's `calendar_screen.dart`'s `_ExpectedFarrowingSheet`, but
@@ -40,6 +41,10 @@ class CaretakerExpectedFarrowingSheet extends StatelessWidget {
     }
 
     final b = breeding;
+    // Not confirmed yet: her pregnancy check, not "Farrowed".
+    if (b.pregnancyStatus == Breeding.statusPending) {
+      return CaretakerPregnancyCheckCard(breeding: b);
+    }
     return CaretakerGestationCard(
       breeding: b,
       daysRemaining: c.daysRemaining(b),

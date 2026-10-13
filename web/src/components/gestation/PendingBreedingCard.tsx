@@ -24,6 +24,14 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
 import type { RebreedInput } from '../../lib/api/breedings'
+import { PregnancyCheckPanel } from './PregnancyCheckPanel'
+import {
+  attemptChecks,
+  checkStatusOf,
+  type OpenHeatTask,
+  type PregnancyCheck,
+  type PregnancyCheckInput,
+} from '../../lib/pregnancyCheck'
 
 // Return-to-heat indicator tone per phase (informational only).
 const HEAT_PHASE: Record<
@@ -69,6 +77,18 @@ interface PendingBreedingCardProps {
   onRebreed: (input: RebreedInput) => void
   onEdit: () => void
   onDelete: () => void
+  /** Guided pregnancy check — this farm's heat checks (the card picks its own). */
+  checks?: PregnancyCheck[]
+  onRecordCheck?: (input: PregnancyCheckInput) => Promise<boolean>
+  onDeleteCheck?: (id: string) => void
+  /** The Owner's heat check reminders setting (undefined = on). */
+  remindersOn?: boolean
+  /** "Assign heat check" — a Heat Check task (Owner). */
+  onAssignCheck?: () => void
+  /** Her open Heat Check task, if any. */
+  openHeatTask?: OpenHeatTask | null
+  /** The hour heat check reminders go out (Settings). */
+  reminderHour?: number
 }
 
 // "Awaiting Confirmation" card from the Figma Make "Sow in Gestation" page:
@@ -82,6 +102,13 @@ export function PendingBreedingCard({
   onRebreed,
   onEdit,
   onDelete,
+  checks = [],
+  onRecordCheck,
+  onDeleteCheck,
+  remindersOn,
+  onAssignCheck,
+  openHeatTask,
+  reminderHour,
 }: PendingBreedingCardProps) {
   const { t, language } = useLanguage()
   const isUnsuccessful = breeding.pregnancyStatus === 'unsuccessful'
@@ -93,6 +120,17 @@ export function PendingBreedingCard({
   const boarSelectId = useId()
 
   const [rebreeding, setRebreeding] = useState(false)
+  const [confirmingWithoutCheck, setConfirmingWithoutCheck] = useState(false)
+  // Guided pregnancy check (pending only): the suggested decision, and whether
+  // any check was recorded for this attempt (Confirm asks first when not).
+  const showChecks = !isUnsuccessful && !breedingInFuture && Boolean(onRecordCheck)
+  const thisAttempt = attemptChecks(checks, breeding.id, breeding.breedingDate)
+  const suggestion = showChecks ? checkStatusOf(breeding.breedingDate, thisAttempt, today).suggestion : null
+
+  function handleConfirmClick() {
+    if (showChecks && thisAttempt.length === 0) setConfirmingWithoutCheck(true)
+    else onConfirm()
+  }
   const [rebreedDate, setRebreedDate] = useState(getTodayString())
   const [rebreedBoar, setRebreedBoar] = useState('')
 
@@ -196,6 +234,18 @@ export function PendingBreedingCard({
               </div>
             )}
             {/* At-a-glance return-to-heat status (counted to today). */}
+            {showChecks && onRecordCheck && (
+              <PregnancyCheckPanel
+                breeding={breeding}
+                checks={checks}
+                onRecord={onRecordCheck}
+                onDelete={(id) => onDeleteCheck?.(id)}
+                remindersOn={remindersOn}
+                onAssign={onAssignCheck}
+                openTask={openHeatTask}
+                reminderHour={reminderHour}
+              />
+            )}
             {isUnsuccessful && (
               <span
                 data-testid="card-heat-chip"
@@ -228,9 +278,14 @@ export function PendingBreedingCard({
             <>
               <button
                 type="button"
-                onClick={onConfirm}
+                onClick={handleConfirmClick}
                 disabled={busy || breedingInFuture}
-                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
+                data-suggested={suggestion === 'confirm' ? 'true' : undefined}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-medium transition-colors disabled:cursor-not-allowed ${
+                  showChecks && suggestion !== 'confirm'
+                    ? 'border-2 border-emerald-600 bg-white text-emerald-700 hover:bg-emerald-50 disabled:border-emerald-200 disabled:text-emerald-300'
+                    : `bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-emerald-300 ${suggestion === 'confirm' ? 'ring-2 ring-emerald-300 ring-offset-1' : ''}`
+                }`}
               >
                 <CheckCircle2 className="size-4" />
                 {t('confirmPregnant')}
@@ -239,7 +294,12 @@ export function PendingBreedingCard({
                 type="button"
                 onClick={onUnsuccessful}
                 disabled={busy}
-                className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 py-3 text-sm font-medium text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
+                data-suggested={suggestion === 'unsuccessful' ? 'true' : undefined}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-xl border py-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                  suggestion === 'unsuccessful'
+                    ? 'border-red-600 bg-red-600 text-white hover:bg-red-700'
+                    : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+                }`}
               >
                 <XCircle className="size-4" />
                 {t('unsuccessful')}
@@ -248,6 +308,35 @@ export function PendingBreedingCard({
           )}
         </div>
       </div>
+        {/* No heat check yet — confirming is still allowed (the Owner decides). */}
+        <Modal
+          open={confirmingWithoutCheck}
+          onClose={() => setConfirmingWithoutCheck(false)}
+          title={t('confirmWithoutCheckTitle')}
+        >
+          <div className="p-6" data-testid="confirm-without-check">
+            <p className="text-sm text-neutral-700">{t('confirmWithoutCheckBody', { sow: breeding.sowNumber })}</p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmingWithoutCheck(false)
+                  onConfirm()
+                }}
+                className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
+              >
+                {t('confirmAnyway')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingWithoutCheck(false)}
+                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
+              >
+                {t('cancel')}
+              </button>
+            </div>
+          </div>
+        </Modal>
         {/* Rebreed form — in a modal, so the card (and the grid) never resizes. */}
         <Modal
           open={isUnsuccessful && rebreeding}

@@ -46,7 +46,10 @@ abstract final class AppColors {
 
   // Orange — "near farrowing" (8–14 days)
   static const Color orange50 = Color(0xFFFFF7ED);
+  static const Color orange200 = Color(0xFFFED7AA);
+  static const Color orange500 = Color(0xFFF97316);
   static const Color orange600 = Color(0xFFEA580C);
+  static const Color orange700 = Color(0xFFC2410C);
 
   // Green — Calendar "Farrowing" task category (distinct from the emerald
   // "Expected Farrowing" breeding events)
@@ -82,6 +85,9 @@ abstract final class AppColors {
   // Pink — farrowed cards + related-sow chips on tasks
   static const Color pink50 = Color(0xFFFDF2F8);
   static const Color pink100 = Color(0xFFFCE7F3);
+  static const Color pink200 = Color(0xFFFBCFE8);
+  static const Color pink500 = Color(0xFFEC4899);
+  static const Color pink600 = Color(0xFFDB2777);
   static const Color pink700 = Color(0xFFBE185D);
 
   static const Color white = Color(0xFFFFFFFF);

@@ -1,9 +1,8 @@
 // Owner Create Task — Related Sows are split into "Assigned Sows" / "Not
 // Assigned Sows" with each sow's caretaker assignment shown. For Health
-// Monitoring, Assigned Sows split into In Gestation / Open, and only the
-// selected caretaker's In Gestation sows can be selected (caretakers can only
-// assess their own assigned sows, and only during a gestation); other
-// categories keep the free selection.
+// Monitoring, only the selected caretaker's sows can be selected (caretakers
+// can only assess their own assigned sows) — at any stage, Open included;
+// other categories keep the free selection.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react'
@@ -72,7 +71,7 @@ function renderModal() {
 const openSows = () => fireEvent.click(screen.getByText(en.selectSowsPlaceholder))
 const option = (id: string) => screen.getByTestId(`sow-option-${id}`) as HTMLButtonElement
 const setCategory = (value: string) => fireEvent.change(screen.getByLabelText(en.categoryLabel), { target: { value } })
-const assignTo = (value: string) => fireEvent.change(screen.getByLabelText(/Assign To/i), { target: { value } })
+const assignTo = (value: string) => fireEvent.click(screen.getByTestId(`who-${value || 'me'}`))
 
 beforeEach(() => {
   vi.mocked(tasksApi.taskApi.create).mockReset().mockResolvedValue({ id: 't1' } as Task)
@@ -119,19 +118,17 @@ describe('CreateTaskModal — Health Monitoring restriction', () => {
 
     const note = screen.getByTestId('health-sow-restriction').textContent
     expect(note).toContain('Maria Santos')
-    expect(note).toContain(en.healthSowNotInGestation)
     expect(option('s1').disabled).toBe(false)
     expect(option('s2').disabled).toBe(true)
     expect(option('s3').disabled).toBe(true)
-    expect(option('s4').disabled).toBe(true)
+    // Open sows can be assessed too now.
+    expect(option('s4').disabled).toBe(false)
     expect(within(option('s2')).getByText('Not assigned to Maria Santos')).toBeTruthy()
     expect(within(option('s3')).getByText('Not assigned to Maria Santos')).toBeTruthy()
-    expect(within(option('s4')).getByText(en.healthSowNotInGestation)).toBeTruthy()
 
     fireEvent.click(option('s2')) // ignored
-    fireEvent.click(option('s4')) // ignored
     fireEvent.click(screen.getByRole('button', { name: en.selectAll }))
-    expect(screen.getByText(formatTranslation(en.sowsSelectedCountOne, { n: 1 }))).toBeTruthy() // AYUN only
+    expect(screen.getByText(formatTranslation(en.sowsSelectedCountMany, { n: 2 }))).toBeTruthy() // AYUN + DORA
   })
 
   it('switching to Health Monitoring drops sows that are no longer allowed', () => {
@@ -163,47 +160,48 @@ describe('CreateTaskModal — Health Monitoring restriction', () => {
     renderModal()
     setCategory('health-monitoring')
     assignTo('c1')
-    fireEvent.change(screen.getByLabelText(/Task Title/i), { target: { value: 'Check sow' } })
+    // No title box: the name is automatic ("Health Assessment - AYUN").
+    expect(screen.queryByLabelText(/Task Title/i)).toBeNull()
     openSows()
     fireEvent.click(option('s1'))
+    expect(screen.getByTestId('auto-task-name').textContent).toContain('Health Assessment - AYUN')
     fireEvent.click(screen.getByRole('button', { name: en.createTask }))
     await waitFor(() => expect(tasksApi.taskApi.create).toHaveBeenCalledTimes(1))
     expect(tasksApi.taskApi.create).toHaveBeenCalledWith(
-      expect.objectContaining({ sowId: 's1', assignedTo: 'c1', category: 'health-monitoring' }),
+      expect.objectContaining({
+        sowId: 's1',
+        assignedTo: 'c1',
+        category: 'health-monitoring',
+        title: 'Health Assessment - AYUN',
+      }),
     )
   })
 
-  it('Assigned Sows are split into In Gestation and Open, each in its own section', () => {
+  it('every assigned sow can be assessed — no "not available" section (only archived sows would be)', () => {
     renderModal()
     setCategory('health-monitoring')
     openSows()
-    const inGestation = screen.getByTestId('sow-section-assigned-in-gestation')
-    const open = screen.getByTestId('sow-section-assigned-open')
-    const notAssigned = screen.getByTestId('sow-section-not-assigned')
-    expect(inGestation.textContent).toBe(`${en.assignedSowsLabel} · ${en.inGestation} (2)`)
-    expect(open.textContent).toBe(`${en.assignedSowsLabel} · ${en.openStatus} (1)`)
-    expect(notAssigned.textContent).toBe(`${en.notAssignedSowsLabel} (1)`)
-    // DORA sits under Open, before Not Assigned.
-    expect(open.compareDocumentPosition(option('s4')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(option('s4').compareDocumentPosition(notAssigned) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const canBeAssessed = screen.getByTestId('sow-section-assigned-in-gestation')
+    expect(canBeAssessed.textContent).toBe(`${en.assignedSowsLabel} · ${en.healthCanBeAssessed} (3)`)
+    expect(screen.queryByTestId('sow-section-assigned-open')).toBeNull()
+    expect(screen.getByTestId('sow-section-not-assigned').textContent).toBe(`${en.notAssignedSowsLabel} (1)`)
   })
 
-  it('without a caretaker, Open sows are still not selectable (gestation rule)', () => {
+  it('without a caretaker, Open sows can be selected too', () => {
     renderModal()
     setCategory('health-monitoring')
     openSows()
     expect(option('s3').disabled).toBe(false) // In Gestation, unassigned — fine for the Owner's own task
-    expect(option('s4').disabled).toBe(true)
-    expect(within(option('s4')).getByText(en.healthSowNotInGestation)).toBeTruthy()
+    expect(option('s4').disabled).toBe(false)
   })
 
-  it('switching to Health Monitoring drops a selected Open sow', () => {
+  it('switching to Health Monitoring keeps a selected Open sow', () => {
     renderModal()
     assignTo('c1')
     openSows()
     fireEvent.click(option('s1'))
     fireEvent.click(option('s4'))
     setCategory('health-monitoring')
-    expect(screen.getByText(formatTranslation(en.sowsSelectedCountOne, { n: 1 }))).toBeTruthy()
+    expect(screen.getByText(formatTranslation(en.sowsSelectedCountMany, { n: 2 }))).toBeTruthy()
   })
 })

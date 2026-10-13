@@ -25,16 +25,22 @@ import '../calendar_event.dart';
           idleBorder: AppColors.emerald200,
         ),
       CalCategory.farrowing => (
-          activeBg: AppColors.emerald500,
-          idleBg: AppColors.emerald50,
-          idleFg: AppColors.emerald600,
-          idleBorder: AppColors.emerald200,
+          activeBg: AppColors.orange500,
+          idleBg: AppColors.orange50,
+          idleFg: AppColors.orange600,
+          idleBorder: AppColors.orange200,
         ),
       CalCategory.vaccination => (
-          activeBg: AppColors.teal600,
-          idleBg: AppColors.teal50,
-          idleFg: AppColors.teal700,
-          idleBorder: AppColors.teal200,
+          activeBg: AppColors.pink600,
+          idleBg: AppColors.pink50,
+          idleFg: AppColors.pink700,
+          idleBorder: AppColors.pink200,
+        ),
+      CalCategory.heatCheck => (
+          activeBg: AppColors.red700,
+          idleBg: AppColors.red50,
+          idleFg: AppColors.red700,
+          idleBorder: AppColors.red200,
         ),
       CalCategory.feeding => (
           activeBg: AppColors.blue600,
@@ -152,6 +158,7 @@ class CalendarLegend extends StatelessWidget {
     CalCategory.farrowing,
     CalCategory.general,
     CalCategory.vaccination,
+    CalCategory.heatCheck,
   ];
 
   @override

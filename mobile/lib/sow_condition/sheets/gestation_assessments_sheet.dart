@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/assessment_rules.dart';
 import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/health_assessment.dart';
 import '../../state/health_assessment_controller.dart';
+import '../action_taken.dart';
+import '../assessment_display.dart';
 import '../widgets/assessment_common.dart';
 
 /// Figma Make `SowDetails` → Reproductive History → "View Health Assessments":
@@ -48,6 +51,7 @@ class _GestationAssessmentsSheet extends StatelessWidget {
     final rows = context
         .watch<HealthAssessmentController>()
         .assessmentsForBreeding(breeding.id);
+    final layout = historyLayout(rows);
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: media.size.height * 0.9),
@@ -99,9 +103,15 @@ class _GestationAssessmentsSheet extends StatelessWidget {
                 ? const _Empty()
                 : ListView.separated(
                     padding: const EdgeInsets.all(16),
-                    itemCount: rows.length,
+                    itemCount: layout.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, i) => _CycleCard(assessment: rows[i]),
+                    // During gestation · After farrowing · After weaning (Open).
+                    itemBuilder: (context, n) {
+                      final i = layout[n].index;
+                      return i == null
+                          ? HistorySectionHeader(section: layout[n].section, count: layout[n].count)
+                          : _CycleCard(assessment: rows[i]);
+                    },
                   ),
           ),
         ],
@@ -186,7 +196,9 @@ class _CycleCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        context.t('dayOfGestation', {'day': a.gestationDay}),
+                        a.daysAfterFarrowing != null || a.stage == 'open' || a.stage == 'bred'
+                            ? assessmentDayText(context, a)
+                            : context.t('dayOfGestation', {'day': a.gestationDay}),
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.neutral500,
@@ -209,7 +221,7 @@ class _CycleCard extends StatelessWidget {
                 if (a.riskIndicators.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text(
-                    context.t('riskIndicatorsLabel'),
+                    context.t('signsNoticedLabel'),
                     style:
                         TextStyle(fontSize: 12, color: AppColors.neutral500),
                   ),
@@ -218,7 +230,7 @@ class _CycleCard extends StatelessWidget {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      for (final ind in a.riskIndicators)
+                      for (final ind in [for (final sign in assessmentSigns(context, a)) signText(context, sign)])
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 2),
@@ -238,23 +250,13 @@ class _CycleCard extends StatelessWidget {
                     ],
                   ),
                 ],
-                if (a.recommendation.trim().isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    context.t('recommendationLabel'),
-                    style:
-                        TextStyle(fontSize: 12, color: AppColors.neutral500),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    a.recommendation,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      height: 1.5,
-                      color: AppColors.neutral800,
-                    ),
-                  ),
-                ],
+                const SizedBox(height: 12),
+                Text(
+                  context.t('suggestedNextStepLabel'),
+                  style: TextStyle(fontSize: 12, color: AppColors.neutral500),
+                ),
+                const SizedBox(height: 4),
+                SuggestedNextStep(assessment: a, compact: true),
                 if (a.notes.trim().isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Container(
@@ -334,7 +336,7 @@ class _CycleCard extends StatelessWidget {
                                     if (a.actionTakenBy.isNotEmpty) ...[
                                       const SizedBox(height: 4),
                                       Text(
-                                        a.actionTakenBy,
+                                        actionRecordedByText(context, a),
                                         style: const TextStyle(
                                           fontSize: 12,
                                           color: AppColors.emerald600,
@@ -351,7 +353,7 @@ class _CycleCard extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (a.photos.isNotEmpty) ...[
+                if (a.photosTotal > 0) ...[
                   const SizedBox(height: 12),
                   Container(
                     decoration: const BoxDecoration(
@@ -364,12 +366,12 @@ class _CycleCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          context.t('photosCountParen', {'n': a.photos.length}),
+                          context.t('photosCountParen', {'n': a.photosTotal}),
                           style: const TextStyle(
                               fontSize: 12, color: AppColors.neutral500),
                         ),
                         const SizedBox(height: 8),
-                        AssessmentPhotoGrid(photos: a.photos),
+                        LazyAssessmentPhotoGrid(assessment: a),
                       ],
                     ),
                   ),

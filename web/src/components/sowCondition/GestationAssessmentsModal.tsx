@@ -1,6 +1,5 @@
 import { useMemo } from 'react'
 import { CheckCircle2, ClipboardCheck, ClipboardList, X } from 'lucide-react'
-import { ASSESSMENT_QUESTIONS } from '../../lib/assessment'
 import { formatDate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import { useViewerUid } from '../../hooks/useViewerUid'
@@ -8,6 +7,11 @@ import { assessedByText } from '../../lib/assessedBy'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, HealthAssessment } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
+import { groupBySection } from '../../lib/assessmentSections'
+import { actionRecordedByText, assessmentDayText } from '../../lib/actionTaken'
+import { signsOf, suggestionFor } from '../../lib/assessmentRules'
+import { AnswersGrid } from './AssessmentAnswers'
+import { AssessmentPhotos } from './AssessmentPhotos'
 
 interface Props {
   breeding: Breeding
@@ -15,59 +19,6 @@ interface Props {
   /** All of the owner's assessments — this modal filters to `breeding.id`. */
   assessments: HealthAssessment[]
   onClose: () => void
-}
-
-const OBSERVATION_FIELDS = [
-  { key: 'appetite', labelKey: 'qAppetite' },
-  { key: 'activityLevel', labelKey: 'qActivityLevel' },
-  { key: 'movement', labelKey: 'qMovement' },
-  { key: 'physicalCondition', labelKey: 'qPhysicalCondition' },
-  { key: 'behavior', labelKey: 'qBehavior' },
-  { key: 'otherSigns', labelKey: 'qOtherSigns' },
-] as const satisfies ReadonlyArray<{
-  key: string
-  labelKey: TranslationKey
-}>
-
-// Answer value → translation key, from the shared checklist definition.
-// Falls back to the raw stored value in the (never-expected) case it matches
-// no known option, so a data mismatch degrades gracefully instead of crashing.
-function optionLabelKey(key: string, value: string): TranslationKey | undefined {
-  const q = ASSESSMENT_QUESTIONS.find((question) => question.key === key)
-  return q?.options.find((o) => o.value === value)?.labelKey
-}
-
-const isNormalValue = (value: string) =>
-  value === 'normal' || value === 'no-concern' || value === 'none'
-
-function ObservationGrid({ assessment }: { assessment: HealthAssessment }) {
-  const { t } = useLanguage()
-  return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-      {OBSERVATION_FIELDS.map(({ key, labelKey }) => {
-        const value = assessment[key]
-        const normal = isNormalValue(value)
-        return (
-          <div
-            key={key}
-            className={`rounded-lg border px-3 py-2 text-xs ${
-              normal
-                ? 'border-neutral-200 bg-neutral-50 text-neutral-700'
-                : 'border-amber-200 bg-amber-50 text-amber-800'
-            }`}
-          >
-            <div className="mb-0.5 font-semibold text-neutral-500">{t(labelKey)}</div>
-            <div className="font-medium">
-              {(() => {
-                const key2 = optionLabelKey(key, value)
-                return key2 ? t(key2) : value
-              })()}
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
 }
 
 // Figma Make `GestationAssessmentsModal`: read-only list of every health
@@ -176,8 +127,13 @@ export function GestationAssessmentsModal({
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
-              {rows.map((assessment) => {
+            <div className="space-y-6">
+              {groupBySection(rows).map((section) => (
+                <div key={section.key} data-testid={`history-section-${section.key}`} className="space-y-4">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                    {t(section.labelKey)} ({section.items.length})
+                  </div>
+                  {section.items.map((assessment) => {
                 const cfg = RISK_STYLES[assessment.riskLevel]
                 return (
                   <div
@@ -203,7 +159,7 @@ export function GestationAssessmentsModal({
                           </span>
                         </div>
                         <div className="mt-0.5 text-xs text-neutral-500">
-                          {t('gestationDayLabel')} {assessment.gestationDay}
+                          {assessmentDayText(assessment, t)}
                           {t('assessedByInline', { who: assessedByText(assessment, viewerUid, t) })}
                         </div>
                       </div>
@@ -215,16 +171,16 @@ export function GestationAssessmentsModal({
                       {assessment.riskIndicators.length > 0 ? (
                         <div>
                           <div className="mb-2 text-xs font-semibold text-neutral-700">
-                            {t('riskIndicatorsLabel')}
+                            {t('signsNoticedLabel')}
                           </div>
                           <div className="flex flex-wrap gap-1.5">
-                            {assessment.riskIndicators.map((ind) => (
+                            {signsOf(assessment, t).map((sign) => (
                               <span
-                                key={ind}
+                                key={sign.code}
                                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs ${cfg.bg} ${cfg.text} ${cfg.border}`}
                               >
                                 <cfg.Icon className={`size-3.5 ${cfg.text}`} />
-                                {ind}
+                                {sign.soft ? `${sign.label} · ${t('canBeNormalNow')}` : sign.label}
                               </span>
                             ))}
                           </div>
@@ -241,16 +197,16 @@ export function GestationAssessmentsModal({
                         <div className="mb-2 text-xs font-semibold text-neutral-700">
                           {t('observationsLabel')}
                         </div>
-                        <ObservationGrid assessment={assessment} />
+                        <AnswersGrid assessment={assessment} />
                       </div>
 
                       {/* Recommendation */}
                       <div>
                         <div className="mb-1.5 text-xs font-semibold text-neutral-700">
-                          {t('recommendationLabel')}
+                          {t('suggestedNextStepLabel')}
                         </div>
-                        <p className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs italic leading-relaxed text-blue-900">
-                          &ldquo;{assessment.recommendation}&rdquo;
+                        <p className="rounded-xl bg-neutral-50 p-3 text-xs leading-relaxed text-neutral-700">
+                          {suggestionFor(assessment, 'owner', t).main}
                         </p>
                       </div>
 
@@ -280,7 +236,7 @@ export function GestationAssessmentsModal({
                               </p>
                               {assessment.actionTakenBy && (
                                 <p className="mt-1 text-xs text-emerald-600">
-                                  {assessment.actionTakenBy}
+                                  {actionRecordedByText(assessment, viewerUid, t)}
                                 </p>
                               )}
                             </div>
@@ -289,31 +245,18 @@ export function GestationAssessmentsModal({
                       )}
 
                       {/* Photos */}
-                      {assessment.photos.length > 0 && (
-                        <div>
-                          <div className="mb-1.5 text-xs font-semibold text-neutral-700">
-                            {t('photosCountParen', { n: assessment.photos.length })}
-                          </div>
-                          <div className="grid grid-cols-4 gap-2">
-                            {assessment.photos.map((photo, i) => (
-                              <div
-                                key={i}
-                                className="aspect-square overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100"
-                              >
-                                <img
-                                  src={photo}
-                                  alt={t('assessmentPhotoAlt', { n: i + 1 })}
-                                  className="h-full w-full object-cover"
-                                />
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                      <AssessmentPhotos
+                        assessment={assessment}
+                        labelClassName="mb-1.5 text-xs font-semibold text-neutral-700"
+                        gridClassName="grid grid-cols-4 gap-2"
+                        tileClassName="aspect-square overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100"
+                      />
                     </div>
                   </div>
                 )
-              })}
+                  })}
+                </div>
+              ))}
             </div>
           )}
         </div>

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   CheckCircle2,
+  ClipboardCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -11,6 +13,7 @@ import {
   Lightbulb,
   PiggyBank,
   RotateCcw,
+  Stethoscope,
   Syringe,
   Trash2,
   UserCheck,
@@ -28,7 +31,7 @@ import { taskApi } from '../../lib/api/tasks'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
-import { formatDate, formatTimeString12h, getManilaNow, toISODate } from '../../lib/dates'
+import { formatDate, formatReadableDate, formatTimeString12h, getManilaNow, toISODate } from '../../lib/dates'
 import {
   CALENDAR_FILTER_TABS,
   calendarCategoryOf,
@@ -57,6 +60,12 @@ import { AddEditVaxRecordModal } from '../../components/sowCondition/vaccination
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, Caretaker, Sow, Task, VaccinationRecord } from '../../lib/types'
+import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
+import { isHeatCheckTask } from '../../lib/heatCheckTasks'
+import { heatWindowEntries, type HeatWindowEntry } from '../../lib/heatCalendar'
+import { dayOf as checkDayOf, type PregnancyCheck } from '../../lib/pregnancyCheck'
+import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
+import { AssignHeatCheckModal } from '../../components/gestation/AssignHeatCheckModal'
 
 const MONTH_PICKER_LABELS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -72,7 +81,7 @@ function pickerButtonClasses(active: boolean): string {
 
 interface CalEvent {
   id: string
-  type: 'farrowing' | 'task' | 'vaccination'
+  type: 'farrowing' | 'task' | 'vaccination' | 'heat'
   date: string
   primary: string
   secondary: string
@@ -89,7 +98,15 @@ interface CalEvent {
    *  false for farrowing events, which are never completed-but-shown this
    *  way. */
   completed?: boolean
+  /** A heat check window (type 'heat'). */
+  heat?: HeatWindowEntry
+  /** Expected farrowing of a breeding not yet confirmed (shown faded). */
+  tentative?: boolean
 }
+
+/** Expected farrowing shows for a breeding that hasn't farrowed — never for
+ *  one marked unsuccessful (she won't farrow from it). */
+const showsFarrowing = (b: Breeding) => !b.completed && b.pregnancyStatus !== 'unsuccessful'
 
 function buildGrid(year: number, month: number): { date: Date; isCurrentMonth: boolean }[] {
   const firstDay = new Date(year, month, 1)
@@ -116,17 +133,22 @@ function buildGrid(year: number, month: number): { date: Date; isCurrentMonth: b
 // both built from live breedings (farrowing-due events) and tasks (due-date
 // events) — no separate calendar-events collection.
 export function CalendarPage() {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const navigate = useNavigate()
   const [sows, setSows] = useState<Sow[]>([])
   const [breedings, setBreedings] = useState<Breeding[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [caretakers, setCaretakers] = useState<Caretaker[]>([])
   const [vaccinationRecords, setVaccinationRecords] = useState<VaccinationRecord[]>([])
+  const [pregnancyChecks, setPregnancyChecks] = useState<PregnancyCheck[]>([])
+  const [assigningHeat, setAssigningHeat] = useState<Breeding | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
   const [currentDate, setCurrentDate] = useState(getManilaNow())
   const [activeFilter, setActiveFilter] = useState<CalendarFilterKey>('all')
+  // Everyone's / only mine / only the caretakers' items.
+  const [whoFilter, setWhoFilter] = useState<'all' | 'mine' | 'caretakers'>('all')
   const [selectedEvent, setSelectedEvent] = useState<CalEvent | null>(null)
   const [selectedDayStr, setSelectedDayStr] = useState<string | null>(null)
   const [showAllSidebar, setShowAllSidebar] = useState(false)
@@ -135,7 +157,6 @@ export function CalendarPage() {
   const [yearWindowStart, setYearWindowStart] = useState(() => getManilaNow().getFullYear() - 2)
   const [editingCalTaskId, setEditingCalTaskId] = useState<string | null>(null)
   const [farrowingFor, setFarrowingFor] = useState<Breeding | null>(null)
-  const [deletingBreedingId, setDeletingBreedingId] = useState<string | null>(null)
   const [editingVaxRecordId, setEditingVaxRecordId] = useState<string | null>(null)
   const [deletingVaxId, setDeletingVaxId] = useState<string | null>(null)
   const [busyVaxId, setBusyVaxId] = useState<string | null>(null)
@@ -152,14 +173,17 @@ export function CalendarPage() {
       // from `listCaretakerManagement()` (`GET /api/tasks/caretaker-management`).
       // The two lists are exact complements server-side — they never
       // overlap, so no dedup is needed.
-      const [sowList, breedingList, ownTasks, caretakerTasks, caretakerList, vaccinationList] = await Promise.all([
+      const [sowList, breedingList, ownTasks, caretakerTasks, caretakerList, vaccinationList, checkList] = await Promise.all([
         sowApi.list(),
         breedingApi.list(),
         taskApi.list(),
         taskApi.listCaretakerManagement(),
         caretakerApi.list(),
         vaccinationRecordApi.list(),
+        // Heat check windows — the calendar still works without them.
+        pregnancyCheckApi.list().catch(() => [] as PregnancyCheck[]),
       ])
+      setPregnancyChecks(checkList)
       setSows(sowList)
       setBreedings(breedingList)
       setTasks([...ownTasks, ...caretakerTasks])
@@ -241,15 +265,19 @@ export function CalendarPage() {
       // A Farrowing Day plan rides along with the expected-farrowing event
       // ("on farrowing day") until she farrows and it gets the actual date.
       const plan = farrowingDayPlanOf(vaccinationRecords, b.id)
+      // Not confirmed yet: the date counts only if she is pregnant.
+      const tentative = (b.pregnancyStatus ?? 'pending') === 'pending'
+      const title = tentative ? t('expectedFarrowingIfPregnant') : t('expectedFarrowingTitle')
       return {
+        tentative,
         id: `f-${b.id}`,
         type: 'farrowing',
         date: b.expectedFarrowingDate,
         primary: b.sowNumber,
         secondary:
           plan.length > 0
-            ? `${t('expectedFarrowingTitle')} · ${plan.map((r) => r.name).join(', ')}`
-            : t('expectedFarrowingTitle'),
+            ? `${title} · ${plan.map((r) => r.name).join(', ')}`
+            : title,
         category: 'expected-farrowing',
         sourceId: b.id,
       }
@@ -317,18 +345,53 @@ export function CalendarPage() {
     return tasks.filter((task) => !(task.vaccinationRecordId && shownPlans.has(task.vaccinationRecordId)))
   }, [tasks, vaccinationRecords, vaxRecordToEvent])
 
+  // Heat check windows (Day 18–24 / 38–45) — the same rules as the
+  // Gestation card. A sow with an open Heat Check task shows the task instead.
+  const heatEvents = useMemo((): CalEvent[] => {
+    const today = toISODate(getManilaNow())
+    const withTask = new Set(
+      tasks.filter((x) => isHeatCheckTask(x) && !x.completed && x.sowId).map((x) => x.sowId as string),
+    )
+    const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
+    return heatWindowEntries(breedings, pregnancyChecks, withTask, today).map((h) => {
+      const round = t(h.round === 1 ? 'heatRowFirst' : 'heatRowSecond')
+      const range = { round, from: short(h.from), to: short(h.to) }
+      const sow = sows.find((x) => x.id === h.sowId)
+      const caretaker = caretakers.find((c) => c.id === sow?.assignedTo && c.status === 'active')
+      return {
+        id: h.id,
+        type: 'heat' as const,
+        date: h.date,
+        primary: h.sowNumber,
+        secondary:
+          h.state === 'done' && h.doneKey
+            ? `${round} · ${t(h.doneKey, { day: h.doneDay ?? 0 })}`
+            : t(h.state === 'missed' ? 'heatCalMissed' : 'heatCalWindow', range),
+        category: 'heat-check',
+        sourceId: h.breedingId,
+        sowId: h.sowId,
+        assignedToName: h.state === 'done' ? null : (caretaker?.name ?? null),
+        completed: h.state === 'done',
+        heat: h,
+      }
+    })
+  }, [breedings, pregnancyChecks, tasks, sows, caretakers, language, t])
+
   // "expected-farrowing" shows only breeding events; any task-category (or
   // vaccination-category) tab shows only matching events; "all" shows
   // everything.
   const matchesFilter = useCallback(
     (event: CalEvent) => {
+      // A caretaker's item names them (`assignedToName`); the rest are yours.
+      if (whoFilter === 'mine' && event.assignedToName) return false
+      if (whoFilter === 'caretakers' && !event.assignedToName) return false
       if (activeFilter === 'all') return true
       if (activeFilter === 'expected-farrowing') return event.type === 'farrowing'
       if (event.type === 'farrowing') return false
       // Vaccine / Medication / Practice plans are one category here.
       return calendarCategoryOf(event.category) === activeFilter
     },
-    [activeFilter],
+    [activeFilter, whoFilter],
   )
 
   // Tasks and vaccination records are NOT filtered by completed here
@@ -339,7 +402,7 @@ export function CalendarPage() {
     (dateStr: string): CalEvent[] => {
       const events: CalEvent[] = []
       breedings.forEach((b) => {
-        if (!b.completed && b.expectedFarrowingDate === dateStr) events.push(breedingToEvent(b))
+        if (showsFarrowing(b) && b.expectedFarrowingDate === dateStr) events.push(breedingToEvent(b))
       })
       calendarTasks.forEach((t) => {
         if (t.dueDate === dateStr) events.push(taskToEvent(t))
@@ -348,19 +411,22 @@ export function CalendarPage() {
         const event = vaxRecordToEvent(r)
         if (event && event.date === dateStr) events.push(event)
       })
+      heatEvents.forEach((e) => {
+        if (e.date === dateStr) events.push(e)
+      })
       // Completed items sink to the bottom, below anything still open —
       // a stable sort, so same-status events keep their original order.
       return events
         .filter(matchesFilter)
         .sort((a, b) => Number(a.completed ?? false) - Number(b.completed ?? false))
     },
-    [breedings, calendarTasks, vaccinationRecords, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter],
+    [breedings, calendarTasks, vaccinationRecords, heatEvents, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter],
   )
 
   const allEvents = useMemo(() => {
     const events: CalEvent[] = []
     breedings.forEach((b) => {
-      if (!b.completed) events.push(breedingToEvent(b))
+      if (showsFarrowing(b)) events.push(breedingToEvent(b))
     })
     calendarTasks.forEach((t) => {
       if (!t.completed) events.push(taskToEvent(t))
@@ -373,8 +439,12 @@ export function CalendarPage() {
       const event = vaxRecordToEvent(r)
       if (event) events.push(event)
     })
+    // Open heat check windows (not the recorded ones).
+    heatEvents.forEach((e) => {
+      if (!e.completed) events.push(e)
+    })
     return events.filter(matchesFilter).sort((a, b) => a.date.localeCompare(b.date))
-  }, [breedings, calendarTasks, vaccinationRecords, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter])
+  }, [breedings, calendarTasks, vaccinationRecords, heatEvents, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter])
 
   const groupedSidebar = useMemo(() => {
     const groups: Record<string, CalEvent[]> = {}
@@ -402,6 +472,18 @@ export function CalendarPage() {
     selectedEvent?.type === 'farrowing'
       ? (breedings.find((b) => b.id === selectedEvent.sourceId) ?? null)
       : null
+  const selHeat = selectedEvent?.type === 'heat' ? (selectedEvent.heat ?? null) : null
+  const selHeatBreeding = selHeat ? (breedings.find((b) => b.id === selHeat.breedingId) ?? null) : null
+  const selHeatSow = selHeat ? (sows.find((s) => s.id === selHeat.sowId) ?? null) : null
+  const selHeatCaretaker = selHeatSow
+    ? (caretakers.find((c) => c.id === selHeatSow.assignedTo && c.status === 'active') ?? null)
+    : null
+  const selHeatCheck = selHeat?.state === 'done'
+    ? (pregnancyChecks
+        .filter((c) => c.breedingId === selHeat.breedingId && c.day === selHeat.doneDay)
+        .sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')))
+        .pop() ?? null)
+    : null
   const selTask =
     selectedEvent?.type === 'task' ? (tasks.find((t) => t.id === selectedEvent.sourceId) ?? null) : null
   const selSow = selTask?.sowId ? (sows.find((s) => s.id === selTask.sowId) ?? null) : null
@@ -472,6 +554,20 @@ export function CalendarPage() {
     Boolean(selAssignedCaretakerName) &&
     !(selTask?.createdByRole === 'caretaker' && selTask.createdByName === selAssignedCaretakerName)
 
+  // A Health Assessment task is done by assessing its sow — any active sow
+  // can be assessed, at any stage (the server allows ticking it only once
+  // she's archived).
+  const selNeedsAssessment = Boolean(selTask && isHealthAssessmentTask(selTask))
+  // A Heat Check task is done by recording the check — while her pregnancy
+  // check is still open; once decided it can be closed.
+  const selHeatCheckOpen = Boolean(
+    selTask &&
+      isHeatCheckTask(selTask) &&
+      breedings.some(
+        (b) => b.sowId === selTask.sowId && !b.completed && b.pregnancyStatus === 'pending',
+      ),
+  )
+
   async function handleMarkTaskDone() {
     if (!selTask) return
     setBusy(true)
@@ -525,25 +621,6 @@ export function CalendarPage() {
       .list()
       .then(setVaccinationRecords)
       .catch(() => {})
-  }
-
-  async function handleDeleteBreeding() {
-    if (!deletingBreedingId) return
-    const id = deletingBreedingId
-    setBusy(true)
-    try {
-      await breedingApi.remove(id)
-      setBreedings((prev) => prev.filter((b) => b.id !== id))
-      toast.success(t('breedingRecordDeletedShort'))
-      setDeletingBreedingId(null)
-      setSelectedEvent(null)
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t('couldNotDeleteBreedingRecordCalendar'),
-      )
-    } finally {
-      setBusy(false)
-    }
   }
 
   // Mark Done / Undo update local state only (no full reload), same pattern
@@ -744,6 +821,30 @@ export function CalendarPage() {
                     )}
                   </div>
                 </div>
+
+                {caretakers.some((c) => c.status === 'active') && (
+                  <div
+                    role="radiogroup"
+                    aria-label={t('assignTo')}
+                    data-testid="cal-who-filter"
+                    className="mb-3 inline-flex rounded-xl border border-neutral-200 bg-neutral-50 p-1"
+                  >
+                    {(['all', 'mine', 'caretakers'] as const).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="radio"
+                        aria-checked={whoFilter === key}
+                        onClick={() => setWhoFilter(key)}
+                        className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                          whoFilter === key ? 'bg-white text-emerald-700 shadow-sm' : 'text-neutral-500 hover:text-neutral-700'
+                        }`}
+                      >
+                        {t(key === 'all' ? 'calWhoAll' : key === 'mine' ? 'calWhoMine' : 'calWhoCaretakers')}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 <div className="mb-4 flex flex-wrap items-center gap-2">
                   {CALENDAR_FILTER_TABS.map((tab) => (
@@ -1068,6 +1169,17 @@ export function CalendarPage() {
         )}
       </div>
 
+      {assigningHeat && (
+        <AssignHeatCheckModal
+          breeding={assigningHeat}
+          sow={sows.find((x) => x.id === assigningHeat.sowId)}
+          checks={pregnancyChecks}
+          openTask={null}
+          onClose={() => setAssigningHeat(null)}
+          onCreated={() => void loadData()}
+        />
+      )}
+
       {selectedEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-2xl">
@@ -1086,7 +1198,11 @@ export function CalendarPage() {
                       <div>
                         <h3 className="text-base font-semibold text-neutral-900">
                           {selectedEvent.type === 'farrowing'
-                            ? t('expectedFarrowingTitle')
+                            ? selectedEvent.tentative
+                              ? t('expectedFarrowingIfPregnant')
+                              : t('expectedFarrowingTitle')
+                            : selectedEvent.type === 'heat'
+                              ? t('heatCalTitle')
                             : selectedEvent.type === 'vaccination'
                               ? selVaxRecord?.name ?? t(cfg.labelKey)
                               : t('taskDetailsTitle')}
@@ -1106,6 +1222,37 @@ export function CalendarPage() {
                   </div>
 
                   <div className="space-y-3 px-6 py-5">
+                    {selectedEvent.type === 'heat' && selHeat && (
+                      <div data-testid="cal-heat-detail" className="space-y-2 rounded-xl border border-neutral-100 bg-neutral-50 p-4">
+                        <p className="text-lg font-bold text-neutral-900">{selHeat.sowNumber}</p>
+                        <p className="text-sm font-medium text-neutral-800">{selectedEvent.secondary}</p>
+                        {selHeat.state !== 'done' && (
+                          <p className={`text-sm font-semibold ${selHeat.state === 'missed' ? 'text-red-600' : selHeat.state === 'due' ? 'text-blue-700' : 'text-neutral-500'}`}>
+                            {t(selHeat.state === 'missed' ? 'heatRowMissed' : selHeat.state === 'due' ? 'heatRowDue' : 'heatRowUpcoming')}
+                          </p>
+                        )}
+                        {selHeatBreeding && selHeat.state !== 'done' && (
+                          <p className="text-sm text-neutral-600">
+                            {t('heatCalToday', { day: checkDayOf(selHeatBreeding.breedingDate, todayStr) })}
+                          </p>
+                        )}
+                        {selHeat.state !== 'done' && (
+                          <p className="text-sm text-neutral-600">
+                            {t('heatCalWho', { name: selHeatCaretaker?.name ?? t('heatTaskYou') })}
+                          </p>
+                        )}
+                        {selHeatCheck && (
+                          <p className="text-sm text-neutral-600">{t('heatCalDoneBy', { name: selHeatCheck.checkedByName || '—' })}</p>
+                        )}
+                      </div>
+                    )}
+
+                    {selectedEvent.type === 'farrowing' && selBreeding && selectedEvent.tentative && (
+                      <p data-testid="cal-farrowing-tentative" className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+                        {t('expectedFarrowingIfPregnantNote')}
+                      </p>
+                    )}
+
                     {selectedEvent.type === 'farrowing' && selBreeding && (
                       <>
                         <div className="flex items-center gap-4 rounded-xl border border-emerald-100 bg-emerald-50 p-4">
@@ -1588,35 +1735,77 @@ export function CalendarPage() {
                     )}
                   </div>
 
-                  {selectedEvent.type === 'farrowing' && selBreeding ? (
-                    <div className="space-y-2 px-6 pb-5">
+                  {selectedEvent.type === 'heat' && selHeat ? (
+                    <div className="flex flex-wrap justify-end gap-3 px-6 pb-5">
                       <button
                         type="button"
-                        onClick={() => {
-                          setFarrowingFor(selBreeding)
-                          setSelectedEvent(null)
-                        }}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                        onClick={() => setSelectedEvent(null)}
+                        className="rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
                       >
-                        <PiggyBank className="size-4" />
-                        {t('farrowed')}
+                        {t('close')}
                       </button>
-                      <div className="flex gap-2">
+                      {selHeat.state !== 'done' && selHeatBreeding?.pregnancyStatus === 'pending' && (
+                        <>
+                          <button
+                            type="button"
+                            data-testid="cal-heat-assign"
+                            onClick={() => {
+                              setAssigningHeat(selHeatBreeding)
+                              setSelectedEvent(null)
+                            }}
+                            className="rounded-xl border border-emerald-200 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
+                          >
+                            {t('assignHeatCheck')}
+                          </button>
+                          {selHeat.state !== 'upcoming' && (
+                            <button
+                              type="button"
+                              data-testid="cal-heat-record"
+                              onClick={() => navigate('/gestation', { state: { view: 'awaiting' } })}
+                              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                            >
+                              <ClipboardCheck className="size-4" /> {t('recordHeatCheck')}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ) : selectedEvent.type === 'farrowing' && selBreeding ? (
+                    <div className="space-y-2 px-6 pb-5">
+                      {/* Farrowing is recorded once she's confirmed pregnant;
+                       *  until then her check is on Sow in Gestation. Deleting
+                       *  a breeding stays there too. */}
+                      {selBreeding.pregnancyStatus === 'confirmed' ? (
                         <button
                           type="button"
-                          onClick={() => setSelectedEvent(null)}
-                          className="flex-1 rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                          data-testid="cal-farrowed"
+                          onClick={() => {
+                            setFarrowingFor(selBreeding)
+                            setSelectedEvent(null)
+                          }}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
                         >
-                          {t('close')}
+                          <PiggyBank className="size-4" />
+                          {t('farrowed')}
                         </button>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => setDeletingBreedingId(selBreeding.id)}
-                          className="flex items-center gap-1.5 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50"
+                          data-testid="cal-open-awaiting"
+                          onClick={() => navigate('/gestation', { state: { view: 'awaiting' } })}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
                         >
-                          <Trash2 className="size-4" /> {t('delete')}
+                          <ClipboardCheck className="size-4" />
+                          {t('recordHeatCheck')}
                         </button>
-                      </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEvent(null)}
+                        className="w-full rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+                      >
+                        {t('close')}
+                      </button>
                     </div>
                   ) : selectedEvent.type === 'task' && selTask ? (
                     <div className="flex gap-3 px-6 pb-5">
@@ -1637,7 +1826,32 @@ export function CalendarPage() {
                       >
                         <Edit className="size-4" /> {t('edit')}
                       </button>
-                      {!selTask.completed && (
+                      {!selTask.completed && selNeedsAssessment && (
+                        // Completed only by doing the sow's assessment.
+                        <button
+                          type="button"
+                          data-testid="cal-do-assessment"
+                          onClick={() =>
+                            navigate('/sow-condition', {
+                              state: { sowId: selTask.sowId, assessTaskId: selTask.id },
+                            })
+                          }
+                          className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                        >
+                          <Stethoscope className="size-4" /> {t('doAssessmentButton')}
+                        </button>
+                      )}
+                      {!selTask.completed && selHeatCheckOpen && (
+                        <button
+                          type="button"
+                          data-testid="cal-do-heat-check"
+                          onClick={() => navigate('/gestation', { state: { view: 'awaiting' } })}
+                          className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                        >
+                          <ClipboardCheck className="size-4" /> {t('doHeatCheckButton')}
+                        </button>
+                      )}
+                      {!selTask.completed && !selNeedsAssessment && !selHeatCheckOpen && (
                         <button
                           type="button"
                           onClick={handleMarkTaskDone}
@@ -1805,40 +2019,6 @@ export function CalendarPage() {
         </div>
       )}
 
-      {deletingBreedingId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-5 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="size-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">{t('deleteBreedingRecordQuestion')}</h3>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  {t('deleteBreedingRecordShortWarning')}
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setDeletingBreedingId(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteBreeding}
-                disabled={busy}
-                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
@@ -1861,7 +2041,16 @@ function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
   // excludes a completed breeding outright), so `status` is only meaningful
   // for tasks — the shared taskStatus() keeps this in lockstep with the Tasks
   // page and the task-details modal below.
-  const status = event.type === 'task' ? taskStatus({ completed: event.completed ?? false, dueDate: event.date }) : null
+  const status =
+    event.type === 'task'
+      ? taskStatus({ completed: event.completed ?? false, dueDate: event.date })
+      : event.type === 'heat'
+        ? event.completed
+          ? 'completed'
+          : event.heat?.state === 'missed'
+            ? 'overdue'
+            : null
+        : null
   const completed = status === 'completed'
   const overdue = status === 'overdue'
   const Icon = completed ? CheckCircle2 : cfg.Icon
@@ -1871,7 +2060,7 @@ function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
       type="button"
       onClick={onClick}
       className={`group flex w-full items-center gap-3 rounded-xl border p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 ${
-        completed
+        completed || event.tentative
           ? 'border-neutral-200 bg-neutral-50 opacity-70 hover:border-neutral-300'
           : overdue
             ? 'border-red-200 bg-red-50 hover:border-red-300'
@@ -1896,7 +2085,7 @@ function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
           </p>
           {overdue && (
             <span className="flex-shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-600">
-              {t('overdueBadge')}
+              {t(event.type === 'heat' ? 'heatRowMissed' : 'overdueBadge')}
             </span>
           )}
         </div>

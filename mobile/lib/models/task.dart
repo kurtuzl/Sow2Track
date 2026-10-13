@@ -10,7 +10,11 @@ enum TaskCategory {
 
   /// Vaccination, Medication & Practice — always a task for one planned
   /// record of a sow (`action: 'vaccination_record'`), Owner-created only.
-  vaccination('vaccination');
+  vaccination('vaccination'),
+
+  /// Heat Check — completed by recording the heat check for its sow
+  /// (`action: 'heat_check'`).
+  heatCheck('heat-check');
 
   const TaskCategory(this.wire);
 
@@ -58,6 +62,7 @@ class Task {
 
   /// Explicit task subtype from the backend (`tasks.action`).
   static const healthAssessmentAction = 'health_assessment';
+  static const heatCheckAction = 'heat_check';
 
   /// A task for one planned vaccine / medication / practice of its sow:
   /// completing or undoing it completes or undoes the plan too, and its due
@@ -77,6 +82,9 @@ class Task {
   final String? action;
 
   bool get isHealthAssessment => action == healthAssessmentAction && sowId != null;
+
+  /// Done by recording the heat check for its sow, never by ticking it.
+  bool get isHeatCheck => action == heatCheckAction && sowId != null;
 
   final String id;
   final String title;

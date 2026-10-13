@@ -22,7 +22,11 @@ class GestationCard extends StatelessWidget {
     super.key,
     required this.breeding,
     this.lockFarrowingDateToToday = false,
+    this.showDelete = true,
   });
+
+  /// Off on the Calendar: deleting a breeding stays on Sow in Gestation.
+  final bool showDelete;
 
   final Breeding breeding;
 
@@ -116,11 +120,12 @@ class GestationCard extends StatelessWidget {
                 tooltip: context.t('edit'),
                 onPressed: () => openEditBreedingSheet(context, breeding),
               ),
-              CardIconButton(
-                icon: Icons.delete_rounded,
-                tooltip: context.t('delete'),
-                onPressed: () => _delete(context),
-              ),
+              if (showDelete)
+                CardIconButton(
+                  icon: Icons.delete_rounded,
+                  tooltip: context.t('delete'),
+                  onPressed: () => _delete(context),
+                ),
             ],
           ),
           const SizedBox(height: 12),

@@ -18,10 +18,20 @@ import '../../core/vaccination_timeline.dart';
 import '../../state/task_controller.dart';
 import '../widgets/task_form_fields.dart';
 import '../widgets/vax_plan_task.dart';
+import 'sow_task_edit_sheet.dart';
 
 /// Figma Make `EditTaskModal` → `PATCH /api/tasks/:id`. Same fields as Create,
 /// but a single Related Sow dropdown (an edit applies to one task record).
 Future<void> openEditTaskSheet(BuildContext context, Task task) {
+  // A Heat Check / Health Assessment task: a simple form (who, when, a note,
+  // its name — the sow and kind of task stay).
+  if ((task.isHeatCheck || task.isHealthAssessment) && task.sowId != null) {
+    return showAppBottomSheet<void>(
+      context,
+      title: context.tRead(task.isHeatCheck ? 'editHeatTaskTitle' : 'editHealthTaskTitle'),
+      child: SowTaskEditForm(task: task),
+    );
+  }
   return showAppBottomSheet<void>(
     context,
     title: context.tRead('editTaskModalTitle'),
@@ -133,7 +143,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
                 : null,
           ),
           const SizedBox(height: 16),
-          TaskFormLabel(context.t('descriptionLabel'), optional: true),
+          TaskFormLabel(context.t('noteOptional')),
           const SizedBox(height: 6),
           TextFormField(
             controller: _description,
@@ -174,7 +184,12 @@ class _EditTaskFormState extends State<_EditTaskForm> {
           TaskCategoryDropdown(
             value: _category,
             enabled: !_saving && !_forPlan,
-            categories: _forPlan ? const [TaskCategory.vaccination] : ordinaryTaskCategories,
+            categories: _forPlan
+                ? const [TaskCategory.vaccination]
+                : [
+                    for (final c in ordinaryTaskCategories)
+                      if (c != TaskCategory.heatCheck || widget.task.category == TaskCategory.heatCheck) c,
+                  ],
             onChanged: (v) => setState(() => _category = v),
           ),
           const SizedBox(height: 16),
@@ -196,7 +211,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             onChanged: (v) => setState(() => _sowId = v),
           ),
           const SizedBox(height: 16),
-          TaskFormLabel(context.t('assignTo'), optional: true),
+          TaskFormLabel(context.t('assignTo')),
           const SizedBox(height: 6),
           CaretakerAssigneeDropdown(
             caretakers: caretakers,

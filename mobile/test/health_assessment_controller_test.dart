@@ -1,6 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/api_client.dart';
 import 'package:mobile/core/api_exception.dart';
+import 'package:mobile/core/date_utils.dart';
+import 'package:mobile/core/task_sow_eligibility.dart';
+import 'package:mobile/core/vaccination_timeline.dart';
+import 'package:mobile/models/task.dart';
 import 'package:mobile/models/breeding.dart';
 import 'package:mobile/models/health_assessment.dart';
 import 'package:mobile/models/sow.dart';
@@ -62,6 +66,28 @@ HealthAssessment _assessment({
       riskLevel: riskLevel,
       riskIndicators: riskIndicators,
     ));
+
+Map<String, dynamic> _breedingJson({
+  required String id,
+  required String sowId,
+  bool completed = false,
+}) =>
+    {
+      'id': id,
+      'sowId': sowId,
+      'sowNumber': 'SW-001',
+      'breed': 'Landrace',
+      'breedingDate': '2026-01-01',
+      'gestationDays': 114,
+      'expectedFarrowingDate': '2026-04-25',
+      'boarId': 'BR-1',
+      'notes': '',
+      'pregnancyStatus': 'confirmed',
+      'breedingAttempts': const [],
+      'completed': completed,
+      'ownerId': 'uid-1',
+      'createdAt': '2026-01-01T00:00:00.000Z',
+    };
 
 Breeding _breeding({
   required String id,
@@ -127,11 +153,13 @@ class _FakeAssessmentApi extends HealthAssessmentApi {
     String? notes,
     List<String>? photos,
     String? actionTaken,
+    String? taskId,
   }) async {
     creates.add({
       'breedingId': breedingId,
       'appetite': appetite,
       'photos': photos,
+      'taskId': taskId,
     });
     final created = HealthAssessment.fromJson({
       ..._assessmentJson(
@@ -268,7 +296,7 @@ void main() {
     );
   });
 
-  test('rows only include active confirmed gestations, ranked by latest risk',
+  test('rows: every active sow (one per sow, at any stage), ranked by latest risk',
       () async {
     final c = _controller(
       assessments: [
@@ -288,11 +316,74 @@ void main() {
 
     await c.load();
 
-    // completed + pending gestations are excluded.
-    expect(c.rows.map((r) => r.breeding.id), ['b-high', 'b-low']);
+    // One row per active sow (s3/s4 aren't in the sow list), high risk first.
+    expect(c.rows.map((r) => r.sowId), ['s2', 's1']);
+    expect(c.rows.map((r) => r.breeding?.id), ['b-high', 'b-low']);
     // high risk sorts above low.
     expect(c.rows.first.latest?.riskLevel, 'high');
     expect(c.counts, (low: 1, medium: 0, high: 1, none: 0));
+  });
+
+  test('After Farrowing (until weaning) is assessed too, on the farrowed cycle', () async {
+    final today = todayString();
+    Breeding farrowed(String id, String sowId, int daysAgo) => Breeding.fromJson({
+          ..._breedingJson(id: id, sowId: sowId, completed: true),
+          'farrowingDate': vaxAddDays(today, -daysAgo),
+        });
+    final c = _controller(
+      assessments: [
+        _assessment(id: 'a1', breedingId: 'b-lact', sowId: 's2', riskLevel: 'medium'),
+      ],
+      breedings: [
+        _breeding(id: 'b-gest', sowId: 's1'),
+        farrowed('b-lact', 's2', 5),
+        farrowed('b-weaned', 's3', 60),
+      ],
+      sows: [_sow('s1'), _sow('s2', tagId: 'SW-002'), _sow('s3', tagId: 'SW-003')],
+    );
+    await c.load();
+
+    // Every active sow — weaned s3 is Open & waiting now (filed under her last cycle).
+    expect(c.rows.map((r) => r.sowId).toSet(), {'s1', 's2', 's3'});
+    final lact = c.rows.firstWhere((r) => r.sowId == 's2');
+    expect(lact.breeding?.id, 'b-lact');
+    expect(lact.assessStage, 'lactating');
+    expect(lact.stage, SowLifecycle.lactating);
+    expect(lact.lactation?.day, 5);
+    expect(lact.lactation?.weaningDate, vaxAddDays(vaxAddDays(today, -5), 37));
+    expect(lact.latest?.id, 'a1'); // the farrowed cycle's assessments
+    expect(c.rows.firstWhere((r) => r.sowId == 's1').stage, SowLifecycle.gestation);
+    final weaned = c.rows.firstWhere((r) => r.sowId == 's3');
+    expect(weaned.stage, SowLifecycle.none);
+    expect(weaned.assessStage, 'open');
+    expect(weaned.breeding?.id, 'b-weaned');
+
+    // The risk tallies follow the In Gestation / After Farrowing filter.
+    expect(c.countsFor(SowLifecycle.gestation), (low: 0, medium: 0, high: 0, none: 1));
+    expect(c.countsFor(SowLifecycle.lactating), (low: 0, medium: 1, high: 0, none: 0));
+  });
+
+  test('a Health Assessment task is always done by assessing its sow (any stage)', () {
+    final today = todayString();
+    final task = Task.fromJson({
+      'id': 't1',
+      'title': 'Health Assessment - SW-001',
+      'category': 'health-monitoring',
+      'action': 'health_assessment',
+      'sowId': 's1',
+      'dueDate': today,
+      'dueTime': '09:00',
+      'completed': false,
+    });
+    // Breedings not loaded yet: still "Do Assessment".
+    expect(taskNeedsAssessment(task, null, today), isTrue);
+    expect(taskNeedsAssessment(task, [_breeding(id: 'b1', sowId: 's1')], today), isTrue);
+    final weaned = Breeding.fromJson({
+      ..._breedingJson(id: 'b1', sowId: 's1', completed: true),
+      'farrowingDate': vaxAddDays(today, -60),
+    });
+    expect(taskNeedsAssessment(task, [weaned], today), isTrue); // weaned: Open, still assessed
+    expect(taskNeedsAssessment(task, const [], today), isTrue); // never bred
   });
 
   test('a gestation with no assessment counts as "none"', () async {
@@ -303,6 +394,29 @@ void main() {
     await c.load();
     expect(c.rows.single.latest, isNull);
     expect(c.counts, (low: 0, medium: 0, high: 0, none: 1));
+  });
+
+  test('"Do Assessment": the assessment carries the task it completes', () async {
+    final api = _FakeAssessmentApi([]);
+    final c = HealthAssessmentController(
+      assessmentApi: api,
+      breedingApi: _FakeBreedingApi([_breeding(id: 'b1', sowId: 's1')]),
+      sowApi: _FakeSowApi([_sow('s1')]),
+    );
+    await c.load();
+
+    await c.createAssessment(
+      breedingId: 'b1',
+      appetite: 'normal',
+      activityLevel: 'normal',
+      movement: 'normal',
+      physicalCondition: 'no-concern',
+      behavior: 'normal',
+      otherSigns: 'none',
+      taskId: 't1',
+    );
+
+    expect(api.creates.single['taskId'], 't1');
   });
 
   test('createAssessment POSTs against the cycle and reloads', () async {

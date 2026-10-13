@@ -98,6 +98,8 @@ const serializeCaretaker = async (row, assignedSows) => {
     // Care Planning (Responsibilities): may also plan, change and remove
     // vaccination / medication / practice care for assigned sows.
     canManageCare: row.can_manage_care === true,
+    // May Confirm / mark Unsuccessful on their own sows (the Owner's switch).
+    canDecidePregnancy: row.can_decide_pregnancy === true,
     leaveRequest: row.leave_request_status
       ? { status: row.leave_request_status, requestedAt: toISO(row.leave_request_at) }
       : null,
@@ -328,6 +330,46 @@ const setCarePermission = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to update Care Planning." });
+  }
+};
+
+// PATCH /api/caretakers/:id/pregnancy-permission — Owner-only. Lets a
+// caretaker Confirm / mark Unsuccessful on their own sows ({ canDecidePregnancy:
+// boolean }) and tells them (pregnancyDecisionChanged). Off by default; they
+// can always record heat checks.
+const setPregnancyPermission = async (req, res) => {
+  try {
+    const value = req.body?.canDecidePregnancy;
+    if (typeof value !== "boolean") {
+      return res.status(400).json({ success: false, message: "canDecidePregnancy must be true or false." });
+    }
+    const { rows } = await pool.query(`SELECT * FROM caretakers WHERE id = $1`, [req.params.id]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Caretaker not found." });
+    }
+    if (current.status !== "active") {
+      return res.status(409).json({ success: false, message: "Only an active caretaker can be allowed to decide pregnancies." });
+    }
+    const { rows: updatedRows } = await pool.query(
+      `UPDATE caretakers SET can_decide_pregnancy = $1, updated_at = now() WHERE id = $2 RETURNING *`,
+      [value, req.params.id]
+    );
+    const saved = updatedRows[0];
+    if (current.can_decide_pregnancy !== value) {
+      try {
+        await pool.query(
+          `INSERT INTO notifications (type, farm_id, caretaker_id, data) VALUES ($1, $2, $3, $4)`,
+          ["pregnancyDecisionChanged", saved.farm_id, saved.id, JSON.stringify({ allowed: value })]
+        );
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+    res.json({ success: true, caretaker: await serializeCaretaker(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to update the pregnancy permission." });
   }
 };
 
@@ -918,6 +960,7 @@ module.exports = {
   inviteCaretaker,
   resendInvitation,
   setCarePermission,
+  setPregnancyPermission,
   removeCaretaker,
   declineLeaveRequest,
   getMyCaretakerRecord,

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
+import { METHOD_KEYS, RESULT_KEYS, type PregnancyCheck } from '../../lib/pregnancyCheck'
 import { toast } from 'sonner'
 import {
   Archive,
@@ -61,6 +63,8 @@ export function SowDetailsPage() {
   const [assessments, setAssessments] = useState<HealthAssessment[]>([])
   // Her vaccination / medication / practice records (all cycles).
   const [careRecords, setCareRecords] = useState<VaccinationRecord[]>([])
+  // Her heat checks / scans (Reproductive History, per cycle).
+  const [pregnancyChecks, setPregnancyChecks] = useState<PregnancyCheck[]>([])
   const [viewCareFor, setViewCareFor] = useState<{ breeding: Breeding; cycleNumber: number } | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
@@ -77,15 +81,18 @@ export function SowDetailsPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [sowData, breedingList, assessmentList, boarList, careList] = await Promise.all([
+      const [sowData, breedingList, assessmentList, boarList, careList, checkList] = await Promise.all([
         sowApi.get(id),
         breedingApi.list(),
         healthAssessmentApi.list(),
         boarApi.list(),
         // Care is extra: the page still loads if it can't be read.
         vaccinationRecordApi.list().catch(() => [] as VaccinationRecord[]),
+        // So are heat checks.
+        pregnancyCheckApi.list().catch(() => [] as PregnancyCheck[]),
       ])
       setCareRecords(careList.filter((r) => r.sowId === id))
+      setPregnancyChecks((checkList ?? []).filter((c) => c.sowId === id))
       setSow(sowData)
       setBreedings(breedingList.filter((b) => b.sowId === id))
       setAssessments(assessmentList.filter((a) => a.sowId === id))
@@ -589,6 +596,47 @@ export function SowDetailsPage() {
                               </span>
                             </div>
                           ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {breeding.decidedBy && breeding.pregnancyStatus !== 'pending' && (
+                      <p data-testid={`cycle-decided-by-${breeding.id}`} className="mb-2 text-xs text-neutral-600">
+                        {t(breeding.pregnancyStatus === 'unsuccessful' ? 'unsuccessfulByLine' : 'confirmedByLine', {
+                          name:
+                            breeding.decidedBy.userId && breeding.decidedBy.userId === user?.uid
+                              ? t('decidedByYouName')
+                              : `${breeding.decidedBy.name} (${breeding.decidedBy.role})`,
+                          date: breeding.decidedBy.at ? formatDisplayDate(breeding.decidedBy.at.slice(0, 10), language) : '—',
+                        })}
+                      </p>
+                    )}
+
+                    {pregnancyChecks.some((c) => c.breedingId === breeding.id) && (
+                      <div
+                        data-testid={`cycle-heat-checks-${breeding.id}`}
+                        className="mb-3 rounded-xl border border-neutral-100 bg-neutral-50 p-3"
+                      >
+                        <div className="mb-2 text-xs font-semibold text-neutral-600">{t('heatChecksLabel')}</div>
+                        <div className="space-y-1.5">
+                          {pregnancyChecks
+                            .filter((c) => c.breedingId === breeding.id)
+                            .map((c) => (
+                              <div key={c.id} className="flex items-center gap-2 text-xs text-neutral-700">
+                                <span
+                                  className={`size-1.5 flex-shrink-0 rounded-full ${
+                                    c.result === 'heat' || c.result === 'not-pregnant' ? 'bg-red-500' : 'bg-emerald-500'
+                                  }`}
+                                />
+                                <span>
+                                  {formatDisplayDate(c.checkDate, language)} · {t('heatCheckDayLine', { day: c.day })} ·{' '}
+                                  <span className="font-medium">{t(RESULT_KEYS[c.result])}</span> · {t(METHOD_KEYS[c.method])} ·{' '}
+                                  {c.checkedByUid && c.checkedByUid === user?.uid
+                                    ? t('heatCheckByYou')
+                                    : t('heatCheckByLine', { name: c.checkedByName })}
+                                </span>
+                              </div>
+                            ))}
                         </div>
                       </div>
                     )}

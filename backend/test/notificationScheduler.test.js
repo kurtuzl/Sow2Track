@@ -16,6 +16,9 @@ const {
   runOwnerGeneration,
   runCaretakerGeneration,
   startNotificationScheduler,
+  isQuietHour,
+  schedulerDisabled,
+  TICK_INTERVAL_MS,
 } = require("../src/jobs/notificationScheduler");
 
 function queuePool(responses) {
@@ -46,14 +49,16 @@ test("runOwnerGeneration — runs all three generators per farm using that farm'
     { rows: [] }, // generateFarrowingReminders: breedings
     { rows: [] }, // generateTaskNotifications: tasks
     { rows: [] }, // generateSowAttentionAlerts: health_assessments
+    { rows: [] }, // generateHeatCheckReminders: breedings waiting for their check
   ]);
 
   await runOwnerGeneration("2026-01-01", Date.now());
 
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 6);
   assert.match(calls[2].sql, /FROM breedings/);
   assert.match(calls[3].sql, /FROM tasks/);
   assert.match(calls[4].sql, /FROM health_assessments/);
+  assert.match(calls[5].sql, /pregnancy_checks/);
 });
 
 test("runOwnerGeneration — an eligible farrowing reminder is upserted idempotently (farrowing reminders)", async () => {
@@ -64,6 +69,7 @@ test("runOwnerGeneration — an eligible farrowing reminder is upserted idempote
     {}, // upsert INSERT (generateFarrowingReminders finishes its own loop before the next generator runs)
     { rows: [] }, // generateTaskNotifications: tasks
     { rows: [] }, // generateSowAttentionAlerts: health_assessments
+    { rows: [] }, // generateHeatCheckReminders
   ]);
 
   await runOwnerGeneration("2026-01-01", Date.now());
@@ -82,6 +88,7 @@ test("runOwnerGeneration — an overdue task produces a taskOverdue upsert (over
     { rows: [{ id: "t1", sow_id: null, title: "Feed sows", due_date: "2025-01-01", due_time: "09:00" }] },
     {}, // upsert INSERT
     { rows: [] }, // generateSowAttentionAlerts: health_assessments
+    { rows: [] }, // generateHeatCheckReminders
   ]);
 
   await runOwnerGeneration("2026-01-01", Date.now());
@@ -99,6 +106,7 @@ test("runOwnerGeneration — a high/medium-risk health assessment produces a sow
     { rows: [] },
     { rows: [{ id: "a1", sow_id: "s1", breeding_id: "b1", sow_number: "SOW-01", risk_level: "high" }] },
     {}, // upsert INSERT
+    { rows: [] }, // generateHeatCheckReminders
   ]);
 
   await runOwnerGeneration("2026-01-01", Date.now());
@@ -115,6 +123,7 @@ test("runOwnerGeneration — disabled taskReminders preference silences both rem
     { rows: [] },
     { rows: [{ id: "t1", sow_id: null, title: "Feed sows", due_date: "2025-01-01", due_time: "09:00" }] },
     { rows: [] },
+    { rows: [] }, // generateHeatCheckReminders
   ]);
 
   await runOwnerGeneration("2026-01-01", Date.now());
@@ -143,18 +152,19 @@ test("runCaretakerGeneration — fetches each farm's domain data ONCE, shared ac
     { rows: [] }, // SELECT breedings for farm-1 (shared)
     { rows: [] }, // SELECT tasks for farm-1 (shared)
     { rows: [] }, // SELECT health_assessments for farm-1 (shared)
+    { rows: [] }, // SELECT breedings waiting for their check (shared)
     { rows: [{ notification_settings: {} }] }, // settingsFor(caretaker-uid-1)
     { rows: [{ notification_settings: {} }] }, // settingsFor(caretaker-uid-2)
   ]);
 
   await runCaretakerGeneration("2026-01-01", Date.now());
 
-  // 1 caretaker query + 4 shared per-farm queries + 1 settingsFor PER
-  // caretaker (2, here) = 7 total — the 4 shared farm-level queries are
+  // 1 caretaker query + 5 shared per-farm queries (incl. heat checks) + 1 settingsFor PER
+  // caretaker (2, here) = 8 total — the 5 shared farm-level queries are
   // still the actual fix for the old "N times the reads for N caretakers"
   // read-volume problem; only the per-caretaker settings lookup still scales
   // with caretaker count, same as it always has.
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 8);
 });
 
 test("runCaretakerGeneration — a sow assigned to one caretaker produces no event for a different caretaker on the same farm", async () => {
@@ -169,6 +179,7 @@ test("runCaretakerGeneration — a sow assigned to one caretaker produces no eve
     { rows: [{ id: "b1", sow_id: "s1", sow_number: "SOW-01", expected_farrowing_date: "2026-01-05" }] },
     { rows: [] }, // tasks (all 4 farm-level queries run before the per-caretaker loop)
     { rows: [] }, // health_assessments
+    { rows: [] }, // breedings waiting for their check
     { rows: [{ notification_settings: {} }] }, // settingsFor(c1)
     {}, // upsert — fires only for c1 (sow assigned to them), inside the caretaker loop
     { rows: [{ notification_settings: {} }] }, // settingsFor(c2)
@@ -185,7 +196,7 @@ test("runCaretakerGeneration — a sow assigned to one caretaker produces no eve
 
 test("runTick — a failed generation pass is caught and logged, never throws (no quota-style cooldown — see this migration's report)", async () => {
   queuePool([new Error("connection refused")]);
-  await assert.doesNotReject(() => runTick());
+  await assert.doesNotReject(() => runTick({ force: true }));
 });
 
 test("runTick — runs owner generation then caretaker generation in order", async () => {
@@ -193,7 +204,7 @@ test("runTick — runs owner generation then caretaker generation in order", asy
     { rows: [] }, // runOwnerGeneration: farms
     { rows: [] }, // runCaretakerGeneration: caretakers
   ]);
-  await runTick();
+  await runTick({ force: true });
   assert.equal(calls.length, 2);
   assert.match(calls[0].sql, /FROM farms/);
   assert.match(calls[1].sql, /FROM caretakers/);
@@ -206,4 +217,46 @@ test("startNotificationScheduler — guarded against being started twice in the 
   const second = startNotificationScheduler();
   assert.equal(first, second);
   clearInterval(first);
+});
+
+// ── Light on the database ───────────────────────────────────────────────
+
+const atManila = (hour) => Date.UTC(2026, 9, 13, hour - 8 < 0 ? hour + 16 : hour - 8, 30) - (hour - 8 < 0 ? 86400000 : 0);
+
+test("quiet hours: 10 PM – 5 AM Philippine time", () => {
+  assert.equal(isQuietHour(atManila(23)), true);
+  assert.equal(isQuietHour(atManila(2)), true);
+  assert.equal(isQuietHour(atManila(4)), true);
+  assert.equal(isQuietHour(atManila(5)), false);
+  assert.equal(isQuietHour(atManila(12)), false);
+  assert.equal(isQuietHour(atManila(21)), false);
+});
+
+test("runs every 15 minutes by default", () => {
+  assert.equal(TICK_INTERVAL_MS, 15 * 60_000);
+});
+
+test("NOTIFICATIONS_SCHEDULER=off turns it off", () => {
+  const before = process.env.NOTIFICATIONS_SCHEDULER;
+  process.env.NOTIFICATIONS_SCHEDULER = "off";
+  assert.equal(schedulerDisabled(), true);
+  process.env.NOTIFICATIONS_SCHEDULER = "on";
+  assert.equal(schedulerDisabled(), false);
+  if (before === undefined) delete process.env.NOTIFICATIONS_SCHEDULER;
+  else process.env.NOTIFICATIONS_SCHEDULER = before;
+});
+
+test("runTick — a quota error is logged as one line and never throws", async () => {
+  const err = Object.assign(new Error("Your account or project has exceeded the quota."), { code: "53000" });
+  queuePool([err]);
+  const logs = [];
+  const original = console.error;
+  console.error = (...args) => logs.push(args.join(" "));
+  try {
+    await assert.doesNotReject(() => runTick({ force: true }));
+  } finally {
+    console.error = original;
+  }
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /database quota exceeded/);
 });

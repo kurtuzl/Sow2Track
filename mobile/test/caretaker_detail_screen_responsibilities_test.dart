@@ -71,6 +71,15 @@ class _FakeCaretakerApi extends CaretakerApi {
 
   List<Caretaker> listResult;
   final List<bool> carePermissionCalls = [];
+  final List<bool> pregnancyPermissionCalls = [];
+
+  @override
+  Future<Caretaker> setPregnancyPermission(String id, bool canDecidePregnancy) async {
+    pregnancyPermissionCalls.add(canDecidePregnancy);
+    final updated = Caretaker.fromJson({..._caretakerJson, 'canDecidePregnancy': canDecidePregnancy});
+    listResult = [updated];
+    return updated;
+  }
 
   @override
   Future<List<Caretaker>> list() async => listResult;
@@ -149,10 +158,11 @@ void main() {
       expect(find.text('Assigned sows'), findsNWidgets(2));
     });
 
-    testWidgets('has no Farrowing Permission toggle — the only switch is Care Planning', (tester) async {
+    testWidgets('has no Farrowing Permission toggle — the switches are Care Planning and Decide Pregnancy', (tester) async {
       await _pump(tester);
-      expect(find.byType(Switch), findsOneWidget);
+      expect(find.byType(Switch), findsNWidgets(2));
       expect(find.byKey(const Key('carePlanningSwitch')), findsOneWidget);
+      expect(find.byKey(const Key('decidePregnancySwitch')), findsOneWidget);
       expect(find.textContaining('Permission'), findsNothing);
       expect(find.text('Allowed'), findsNothing);
     });
@@ -169,6 +179,19 @@ void main() {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(api.carePermissionCalls, [true]);
+      expect(tester.widget<Switch>(toggle).value, isTrue);
+    });
+
+    testWidgets('Decide Pregnancy: off by default; turning it on saves it', (tester) async {
+      final api = await _pump(tester);
+      final toggle = find.byKey(const Key('decidePregnancySwitch'));
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(toggle).value, isFalse);
+      expect(find.text('Decide Pregnancy'), findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(api.pregnancyPermissionCalls, [true]);
       expect(tester.widget<Switch>(toggle).value, isTrue);
     });
 

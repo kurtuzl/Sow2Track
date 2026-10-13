@@ -22,6 +22,7 @@ const {
   buildCaretakerNotification,
   isMeaningfulAssessmentChange,
 } = require("../src/controllers/healthAssessmentController");
+const { stageLoader } = require("../src/utils/assessmentStage");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
 
@@ -335,7 +336,11 @@ test("createAssessment — 404 when the breeding is not found / wrong farm", asy
   assert.equal(res.statusCode, 404);
 });
 
-test("createAssessment — 409 when the gestation is already completed", async () => {
+test("createAssessment — 409 when the gestation is completed and she is past weaning", async () => {
+  // Farrowed long ago: not After Farrowing any more.
+  stageLoader.loadSowBreedings = async () => [
+    { id: "b1", completed: true, pregnancy_status: "confirmed", farrowing_date: "2020-01-01" },
+  ];
   queuePool([{ rows: [{ ...BREEDING_ROW, completed: true }] }]);
   const res = makeRes();
   await createAssessment({ ...REQ, body: { breedingId: "b1", ...VALID_FORM } }, res);
@@ -753,4 +758,43 @@ test("deleteAssessment — an assessment with no breeding_id is treated as not m
   await deleteAssessment({ params: { id: "a1" }, ...REQ }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("updateAssessment — Action Taken also records the account that saved it", async () => {
+  const calls = queuePool([
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [{ ...ASSESSMENT_ROW, action_taken: "Called the vet", action_taken_by: "Kurt • Owner", action_taken_by_uid: REQ.user.uid }] },
+    { rows: [{ assigned_to: null }] },
+  ]);
+  const res = makeRes();
+
+  await updateAssessment(
+    { params: { id: "a1" }, ...REQ, body: { actionTaken: "Called the vet" }, userProfile: { displayName: "Kurt", role: "Owner" } },
+    res
+  );
+
+  const update = calls.find((c) => /UPDATE health_assessments/.test(c.sql));
+  assert.match(update.sql, /action_taken_by_uid = \$\d+/);
+  assert.ok(update.params.includes(REQ.user.uid));
+  assert.equal(res.body.assessment.actionTakenByUid, REQ.user.uid);
+});
+
+test("serialized assessment: daysAfterFarrowing only for an After Farrowing assessment", async () => {
+  queuePool([
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [{ ...ASSESSMENT_ROW, assessment_date: "2026-10-12", cycle_farrowing_date: "2026-10-07" }] },
+    { rows: [{ assigned_to: null }] },
+  ]);
+  const res = makeRes();
+  await updateAssessment({ params: { id: "a1" }, ...REQ, body: { notes: "x" } }, res);
+  assert.equal(res.body.assessment.daysAfterFarrowing, 5);
+
+  queuePool([
+    { rows: [ASSESSMENT_ROW] },
+    { rows: [{ ...ASSESSMENT_ROW, cycle_farrowing_date: null }] },
+    { rows: [{ assigned_to: null }] },
+  ]);
+  const res2 = makeRes();
+  await updateAssessment({ params: { id: "a1" }, ...REQ, body: { notes: "x" } }, res2);
+  assert.equal(res2.body.assessment.daysAfterFarrowing, null);
 });

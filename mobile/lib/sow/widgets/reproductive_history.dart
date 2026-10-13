@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/care_summary.dart';
 import '../../i18n/t.dart';
+import '../../core/pregnancy_check.dart';
 import '../../models/breeding.dart';
 import '../../state/auth_controller.dart';
 
@@ -30,6 +31,7 @@ class ReproductiveHistory extends StatelessWidget {
     this.boarLabel,
     this.careOf,
     this.onViewCare,
+    this.checksOf,
   });
 
   final List<Breeding> breedings;
@@ -45,6 +47,9 @@ class ReproductiveHistory extends StatelessWidget {
   /// and a "View Care Records" button per cycle. Null = not shown.
   final List<CareItem> Function(Breeding)? careOf;
   final void Function(Breeding breeding, int cycleNumber)? onViewCare;
+
+  /// This cycle's heat checks / scans (guided pregnancy check). Null = not shown.
+  final List<PregnancyCheck> Function(Breeding)? checksOf;
 
   @override
   Widget build(BuildContext context) {
@@ -96,6 +101,7 @@ class ReproductiveHistory extends StatelessWidget {
                 boarLabel: boarLabel,
                 care: careOf?.call(ordered[i]),
                 onViewCare: onViewCare,
+                checks: checksOf?.call(ordered[i]) ?? const [],
               ),
               if (i != ordered.length - 1) const SizedBox(height: 12),
             ],
@@ -115,6 +121,7 @@ class _CycleBlock extends StatelessWidget {
     this.boarLabel,
     this.care,
     this.onViewCare,
+    this.checks = const [],
   });
 
   final Breeding breeding;
@@ -125,6 +132,7 @@ class _CycleBlock extends StatelessWidget {
   final String Function(String? boarId)? boarLabel;
   final List<CareItem>? care;
   final void Function(Breeding breeding, int cycleNumber)? onViewCare;
+  final List<PregnancyCheck> checks;
 
   @override
   Widget build(BuildContext context) {
@@ -234,6 +242,23 @@ class _CycleBlock extends StatelessWidget {
           if (isActive && b.breedingAttempts.length > 1) ...[
             const SizedBox(height: 12),
             _Attempts(attempts: b.breedingAttempts, boarLabel: boarLabel),
+          ],
+          if (b.decidedBy != null && b.pregnancyStatus != Breeding.statusPending) ...[
+            const SizedBox(height: 10),
+            Text(
+              context.t(b.pregnancyStatus == Breeding.statusUnsuccessful ? 'unsuccessfulByLine' : 'confirmedByLine', {
+                'name': b.decidedBy!.userId != null && b.decidedBy!.userId == myUid
+                    ? context.t('decidedByYouName')
+                    : '${b.decidedBy!.name} (${b.decidedBy!.role})',
+                'date': b.decidedBy!.at == null ? '—' : context.fmtDate(b.decidedBy!.at!.substring(0, 10)),
+              }),
+              key: Key('cycleDecidedBy-${b.id}'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+            ),
+          ],
+          if (checks.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _HeatChecks(checks: checks, myUid: myUid),
           ],
           if (notes.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -626,6 +651,63 @@ class _AttemptRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The cycle's heat checks / scans, oldest first.
+class _HeatChecks extends StatelessWidget {
+  const _HeatChecks({required this.checks, required this.myUid});
+
+  final List<PregnancyCheck> checks;
+  final String? myUid;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('cycleHeatChecks'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral100),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.t('heatChecksLabel'),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.neutral600),
+          ),
+          for (final c in checks)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: c.notPregnantSign ? AppColors.red500 : AppColors.emerald500,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${context.fmtDate(c.checkDate)} · ${context.t('heatCheckDayLine', {'day': c.day})} · '
+                      '${context.t(checkResultKeys[c.result] ?? 'heatResultNoHeatShort')} · '
+                      '${context.t(checkMethodKeys[c.method] ?? 'heatMethodBoar')} · '
+                      '${c.checkedByUid != null && c.checkedByUid == myUid ? context.t('heatCheckByYou') : context.t('heatCheckByLine', {'name': c.checkedByName})}',
+                      style: const TextStyle(fontSize: 12, color: AppColors.neutral700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

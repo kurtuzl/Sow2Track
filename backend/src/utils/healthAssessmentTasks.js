@@ -15,12 +15,15 @@ const isHealthAssessmentTask = (row) => Boolean(row) && row.action === HEALTH_AS
 /** Pure: validates the shape a Health Assessment task must have — Health
  *  Monitoring category, a related sow, and a caretaker assignee who is that
  *  sow's assigned caretaker (otherwise nobody could ever complete it under the
- *  sow-assignment rule). Returns an error message or null. */
-const validateHealthAssessmentTask = ({ category, sowId, assignedTo, sowAssignedTo }) => {
+ *  sow-assignment rule). `ownerOwn`: the Owner's own task (a recheck they
+ *  took) — no assignee; the Owner completes it by assessing the sow.
+ *  Returns an error message or null. */
+const validateHealthAssessmentTask = ({ category, sowId, assignedTo, sowAssignedTo, ownerOwn = false }) => {
   if (category !== HEALTH_MONITORING_CATEGORY) {
     return "A Health Assessment task must use the Health Monitoring category.";
   }
   if (!sowId) return "A Health Assessment task needs a related sow.";
+  if (ownerOwn && !assignedTo) return null;
   if (!assignedTo) return "A Health Assessment task must be assigned to a caretaker.";
   if (sowAssignedTo !== assignedTo) {
     return "Assign the Health Assessment task to the caretaker responsible for that sow.";

@@ -8,12 +8,14 @@ import '../core/app_colors.dart';
 import '../core/date_utils.dart';
 import '../core/errors.dart';
 import '../core/task_categories.dart';
+import '../core/task_sow_eligibility.dart';
 import '../i18n/t.dart';
 import '../models/caretaker.dart';
 import '../models/sow.dart';
 import '../models/task.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
+import '../state/breeding_controller.dart';
 import '../state/caretaker_controller.dart';
 import '../state/sow_controller.dart';
 import '../state/task_controller.dart';
@@ -22,6 +24,8 @@ import 'sheets/assign_existing_task_sheet.dart';
 import 'sheets/assign_sows_sheet.dart';
 import 'sheets/create_task_for_caretaker_sheet.dart';
 import '../tasks/widgets/vax_plan_task.dart';
+import 'package:go_router/go_router.dart';
+import '../models/notification.dart';
 
 /// Figma `Caretaker.tsx`'s "Caretaker Details" — pushed (not a modal, per
 /// Figma Mobile's own full-screen detail view): profile summary, a 3-stat
@@ -120,6 +124,12 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
     }
 
     final sows = context.watch<SowController>().sows;
+    // Breedings: whether a Health Assessment task's sow can still be assessed.
+    final breedingC = context.watch<BreedingController?>();
+    if (breedingC != null && !breedingC.initialised && !breedingC.loading) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => breedingC.load());
+    }
+    final breedings = breedingC != null && breedingC.initialised ? breedingC.breedings : null;
     final taskController = context.watch<TaskController>();
     final tasks = taskController.caretakerManagementTasks;
 
@@ -250,7 +260,20 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
                 _ActiveTaskTile(
                   task: task,
                   sows: sows,
-                  onMarkDone: () => _toggleDone(context, task),
+                  needsAssessment: taskNeedsAssessment(task, breedings, todayString()),
+                  needsHeatCheck: taskNeedsHeatCheck(task, breedings),
+                  // A Health Assessment task is completed by doing the
+                  // sow's assessment — never a tick (unless she can't be
+                  // assessed any more); a Heat Check task by recording the
+                  // check (Home → Awaiting Confirmation).
+                  onMarkDone: taskNeedsAssessment(task, breedings, todayString())
+                      ? () => context.push(
+                          '/sow-condition',
+                          extra: HealthTaskLaunch(sowId: task.sowId!, taskId: task.id),
+                        )
+                      : taskNeedsHeatCheck(task, breedings)
+                      ? () => context.go('/')
+                      : () => _toggleDone(context, task),
                   onEdit: () => openEditTaskSheet(context, task),
                   onDelete: () => _deleteTask(context, task.id),
                 ),
@@ -599,6 +622,10 @@ class _ResponsibilitiesSection extends StatelessWidget {
               // also plan, change and remove care for their sows (e.g.
               // while the Owner is away).
               _CarePlanningSwitch(caretaker: caretaker),
+              const SizedBox(height: 12),
+              // Decide Pregnancy — Confirm Pregnant / Unsuccessful on their
+              // own sows (off by default; they always record heat checks).
+              _DecidePregnancySwitch(caretaker: caretaker),
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Divider(height: 1, color: AppColors.neutral100),
@@ -681,6 +708,72 @@ class _CarePlanningSwitchState extends State<_CarePlanningSwitch> {
   }
 }
 
+class _DecidePregnancySwitch extends StatefulWidget {
+  const _DecidePregnancySwitch({required this.caretaker});
+
+  final Caretaker caretaker;
+
+  @override
+  State<_DecidePregnancySwitch> createState() => _DecidePregnancySwitchState();
+}
+
+class _DecidePregnancySwitchState extends State<_DecidePregnancySwitch> {
+  /// Shown flipped while saving; otherwise the caretaker's saved value.
+  bool? _pending;
+
+  Future<void> _toggle(bool next) async {
+    setState(() => _pending = next);
+    try {
+      await context.read<CaretakerController>().setPregnancyPermission(widget.caretaker.id, next);
+      if (!mounted) return;
+      showSnack(
+        context,
+        context.tRead(next ? 'decidePregnancyOnToast' : 'decidePregnancyOffToast', {'name': widget.caretaker.name}),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final message = describeError(error);
+      showSnack(context, message.isEmpty ? context.tRead('decidePregnancySaveError') : message, isError: true);
+    } finally {
+      if (mounted) setState(() => _pending = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = _pending ?? widget.caretaker.canDecidePregnancy;
+    final active = widget.caretaker.status == CaretakerStatus.active;
+    return Row(
+      key: const Key('decidePregnancyRow'),
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.t('decidePregnancyLabel'),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                context.t(on ? 'decidePregnancyOnHelp' : 'decidePregnancyOffHelp'),
+                style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Switch(
+          key: const Key('decidePregnancySwitch'),
+          value: on,
+          activeTrackColor: AppColors.emerald600,
+          onChanged: _pending != null || !active ? null : _toggle,
+        ),
+      ],
+    );
+  }
+}
+
 class _ActiveTaskTile extends StatelessWidget {
   const _ActiveTaskTile({
     required this.task,
@@ -688,11 +781,20 @@ class _ActiveTaskTile extends StatelessWidget {
     required this.onMarkDone,
     required this.onEdit,
     required this.onDelete,
+    this.needsAssessment = false,
+    this.needsHeatCheck = false,
   });
 
   final Task task;
   final List<Sow> sows;
   final VoidCallback onMarkDone;
+
+  /// A Heat Check task while her check is open: "Do Heat Check".
+  final bool needsHeatCheck;
+
+  /// A Health Assessment task whose sow can still be assessed: "Do
+  /// Assessment" instead of Mark Done.
+  final bool needsAssessment;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -819,8 +921,18 @@ class _ActiveTaskTile extends StatelessWidget {
             children: [
               _CompactTaskActionButton(
                 onPressed: onMarkDone,
-                icon: Icons.check_circle_rounded,
-                label: context.t('markDoneButton'),
+                icon: needsAssessment
+                    ? Icons.monitor_heart_rounded
+                    : needsHeatCheck
+                    ? Icons.assignment_turned_in_outlined
+                    : Icons.check_circle_rounded,
+                label: context.t(
+                  needsAssessment
+                      ? 'doAssessmentButton'
+                      : needsHeatCheck
+                      ? 'doHeatCheckButton'
+                      : 'markDoneButton',
+                ),
                 color: AppColors.emerald700,
                 background: AppColors.emerald50,
               ),

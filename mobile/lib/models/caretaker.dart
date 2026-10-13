@@ -60,7 +60,12 @@ class Caretaker {
     this.leaveRequest,
     this.createdAt,
     this.canManageCare = false,
+    this.canDecidePregnancy = false,
   });
+
+  /// Decide Pregnancy (Responsibilities): may Confirm Pregnant / mark
+  /// Unsuccessful on their own sows. Off by default.
+  final bool canDecidePregnancy;
 
   /// Care Planning (Responsibilities): may also plan, change and remove
   /// vaccination / medication / practice care for assigned sows. Off, they
@@ -126,5 +131,6 @@ class Caretaker {
             ? DateTime.tryParse(json['createdAt'] as String)
             : null,
         canManageCare: json['canManageCare'] as bool? ?? false,
+        canDecidePregnancy: json['canDecidePregnancy'] as bool? ?? false,
       );
 }

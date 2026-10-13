@@ -32,6 +32,9 @@ interface DateFieldProps {
    *  distinct from the normal selected/today styling — e.g. a meaningful
    *  reference date the field is being chosen relative to. */
   highlightDate?: string
+  /** A date range (`YYYY-MM-DD`, inclusive) tinted in the calendar — e.g. a
+   *  sow's heat check window. */
+  highlightRange?: { from: string; to: string }
 }
 
 // Masked MM/DD/YYYY text entry + calendar popover — mirrors the Figma Make
@@ -47,6 +50,7 @@ export function DateField({
   minDate,
   maxDate,
   highlightDate,
+  highlightRange,
 }: DateFieldProps) {
   const generatedId = useId()
   const inputId = id ?? generatedId
@@ -163,6 +167,9 @@ export function DateField({
   const minDateObj = minDate ? parseISODate(minDate) : undefined
   const maxDateObj = maxDate ? parseISODate(maxDate) : undefined
   const highlightDateObj = highlightDate ? parseISODate(highlightDate) : undefined
+  const rangeObj = highlightRange
+    ? { from: parseISODate(highlightRange.from), to: parseISODate(highlightRange.to) }
+    : undefined
 
   return (
     <div ref={containerRef} className={className}>
@@ -210,17 +217,19 @@ export function DateField({
             <Calendar
               mode="single"
               selected={selectedDate}
-              defaultMonth={selectedDate ?? highlightDateObj}
+              defaultMonth={selectedDate ?? highlightDateObj ?? rangeObj?.from}
               disabled={[
                 ...(minDateObj ? [{ before: minDateObj }] : []),
                 ...(maxDateObj ? [{ after: maxDateObj }] : []),
               ]}
-              modifiers={highlightDateObj ? { highlight: highlightDateObj } : undefined}
-              modifiersClassNames={
-                highlightDateObj
-                  ? { highlight: '[&_button]:ring-2 [&_button]:ring-inset [&_button]:ring-amber-400' }
-                  : undefined
-              }
+              modifiers={{
+                ...(highlightDateObj ? { highlight: highlightDateObj } : {}),
+                ...(rangeObj ? { window: rangeObj } : {}),
+              }}
+              modifiersClassNames={{
+                ...(highlightDateObj ? { highlight: '[&_button]:ring-2 [&_button]:ring-inset [&_button]:ring-amber-400' } : {}),
+                ...(rangeObj ? { window: 'bg-emerald-50 [&_button]:text-emerald-800' } : {}),
+              }}
               onSelect={(date) => {
                 if (date) {
                   onChange(toISODate(date))

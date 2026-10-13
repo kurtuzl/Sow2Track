@@ -18,6 +18,22 @@ import * as healthApi from '../../lib/api/healthAssessments'
 import type { Caretaker, HealthAssessmentHistoryEntry, Sow, Task } from '../../lib/types'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+// AYUN (s1) is in a confirmed pregnancy — the sow a Health Assessment task can be for.
+vi.mock('../../lib/api/breedings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api/breedings')>()
+  return {
+    ...actual,
+    breedingApi: {
+      ...actual.breedingApi,
+      list: vi.fn(async () => [
+        {
+          id: 'b1', sowId: 's1', sowNumber: 'AYUN', breed: 'Landrace', breedingDate: '2026-08-01', gestationDays: 114,
+          expectedFarrowingDate: '2026-11-23', pregnancyStatus: 'confirmed', completed: false, breedingAttempts: [], boarId: '', notes: '',
+        },
+      ]),
+    },
+  }
+})
 vi.mock('../../lib/api/tasks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/tasks')>()
   return { ...actual, taskApi: { ...actual.taskApi, create: vi.fn() } }
@@ -105,11 +121,16 @@ describe('Owner creates a Health Assessment task (Caretaker card → Create Task
     expect(screen.getByText('Health Risk Assessment task')).toBeTruthy()
   })
 
+  it('is on by default for Health Monitoring', () => {
+    open()
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true)
+  })
+
   it('creates it with action=health_assessment, the sow, the caretaker, and a default title', async () => {
     open()
     fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
-    fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.change(screen.getByLabelText(/Related Sow/), { target: { value: 's1' } })
+    fireEvent.change(screen.getByLabelText(/Which sow/), { target: { value: 's1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
 
     await waitFor(() => expect(create()).toHaveBeenCalledTimes(1))
@@ -124,21 +145,23 @@ describe('Owner creates a Health Assessment task (Caretaker card → Create Task
     )
   })
 
-  it('refuses a sow that is not assigned to this caretaker', async () => {
+  it("offers only this caretaker's sows, and the sow is required", async () => {
     open()
     fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
-    fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.change(screen.getByLabelText(/Related Sow/), { target: { value: 's2' } })
+    const select = screen.getByLabelText(/Which sow/) as HTMLSelectElement
+    const values = [...select.options].map((o) => o.value)
+    expect(values).toContain('s1')
+    expect(values).not.toContain('s2') // BELLA is another caretaker's
     fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
     expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(screen.getByRole('alert').textContent).toContain('BELLA is not assigned to this caretaker.')
     expect(create()).not.toHaveBeenCalled()
   })
 
   it('an ordinary Health Monitoring task is unchanged (no action sent)', async () => {
     open()
-    fireEvent.change(screen.getByLabelText(/Task Title/), { target: { value: 'Check temperature' } })
+    fireEvent.change(screen.getByLabelText(/What to do/), { target: { value: 'Check temperature' } })
     fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
+    fireEvent.click(screen.getByRole('checkbox')) // turn the (default) switch off
     fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
     await waitFor(() => expect(create()).toHaveBeenCalledTimes(1))
     expect(create().mock.calls[0][0]).not.toHaveProperty('action')
@@ -149,11 +172,10 @@ describe('Owner creates a Health Assessment task (Tasks page → Create Task)', 
   it('needs an assignee; then sends one health_assessment task for the selected sow', async () => {
     withLang(<CreateTaskModal sows={[AYUN, BELLA]} caretakers={[MARIA]} onClose={vi.fn()} onCreated={vi.fn()} />)
     fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
-    fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
     expect((await screen.findByRole('alert')).textContent).toContain('Select the sow to assess.')
 
-    fireEvent.change(screen.getByLabelText(/Assign To/i), { target: { value: 'c1' } })
+    fireEvent.click(screen.getByTestId('who-c1'))
     // pick AYUN in the related-sows multi-select
     fireEvent.click(screen.getByText(/Select sows/i))
     fireEvent.click(screen.getByText('AYUN'))
@@ -163,6 +185,17 @@ describe('Owner creates a Health Assessment task (Tasks page → Create Task)', 
     expect(create()).toHaveBeenCalledWith(
       expect.objectContaining({ sowId: 's1', assignedTo: 'c1', action: 'health_assessment', title: 'Health Assessment - AYUN' }),
     )
+  })
+
+  it('the Owner may keep it (Me) — even for a caretaker sow; the sow is required', async () => {
+    withLang(<CreateTaskModal sows={[AYUN, BELLA]} caretakers={[MARIA]} onClose={vi.fn()} onCreated={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
+    expect(screen.getByTestId('who-me').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByText(/Select sows/i))
+    fireEvent.click(screen.getByText('AYUN'))
+    fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
+    await waitFor(() => expect(create()).toHaveBeenCalledTimes(1))
+    expect(create()).toHaveBeenCalledWith(expect.objectContaining({ sowId: 's1', assignedTo: null, action: 'health_assessment' }))
   })
 })
 
@@ -214,6 +247,7 @@ describe('Owner Condition History — Task relationship', () => {
     withLang(
       <AssessmentHistoryModal
         breedingId="b1"
+        sowId="s1"
         sowNumber="AYUN"
         assessments={[]}
         onClose={vi.fn()}

@@ -10,6 +10,8 @@ import '../../models/breeding.dart';
 import '../../models/caretaker.dart';
 import '../../shared/widgets/section_header.dart';
 import '../../state/my_caretaker_controller.dart';
+import '../../core/pregnancy_check.dart';
+import '../../state/pregnancy_check_controller.dart';
 import '../../state/my_home_controller.dart';
 import '../../state/my_task_controller.dart';
 import '../widgets/not_joined_farm_view.dart';
@@ -17,6 +19,7 @@ import 'widgets/caretaker_app_bar.dart';
 import 'widgets/caretaker_drawer.dart';
 import 'widgets/caretaker_farrowing_result_sheet.dart';
 import 'widgets/caretaker_gestation_card.dart';
+import 'widgets/caretaker_pregnancy_check_card.dart';
 import 'widgets/caretaker_hero.dart';
 
 /// Caretaker Home — a personalized dashboard that visually matches the Owner
@@ -95,6 +98,8 @@ class _ActiveHome extends StatelessWidget {
       onRefresh: () => Future.wait([
         c.load(silent: true),
         context.read<MyTaskController>().load(silent: true),
+        // Picks up the Owner's switches (Care Planning, Decide Pregnancy).
+        context.read<MyCaretakerController?>()?.refreshSilently() ?? Future.value(),
       ]),
       child: ListView(
         padding: EdgeInsets.zero,
@@ -110,18 +115,28 @@ class _ActiveHome extends StatelessWidget {
   }
 }
 
-class _Body extends StatelessWidget {
+class _Body extends StatefulWidget {
   const _Body({required this.controller});
 
   final MyHomeController controller;
+
+  @override
+  State<_Body> createState() => _BodyState();
+}
+
+/// Sows in Gestation | Awaiting Check — the caretaker's own sows. Awaiting
+/// Check gets a dot when a heat check is due now or missed, and opens first
+/// while one is due.
+class _BodyState extends State<_Body> {
+  bool? _awaiting;
+
+  MyHomeController get c => widget.controller;
 
   Future<void> _openFarrowing(BuildContext context, Breeding breeding) =>
       openCaretakerFarrowingResultSheet(context, breeding);
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
-
     if (!c.initialised && c.status == MyHomeLoadStatus.loading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 48),
@@ -130,11 +145,72 @@ class _Body extends StatelessWidget {
     }
 
     final confirmed = c.confirmedBreedings;
+    final waiting = c.waitingBreedings;
     final sowsFailed = !c.initialised && c.status == MyHomeLoadStatus.error;
+    final checks = watchPregnancyChecks<MyPregnancyCheckController>(context);
+    final today = todayString();
+    // A check due now or missed on one of their sows.
+    final needsCheck = waiting.any((b) {
+      final phase = statusOfChecks(
+        b.breedingDate,
+        attemptChecks(checks?.checks ?? const [], b.id, b.breedingDate),
+        today,
+      ).phase;
+      return const {'first-due', 'second-due', 'first-missed', 'second-missed'}.contains(phase);
+    });
+    final showAwaiting = waiting.isNotEmpty && (_awaiting ?? needsCheck);
 
-    // Personalized dashboard: the stat cards (hero) and Sows in Gestation,
-    // scoped server-side to this caretaker's own ASSIGNED sows
-    // (`/api/*/mine`). Tasks live on the Tasks screen (drawer).
+    Widget tab(bool awaiting, String label, int count, {bool dot = false}) {
+      final on = showAwaiting == awaiting;
+      return Expanded(
+        child: InkWell(
+          key: Key(awaiting ? 'homeTabAwaiting' : 'homeTabGestation'),
+          onTap: () => setState(() => _awaiting = awaiting),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            decoration: BoxDecoration(
+              color: on ? AppColors.emerald600 : AppColors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: on ? AppColors.emerald600 : AppColors.neutral200),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: Text(
+                    '$label ($count)',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: on ? AppColors.white : AppColors.neutral700,
+                    ),
+                  ),
+                ),
+                if (dot) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    key: const Key('homeAwaitingDot'),
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: on ? AppColors.white : AppColors.amber500,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Personalized dashboard: the stat cards (hero), then their sows — in
+    // gestation, or waiting for the pregnancy check — scoped server-side to
+    // this caretaker's own ASSIGNED sows (`/api/*/mine`). Tasks live on the
+    // Tasks screen (drawer).
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -144,10 +220,25 @@ class _Body extends StatelessWidget {
             onRetry: c.load,
           )
         else ...[
-          // Sows in Gestation — only this caretaker's assigned sows.
-          SectionHeader(context.t('sowsInGestation')),
-          const SizedBox(height: 12),
-          if (confirmed.isEmpty)
+          if (waiting.isNotEmpty) ...[
+            Row(
+              children: [
+                tab(false, context.t('sowsInGestation'), confirmed.length),
+                const SizedBox(width: 8),
+                tab(true, context.t('awaitingCheckGroup'), waiting.length, dot: needsCheck),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ] else ...[
+            SectionHeader(context.t('sowsInGestation')),
+            const SizedBox(height: 12),
+          ],
+          if (showAwaiting)
+            for (final breeding in waiting) ...[
+              CaretakerPregnancyCheckCard(breeding: breeding),
+              const SizedBox(height: 12),
+            ]
+          else if (confirmed.isEmpty)
             const _EmptyAssignedSows()
           else
             for (final breeding in confirmed) ...[

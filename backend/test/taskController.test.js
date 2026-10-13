@@ -687,7 +687,10 @@ test("getMyTasks — Phase 1 fix: the sow-linkage branch is narrowed to unassign
   assert.equal(res.statusCode, 200);
   const taskQuery = calls.find((c) => /FROM tasks/.test(c.sql));
   assert.ok(taskQuery, "expected a tasks query");
-  assert.match(taskQuery.sql, /assigned_to IS NULL AND sow_id IN/);
+  assert.match(
+    taskQuery.sql,
+    /assigned_to IS NULL AND \(action IS NULL OR action NOT IN \('health_assessment', 'heat_check'\)\)\s+AND sow_id IN/
+  );
 });
 
 // ── completeMyTask / reopenMyTask ────────────────────────────────────────

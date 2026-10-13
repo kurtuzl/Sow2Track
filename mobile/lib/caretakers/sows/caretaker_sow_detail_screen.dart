@@ -651,7 +651,13 @@ class _GestationCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          _Kv(label: context.t('daysLeftLabel'), value: farrowingCountdownText(context.t, remaining)),
+          _Kv(
+            label: context.t('daysLeftLabel'),
+            // Already labelled "Days left", so just "71 days" here.
+            value: remaining > 0
+                ? context.t('daysLeftShort', {'n': remaining})
+                : farrowingCountdownText(context.t, remaining),
+          ),
           const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),

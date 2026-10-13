@@ -107,7 +107,7 @@ void main() {
   // ── Pure helpers ───────────────────────────────────────────────────────
 
   test('farrowingCountdownText: days left, due today, overdue by N days', () {
-    expect(farrowingCountdownText(_en, 84), '84 days');
+    expect(farrowingCountdownText(_en, 84), '84 days left');
     expect(farrowingCountdownText(_en, 0), 'Due today');
     expect(farrowingCountdownText(_en, -1), 'Overdue · 1 day');
     expect(farrowingCountdownText(_en, -18), 'Overdue · 18 days');

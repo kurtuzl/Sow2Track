@@ -190,12 +190,16 @@ export function GestationPage() {
     () => breedings.filter((b) => !b.completed),
     [breedings],
   )
+  // Soonest first: the sow whose pregnancy check comes first (earliest
+  // breeding) on top.
   const pending = useMemo(
     () =>
-      activeBreedings.filter(
-        (b) =>
-          b.pregnancyStatus === 'pending' || b.pregnancyStatus === 'unsuccessful',
-      ),
+      activeBreedings
+        .filter(
+          (b) =>
+            b.pregnancyStatus === 'pending' || b.pregnancyStatus === 'unsuccessful',
+        )
+        .sort((a, b) => a.breedingDate.localeCompare(b.breedingDate)),
     [activeBreedings],
   )
   const needsRebreeding = useMemo(
@@ -210,8 +214,13 @@ export function GestationPage() {
   const awaitingGroup =
     awaitingFilter ?? (awaitingCheck.length > 0 ? 'awaiting-check' : 'needs-rebreeding')
   const shownAwaiting = awaitingGroup === 'needs-rebreeding' ? needsRebreeding : awaitingCheck
+  // Nearest farrowing on top (overdue sows have the earliest dates, so they
+  // come first) — same order as Mobile and the Farrowing page.
   const confirmed = useMemo(
-    () => activeBreedings.filter((b) => b.pregnancyStatus === 'confirmed'),
+    () =>
+      activeBreedings
+        .filter((b) => b.pregnancyStatus === 'confirmed')
+        .sort((a, b) => a.expectedFarrowingDate.localeCompare(b.expectedFarrowingDate)),
     [activeBreedings],
   )
 
@@ -543,7 +552,9 @@ export function GestationPage() {
                       </button>
                     ))}
                   </div>
-                  <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                  {/* 2 per row at most (room for longer Tagalog); cards in a row
+                      share one height, with Farrowed lined up at the bottom. */}
+                  <div data-testid="gestation-grid" className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                     {confirmed
                       .filter((b) =>
                         farrowFilter === 'all' ? true : farrowFilter === 'caretaker' ? Boolean(b.farrowingCaretakerId) : !b.farrowingCaretakerId,

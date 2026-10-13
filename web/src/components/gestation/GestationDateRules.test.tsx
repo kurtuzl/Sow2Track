@@ -70,7 +70,7 @@ afterEach(() => {
 
 describe('gestation helpers', () => {
   it('farrowingCountdownLabel: days left, due today, overdue by N days', () => {
-    expect(farrowingCountdownLabel(84, t)).toBe('84 days')
+    expect(farrowingCountdownLabel(84, t)).toBe('84 days left')
     expect(farrowingCountdownLabel(0, t)).toBe(en.dueToday)
     expect(farrowingCountdownLabel(-1, t)).toBe('Overdue · 1 day')
     expect(farrowingCountdownLabel(-18, t)).toBe('Overdue · 18 days')
@@ -93,6 +93,22 @@ describe('GestationCard — overdue pregnancy', () => {
     expect(screen.queryByText('132 of 114 days')).toBeNull()
   })
 
+  it('the caretaker line gets its own full-width row, not squeezed beside the days-left pill', () => {
+    renderWithLang(
+      <GestationCard
+        breeding={breeding({ breedingDate: plusDays(-30), expectedFarrowingDate: plusDays(84) })}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onFarrowed={vi.fn()}
+        caretakerSlot={<span>switch-line</span>}
+      />,
+    )
+    const row = screen.getByTestId('gestation-card-caretaker')
+    expect(row.textContent).toBe('switch-line')
+    // A direct child of the card — not inside the header next to the pill.
+    expect(row.parentElement).toBe(screen.getByTestId('gestation-card'))
+  })
+
   it('a normal pregnancy still shows days left and the real day', () => {
     renderWithLang(
       <GestationCard
@@ -102,7 +118,7 @@ describe('GestationCard — overdue pregnancy', () => {
         onFarrowed={vi.fn()}
       />,
     )
-    expect(screen.getByText('84 days')).toBeTruthy()
+    expect(screen.getByText('84 days left')).toBeTruthy()
     expect(screen.getByText('30 of 114 days')).toBeTruthy()
   })
 })

@@ -169,8 +169,8 @@ void main() {
           _handed('b3', 's3', 'AYUN', 108, null),
         ]);
     expect(find.text('All (3)'), findsOneWidget);
-    expect(find.text('You record (1)'), findsOneWidget);
-    expect(find.text('Owner records (2)'), findsOneWidget);
+    expect(find.text('I farrow (1)'), findsOneWidget);
+    expect(find.text('Owner farrows (2)'), findsOneWidget);
     await tester.tap(find.byKey(const Key('caretakerFarrowFilter-mine')));
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(milliseconds: 50));

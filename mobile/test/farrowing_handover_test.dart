@@ -1,7 +1,7 @@
 // Who records a farrowing — same rule as Web and the server:
 // - Caretaker: Farrowed works only when the Owner switched it on for them;
-//   otherwise it's shown locked ("Only the Owner can record this farrowing.").
-// - Owner card: "Assigned: …" + "Kurtaker can record farrowing [switch]".
+//   otherwise it's shown locked ("Only the Owner can farrow this sow.").
+// - Owner card: "Assigned: …" + "Kurtaker can farrow this sow [switch]".
 // - Caretaker Farrowing page: "You record these" / "The Owner records these".
 
 import 'package:flutter/material.dart';
@@ -102,12 +102,12 @@ void main() {
     expect(find.byKey(const Key('caretakerFarrowed')), findsNothing);
     final locked = tester.widget<TextButton>(find.byKey(const Key('caretakerFarrowedLocked')));
     expect(locked.onPressed, isNull);
-    expect(find.text('Only the Owner can record this farrowing.'), findsOneWidget);
+    expect(find.text('Only the Owner can farrow this sow.'), findsOneWidget);
   });
 
-  testWidgets('caretaker: handed to them → "You record this farrowing" + Farrowed', (tester) async {
+  testWidgets('caretaker: handed to them → "You farrow this sow" + Farrowed', (tester) async {
     await pumpCaretaker(tester, _breeding(handler: 'c1'));
-    expect(find.text('You record this farrowing'), findsOneWidget);
+    expect(find.text('You farrow this sow'), findsOneWidget);
     expect(find.byKey(const Key('caretakerFarrowed')), findsOneWidget);
   });
 
@@ -116,7 +116,7 @@ void main() {
     expect(find.byKey(const Key('caretakerFarrowed')), findsNothing);
   });
 
-  testWidgets('owner card: Assigned + "Kurtaker can record farrowing" switch (off by default)', (tester) async {
+  testWidgets('owner card: Assigned + "Kurtaker can farrow this sow" switch (off by default)', (tester) async {
     final sow = Sow.fromJson({'id': 's1', 'tagId': 'AUG 31', 'breed': 'L', 'status': 'In Gestation', 'assignedTo': 'c1'});
     final breedings = BreedingController(sowApi: _FakeSowApi([sow]), breedingApi: _FakeBreedingApi());
     await breedings.load();
@@ -132,7 +132,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('Assigned: Kurtaker'), findsOneWidget);
-    expect(find.text('Kurtaker can record farrowing'), findsOneWidget);
+    expect(find.text('Kurtaker can farrow this sow'), findsOneWidget);
     expect(tester.widget<Switch>(find.byKey(const Key('farrowingSwitch-b1'))).value, isFalse);
   });
 
@@ -152,6 +152,6 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.byType(Switch), findsNothing);
-    expect(find.text('Assign her on the Caretaker page to let a caretaker record it.'), findsOneWidget);
+    expect(find.text('Assign her on the Caretaker page to let a caretaker farrow her.'), findsOneWidget);
   });
 }

@@ -13,7 +13,7 @@ interface FarrowingSwitchProps {
   onChanged: () => void
 }
 
-/** "Kurtaker can record farrowing [switch]" — only her assigned caretaker can
+/** "Kurtaker can farrow this sow [switch]" — only her assigned caretaker can
  *  be allowed; with nobody assigned it says to assign her first (Caretaker
  *  page). OFF (default): only the Owner records it. */
 export function FarrowingSwitch({ breeding, assignedTo, caretakers, onChanged }: FarrowingSwitchProps) {

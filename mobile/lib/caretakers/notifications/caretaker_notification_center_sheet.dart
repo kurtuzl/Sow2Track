@@ -12,7 +12,6 @@ import '../settings/caretaker_settings_screen.dart';
 import '../sow_condition/caretaker_health_screen.dart';
 import '../sows/caretaker_sow_detail_screen.dart';
 import '../tasks/caretaker_tasks_screen.dart';
-import '../farrowing/caretaker_farrowing_screen.dart';
 
 /// Phase 10 — Caretaker's own in-app Notification Center. Opens as a bottom
 /// sheet from `CaretakerAppBar`'s bell. Visually and behaviorally matches
@@ -80,11 +79,10 @@ class _CaretakerNotificationCenterSheetState
 
   Widget? _screenFor(AppNotification notification) {
     switch (notification.type) {
-      // The Owner let them record (or took back) a farrowing: their
-      // Farrowing page, where it's recorded.
+      // The Owner let them record (or took back) a farrowing: that sow's page.
       case AppNotificationType.farrowingHandedOver:
       case AppNotificationType.farrowingTakenBack:
-        return const CaretakerFarrowingScreen();
+        return _sowScreenFor(notification);
       // The Owner turned Care Planning on/off: their Vaccination & Care.
       case AppNotificationType.carePlanningChanged:
         return const CaretakerHealthScreen(care: true);

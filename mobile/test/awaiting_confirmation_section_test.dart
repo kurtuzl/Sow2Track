@@ -265,8 +265,8 @@ void main() {
       _handedTo('k3', 20, null),
     ]);
     expect(find.text('All (3)'), findsOneWidget);
-    expect(find.text('Caretaker records (1)'), findsOneWidget);
-    expect(find.text('You record (2)'), findsOneWidget);
+    expect(find.text('Caretaker farrows (1)'), findsOneWidget);
+    expect(find.text('I farrow (2)'), findsOneWidget);
     await tester.tap(find.byKey(const Key('farrowFilter-caretaker')));
     await tester.pumpAndSettle();
     expect(find.text('SOW-k1'), findsOneWidget);

@@ -25,7 +25,7 @@ int cappedGestationDay(int day, int gestationDays) {
 }
 
 /// Countdown pill text from the days remaining to the expected farrowing
-/// date — same as Web's GestationCard: "{n} days", "Due today", or
+/// date — same as Web's GestationCard: "{n} days left", "Due today", or
 /// "Overdue · {n} days" once the date has passed. [t] is `context.t`.
 String farrowingCountdownText(
   String Function(String key, [Map<String, Object>? values]) t,
@@ -36,7 +36,7 @@ String farrowingCountdownText(
     return over == 1 ? t('overdueByOneDay') : t('overdueByDays', {'n': over});
   }
   if (daysRemaining == 0) return t('dueToday');
-  return t('daysLeftShort', {'n': daysRemaining});
+  return t('farrowCountdown', {'n': daysRemaining});
 }
 
 /// Sows commonly return to heat about this many days after an unsuccessful

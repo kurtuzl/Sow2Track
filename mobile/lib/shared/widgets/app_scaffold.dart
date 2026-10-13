@@ -162,13 +162,6 @@ class _AppDrawerState extends State<_AppDrawer> {
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.child_friendly_outlined,
-      labelKey: 'navFarrowing',
-      route: '/farrowing',
-      subtitleKey: 'navFarrowingSubtitle',
-      enabled: true,
-    ),
-    _NavDestination(
       icon: Icons.savings_rounded,
       labelKey: 'navSowBoarManagement',
       route: '/sow',

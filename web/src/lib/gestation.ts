@@ -92,7 +92,7 @@ export function farrowingCountdownLabel(
     return over === 1 ? t('overdueByOneDay') : t('overdueByDays', { n: over })
   }
   if (daysLeft === 0) return t('dueToday')
-  return t('daysLeftShort', { n: daysLeft })
+  return t('farrowCountdown', { n: daysLeft })
 }
 
 /** Sows commonly return to heat about this many days after an unsuccessful

@@ -1,4 +1,4 @@
-// Gestation card: "Assigned: …" + "Kurtaker can record farrowing [switch]" —
+// Gestation card: "Assigned: …" + "Kurtaker can farrow this sow [switch]" —
 // only her assigned caretaker can be allowed; OFF = only the Owner records it.
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
@@ -41,7 +41,7 @@ describe('FarrowingHandlerLine', () => {
   it('OFF by default; turning it ON lets her caretaker record this farrowing', async () => {
     const onChanged = renderLine(AUG31, 'c1')
     expect(screen.getByTestId('farrowing-handler-b1').textContent).toContain('Assigned: Kurtaker')
-    const sw = screen.getByRole('switch', { name: 'Kurtaker can record farrowing' })
+    const sw = screen.getByRole('switch', { name: 'Kurtaker can farrow this sow' })
     expect(sw.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(sw)
     await waitFor(() => expect(breedingsApi.breedingApi.setFarrowingHandler).toHaveBeenCalledWith('b1', 'c1'))
@@ -50,7 +50,7 @@ describe('FarrowingHandlerLine', () => {
 
   it('ON: turning it OFF means only the Owner records it', async () => {
     renderLine({ ...AUG31, farrowingCaretakerId: 'c1' }, 'c1')
-    const sw = screen.getByRole('switch', { name: 'Kurtaker can record farrowing' })
+    const sw = screen.getByRole('switch', { name: 'Kurtaker can farrow this sow' })
     expect(sw.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(sw)
     await waitFor(() => expect(breedingsApi.breedingApi.setFarrowingHandler).toHaveBeenCalledWith('b1', null))

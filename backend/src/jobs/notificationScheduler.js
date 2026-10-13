@@ -108,7 +108,7 @@ const runCaretakerGeneration = async (today, now) => {
   for (const [farmId, caretakers] of caretakersByFarm) {
     const { rows: sowRows } = await pool.query(`SELECT id, assigned_to FROM sows WHERE farm_id = $1`, [farmId]);
     const { rows: breedingRows } = await pool.query(
-      `SELECT id, sow_id, sow_number, expected_farrowing_date::text AS expected_farrowing_date
+      `SELECT id, sow_id, sow_number, expected_farrowing_date::text AS expected_farrowing_date, farrowing_caretaker_id
        FROM breedings WHERE farm_id = $1 AND NOT completed AND pregnancy_status = 'confirmed'`,
       [farmId]
     );

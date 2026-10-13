@@ -65,15 +65,14 @@ test("canSubmitHealthAssessment — assignment alone is sufficient, no permissio
 
 // ── canRecordFarrowing (ASSIGNED + ACTION PERMISSION) ───────────────────
 
-test("canRecordFarrowing — true when the sow is assigned to this caretaker (assignment alone)", () => {
-  assert.equal(canRecordFarrowing({ assigned_to: "c1" }, CARETAKER), true);
+test("canRecordFarrowing — her caretaker AND the Owner handed this farrowing to them", () => {
+  assert.equal(canRecordFarrowing({ assigned_to: "c1" }, CARETAKER, { farrowing_caretaker_id: "c1" }), true);
 });
 
-test("canRecordFarrowing — the retired can_record_farrowing flag no longer matters", () => {
-  assert.equal(
-    canRecordFarrowing({ assigned_to: "c1" }, { id: "c1", farm_id: "farm-1", can_record_farrowing: false }),
-    true
-  );
+test("canRecordFarrowing — assigned alone is not enough (the Owner records it)", () => {
+  assert.equal(canRecordFarrowing({ assigned_to: "c1" }, CARETAKER, { farrowing_caretaker_id: null }), false);
+  assert.equal(canRecordFarrowing({ assigned_to: "c1" }, CARETAKER, { farrowing_caretaker_id: "c2" }), false);
+  assert.equal(canRecordFarrowing({ assigned_to: "c1" }, CARETAKER, null), false);
 });
 
 test("canRecordFarrowing — false when the sow is NOT assigned to this caretaker", () => {

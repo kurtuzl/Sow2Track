@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/breeding/sheets/farrowing_result_sheet.dart';
 import 'package:mobile/core/api_client.dart';
 import 'package:mobile/core/date_utils.dart';
+import 'package:mobile/core/theme.dart';
 import 'package:mobile/core/vaccination_timeline.dart';
 import 'package:mobile/home/widgets/gestation_card.dart';
 import 'package:mobile/i18n/translations.dart';
@@ -153,6 +154,7 @@ Future<_FakeBreedingApi> _pump(
   List<VaccinationRecord> records, {
   bool openSheet = false,
   Breeding? breeding,
+  ThemeData? theme,
 }) async {
   final b = breeding ?? _breeding;
   final breedingApi = _FakeBreedingApi(b);
@@ -174,6 +176,7 @@ Future<_FakeBreedingApi> _pump(
         ),
       ],
       child: MaterialApp(
+        theme: theme,
         home: Scaffold(
           body: Builder(
             builder: (context) => openSheet
@@ -359,6 +362,45 @@ void main() {
         await tester.pumpAndSettle();
         expect(_lastVaxApi.undoneId, 'pen');
         expect(headText(tester), _en('penHeadToday'));
+      },
+    );
+
+    testWidgets(
+      "with the app's real theme (full-width buttons): the pen line still lays out — "
+      'its buttons size to their text instead of stopping the whole list',
+      (tester) async {
+        final efd = vaxAddDays(todayString(), 10);
+        // Overdue (Mark as moved) …
+        await _pump(
+          tester,
+          [pen(date: vaxAddDays(efd, -7))],
+          breeding: _breedingDueIn(10),
+          theme: Sow2TrackTheme.light(),
+        );
+        expect(tester.takeException(), isNull);
+        final button = tester.getSize(
+          find.byKey(const Key('penTransferMarkMoved')),
+        );
+        expect(button.width.isFinite && button.width < 300, isTrue);
+        expect(
+          tester
+              .getSize(find.byKey(const Key('penTransferLine')))
+              .height
+              .isFinite,
+          isTrue,
+        );
+        // … and once moved (Undo).
+        await _pump(
+          tester,
+          [pen(date: vaxAddDays(efd, -7), done: true)],
+          breeding: _breedingDueIn(10),
+          theme: Sow2TrackTheme.light(),
+        );
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.getSize(find.byKey(const Key('penTransferUndo'))).width < 300,
+          isTrue,
+        );
       },
     );
 

@@ -10,6 +10,7 @@ import { SignUpPage } from './pages/auth/SignUpPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { GestationPage } from './pages/gestation/GestationPage'
 import { SowDetailsPage } from './pages/sows/SowDetailsPage'
+import { FarrowingPage } from './pages/farrowing/FarrowingPage'
 import { SowManagementPage } from './pages/sows/SowManagementPage'
 import { BoarDetailsPage } from './pages/boars/BoarDetailsPage'
 import { CalendarPage } from './pages/calendar/CalendarPage'
@@ -56,6 +57,7 @@ export default function App() {
         <Route path="/sows/:id" element={<SowDetailsPage />} />
         <Route path="/boars/:id" element={<BoarDetailsPage />} />
         <Route path="/gestation" element={<GestationPage />} />
+        <Route path="/farrowing" element={<FarrowingPage />} />
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/tasks" element={<TasksPage />} />
         <Route path="/sow-condition" element={<SowConditionPage />} />

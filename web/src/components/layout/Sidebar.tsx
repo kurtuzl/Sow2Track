@@ -18,6 +18,7 @@ import {
   Users,
   type LucideIcon,
   Syringe,
+  Baby,
 } from 'lucide-react'
 import { BrandMark } from '../BrandMark'
 import { useAuth } from '../../hooks/useAuth'
@@ -38,6 +39,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', labelKey: 'navDashboard', icon: LayoutDashboard, enabled: true },
   { to: '/gestation', labelKey: 'navHome', icon: Home, enabled: true },
+  { to: '/farrowing', labelKey: 'navFarrowing', icon: Baby, enabled: true },
   { to: '/sows', labelKey: 'navSowBoarManagement', icon: PiggyBank, enabled: true },
   { to: '/calendar', labelKey: 'navCalendar', icon: Calendar, enabled: true },
   { to: '/tasks', labelKey: 'navTasks', icon: CheckSquare, enabled: true },

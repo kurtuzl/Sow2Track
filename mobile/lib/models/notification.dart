@@ -62,6 +62,11 @@ enum AppNotificationType {
   // this Caretaker (breedingController.js's farrowBreeding, via
   // notifyCaretaker) — the mirror of [farrowingRecorded] above.
   farrowingRecordedByOwner('farrowingRecordedByOwner'),
+  // The Owner handed this pregnancy's farrowing to this Caretaker on the
+  // gestation card / took it back (breedingController.js's
+  // setFarrowingHandler). Only the handed-over caretaker can press Farrowed.
+  farrowingHandedOver('farrowingHandedOver'),
+  farrowingTakenBack('farrowingTakenBack'),
   // The Owner (not the Caretaker) created a health assessment for a sow
   // assigned to this Caretaker (healthAssessmentController.js's
   // createAssessment, via notifyCaretaker) — the mirror of
@@ -263,6 +268,9 @@ class AppNotification {
 
   /// Requirement 17 — set on `sowAssigned` notifications.
   String? get tagId => data['tagId'] as String?;
+
+  /// `sowUnassigned`: how many of her open tasks moved with her (0 = none).
+  int get movedTasks => (data['movedTasks'] as num?)?.toInt() ?? 0;
 
   /// Set on `removedFromFarm` — "leaveApproved" | "removedByOwner". (Reuses
   /// the existing `farmName` getter above, shared with `farmInvitation`.)

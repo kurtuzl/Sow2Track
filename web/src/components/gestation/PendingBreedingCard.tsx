@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
   Calendar,
@@ -89,6 +89,8 @@ interface PendingBreedingCardProps {
   openHeatTask?: OpenHeatTask | null
   /** The hour heat check reminders go out (Settings). */
   reminderHour?: number
+  /** "Caretaker: … · Change" under her name (Owner). */
+  caretakerSlot?: ReactNode
 }
 
 // "Awaiting Confirmation" card from the Figma Make "Sow in Gestation" page:
@@ -109,6 +111,7 @@ export function PendingBreedingCard({
   onAssignCheck,
   openHeatTask,
   reminderHour,
+  caretakerSlot,
 }: PendingBreedingCardProps) {
   const { t, language } = useLanguage()
   const isUnsuccessful = breeding.pregnancyStatus === 'unsuccessful'
@@ -202,6 +205,7 @@ export function PendingBreedingCard({
             <div className="min-w-0">
               <h3 className="font-semibold text-neutral-900">{breeding.sowNumber}</h3>
               <p className="text-sm text-neutral-600">{breeding.breed || '—'}</p>
+              {caretakerSlot}
             </div>
             <div className="flex gap-1">
               <button

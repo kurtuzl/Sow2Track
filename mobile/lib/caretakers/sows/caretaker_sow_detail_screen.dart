@@ -23,6 +23,8 @@ import '../sow_condition/sheets/caretaker_assessment_history_sheet.dart';
 import '../../core/date_utils.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../shared/widgets/sow_stage_chip.dart';
+import '../home/widgets/caretaker_farrowing_result_sheet.dart';
+import '../home/widgets/caretaker_farrowing_action.dart';
 
 /// The Caretaker's own single-sow detail screen — visually and structurally
 /// follows Owner's `SowDetailsScreen` (same header layout, same "Sow
@@ -662,6 +664,15 @@ class _GestationCard extends StatelessWidget {
               ),
             ),
           ),
+          // Her farrowing is recorded here too (same as on Home) — their own
+          // sow, confirmed pregnant, and handed to them by the Owner.
+          if (isMine && b.pregnancyStatus == Breeding.statusConfirmed) ...[
+            const SizedBox(height: 14),
+            CaretakerFarrowingAction(
+              breeding: b,
+              onFarrowed: () => openCaretakerFarrowingResultSheet(context, b),
+            ),
+          ],
         ],
       ),
     );

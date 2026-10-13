@@ -397,6 +397,11 @@ class PenTransferLine extends StatelessWidget {
                           ? null
                           : () => _markMoved(context, record),
                       style: ElevatedButton.styleFrom(
+                        // The app's buttons are full-width by default
+                        // (Size.fromHeight); inside this row that means an
+                        // infinite width, which stopped the whole list from
+                        // laying out. Size it to its content instead.
+                        minimumSize: const Size(0, 36),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         textStyle: const TextStyle(
                           fontSize: 12,
@@ -432,6 +437,9 @@ class PenTransferLine extends StatelessWidget {
                   icon: const Icon(Icons.undo_rounded, size: 16),
                   label: Text(context.t('penUndo')),
                   style: OutlinedButton.styleFrom(
+                    // Content width, not the app's full-width default (in
+                    // this row that would be infinite — see Mark as moved).
+                    minimumSize: const Size(0, 36),
                     foregroundColor: AppColors.neutral700,
                     backgroundColor: AppColors.white,
                     side: const BorderSide(color: AppColors.neutral200),

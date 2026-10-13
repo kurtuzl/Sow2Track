@@ -165,8 +165,10 @@ class RecentActivityCard extends StatelessWidget {
   // Date label + time-of-day, e.g. "Today · 2:05 PM" — every activity type
   // here now carries a real timestamp (see _buildActivity), so the clock
   // time is always meaningful, not just a relative day label.
-  String _formatActivityTime(BuildContext context, DateTime? time) {
-    if (time == null) return '';
+  String _formatActivityTime(BuildContext context, DateTime? at) {
+    if (at == null) return '';
+    // The server's time is UTC — show it in the phone's own (Philippine) time.
+    final time = at.toLocal();
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final yesterday = today.subtract(const Duration(days: 1));

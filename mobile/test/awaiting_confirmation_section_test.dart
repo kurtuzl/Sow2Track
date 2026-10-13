@@ -81,10 +81,28 @@ final _pending = [
 
 final _confirmed = [_breeding('c1', Breeding.statusConfirmed, 30)];
 
+Breeding _handedTo(String id, int bredDaysAgo, String? caretakerId) => Breeding.fromJson({
+      'id': id,
+      'sowId': 'sow-$id',
+      'sowNumber': 'SOW-$id',
+      'breed': 'Landrace',
+      'breedingDate': _daysAgo(bredDaysAgo),
+      'gestationDays': 114,
+      'expectedFarrowingDate': _daysAgo(bredDaysAgo - 114),
+      'boarId': 'BR-1',
+      'notes': '',
+      'pregnancyStatus': Breeding.statusConfirmed,
+      'breedingAttempts': const [],
+      'completed': false,
+      'ownerId': 'owner-1',
+      'farrowingCaretakerId': caretakerId,
+    });
+
 /// Pumps the Home lists. [awaiting] opens the Awaiting Confirmation tab.
 Future<_FakeBreedingApi> _pump(
   WidgetTester tester, {
   List<Breeding>? pending,
+  List<Breeding>? confirmed,
   bool awaiting = true,
   bool rebreeding = false,
 }) async {
@@ -98,7 +116,7 @@ Future<_FakeBreedingApi> _pump(
     child: MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: GestationLists(pending: pending ?? _pending, confirmed: _confirmed),
+          child: GestationLists(pending: pending ?? _pending, confirmed: confirmed ?? _confirmed),
         ),
       ),
     ),
@@ -238,5 +256,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.rebreeds, [('u2', todayString(), null)]);
     expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets('Sows in Gestation: filter All / Caretaker records / You record', (tester) async {
+    await _pump(tester, awaiting: false, confirmed: [
+      _handedTo('k1', 40, 'ct1'),
+      _handedTo('k2', 30, null),
+      _handedTo('k3', 20, null),
+    ]);
+    expect(find.text('All (3)'), findsOneWidget);
+    expect(find.text('Caretaker records (1)'), findsOneWidget);
+    expect(find.text('You record (2)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('farrowFilter-caretaker')));
+    await tester.pumpAndSettle();
+    expect(find.text('SOW-k1'), findsOneWidget);
+    expect(find.text('SOW-k2'), findsNothing);
+    await tester.tap(find.byKey(const Key('farrowFilter-owner')));
+    await tester.pumpAndSettle();
+    expect(find.text('SOW-k1'), findsNothing);
+    expect(find.text('SOW-k2'), findsOneWidget);
   });
 }

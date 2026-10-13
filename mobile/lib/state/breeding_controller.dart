@@ -253,6 +253,10 @@ class BreedingController extends ChangeNotifier {
 
   /// Removes a farrowing recorded by mistake: she goes back to In Gestation
   /// (only her latest cycle — the server checks).
+  /// Who records this pregnancy's farrowing (null = you, the Owner).
+  Future<void> setFarrowingHandler(String id, String? caretakerId) =>
+      _mutate(() => breedingApi.setFarrowingHandler(id, caretakerId));
+
   Future<void> removeFarrowing(String id) async {
     await _mutate(() async {
       await breedingApi.deleteFarrowingRecord(id);

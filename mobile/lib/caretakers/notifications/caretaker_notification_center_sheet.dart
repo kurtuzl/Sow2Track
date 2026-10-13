@@ -12,6 +12,7 @@ import '../settings/caretaker_settings_screen.dart';
 import '../sow_condition/caretaker_health_screen.dart';
 import '../sows/caretaker_sow_detail_screen.dart';
 import '../tasks/caretaker_tasks_screen.dart';
+import '../farrowing/caretaker_farrowing_screen.dart';
 
 /// Phase 10 — Caretaker's own in-app Notification Center. Opens as a bottom
 /// sheet from `CaretakerAppBar`'s bell. Visually and behaviorally matches
@@ -79,6 +80,11 @@ class _CaretakerNotificationCenterSheetState
 
   Widget? _screenFor(AppNotification notification) {
     switch (notification.type) {
+      // The Owner let them record (or took back) a farrowing: their
+      // Farrowing page, where it's recorded.
+      case AppNotificationType.farrowingHandedOver:
+      case AppNotificationType.farrowingTakenBack:
+        return const CaretakerFarrowingScreen();
       // The Owner turned Care Planning on/off: their Vaccination & Care.
       case AppNotificationType.carePlanningChanged:
         return const CaretakerHealthScreen(care: true);
@@ -451,6 +457,18 @@ class _NotificationRow extends StatelessWidget {
           foreground: AppColors.red600,
         );
       // Matches Owner-side farrowingRecorded's own icon/color.
+      case AppNotificationType.farrowingHandedOver:
+        return (
+          icon: Icons.child_friendly_outlined,
+          background: AppColors.emerald50,
+          foreground: AppColors.emerald700,
+        );
+      case AppNotificationType.farrowingTakenBack:
+        return (
+          icon: Icons.child_friendly_outlined,
+          background: AppColors.neutral100,
+          foreground: AppColors.neutral600,
+        );
       case AppNotificationType.farrowingRecordedByOwner:
         return (
           icon: Icons.savings_rounded,
@@ -612,6 +630,10 @@ class _NotificationRow extends StatelessWidget {
         return context.t('taskUnassignedLabel');
       case AppNotificationType.sowUnassigned:
         return context.t('sowUnassignedLabel');
+      case AppNotificationType.farrowingHandedOver:
+        return context.t('farrowingHandedOverLabel');
+      case AppNotificationType.farrowingTakenBack:
+        return context.t('farrowingTakenBackLabel');
       case AppNotificationType.farrowingRecordedByOwner:
         return context.t('farrowingRecordedByOwnerLabel');
       case AppNotificationType.healthAssessmentCreatedByOwner:
@@ -748,7 +770,17 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.taskUnassigned:
         return context.t('notifTaskUnassignedBody', {'task': notification.taskTitle ?? ''});
       case AppNotificationType.sowUnassigned:
-        return context.t('notifSowUnassignedBody', {'tagId': notification.tagId ?? ''});
+        // Her open tasks went with her — say so, so they aren't missed.
+        return notification.movedTasks > 0
+            ? context.t('notifSowUnassignedTasksBody', {
+                'tagId': notification.tagId ?? '',
+                'n': notification.movedTasks,
+              })
+            : context.t('notifSowUnassignedBody', {'tagId': notification.tagId ?? ''});
+      case AppNotificationType.farrowingHandedOver:
+        return context.t('notifFarrowingHandedOverBody', {'sow': notification.sowNumber ?? ''});
+      case AppNotificationType.farrowingTakenBack:
+        return context.t('notifFarrowingTakenBackBody', {'sow': notification.sowNumber ?? ''});
       case AppNotificationType.farrowingRecordedByOwner:
         return context.t('notifFarrowingRecordedByOwnerBody', {
           'sow': notification.sowNumber ?? '',
@@ -808,7 +840,8 @@ class _NotificationRow extends StatelessWidget {
 
   String _formatCreatedAt(DateTime? value) {
     if (value == null) return '';
-    return DateFormat('MM/dd/yyyy · h:mm a').format(value);
+    // The server's time is UTC — show it in the phone's own (Philippine) time.
+    return DateFormat('MM/dd/yyyy · h:mm a').format(value.toLocal());
   }
 
   @override

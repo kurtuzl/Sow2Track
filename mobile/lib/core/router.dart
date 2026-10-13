@@ -15,6 +15,7 @@ import '../settings/settings_screen.dart';
 import '../sow_condition/sow_condition_screen.dart';
 import '../state/auth_controller.dart';
 import '../tasks/tasks_screen.dart';
+import '../home/farrowing_screen.dart';
 
 const _authRoutes = {'/login', '/signup', '/forgot-password'};
 
@@ -52,6 +53,7 @@ GoRouter createRouter(AuthController auth) {
         builder: (_, _) => const ForgotPasswordScreen(),
       ),
       GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+      GoRoute(path: '/farrowing', builder: (_, _) => const FarrowingScreen()),
       GoRoute(
         path: '/sow',
         builder: (_, _) => const SowManagementScreen(),

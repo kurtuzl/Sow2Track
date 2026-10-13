@@ -10,6 +10,7 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 const SECTION_TITLE_KEYS: Record<string, TranslationKey> = {
   '/dashboard': 'navDashboard',
   '/gestation': 'navHome',
+  '/farrowing': 'navFarrowing',
   '/sows': 'navSowBoarManagement',
   '/settings': 'navSettings',
 }

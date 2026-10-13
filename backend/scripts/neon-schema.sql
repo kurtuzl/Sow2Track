@@ -219,6 +219,9 @@ CREATE TABLE breedings (
   farrowed_by_role        TEXT CHECK (farrowed_by_role IN ('Owner', 'Caretaker')),
   farrowed_by_user_id     TEXT REFERENCES users(uid) ON DELETE SET NULL,
   farrowed_by_name        TEXT,
+  -- Who records THIS pregnancy's farrowing: NULL = the Owner; a caretaker id
+  -- = handed over on the gestation card (2026-10-13 farrowing hand-over).
+  farrowing_caretaker_id  TEXT REFERENCES caretakers(id) ON DELETE SET NULL,
   created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
   -- Behavior-preserving: only checked once a litter has actually been
@@ -418,7 +421,9 @@ CREATE TABLE notifications (
                            -- 2026-10-12 Guided pregnancy check.
                            'heatCheckDue', 'secondHeatCheckDue', 'heatCheckRecorded',
                            'heatCheckLastDay', 'pregnancyConfirmedByCaretaker', 'breedingUnsuccessfulByCaretaker',
-                           'pregnancyDecisionChanged'
+                           'pregnancyDecisionChanged',
+                           -- 2026-10-13 Farrowing hand-over.
+                           'farrowingHandedOver', 'farrowingTakenBack'
                          )),
   farm_id               TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   -- owner_id / caretaker_id: deliberately nullable, no CHECK requiring one of

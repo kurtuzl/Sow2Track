@@ -139,8 +139,9 @@ test("buildCaretakerNotification — builds the sowUnassigned payload", () => {
   });
 });
 
-test("buildCaretakerNotification — null for any other type", () => {
-  assert.equal(buildCaretakerNotification("taskAssigned", {}), null);
+test("buildCaretakerNotification — null for any other type (taskAssigned: a task that moved with the sow)", () => {
+  assert.equal(buildCaretakerNotification("breedingConfirmed", {}), null);
+  assert.equal(buildCaretakerNotification("taskAssigned", { taskId: "t1", taskTitle: "x" }).taskId, "t1");
 });
 
 test("shouldNotifyAssignment — true only when actually changed to a real caretaker", () => {
@@ -550,6 +551,64 @@ test("updateSow — re-saving the SAME assignee sends no unassign/reassign notif
 
   assert.equal(res.statusCode, 200);
   assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
+});
+
+test("updateSow — reassigning moves her OPEN tasks from the previous caretaker to the new one (and tells them)", async () => {
+  const calls = queueResponses([
+    { rows: [{ ...SAMPLE_ROW, assigned_to: "c1" }] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
+    { rows: [{ ...SAMPLE_ROW, assigned_to: "c2" }] },
+    { rows: [{ id: "t1", title: "Heat check - AYUN" }, { id: "t2", title: "Health Assessment - AYUN" }] }, // UPDATE tasks
+    {}, // sowAssigned (c2)
+    {}, // sowUnassigned (c1) — says 2 tasks moved
+    {}, // taskAssigned t1
+    {}, // taskAssigned t2
+  ]);
+  const res = makeRes();
+
+  await updateSow({ params: { id: "s1" }, ...REQ, body: { assignedTo: "c2" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.movedTasks, 2);
+  const move = calls.find((c) => /UPDATE tasks SET assigned_to/.test(c.sql));
+  assert.match(move.sql, /completed = false/);
+  assert.deepEqual(move.params, ["c2", "farm-1", "s1", "c1"]);
+  // The previous caretaker no longer records her farrowing.
+  const handover = calls.find((c) => /UPDATE breedings SET farrowing_caretaker_id = NULL/.test(c.sql));
+  assert.deepEqual(handover.params, ["s1", "c1"]);
+  const taskNotes = calls.filter((c) => /INSERT INTO notifications/.test(c.sql) && c.params[0] === "taskAssigned");
+  assert.deepEqual(taskNotes.map((c) => [c.params[2], c.params[5]]), [["c2", "t1"], ["c2", "t2"]]);
+  const gone = calls.find((c) => /INSERT INTO notifications/.test(c.sql) && c.params[0] === "sowUnassigned");
+  assert.equal(JSON.parse(gone.params[7]).movedTasks, 2);
+});
+
+test("updateSow — unassigning (None) gives her open tasks back to the Owner (no task notification)", async () => {
+  const calls = queueResponses([
+    { rows: [{ ...SAMPLE_ROW, assigned_to: "c1" }] },
+    { rows: [{ ...SAMPLE_ROW, assigned_to: null }] },
+    { rows: [{ id: "t1", title: "Heat check - AYUN" }] }, // UPDATE tasks
+    {}, // sowUnassigned (c1)
+  ]);
+  const res = makeRes();
+
+  await updateSow({ params: { id: "s1" }, ...REQ, body: { assignedTo: null } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.movedTasks, 1);
+  const move = calls.find((c) => /UPDATE tasks SET assigned_to/.test(c.sql));
+  assert.deepEqual(move.params, [null, "farm-1", "s1", "c1"]);
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql) && c.params[0] === "taskAssigned"), false);
+});
+
+test("updateSow — re-saving the same caretaker moves no tasks", async () => {
+  const calls = queueResponses([
+    { rows: [{ ...SAMPLE_ROW, assigned_to: "c1" }] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
+    { rows: [{ ...SAMPLE_ROW, assigned_to: "c1" }] },
+  ]);
+  const res = makeRes();
+  await updateSow({ params: { id: "s1" }, ...REQ, body: { assignedTo: "c1" } }, res);
+  assert.equal(calls.some((c) => /UPDATE tasks/.test(c.sql)), false);
 });
 
 // ── deleteSow ────────────────────────────────────────────────────────────

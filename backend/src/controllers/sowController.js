@@ -56,6 +56,17 @@ const filterMySows = (sows, caretakerId) =>
  *  data} notification payload for a Caretaker-facing sow-assignment event.
  *  Exported for tests. */
 const buildCaretakerNotification = (type, fields) => {
+  // A task that moved to them with the sow (same shape as taskController's).
+  if (type === "taskAssigned") {
+    return {
+      type,
+      sowId: fields.sowId ?? null,
+      breedingId: null,
+      taskId: fields.taskId ?? null,
+      healthAssessmentId: null,
+      data: { taskTitle: fields.taskTitle || "" },
+    };
+  }
   if (type !== "sowAssigned" && type !== "sowUnassigned") return null;
   return {
     type,
@@ -63,7 +74,10 @@ const buildCaretakerNotification = (type, fields) => {
     breedingId: null,
     taskId: null,
     healthAssessmentId: null,
-    data: { tagId: fields.tagId || "" },
+    data: {
+      tagId: fields.tagId || "",
+      ...(type === "sowUnassigned" && fields.movedTasks > 0 ? { movedTasks: fields.movedTasks } : {}),
+    },
   };
 };
 
@@ -461,10 +475,37 @@ const updateSow = async (req, res) => {
       throw updateError;
     }
     const saved = result.rows[0];
+    const previousAssignedTo = current.assigned_to ?? null;
+
+    // Her open tasks follow her: what the previous caretaker had for this sow
+    // goes to the new one (or back to the Owner when she's unassigned), so
+    // nothing is left with someone who can no longer do it (a caretaker can
+    // only assess / check / care for their own sows). Done tasks stay as
+    // history. The new caretaker hears about each, as with any assignment.
+    let movedRows = [];
+    if (nextAssignedTo !== undefined && previousAssignedTo && nextAssignedTo !== previousAssignedTo) {
+      try {
+        const moved = await pool.query(
+          `UPDATE tasks SET assigned_to = $1, updated_at = now()
+           WHERE farm_id = $2 AND sow_id = $3 AND assigned_to = $4 AND completed = false
+           RETURNING id, title`,
+          [nextAssignedTo, req.farmId, req.params.id, previousAssignedTo]
+        );
+        movedRows = moved?.rows ?? [];
+        // Recording her farrowing was handed to the previous caretaker:
+        // that ends with the sow (the Owner hands it over again if wanted).
+        await pool.query(
+          `UPDATE breedings SET farrowing_caretaker_id = NULL, updated_at = now()
+           WHERE sow_id = $1 AND NOT completed AND farrowing_caretaker_id = $2`,
+          [req.params.id, previousAssignedTo]
+        );
+      } catch (moveError) {
+        console.error(moveError);
+      }
+    }
 
     // Notify the newly assigned Caretaker, if any. Never blocks the Owner's
     // own update response if it fails.
-    const previousAssignedTo = current.assigned_to ?? null;
     if (shouldNotifyAssignment(previousAssignedTo, nextAssignedTo)) {
       try {
         await notifyCaretaker(nextAssignedTo, req.farmId, "sowAssigned", {
@@ -485,13 +526,30 @@ const updateSow = async (req, res) => {
         await notifyCaretaker(previousAssignedTo, req.farmId, "sowUnassigned", {
           sowId: req.params.id,
           tagId: nextTagId ?? current.tag_id,
+          // "…Her 2 open tasks moved too."
+          movedTasks: movedRows.length,
         });
       } catch (notifyError) {
         console.error(notifyError);
       }
     }
 
-    res.json({ success: true, sow: serializeSow(saved) });
+    // The new caretaker hears about each task that came with her.
+    if (nextAssignedTo) {
+      for (const task of movedRows) {
+        try {
+          await notifyCaretaker(nextAssignedTo, req.farmId, "taskAssigned", {
+            sowId: req.params.id,
+            taskId: task.id,
+            taskTitle: task.title,
+          });
+        } catch (notifyError) {
+          console.error(notifyError);
+        }
+      }
+    }
+
+    res.json({ success: true, sow: serializeSow(saved), movedTasks: movedRows.length });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to update sow." });

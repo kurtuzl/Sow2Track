@@ -59,10 +59,16 @@ const canViewSow = (sow, caretaker) =>
 // Vaccination/Medication/Practice) authorization — sow assignment.
 const canSubmitHealthAssessment = (sow, caretaker) => isAssignedSow(sow, caretaker);
 
-// Pure: Farrowing authorization — sow assignment alone, exactly like Health
-// Assessment. Always re-derive `sow`/`caretaker` from a fresh server-side
+// Pure: Farrowing authorization — the sow is assigned to this caretaker AND
+// the Owner handed THIS pregnancy's farrowing to them on the gestation card
+// (breedings.farrowing_caretaker_id). Being assigned alone is not enough.
+// Always re-derive `sow`/`caretaker`/`breeding` from a fresh server-side
 // read before calling this.
-const canRecordFarrowing = (sow, caretaker) => isAssignedSow(sow, caretaker);
+const canRecordFarrowing = (sow, caretaker, breeding) =>
+  isAssignedSow(sow, caretaker) &&
+  Boolean(breeding) &&
+  Boolean(caretaker?.id) &&
+  breeding.farrowing_caretaker_id === caretaker.id;
 
 // TASK VISIBILITY — Pure: a task is visible to `caretaker` when it is
 // explicitly assigned to them, OR it has NO explicit assignee at all AND its

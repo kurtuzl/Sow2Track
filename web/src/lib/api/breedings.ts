@@ -46,6 +46,8 @@ export interface BreedingApi {
   updateFarrowing(id: string, input: FarrowingResultInput): Promise<Breeding>
   /** Remove the farrowing record and reopen the gestation. */
   deleteFarrowing(id: string): Promise<Breeding>
+  /** Hand this pregnancy's farrowing to the sow's caretaker, or take it back (null). */
+  setFarrowingHandler(id: string, caretakerId: string | null): Promise<Breeding>
   remove(id: string): Promise<void>
 }
 
@@ -115,6 +117,13 @@ export const breedingApi: BreedingApi = {
       `/api/breedings/${id}/farrow`,
       { method: 'DELETE' },
     )
+    return res.breeding
+  },
+  async setFarrowingHandler(id, caretakerId) {
+    const res = await apiRequest<{ breeding: Breeding }>(`/api/breedings/${id}/farrowing-handler`, {
+      method: 'POST',
+      body: { caretakerId },
+    })
     return res.breeding
   },
   async remove(id) {

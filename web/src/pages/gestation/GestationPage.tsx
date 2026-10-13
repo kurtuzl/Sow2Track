@@ -19,11 +19,21 @@ import { sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
 import { daysUntilFarrowing } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding, Sow, VaccinationRecord } from '../../lib/types'
+import type { Boar, Breeding, Caretaker, Sow, VaccinationRecord } from '../../lib/types'
+import { FarrowingHandlerLine } from '../../components/gestation/FarrowingHandlerLine'
+import { caretakerApi } from '../../lib/api/caretakers'
 
 export function GestationPage() {
   const { t } = useLanguage()
   const [sows, setSows] = useState<Sow[]>([])
+  // Sows in Gestation: everyone / the ones a caretaker records / yours.
+  const [farrowFilter, setFarrowFilter] = useState<'all' | 'caretaker' | 'owner'>('all')
+  // For "Caretaker: … · Change" on each card.
+  const [caretakers, setCaretakers] = useState<Caretaker[]>([])
+  useEffect(() => {
+    caretakerApi.list().then(setCaretakers).catch(() => {})
+  }, [])
+
   const [boars, setBoars] = useState<Boar[]>([])
   const [breedings, setBreedings] = useState<Breeding[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -160,6 +170,22 @@ export function GestationPage() {
     loadPregnancyChecks()
   }, [loadData, loadVaccinationRecords, loadPregnancyChecks])
 
+  // Who looks after her and who records this farrowing (confirmed cards).
+  const farrowingLineFor = (breeding: Breeding) => {
+    const sow = sows.find((x) => x.id === breeding.sowId)
+    if (!sow || (!sow.assignedTo && !caretakers.some((c) => c.status === 'active'))) return null
+    return (
+      <FarrowingHandlerLine
+        breeding={breeding}
+        assignedTo={sow.assignedTo ?? null}
+        caretakers={caretakers}
+        onChanged={() => {
+          void loadData()
+          loadPregnancyChecks()
+        }}
+      />
+    )
+  }
   const activeBreedings = useMemo(
     () => breedings.filter((b) => !b.completed),
     [breedings],
@@ -492,8 +518,37 @@ export function GestationPage() {
                     </Button>
                   </div>
                 ) : (
+                  <>
+                  <div data-testid="farrow-filter" className="mb-4 flex flex-wrap gap-2">
+                    {(
+                      [
+                        ['all', `${t('filterAll')} (${confirmed.length})`],
+                        ['caretaker', t('caretakerRecordsGroup', { n: confirmed.filter((b) => b.farrowingCaretakerId).length })],
+                        ['owner', t('youRecordGroup', { n: confirmed.filter((b) => !b.farrowingCaretakerId).length })],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        data-testid={`farrow-filter-${key}`}
+                        aria-pressed={farrowFilter === key}
+                        onClick={() => setFarrowFilter(key)}
+                        className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                          farrowFilter === key
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                   <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                    {confirmed.map((breeding) => (
+                    {confirmed
+                      .filter((b) =>
+                        farrowFilter === 'all' ? true : farrowFilter === 'caretaker' ? Boolean(b.farrowingCaretakerId) : !b.farrowingCaretakerId,
+                      )
+                      .map((breeding) => (
                       <GestationCard
                         key={breeding.id}
                         breeding={breeding}
@@ -511,9 +566,11 @@ export function GestationPage() {
                           if (pen) void handleUndoMoved(pen)
                         }}
                         markingMoved={markingMovedId !== null && markingMovedId === penTransferOf(vaccinationRecords, breeding.id)?.id}
+                        caretakerSlot={farrowingLineFor(breeding)}
                       />
                     ))}
                   </div>
+                  </>
                 )}
               </section>
             )}

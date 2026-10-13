@@ -31,6 +31,9 @@ class GestationLists extends StatefulWidget {
 class _GestationListsState extends State<GestationLists> {
   GestationView _view = GestationView.gestation;
 
+  /// Sows in Gestation: 'all' / 'caretaker' (a caretaker records it) / 'owner'.
+  String _farrowFilter = 'all';
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -68,11 +71,44 @@ class _GestationListsState extends State<GestationLists> {
           AwaitingConfirmationSection(pending: widget.pending)
         else if (widget.confirmed.isEmpty)
           EmptyGestations(onCreate: () => openCreateBreedingSheet(context))
-        else
-          for (final b in widget.confirmed) ...[
-            GestationCard(breeding: b),
-            const SizedBox(height: 12),
-          ],
+        else ...[
+          Wrap(
+            key: const Key('farrowFilter'),
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (key, label) in [
+                ('all', '${context.t('filterAll')} (${widget.confirmed.length})'),
+                (
+                  'caretaker',
+                  context.t('caretakerRecordsGroup',
+                      {'n': widget.confirmed.where((b) => b.farrowingCaretakerId != null).length})
+                ),
+                ('owner', context.t('youRecordGroup', {'n': widget.confirmed.where((b) => b.farrowingCaretakerId == null).length})),
+              ])
+                ChoiceChip(
+                  key: Key('farrowFilter-$key'),
+                  label: Text(label),
+                  selected: _farrowFilter == key,
+                  showCheckmark: false,
+                  selectedColor: AppColors.emerald600,
+                  labelStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: _farrowFilter == key ? AppColors.white : AppColors.neutral700,
+                  ),
+                  onSelected: (_) => setState(() => _farrowFilter = key),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (final b in widget.confirmed)
+            if (_farrowFilter == 'all' ||
+                (_farrowFilter == 'caretaker') == (b.farrowingCaretakerId != null)) ...[
+              GestationCard(breeding: b),
+              const SizedBox(height: 12),
+            ],
+        ],
       ],
     );
   }

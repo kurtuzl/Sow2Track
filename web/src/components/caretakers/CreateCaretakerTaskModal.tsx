@@ -245,6 +245,12 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
           }}
         />
 
+        {category === 'farrowing' && (
+          <p data-testid="farrowing-task-help" className="-mt-2 rounded-xl bg-blue-50 px-3 py-2 text-xs text-blue-800">
+            {t('farrowingTaskHelp')}
+          </p>
+        )}
+
         {isVaccination && (
           <VaxPlanTaskFields
             sows={activeSows}

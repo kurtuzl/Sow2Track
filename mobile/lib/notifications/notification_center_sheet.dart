@@ -104,6 +104,8 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.taskReopenedByOwner:
       case AppNotificationType.taskUnassigned:
       case AppNotificationType.sowUnassigned:
+      case AppNotificationType.farrowingHandedOver:
+      case AppNotificationType.farrowingTakenBack:
       case AppNotificationType.farrowingRecordedByOwner:
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
@@ -461,6 +463,8 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.taskReopenedByOwner:
       case AppNotificationType.taskUnassigned:
       case AppNotificationType.sowUnassigned:
+      case AppNotificationType.farrowingHandedOver:
+      case AppNotificationType.farrowingTakenBack:
       case AppNotificationType.farrowingRecordedByOwner:
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
@@ -548,6 +552,8 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.taskReopenedByOwner:
       case AppNotificationType.taskUnassigned:
       case AppNotificationType.sowUnassigned:
+      case AppNotificationType.farrowingHandedOver:
+      case AppNotificationType.farrowingTakenBack:
       case AppNotificationType.farrowingRecordedByOwner:
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
@@ -714,6 +720,8 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.taskReopenedByOwner:
       case AppNotificationType.taskUnassigned:
       case AppNotificationType.sowUnassigned:
+      case AppNotificationType.farrowingHandedOver:
+      case AppNotificationType.farrowingTakenBack:
       case AppNotificationType.farrowingRecordedByOwner:
       case AppNotificationType.healthAssessmentCreatedByOwner:
       case AppNotificationType.leaveRequestDeclined:
@@ -741,7 +749,8 @@ class _NotificationRow extends StatelessWidget {
 
   String _formatCreatedAt(DateTime? value) {
     if (value == null) return '';
-    return DateFormat('MM/dd/yyyy · h:mm a').format(value);
+    // The server's time is UTC — show it in the phone's own (Philippine) time.
+    return DateFormat('MM/dd/yyyy · h:mm a').format(value.toLocal());
   }
 
   @override

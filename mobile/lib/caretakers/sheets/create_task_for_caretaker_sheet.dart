@@ -374,6 +374,14 @@ class _CreateTaskForCaretakerFormState
               _healthTaskError = null;
             }),
           ),
+          if (_category == TaskCategory.farrowing)
+            Container(
+              key: const Key('farrowingTaskHelp'),
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(color: AppColors.blue50, borderRadius: BorderRadius.circular(10)),
+              child: Text(context.t('farrowingTaskHelp'), style: const TextStyle(fontSize: 12, color: AppColors.blue800)),
+            ),
           const SizedBox(height: 16),
           if (_isVaccination)
             VaxPlanTaskFields(

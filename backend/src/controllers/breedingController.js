@@ -17,7 +17,7 @@ const {
   withCurrentAttemptDate,
   previousAttemptDate,
 } = require("../utils/gestation");
-const { findMyActiveCaretaker, canRecordFarrowing } = require("../utils/caretakerAccess");
+const { findMyActiveCaretaker, canRecordFarrowing, isAssignedSow } = require("../utils/caretakerAccess");
 
 const isUniqueViolation = (error) => error && error.code === "23505";
 const isForeignKeyViolation = (error) => error && error.code === "23503";
@@ -34,7 +34,8 @@ const SELECT_COLUMNS = `id, sow_id, sow_number, breed,
   farrowing_date::text AS farrowing_date, total_born, born_alive, stillborn,
   mummified, farrowing_notes, farrowed_by_role, farrowed_by_user_id,
   farrowed_by_name, pregnancy_decided_by_uid, pregnancy_decided_by_name,
-  pregnancy_decided_by_role, pregnancy_decided_at, farm_id, owner_id, created_at, updated_at`;
+  pregnancy_decided_by_role, pregnancy_decided_at, farrowing_caretaker_id,
+  farm_id, owner_id, created_at, updated_at`;
 
 // Runs `fn(client)` inside BEGIN/COMMIT, rolling back and rethrowing on any
 // failure. Used by every handler that changes more than one PostgreSQL row
@@ -164,14 +165,14 @@ const filterMyBreedings = (breedings, mySowIds) =>
 
 // Pure: true when `caretaker` may record a farrowing for `breedingRow` whose
 // sow is `sowRow` — same farm as the breeding, AND the shared
-// caretakerAccess.canRecordFarrowing rule (the sow is currently assigned to
-// this caretaker — assignment alone; there is no separate permission).
+// caretakerAccess.canRecordFarrowing rule (the sow is assigned to this
+// caretaker AND the Owner handed this pregnancy's farrowing to them).
 // Exported for unit tests.
 const isFarrowableByCaretaker = (breedingRow, sowRow, caretaker) =>
   Boolean(breedingRow) &&
   Boolean(caretaker) &&
   breedingRow.farm_id === caretaker.farm_id &&
-  canRecordFarrowing(sowRow, caretaker);
+  canRecordFarrowing(sowRow, caretaker, breedingRow);
 
 // Resolves the caller's active caretaker relationship and verifies a single
 // breeding both belongs to their farm and is one they're allowed to farrow.
@@ -196,7 +197,7 @@ const resolveMyFarrowableBreeding = async (req, breedingId) => {
   ]);
   const sowRow = sowRows[0] || null;
 
-  if (!canRecordFarrowing(sowRow, caretaker)) return { status: "not_found" };
+  if (!canRecordFarrowing(sowRow, caretaker, breedingRow)) return { status: "not_found" };
 
   return { status: "ok", caretaker, breedingRow };
 };
@@ -222,6 +223,9 @@ const serializeBreeding = (row) => ({
   stillborn: row.stillborn ?? null,
   mummified: row.mummified ?? null,
   farrowingNotes: row.farrowing_notes ?? "",
+  // Who records this pregnancy's farrowing: null = the Owner, else the
+  // caretaker it was handed over to.
+  farrowingCaretakerId: row.farrowing_caretaker_id ?? null,
   farrowedBy: row.farrowed_by_role
     ? { role: row.farrowed_by_role, userId: row.farrowed_by_user_id, name: row.farrowed_by_name }
     : null,
@@ -340,7 +344,10 @@ const buildCaretakerNotification = (type, fields) => {
     type !== "breedingRemovedByOwner" &&
     type !== "breedingUpdatedByOwner" &&
     type !== "breedingUnsuccessfulByOwner" &&
-    type !== "rebreedingRecordedByOwner"
+    type !== "rebreedingRecordedByOwner" &&
+    // Farrowing hand-over (gestation card).
+    type !== "farrowingHandedOver" &&
+    type !== "farrowingTakenBack"
   ) {
     return null;
   }
@@ -926,7 +933,7 @@ const caretakerDecision = async (req, res, decision) => {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
     const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [current.sow_id]);
-    if (!canRecordFarrowing(sowRows[0] ?? null, caretaker)) {
+    if (!isAssignedSow(sowRows[0] ?? null, caretaker)) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
     if (current.completed || current.pregnancy_status !== "pending") {
@@ -1443,7 +1450,62 @@ const farrowMyBreeding = async (req, res) => {
   }
 };
 
+// POST /api/breedings/:id/farrowing-handler — the Owner hands THIS
+// pregnancy's farrowing to the sow's caretaker ({ caretakerId }), or takes it
+// back ({ caretakerId: null }). Only the sow's own (active) caretaker can
+// receive it; assigning the sow is done first (sow update). The caretaker is
+// told either way.
+const setFarrowingHandler = async (req, res) => {
+  try {
+    const raw = req.body?.caretakerId;
+    const next = raw === null || raw === undefined || raw === "" ? null : String(raw);
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [req.params.id]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    if (current.completed) {
+      return res.status(409).json({ success: false, message: "This farrowing is already recorded." });
+    }
+    if (current.pregnancy_status === "unsuccessful") {
+      return res.status(409).json({ success: false, message: "This breeding was unsuccessful — there is no farrowing to hand over." });
+    }
+    if (next) {
+      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [current.sow_id]);
+      if ((sowRows[0]?.assigned_to ?? null) !== next) {
+        return res.status(400).json({ success: false, message: "Assign the sow to this caretaker first." });
+      }
+      const { rows: caretakerRows } = await pool.query(
+        `SELECT id FROM caretakers WHERE id = $1 AND farm_id = $2 AND status = 'active'`,
+        [next, req.farmId]
+      );
+      if (!caretakerRows[0]) {
+        return res.status(400).json({ success: false, message: "Caretaker not found or not active." });
+      }
+    }
+    const previous = current.farrowing_caretaker_id ?? null;
+    const { rows: savedRows } = await pool.query(
+      `UPDATE breedings SET farrowing_caretaker_id = $1, updated_at = now() WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
+      [next, req.params.id]
+    );
+    if (previous !== next) {
+      const fields = { sowId: current.sow_id, breedingId: current.id, sowNumber: current.sow_number };
+      try {
+        if (next) await notifyCaretaker(next, req.farmId, "farrowingHandedOver", fields);
+        if (previous) await notifyCaretaker(previous, req.farmId, "farrowingTakenBack", fields);
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+    res.json({ success: true, breeding: serializeBreeding(savedRows[0]) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to update who records the farrowing." });
+  }
+};
+
 module.exports = {
+  setFarrowingHandler,
   listBreedings,
   createBreeding,
   updateBreeding,

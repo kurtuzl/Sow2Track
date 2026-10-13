@@ -7,6 +7,9 @@ import { normalizeNotifications } from '../lib/notifications'
 import type { AppNotification } from '../lib/types'
 import { NotificationContext, type NotificationContextValue } from './notification-context'
 
+/** How often the open bell checks for new notifications. */
+const BELL_REFRESH_MS = 2 * 60 * 1000
+
 /**
  * Phase 4 — in-app notifications only (no push, no background scheduler; see
  * the Phase 4 checkpoint report). The backend generates any notifications
@@ -55,6 +58,24 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     if (loadedForKey.current === key) return
     loadedForKey.current = key
     void refresh()
+  }, [uid, currentFarmId, refresh])
+
+  // The bell keeps itself up to date while the page is open: every couple of
+  // minutes (only while the tab is visible) and whenever you come back to it.
+  useEffect(() => {
+    if (!uid || !currentFarmId) return
+    const visible = () => document.visibilityState === 'visible'
+    const timer = window.setInterval(() => {
+      if (visible()) void refresh()
+    }, BELL_REFRESH_MS)
+    const onBack = () => {
+      if (visible()) void refresh()
+    }
+    document.addEventListener('visibilitychange', onBack)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onBack)
+    }
   }, [uid, currentFarmId, refresh])
 
   const markRead = useCallback(async (id: string) => {

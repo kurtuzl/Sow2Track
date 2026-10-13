@@ -84,6 +84,7 @@ class Breeding {
     this.farrowingNotes,
     this.farrowedBy,
     this.decidedBy,
+    this.farrowingCaretakerId,
     this.actualGestationDays,
     this.createdAt,
   });
@@ -121,6 +122,10 @@ class Breeding {
 
   /// Null: not decided yet (or decided before this was recorded).
   final PregnancyDecidedBy? decidedBy;
+
+  /// Who records this pregnancy's farrowing: null = the Owner; else the
+  /// caretaker it was handed over to on the gestation card. Same as Web.
+  final String? farrowingCaretakerId;
 
   /// Whole days from breedingDate to farrowingDate, computed by the backend.
   /// Null while not completed.
@@ -195,6 +200,7 @@ class Breeding {
         decidedBy: json['decidedBy'] is Map<String, dynamic>
             ? PregnancyDecidedBy.fromJson(json['decidedBy'] as Map<String, dynamic>)
             : null,
+        farrowingCaretakerId: json['farrowingCaretakerId'] as String?,
         actualGestationDays: (json['actualGestationDays'] as num?)?.toInt(),
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)

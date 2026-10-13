@@ -107,6 +107,11 @@ class BreedingApi {
         'farrowingNotes': notes,
       }));
 
+  /// Hands this pregnancy's farrowing to the sow's caretaker, or takes it
+  /// back (null). Same as Web.
+  Future<Breeding> setFarrowingHandler(String id, String? caretakerId) =>
+      _one(_client.post('/api/breedings/$id/farrowing-handler', body: {'caretakerId': caretakerId}));
+
   Future<Breeding> deleteFarrowingRecord(String id) =>
       _one(_client.delete('/api/breedings/$id/farrow'));
 

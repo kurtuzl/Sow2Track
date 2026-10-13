@@ -196,6 +196,9 @@ export interface Breeding {
   farrowingNotes?: string
   /** Who recorded the farrowing — null for legacy records recorded before this field existed. */
   farrowedBy?: FarrowedBy | null
+  /** Who records this pregnancy's farrowing: null = the Owner; else the
+   *  caretaker it was handed over to on the gestation card. */
+  farrowingCaretakerId?: string | null
   /** Who confirmed the pregnancy / marked the breeding unsuccessful (null:
    *  not decided yet, or decided before this was recorded). */
   decidedBy?: { role: 'Owner' | 'Caretaker'; userId: string | null; name: string; at: string | null } | null

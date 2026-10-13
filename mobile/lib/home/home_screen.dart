@@ -1,16 +1,15 @@
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../breeding/sheets/create_breeding_sheet.dart';
 import '../core/app_colors.dart';
-import '../core/date_utils.dart';
 import '../i18n/t.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../state/breeding_controller.dart';
 import 'widgets/gestation_lists.dart';
 import 'widgets/home_hero.dart';
+import '../shared/widgets/manila_clock.dart';
 
 /// Home / Sow in Gestation — Figma `pages/Home.tsx`.
 class HomeScreen extends StatefulWidget {
@@ -21,24 +20,12 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  late final Timer _clock;
-  DateTime _now = nowInManila();
-
   @override
   void initState() {
     super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = nowInManila());
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<BreedingController>().load();
     });
-  }
-
-  @override
-  void dispose() {
-    _clock.cancel();
-    super.dispose();
   }
 
   @override
@@ -61,7 +48,8 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            HomeHero(now: _now),
+            // Only the header's clock ticks, not the whole screen.
+            ManilaClock(builder: (_, now) => HomeHero(now: now)),
             Padding(
               // Extra bottom space so the floating button never covers the
               // last card.

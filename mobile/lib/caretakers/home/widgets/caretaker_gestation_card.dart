@@ -8,6 +8,7 @@ import '../../../models/health_assessment.dart';
 import '../../../shared/widgets/pill.dart';
 import '../../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../../state/vaccination_controller.dart';
+import 'caretaker_farrowing_action.dart';
 
 /// A confirmed-gestation card for the Caretaker Home — visually matches the
 /// Owner `GestationCard` (`home/widgets/gestation_card.dart`) exactly, minus
@@ -226,25 +227,8 @@ class CaretakerGestationCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: TextButton(
-              style: TextButton.styleFrom(
-                backgroundColor: AppColors.blue50,
-                foregroundColor: AppColors.blue700,
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              onPressed: onFarrowed,
-              child: Text(context.t('farrowed')),
-            ),
-          ),
+          // Farrowed only when the Owner handed this farrowing to them.
+          CaretakerFarrowingAction(breeding: breeding, onFarrowed: onFarrowed),
         ],
       ),
     );

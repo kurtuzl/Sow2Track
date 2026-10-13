@@ -11,6 +11,7 @@ import '../../settings/caretaker_settings_screen.dart';
 import '../../sow_condition/caretaker_health_screen.dart';
 import '../../sows/caretaker_sow_management_screen.dart';
 import '../../tasks/caretaker_tasks_screen.dart';
+import '../../farrowing/caretaker_farrowing_screen.dart';
 
 /// Which Caretaker screen the drawer is currently opened from — drives the
 /// active-row highlight, mirroring Owner's `AppScaffold(currentRoute: ...)`.
@@ -19,7 +20,7 @@ import '../../tasks/caretaker_tasks_screen.dart';
 /// own `CaretakerAppBar`/drawer, per Figma's persistent `Layout` shell —
 /// there is no single shared parent widget in this app's Navigator-based,
 /// GoRouter-less Caretaker shell).
-enum CaretakerDestination { home, sowManagement, calendar, tasks, health, care, settings }
+enum CaretakerDestination { home, farrowing, sowManagement, calendar, tasks, health, care, settings }
 
 /// Caretaker's own nav drawer — visually matches the Figma `Layout.tsx`
 /// Caretaker branch (and, by extension, Owner's `_AppDrawer` in
@@ -184,6 +185,17 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
+                    icon: Icons.child_friendly_outlined,
+                    labelKey: 'sowsToFarrowNav',
+                    subtitleKey: 'sowsToFarrowNavSubtitle',
+                  ),
+                  enabled: true,
+                  active: current == CaretakerDestination.farrowing,
+                  count: CaretakerFarrowingScreen.countMine(context),
+                  onTap: () => _goTo(context, const CaretakerFarrowingScreen()),
+                ),
+                _CaretakerDrawerRow(
+                  item: const _CaretakerNavItem(
                     icon: Icons.savings_rounded,
                     labelKey: 'navSowManagement',
                     subtitleKey: 'navSowManagementSubtitle',
@@ -332,12 +344,16 @@ class _CaretakerDrawerRow extends StatelessWidget {
     required this.enabled,
     required this.active,
     this.onTap,
+    this.count = 0,
   });
 
   final _CaretakerNavItem item;
   final bool enabled;
   final bool active;
   final VoidCallback? onTap;
+
+  /// A small count badge (e.g. sows they can record a farrowing for).
+  final int count;
 
   @override
   Widget build(BuildContext context) {
@@ -375,6 +391,15 @@ class _CaretakerDrawerRow extends StatelessWidget {
               ],
             ),
           ),
+          if (count > 0)
+            Container(
+              key: Key('drawerCount-${item.labelKey}'),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              margin: const EdgeInsets.only(right: 6),
+              decoration: BoxDecoration(color: AppColors.emerald600, borderRadius: BorderRadius.circular(999)),
+              child: Text('$count',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.white)),
+            ),
           if (active)
             Container(
               width: 6,

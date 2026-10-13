@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Calendar, Check, Home, Lock, Pencil, RotateCcw, Syringe, TrendingUp, Trash2 } from 'lucide-react'
 import type { Breeding, VaccinationRecord } from '../../lib/types'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
@@ -188,6 +188,8 @@ interface GestationCardProps {
   onMarkMoved?: () => void
   onUndoMoved?: () => void
   markingMoved?: boolean
+  /** "Caretaker: … · Change" under her name (Owner). */
+  caretakerSlot?: ReactNode
 }
 
 // Confirmed-gestation card — the gestation-tracking parts of the Figma Make
@@ -203,6 +205,7 @@ export function GestationCard({
   onMarkMoved,
   onUndoMoved,
   markingMoved = false,
+  caretakerSlot,
 }: GestationCardProps) {
   const { t, language } = useLanguage()
   const day = gestationDay(breeding.breedingDate)
@@ -220,6 +223,7 @@ export function GestationCard({
         <div className="min-w-0">
           <h3 className="font-semibold text-neutral-900">{breeding.sowNumber}</h3>
           <p className="text-sm text-neutral-600">{breeding.breed || '—'}</p>
+          {caretakerSlot}
         </div>
         <div className="flex items-center gap-2">
           <span

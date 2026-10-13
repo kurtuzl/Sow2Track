@@ -10,6 +10,7 @@ const {
   rebreed,
   deleteBreeding,
   farrowBreeding,
+  setFarrowingHandler,
   deleteFarrowingRecord,
   getMyBreedings,
   farrowMyBreeding,
@@ -51,6 +52,7 @@ router.post("/:id/confirm", confirmPregnancy);
 router.post("/:id/unsuccessful", markUnsuccessful);
 router.post("/:id/rebreed", rebreed);
 router.post("/:id/farrow", farrowBreeding);
+router.post("/:id/farrowing-handler", setFarrowingHandler);
 router.delete("/:id/farrow", deleteFarrowingRecord);
 router.delete("/:id", deleteBreeding);
 

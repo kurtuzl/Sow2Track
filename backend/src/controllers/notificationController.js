@@ -225,8 +225,10 @@ const upsertNotification = async (req, eventKey, notification) => {
 // (schema default false), so this can't silently miss a row.
 const generateFarrowingReminders = async (req, settings, today) => {
   const { rows } = await pool.query(
+    // Handed over to a caretaker: they get the reminder, not the Owner.
     `SELECT id, sow_id, sow_number, expected_farrowing_date::text AS expected_farrowing_date
-     FROM breedings WHERE farm_id = $1 AND owner_id = $2 AND NOT completed AND pregnancy_status = 'confirmed'`,
+     FROM breedings WHERE farm_id = $1 AND owner_id = $2 AND NOT completed AND pregnancy_status = 'confirmed'
+       AND farrowing_caretaker_id IS NULL`,
     [req.farmId, req.user.uid]
   );
   for (const row of rows) {
@@ -615,7 +617,8 @@ const generateMyFarrowingReminders = async (caretaker, settings, today, assigned
     breedingRows ??
     (
       await pool.query(
-        `SELECT id, sow_id, sow_number, expected_farrowing_date::text AS expected_farrowing_date
+        `SELECT id, sow_id, sow_number, expected_farrowing_date::text AS expected_farrowing_date,
+           farrowing_caretaker_id
          FROM breedings WHERE farm_id = $1 AND NOT completed AND pregnancy_status = 'confirmed'`,
         [caretaker.farmId]
       )
@@ -628,7 +631,9 @@ const generateMyFarrowingReminders = async (caretaker, settings, today, assigned
       completed: false,
       pregnancyStatus: "confirmed",
     };
-    const sowIsMine = Boolean(breeding.sowId) && assignedSowIds.has(breeding.sowId);
+    // Their reminder only when the Owner handed this farrowing to them.
+    const sowIsMine =
+      Boolean(breeding.sowId) && assignedSowIds.has(breeding.sowId) && row.farrowing_caretaker_id === caretaker.id;
     const result = evaluateMyFarrowingReminder(breeding, row.id, settings, today, caretaker.id, sowIsMine);
     if (result) {
       await upsertMyNotification(caretaker.id, caretaker.farmId, result.eventKey, result.notification);

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -51,7 +53,13 @@ class Sow2TrackApp extends StatefulWidget {
   State<Sow2TrackApp> createState() => _Sow2TrackAppState();
 }
 
-class _Sow2TrackAppState extends State<Sow2TrackApp> {
+class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver {
+  // The bell keeps itself up to date while the app is open: every couple of
+  // minutes, and whenever the app comes back to the screen — so a newly
+  // assigned sow or task shows its red badge without opening the bell.
+  static const _bellRefreshEvery = Duration(minutes: 2);
+  Timer? _bellTimer;
+
   late final ApiClient _apiClient;
   late final AuthService _authService;
   late final AuthController _authController;
@@ -96,6 +104,8 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _bellTimer = Timer.periodic(_bellRefreshEvery, (_) => _refreshBell());
 
     // The ApiClient needs a token source (and a farm-id source); the AuthService
     // needs the UserApi -> break the cycles with late-bound references.
@@ -175,6 +185,39 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
       _farmController.load();
     }
     _authController.addListener(_handleAuthChange);
+    _authController.addListener(_loadCaretakerBellOnce);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshBell();
+  }
+
+  /// Quietly reloads the signed-in person's bell (Owner: once a farm is
+  /// selected; Caretaker: their own notifications).
+  void _refreshBell() {
+    final auth = _authController;
+    if (auth.status != AuthStatus.authenticated || auth.roleLoading) return;
+    if (auth.isCaretaker) {
+      if (_myNotificationController.status != MyNotificationLoadStatus.loading) {
+        _myNotificationController.load(silent: true);
+      }
+    } else if (_farmController.currentFarmId != null) {
+      _notificationController.load(silent: true);
+    }
+  }
+
+  /// A Caretaker's bell loads as soon as they're signed in (it used to wait
+  /// until they opened it, so the badge never showed).
+  void _loadCaretakerBellOnce() {
+    final auth = _authController;
+    if (auth.status == AuthStatus.authenticated &&
+        !auth.roleLoading &&
+        auth.isCaretaker &&
+        !_myNotificationController.initialised &&
+        _myNotificationController.status == MyNotificationLoadStatus.idle) {
+      _myNotificationController.load(silent: true);
+    }
   }
 
   void _handleAuthChange() {
@@ -233,6 +276,9 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _bellTimer?.cancel();
+    _authController.removeListener(_loadCaretakerBellOnce);
     _authController.removeListener(_handleAuthChange);
     _farmController.dispose();
     _sowController.dispose();

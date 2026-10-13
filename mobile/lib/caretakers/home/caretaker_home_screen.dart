@@ -21,6 +21,7 @@ import 'widgets/caretaker_farrowing_result_sheet.dart';
 import 'widgets/caretaker_gestation_card.dart';
 import 'widgets/caretaker_pregnancy_check_card.dart';
 import 'widgets/caretaker_hero.dart';
+import '../../shared/widgets/manila_clock.dart';
 
 /// Caretaker Home — a personalized dashboard that visually matches the Owner
 /// Flutter Home (`home/home_screen.dart`): white app bar with branding + bell
@@ -41,15 +42,9 @@ class CaretakerHomeScreen extends StatefulWidget {
 }
 
 class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
-  late final Timer _clock;
-  DateTime _now = nowInManila();
-
   @override
   void initState() {
     super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = nowInManila());
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // A not-yet-active caretaker has no farm to load data for — this
       // would just 404 (see NotJoinedFarmView, shown instead below).
@@ -63,12 +58,6 @@ class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
   }
 
   @override
-  void dispose() {
-    _clock.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final myCaretaker = context.watch<MyCaretakerController>();
     final record = myCaretaker.record;
@@ -79,16 +68,14 @@ class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
       appBar: const CaretakerAppBar(),
       drawer: const CaretakerDrawer(current: CaretakerDestination.home),
       body: isActive
-          ? _ActiveHome(now: _now)
+          ? const _ActiveHome()
           : NotJoinedFarmView(caretakerId: record?.id),
     );
   }
 }
 
 class _ActiveHome extends StatelessWidget {
-  const _ActiveHome({required this.now});
-
-  final DateTime now;
+  const _ActiveHome();
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +91,9 @@ class _ActiveHome extends StatelessWidget {
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
-          CaretakerHero(now: now, controller: c),
+          // Only the header's clock ticks — the cards below never rebuild
+          // for it (a whole-screen rebuild every second left ghost frames).
+          ManilaClock(builder: (_, now) => CaretakerHero(now: now, controller: c)),
           Padding(
             padding: const EdgeInsets.all(24),
             child: _Body(controller: c),
@@ -129,6 +118,10 @@ class _Body extends StatefulWidget {
 /// while one is due.
 class _BodyState extends State<_Body> {
   bool? _awaiting;
+
+  /// Sows in Gestation: 'all' / 'mine' (they record it) / 'owner' — same
+  /// chips as the Owner's.
+  String _farrowFilter = 'all';
 
   MyHomeController get c => widget.controller;
 
@@ -240,18 +233,59 @@ class _BodyState extends State<_Body> {
             ]
           else if (confirmed.isEmpty)
             const _EmptyAssignedSows()
-          else
-            for (final breeding in confirmed) ...[
-              CaretakerGestationCard(
-                breeding: breeding,
-                daysRemaining: c.daysRemaining(breeding),
-                gestationDay: c.gestationDay(breeding),
-                progressPercent: c.progressPercent(breeding),
-                latestAssessment: c.latestAssessment(breeding.id),
-                onFarrowed: () => _openFarrowing(context, breeding),
-              ),
-              const SizedBox(height: 12),
-            ],
+          else ...[
+            Builder(builder: (context) {
+              final me = context.watch<MyCaretakerController?>()?.record?.id;
+              bool mine(Breeding b) => me != null && b.farrowingCaretakerId == me;
+              final mineCount = confirmed.where(mine).length;
+              final shown = [
+                for (final b in confirmed)
+                  if (_farrowFilter == 'all' || (_farrowFilter == 'mine') == mine(b)) b,
+              ];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    key: const Key('caretakerFarrowFilter'),
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final (key, label) in [
+                        ('all', '${context.t('filterAll')} (${confirmed.length})'),
+                        ('mine', context.t('youRecordGroup', {'n': mineCount})),
+                        ('owner', context.t('ownerRecordsGroup', {'n': confirmed.length - mineCount})),
+                      ])
+                        ChoiceChip(
+                          key: Key('caretakerFarrowFilter-$key'),
+                          label: Text(label),
+                          selected: _farrowFilter == key,
+                          showCheckmark: false,
+                          selectedColor: AppColors.emerald600,
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: _farrowFilter == key ? AppColors.white : AppColors.neutral700,
+                          ),
+                          onSelected: (_) => setState(() => _farrowFilter = key),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  for (final breeding in shown) ...[
+                    CaretakerGestationCard(
+                      breeding: breeding,
+                      daysRemaining: c.daysRemaining(breeding),
+                      gestationDay: c.gestationDay(breeding),
+                      progressPercent: c.progressPercent(breeding),
+                      latestAssessment: c.latestAssessment(breeding.id),
+                      onFarrowed: () => _openFarrowing(context, breeding),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ],
+              );
+            }),
+          ],
         ],
       ],
     );

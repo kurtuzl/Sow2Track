@@ -15,6 +15,7 @@ import '../../shared/widgets/snack.dart';
 import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
+import 'farrowing_handler_line.dart';
 
 /// A confirmed-gestation card — Figma `Home.tsx` confirmed section.
 class GestationCard extends StatelessWidget {
@@ -107,6 +108,7 @@ class GestationCard extends StatelessWidget {
                         color: AppColors.neutral600,
                       ),
                     ),
+                    FarrowingHandlerLine(breeding: breeding),
                   ],
                 ),
               ),

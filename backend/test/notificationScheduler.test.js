@@ -176,7 +176,8 @@ test("runCaretakerGeneration — a sow assigned to one caretaker produces no eve
       ],
     },
     { rows: [{ id: "s1", assigned_to: "c1" }] }, // sows — only assigned to c1
-    { rows: [{ id: "b1", sow_id: "s1", sow_number: "SOW-01", expected_farrowing_date: "2026-01-05" }] },
+    // Farrowing handed over to c1 (their reminder).
+    { rows: [{ id: "b1", sow_id: "s1", sow_number: "SOW-01", expected_farrowing_date: "2026-01-05", farrowing_caretaker_id: "c1" }] },
     { rows: [] }, // tasks (all 4 farm-level queries run before the per-caretaker loop)
     { rows: [] }, // health_assessments
     { rows: [] }, // breedings waiting for their check

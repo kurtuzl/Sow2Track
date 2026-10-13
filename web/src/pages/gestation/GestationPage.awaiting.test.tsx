@@ -67,6 +67,32 @@ function renderPage() {
   )
 }
 
+describe('Sows in Gestation — filter by who records the farrowing', () => {
+  beforeEach(() => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      { ...breeding('c1', 'confirmed', 40), farrowingCaretakerId: 'ct1' },
+      breeding('c2', 'confirmed', 30),
+      breeding('c3', 'confirmed', 20),
+    ])
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([])
+    vi.mocked(boarsApi.boarApi.list).mockResolvedValue([])
+  })
+  afterEach(cleanup)
+
+  it('All / Caretaker records / You record', async () => {
+    renderPage()
+    expect((await screen.findByTestId('farrow-filter-all')).textContent).toBe('All (3)')
+    expect(screen.getByTestId('farrow-filter-caretaker').textContent).toBe('Caretaker records (1)')
+    expect(screen.getByTestId('farrow-filter-owner').textContent).toBe('You record (2)')
+    fireEvent.click(screen.getByTestId('farrow-filter-caretaker'))
+    expect(screen.getByText('SOW-c1')).toBeTruthy()
+    expect(screen.queryByText('SOW-c2')).toBeNull()
+    fireEvent.click(screen.getByTestId('farrow-filter-owner'))
+    expect(screen.queryByText('SOW-c1')).toBeNull()
+    expect(screen.getByText('SOW-c2')).toBeTruthy()
+  })
+})
+
 async function openAwaiting() {
   renderPage()
   fireEvent.click(await screen.findByTestId('gestation-tab-awaiting'))

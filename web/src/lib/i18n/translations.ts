@@ -107,8 +107,8 @@ export const translations = {
     logOut: 'Log Out',
 
     // App (3c): Sidebar / navigation
-    navHome: 'Sow in Gestation',
-    navSowBoarManagement: 'Sow & Boar Management',
+    navHome: 'Sows in Gestation',
+    navSowBoarManagement: 'Sows & Boars',
     navCalendar: 'Calendar',
     navTasks: 'Tasks',
     navSowCondition: 'Health',
@@ -245,7 +245,7 @@ export const translations = {
     chooseBoar: 'Choose a boar',
     selectBoar: 'Select Boar',
     noBoarsRegisteredLong:
-      'No boars registered. Go to Sow & Boar Management → Boars to register a boar first.',
+      'No boars registered. Go to Sows & Boars → Boars to register a boar first.',
     current: 'Current',
     saveFarrowingResult: 'Save Farrowing Result',
     farrowingResultSaved: 'Farrowing result saved',
@@ -316,7 +316,7 @@ export const translations = {
     couldNotUpdateSow: 'Could not update the sow.',
     couldNotUpdateBoar: 'Could not update the boar.',
     editBoar: 'Edit Boar',
-    sowManagementTitle: 'Sow and Boar Management',
+    sowManagementTitle: 'Sows & Boars',
     activeSowsCountOne: '{n} sow active',
     activeSowsCountMany: '{n} sows active',
     activeBoarsCountOne: '{n} boar registered',
@@ -660,7 +660,7 @@ export const translations = {
     giveTasksTitle: 'Give Your Tasks to {name}',
     vaxTaskSowNoCaretaker: 'no caretaker yet',
     vaxTaskSowOnlyWaiting: 'plans wait for farrowing',
-    vaxTaskNoCaretakerHint: 'Greyed-out sows have no caretaker yet — assign one in Sow & Boar Management.',
+    vaxTaskNoCaretakerHint: 'Greyed-out sows have no caretaker yet — assign one in Sows & Boars.',
     vaxTaskNoneReady: 'None of these sows can get a task yet — see why next to each one.',
     vaxTaskAfterFarrowing: 'can be assigned after she farrows',
     vaxTaskOverdueTag: 'Overdue',
@@ -1892,7 +1892,7 @@ export const translations = {
 
     // App (3c): Sidebar / navigation
     navHome: 'Mga Inahing Buntis',
-    navSowBoarManagement: 'Pamamahala ng Inahin at Barako',
+    navSowBoarManagement: 'Inahin at Barako',
     navCalendar: 'Kalendaryo',
     navTasks: 'Mga Gawain',
     navSowCondition: 'Kalusugan',
@@ -2031,7 +2031,7 @@ export const translations = {
     chooseBoar: 'Pumili ng barako',
     selectBoar: 'Pumili ng Barako',
     noBoarsRegisteredLong:
-      'Walang narehistrong barako. Pumunta sa Pamamahala ng Inahin at Barako → Barako upang magparehistro muna.',
+      'Walang narehistrong barako. Pumunta sa Inahin at Barako → Barako upang magparehistro muna.',
     current: 'Kasalukuyan',
     saveFarrowingResult: 'I-save ang Resulta ng Panganganak',
     farrowingResultSaved: 'Nai-save ang resulta ng panganganak',
@@ -2102,7 +2102,7 @@ export const translations = {
     couldNotUpdateSow: 'Hindi ma-update ang inahin.',
     couldNotUpdateBoar: 'Hindi ma-update ang barako.',
     editBoar: 'Baguhin ang Barako',
-    sowManagementTitle: 'Pamamahala ng Inahin at Barako',
+    sowManagementTitle: 'Inahin at Barako',
     activeSowsCountOne: '{n} inahin ang aktibo',
     activeSowsCountMany: '{n} na inahin ang aktibo',
     activeBoarsCountOne: '{n} barako ang narehistro',
@@ -2447,7 +2447,7 @@ export const translations = {
     giveTasksTitle: 'Ibigay kay {name} ang Iyong mga Gawain',
     vaxTaskSowNoCaretaker: 'wala pang tagapag-alaga',
     vaxTaskSowOnlyWaiting: 'naghihintay ng panganganak ang mga plano',
-    vaxTaskNoCaretakerHint: 'Wala pang tagapag-alaga ang mga inahing kulay-abo — magtalaga sa Sow & Boar Management.',
+    vaxTaskNoCaretakerHint: 'Wala pang tagapag-alaga ang mga inahing kulay-abo — magtalaga sa Inahin at Barako.',
     vaxTaskNoneReady: 'Wala pang inahin dito na mabibigyan ng gawain — tingnan ang dahilan sa tabi ng bawat isa.',
     vaxTaskAfterFarrowing: 'maitatalaga pagkatapos niyang manganak',
     vaxTaskOverdueTag: 'Lampas na',

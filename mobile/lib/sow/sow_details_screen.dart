@@ -26,6 +26,7 @@ import 'widgets/reproductive_history.dart';
 import '../core/date_utils.dart';
 import '../core/vaccination_timeline.dart';
 import '../shared/widgets/sow_stage_chip.dart';
+import '../breeding/sheets/farrowing_result_sheet.dart';
 
 /// Sow Details — Figma `pages/SowDetails.tsx`. Sow Information + Reproductive
 /// History, with Edit / Archive / Restore / Delete (Owner-only).
@@ -237,6 +238,8 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                           ),
                         ),
                         ReproductiveHistory(
+                          onEditFarrowing: (b) =>
+                              openFarrowingResultSheet(context, b, edit: true),
                           checksOf: (b) =>
                               watchPregnancyChecks<PregnancyCheckController>(context)?.forBreeding(b.id) ??
                               const [],

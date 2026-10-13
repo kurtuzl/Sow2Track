@@ -32,7 +32,12 @@ class ReproductiveHistory extends StatelessWidget {
     this.careOf,
     this.onViewCare,
     this.checksOf,
+    this.onEditFarrowing,
   });
+
+  /// Owner only: a quiet "Edit farrowing" on each farrowed cycle (Remove is
+  /// inside that form). Null = not shown (the Caretaker's view). Same as Web.
+  final void Function(Breeding breeding)? onEditFarrowing;
 
   final List<Breeding> breedings;
   final int Function(Breeding) dayOf;
@@ -102,6 +107,7 @@ class ReproductiveHistory extends StatelessWidget {
                 care: careOf?.call(ordered[i]),
                 onViewCare: onViewCare,
                 checks: checksOf?.call(ordered[i]) ?? const [],
+                onEditFarrowing: onEditFarrowing,
               ),
               if (i != ordered.length - 1) const SizedBox(height: 12),
             ],
@@ -122,8 +128,10 @@ class _CycleBlock extends StatelessWidget {
     this.care,
     this.onViewCare,
     this.checks = const [],
+    this.onEditFarrowing,
   });
 
+  final void Function(Breeding breeding)? onEditFarrowing;
   final Breeding breeding;
   final int cycleNumber;
   final int Function(Breeding) dayOf;
@@ -214,6 +222,20 @@ class _CycleBlock extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onEditFarrowing != null && b.completed && b.farrowingDate != null)
+                TextButton.icon(
+                  key: Key('editFarrowing-${b.id}'),
+                  onPressed: () => onEditFarrowing!(b),
+                  icon: const Icon(Icons.edit_outlined, size: 14),
+                  label: Text(context.t('editFarrowingShort')),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.neutral500,
+                    textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
               if (badge != null)
                 Container(
                   padding:

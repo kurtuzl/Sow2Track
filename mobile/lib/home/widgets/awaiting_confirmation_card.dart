@@ -6,6 +6,10 @@ import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../core/gestation.dart';
+import '../../core/pregnancy_check.dart';
+import '../../pregnancy_check/assign_heat_check_sheet.dart';
+import '../../pregnancy_check/pregnancy_check_panel.dart';
+import '../../state/pregnancy_check_controller.dart';
 import '../../i18n/t.dart';
 import '../../models/boar.dart';
 import '../../models/breeding.dart';
@@ -40,8 +44,66 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
     super.initState();
     // Boars power the Rebreed picker.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<BoarController>().ensureLoaded();
+      if (!mounted) return;
+      context.read<BoarController>().ensureLoaded();
+      _checks(context, listen: false)?.ensureLoaded();
     });
+  }
+
+  /// The farm's heat checks — absent (null) where no provider exists.
+  static PregnancyCheckController? _checks(BuildContext context, {bool listen = true}) {
+    try {
+      return listen ? context.watch<PregnancyCheckController>() : context.read<PregnancyCheckController>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  Future<bool> _recordCheck(PregnancyCheckController checks, HeatCheckInput input) async {
+    try {
+      await checks.record(b.id, method: input.method, result: input.result, checkDate: input.checkDate, notes: input.notes);
+      if (mounted) showSnack(context, context.tRead('heatCheckSaved'));
+      return true;
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+      return false;
+    }
+  }
+
+  Future<void> _deleteCheck(PregnancyCheckController checks, PregnancyCheck check) async {
+    final ok = await showConfirmDialog(
+      context,
+      icon: Icons.delete_rounded,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: context.tRead('removeHeatCheck'),
+      message:
+          '${context.tRead('heatCheckDayLine', {'day': check.day})} · ${context.tRead(checkResultKeys[check.result] ?? 'heatResultNoHeatShort')}',
+      confirmLabel: context.tRead('delete'),
+      confirmColor: AppColors.red600,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await checks.remove(check.id);
+      if (mounted) showSnack(context, context.tRead('heatCheckDeleted'));
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  /// Confirm with no heat check recorded: allowed, after a soft note.
+  Future<bool> _okToConfirm(List<PregnancyCheck> thisAttempt, bool showingChecks) async {
+    if (!showingChecks || thisAttempt.isNotEmpty) return true;
+    return showConfirmDialog(
+      context,
+      icon: Icons.help_outline_rounded,
+      iconColor: AppColors.amber600,
+      iconBackground: AppColors.amber100,
+      title: context.tRead('confirmWithoutCheckTitle'),
+      message: context.tRead('confirmWithoutCheckBody', {'sow': b.sowNumber}),
+      confirmLabel: context.tRead('confirmAnyway'),
+      confirmColor: AppColors.emerald600,
+    );
   }
 
   Breeding get b => widget.breeding;
@@ -111,6 +173,11 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
   Widget build(BuildContext context) {
     final c = context.read<BreedingController>();
     final attempts = b.breedingAttempts.length;
+    // Guided pregnancy check (pending only).
+    final checks = _checks(context);
+    final showChecks = checks != null && !_isUnsuccessful && !_breedingInFuture;
+    final thisAttempt = checks == null ? const <PregnancyCheck>[] : attemptChecks(checks.checks, b.id, b.breedingDate);
+    final suggestion = showChecks ? statusOfChecks(b.breedingDate, thisAttempt, todayString()).suggestion : null;
     final bannerBg = _isUnsuccessful ? AppColors.red50 : AppColors.amber50;
     final bannerFg = _isUnsuccessful ? AppColors.red700 : AppColors.amber700;
     final borderColor =
@@ -241,6 +308,28 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                   const SizedBox(height: 8),
                   _CardHeatChip(failedAttemptDate: _failedAttemptDate),
                 ],
+                if (showChecks)
+                  PregnancyCheckPanel(
+                    breeding: b,
+                    checks: checks.forBreeding(b.id),
+                    currentUid: context.read<AuthController>().user?.uid,
+                    onRecord: (input) => _recordCheck(checks, input),
+                    onDelete: (check) => _deleteCheck(checks, check),
+                    remindersOn: checks.remindersOn,
+                    reminderHour: checks.reminderHour,
+                    openTask: checks.openTaskFor(b.sowId),
+                    // A Heat Check task for her caretaker, or yourself.
+                    onAssign: () async {
+                      await openAssignHeatCheckSheet(
+                        context,
+                        breeding: b,
+                        sowCaretakerId: c.sows.where((s) => s.id == b.sowId).map((s) => s.assignedTo).firstOrNull,
+                        checks: checks.forBreeding(b.id),
+                      );
+                      // Shows her new task instead of Assign.
+                      await checks.ensureLoaded(force: true);
+                    },
+                  ),
               ],
             ),
           ),
@@ -269,9 +358,12 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                             child: _FullButton(
                               label: context.t('confirmPregnant'),
                               icon: Icons.check_circle_rounded,
+                              // Outline until the checks say she can be confirmed.
+                              outlined: showChecks && suggestion != 'confirm',
                               onPressed: _busy || _breedingInFuture
                                   ? null
-                                  : () {
+                                  : () async {
+                                      if (!await _okToConfirm(thisAttempt, showChecks) || !context.mounted) return;
                                       // Confirming plans "Transfer to
                                       // Farrowing Pen" on the server — reload
                                       // the plans so the card shows it.
@@ -296,6 +388,8 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                               label: context.t('unsuccessful'),
                               icon: Icons.cancel_rounded,
                               danger: true,
+                              // A check saw heat: Unsuccessful is suggested.
+                              emphasized: suggestion == 'unsuccessful',
                               onPressed: _busy
                                   ? null
                                   : () => _run(
@@ -324,15 +418,48 @@ class _FullButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.danger = false,
+    this.emphasized = false,
+    this.outlined = false,
   });
+
+  final bool outlined;
 
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
   final bool danger;
+  final bool emphasized;
 
   @override
   Widget build(BuildContext context) {
+    if (outlined && !danger) {
+      return OutlinedButton.icon(
+        key: const Key('confirmOutlined'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.emerald700,
+          side: const BorderSide(color: AppColors.emerald600, width: 1.5),
+          minimumSize: const Size.fromHeight(44),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        ),
+        onPressed: onPressed,
+        icon: Icon(icon, size: 16),
+        label: Text(label),
+      );
+    }
+    if (danger && emphasized) {
+      return ElevatedButton.icon(
+        key: const Key('unsuccessfulSuggested'),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.red600,
+          foregroundColor: AppColors.white,
+          minimumSize: const Size.fromHeight(44),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        ),
+        onPressed: onPressed,
+        icon: Icon(icon, size: 16),
+        label: Text(label),
+      );
+    }
     if (danger) {
       return OutlinedButton.icon(
         style: OutlinedButton.styleFrom(

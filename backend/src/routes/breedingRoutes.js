@@ -5,6 +5,8 @@ const {
   updateBreeding,
   confirmPregnancy,
   markUnsuccessful,
+  confirmMyPregnancy,
+  markMyUnsuccessful,
   rebreed,
   deleteBreeding,
   farrowBreeding,
@@ -12,6 +14,13 @@ const {
   getMyBreedings,
   farrowMyBreeding,
 } = require("../controllers/breedingController");
+const {
+  listChecks,
+  recordCheck,
+  deleteCheck,
+  listMyChecks,
+  recordMyCheck,
+} = require("../controllers/pregnancyCheckController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
 const { resolveFarm } = require("../middleware/farmMiddleware");
@@ -22,11 +31,20 @@ const router = express.Router();
 // below so it never passes through that gate or `resolveFarm`.
 router.get("/mine", verifyToken, requireRole(["Caretaker"]), getMyBreedings);
 router.post("/mine/:id/farrow", verifyToken, requireRole(["Caretaker"]), farrowMyBreeding);
+// Heat checks on the caretaker's own sows — the Owner decides.
+router.get("/mine/pregnancy-checks", verifyToken, requireRole(["Caretaker"]), listMyChecks);
+router.post("/mine/:id/pregnancy-checks", verifyToken, requireRole(["Caretaker"]), recordMyCheck);
+// Only with the Owner's "decide pregnancy" switch on.
+router.post("/mine/:id/confirm", verifyToken, requireRole(["Caretaker"]), confirmMyPregnancy);
+router.post("/mine/:id/unsuccessful", verifyToken, requireRole(["Caretaker"]), markMyUnsuccessful);
 
 // Every route below requires a valid ID token and the Owner role.
 router.use(verifyToken, requireRole(["Owner"]), resolveFarm);
 
 router.get("/", listBreedings);
+router.get("/pregnancy-checks", listChecks);
+router.delete("/pregnancy-checks/:checkId", deleteCheck);
+router.post("/:id/pregnancy-checks", recordCheck);
 router.post("/", createBreeding);
 router.patch("/:id", updateBreeding);
 router.post("/:id/confirm", confirmPregnancy);

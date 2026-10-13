@@ -28,6 +28,9 @@ vi.mock('../../lib/api/boars', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/boars')>()
   return { ...actual, boarApi: { ...actual.boarApi, list: vi.fn() } }
 })
+vi.mock('../../lib/api/pregnancyChecks', () => ({
+  pregnancyCheckApi: { list: vi.fn(async () => []), overview: vi.fn(async () => ({ checks: [], openTasks: [] })), record: vi.fn(), remove: vi.fn() },
+}))
 vi.mock('../../lib/api/vaccinationRecords', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/vaccinationRecords')>()
   return { ...actual, vaccinationRecordApi: { ...actual.vaccinationRecordApi, list: vi.fn() } }
@@ -99,6 +102,8 @@ describe('GestationPage — Confirm Pregnancy shows the farrowing pen plan', () 
     fireEvent.click(await screen.findByTestId('gestation-tab-awaiting'))
     const section = screen.getByTestId('awaiting-section')
     fireEvent.click(within(section).getByRole('button', { name: en.confirmPregnant }))
+    // No heat check recorded yet — the Owner can still confirm.
+    fireEvent.click(await screen.findByRole('button', { name: en.confirmAnyway }))
 
     await waitFor(() => expect(breedingsApi.breedingApi.confirm).toHaveBeenCalledWith('p1'))
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalledTimes(2))

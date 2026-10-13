@@ -19,6 +19,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { CalendarPage } from './CalendarPage'
 import { LanguageContext } from '../../context/language-context'
 import { AuthContext, type AuthContextValue } from '../../context/auth-context'
@@ -169,6 +170,8 @@ function renderPage() {
         <CalendarPage />
       </LanguageContext.Provider>
     </AuthContext.Provider>,
+    // "Do Assessment" navigates to Health.
+    { wrapper: MemoryRouter },
   )
 }
 

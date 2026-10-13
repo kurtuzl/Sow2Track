@@ -710,6 +710,7 @@ test("listNotifications — generates due notifications then returns the farm's 
     { rows: [] }, // generateFarrowingReminders: breedings
     { rows: [] }, // generateTaskNotifications: tasks
     { rows: [] }, // generateSowAttentionAlerts: health_assessments
+    { rows: [] }, // generateHeatCheckReminders: breedings waiting for their check
     {
       rows: [
         NOTIFICATION_ROW,
@@ -725,7 +726,7 @@ test("listNotifications — generates due notifications then returns the farm's 
   assert.equal(res.body.notifications.length, 2);
   assert.equal(res.body.unreadCount, 1);
   const listCall = calls[calls.length - 1];
-  assert.match(listCall.sql, /SELECT \* FROM notifications WHERE farm_id = \$1 AND owner_id = \$2/);
+  assert.match(listCall.sql, /WHERE n\.farm_id = \$1 AND n\.owner_id = \$2/);
   assert.deepEqual(listCall.params, ["farm-1", "owner-1"]);
 });
 
@@ -861,6 +862,7 @@ test("getMyNotifications — an active Caretaker triggers generation before retu
     { rows: [] }, // generateMyFarrowingReminders: breedings
     { rows: [] }, // generateMyTaskNotifications: tasks
     { rows: [] }, // generateMySowAttentionAlerts: health_assessments
+    { rows: [] }, // generateMyHeatCheckReminders
     { rows: [NOTIFICATION_ROW] },
   ]);
   const res = makeRes();
@@ -868,7 +870,7 @@ test("getMyNotifications — an active Caretaker triggers generation before retu
   await getMyNotifications({ user: { uid: "caretaker-uid" }, userProfile: { email: "maria@farm.com" } }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(calls.length, 9);
+  assert.equal(calls.length, 10);
 });
 
 test("markMyNotificationRead — 404 when the notification doesn't belong to any of the caller's relationships", async () => {
@@ -954,4 +956,121 @@ test("markAllMyNotificationsRead — one atomic UPDATE scoped to the caller's re
   assert.equal(res.body.updated, 2);
   assert.match(calls[2].sql, /caretaker_id = ANY\(\$1::text\[\]\) OR recipient_uid = \$2/);
   assert.deepEqual(calls[2].params, [["c1"], "caretaker-uid"]);
+});
+
+// ── Heat check reminders (guided pregnancy check) ────────────────────────
+
+const { evaluateHeatCheckReminder } = require("../src/controllers/notificationController");
+const WAITING = { id: "b1", sow_id: "s1", sow_number: "BELLA", breeding_date: "2026-10-01", checks: [] };
+
+const ON = { heatCheckReminders: true };
+const MORNING = 7;
+
+test("evaluateHeatCheckReminder — Day 18 with no check: heatCheckDue once per attempt; caretaker copy keyed apart", () => {
+  const r = evaluateHeatCheckReminder(WAITING, ON, "2026-10-19", "", MORNING);
+  assert.equal(r.notification.type, "heatCheckDue");
+  assert.equal(r.eventKey, "heatCheckDue:b1:2026-10-01");
+  assert.deepEqual(r.notification.data, { sowNumber: "BELLA", from: "2026-10-19", to: "2026-10-25", round: 1 });
+  assert.equal(evaluateHeatCheckReminder(WAITING, ON, "2026-10-19", ":ct:c1", MORNING).eventKey, "heatCheckDue:b1:2026-10-01:ct:c1");
+});
+
+test("evaluateHeatCheckReminder — none once checked, before Day 18, before 6 AM, or with the setting off; Day 38 → secondHeatCheckDue", () => {
+  const checked = { ...WAITING, checks: [{ checkDate: "2026-10-20", result: "no-heat" }] };
+  assert.equal(evaluateHeatCheckReminder(checked, ON, "2026-10-22", "", MORNING), null);
+  assert.equal(evaluateHeatCheckReminder(WAITING, ON, "2026-10-10", "", MORNING), null);
+  assert.equal(evaluateHeatCheckReminder(WAITING, ON, "2026-10-19", "", 5), null);
+  // The Owner's own time (Settings): 8 AM → nothing at 7, sent at 8.
+  assert.equal(evaluateHeatCheckReminder(WAITING, { ...ON, heatCheckReminderHour: 8 }, "2026-10-19", "", 7), null);
+  assert.ok(evaluateHeatCheckReminder(WAITING, { ...ON, heatCheckReminderHour: 8 }, "2026-10-19", "", 8));
+  assert.equal(evaluateHeatCheckReminder(WAITING, { heatCheckReminders: false }, "2026-10-19", "", MORNING), null);
+  // Its own setting — no longer tied to farrowing reminders.
+  assert.ok(evaluateHeatCheckReminder(WAITING, { farrowingReminders: false }, "2026-10-19", "", MORNING));
+  assert.equal(evaluateHeatCheckReminder(checked, ON, "2026-11-08", "", MORNING).notification.type, "secondHeatCheckDue");
+  const heat = { ...WAITING, checks: [{ checkDate: "2026-10-20", result: "heat" }] };
+  assert.equal(evaluateHeatCheckReminder(heat, ON, "2026-11-08", "", MORNING), null);
+});
+
+test("evaluateHeatCheckReminder — the window's last day, still not checked: heatCheckLastDay (round 1 / 2)", () => {
+  const first = evaluateHeatCheckReminder(WAITING, ON, "2026-10-25", "", MORNING);
+  assert.equal(first.notification.type, "heatCheckLastDay");
+  assert.equal(first.eventKey, "heatCheckLastDay:1:b1:2026-10-01");
+  assert.equal(first.notification.data.round, 1);
+  const checked = { ...WAITING, checks: [{ checkDate: "2026-10-20", result: "no-heat" }] };
+  const second = evaluateHeatCheckReminder(checked, ON, "2026-11-15", "", MORNING);
+  assert.equal(second.notification.type, "heatCheckLastDay");
+  assert.equal(second.notification.data.round, 2);
+});
+
+test("generateMyHeatCheckReminders — a caretaker with an open Heat Check task for the sow gets the task's reminder instead", async () => {
+  const { generateMyHeatCheckReminders } = require("../src/controllers/notificationController");
+  const calls = queuePool([{}]);
+  const row = { ...WAITING, breeding_date: addDaysIso(-19), heat_task_assignees: ["c1"] };
+  await generateMyHeatCheckReminders({ id: "c1", farmId: "farm-1" }, ON, todayIso(), new Set(["s1"]), [row]);
+  assert.equal(calls.length, 0);
+});
+
+function todayIso() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+function addDaysIso(n) {
+  return new Date(Date.parse(todayIso() + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+}
+
+// ── One reminder per job, to the person doing it ─────────────────────────
+
+test("ownerHeatCheckReminder — a sow with a task: none; with a caretaker: only the last-day nudge; no caretaker: all", () => {
+  const { ownerHeatCheckReminder } = require("../src/controllers/notificationController");
+  const base = { ...WAITING, checks: [] };
+  // Day 18 (window start).
+  assert.equal(ownerHeatCheckReminder({ ...base, has_heat_task: true }, ON, "2026-10-19", MORNING), null);
+  assert.equal(ownerHeatCheckReminder({ ...base, sow_caretaker: "c1" }, ON, "2026-10-19", MORNING), null);
+  assert.equal(ownerHeatCheckReminder({ ...base, sow_caretaker: null }, ON, "2026-10-19", MORNING).notification.type, "heatCheckDue");
+  // Day 24 (last day, still not checked): the Owner hears even when a caretaker has the sow.
+  assert.equal(
+    ownerHeatCheckReminder({ ...base, sow_caretaker: "c1" }, ON, "2026-10-25", MORNING).notification.type,
+    "heatCheckLastDay"
+  );
+});
+
+test("generateMyHeatCheckReminders — the Owner took the sow's task: the caretaker isn't reminded either", async () => {
+  const { generateMyHeatCheckReminders } = require("../src/controllers/notificationController");
+  const calls = queuePool([{}]);
+  const row = { ...WAITING, breeding_date: addDaysIso(-19), heat_task_assignees: [], has_heat_task: true };
+  await generateMyHeatCheckReminders({ id: "c1", farmId: "farm-1" }, ON, todayIso(), new Set(["s1"]), [row]);
+  assert.equal(calls.length, 0);
+});
+
+test("generateTaskNotifications — a caretaker's task: the Owner gets no 'due soon', only 'overdue'", async () => {
+  const { generateTaskNotifications } = require("../src/controllers/notificationController");
+  const soon = { id: "t1", sow_id: null, title: "Feed", due_date: todayIso(), due_time: "00:00", assigned_to: "c1" };
+  let calls = queuePool([{ rows: [soon] }, {}]);
+  await generateTaskNotifications({ farmId: "farm-1", user: { uid: "owner-1" } }, { taskReminders: true, taskReminderMinutes: 15 }, todayIso());
+  assert.equal(calls.filter((c) => /INSERT INTO notifications/.test(c.sql)).length, 0);
+
+  const late = { ...soon, due_date: addDaysIso(-2) };
+  calls = queuePool([{ rows: [late] }, {}]);
+  await generateTaskNotifications({ farmId: "farm-1", user: { uid: "owner-1" } }, { taskReminders: true, taskReminderMinutes: 15 }, todayIso());
+  const insert = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.equal(insert.params[1], "taskOverdue");
+
+  const own = { ...soon, assigned_to: null };
+  calls = queuePool([{ rows: [own] }, {}]);
+  await generateTaskNotifications({ farmId: "farm-1", user: { uid: "owner-1" } }, { taskReminders: true, taskReminderMinutes: 15 }, todayIso());
+  assert.equal(calls.find((c) => /INSERT INTO notifications/.test(c.sql)).params[1], "taskReminder");
+});
+
+test("the bell hides unread task reminders once the task is done, gone or no longer theirs", async () => {
+  const calls = queuePool([
+    { rows: [{ notification_settings: {} }] },
+    { rows: [] },
+    { rows: [] },
+    { rows: [] },
+    { rows: [] },
+    { rows: [] },
+  ]);
+  await listNotifications({ farmId: "farm-1", user: { uid: "owner-1" } }, makeRes());
+  const sql = calls[calls.length - 1].sql;
+  assert.match(sql, /LEFT JOIN tasks t ON t\.id = n\.task_id/);
+  assert.match(sql, /t\.id IS NULL OR t\.completed/);
+  assert.match(sql, /n\.type = 'taskReminder' AND t\.assigned_to IS NOT NULL/);
 });

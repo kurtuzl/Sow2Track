@@ -28,6 +28,10 @@ export interface NotificationSettings {
   taskReminders: boolean
   sowAttentionAlerts: boolean
   caretakerActivity: boolean
+  /** Day 18 / Day 38 heat check reminders (on unless turned off). */
+  heatCheckReminders?: boolean
+  /** The hour (0–23, Philippine time) they go out; default 6. */
+  heatCheckReminderHour?: number
   farrowingPrepDays: number
   taskReminderDays: number
   taskReminderMinutes: number

@@ -4,6 +4,7 @@ const {
   inviteCaretaker,
   resendInvitation,
   setCarePermission,
+  setPregnancyPermission,
   removeCaretaker,
   declineLeaveRequest,
   getMyCaretakerRecord,
@@ -47,6 +48,7 @@ router.post("/", inviteCaretaker);
 router.post("/:id/resend", resendInvitation);
 // Care Planning switch (Caretaker Details → Responsibilities).
 router.patch("/:id/care-permission", setCarePermission);
+router.patch("/:id/pregnancy-permission", setPregnancyPermission);
 router.delete("/:id", removeCaretaker);
 // Phase 9 — decline a pending leave request (approve reuses DELETE /:id above).
 router.post("/:id/leave/decline", declineLeaveRequest);

@@ -4,10 +4,12 @@ import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../core/date_utils.dart';
+import '../core/task_sow_eligibility.dart';
 import '../core/errors.dart';
 import '../home/widgets/gestation_card.dart';
 import '../i18n/t.dart';
 import '../models/breeding.dart';
+import '../models/caretaker.dart';
 import '../models/task.dart';
 import '../shared/widgets/app_bottom_sheet.dart';
 import '../shared/widgets/app_scaffold.dart';
@@ -23,6 +25,11 @@ import 'widgets/event_detail_sheet.dart';
 import 'widgets/calendar_controls.dart';
 import 'widgets/month_grid.dart';
 import 'widgets/upcoming_events.dart';
+import 'package:go_router/go_router.dart';
+import '../models/notification.dart';
+import '../state/pregnancy_check_controller.dart';
+import 'widgets/heat_window_sheet.dart';
+import '../home/widgets/awaiting_confirmation_card.dart';
 
 /// Calendar — Figma Make `pages/Calendar.tsx`. A month grid (day dots) over a
 /// filterable list of upcoming events, both projected from the live
@@ -40,6 +47,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   /// `null` == "All Events".
   CalCategory? _filter;
+
+  /// Everyone's / only mine / only the caretakers' items.
+  String _who = 'all';
 
   /// Day-of-month selected on the grid, or null — Figma `Calendar.tsx`'s
   /// `selectedDay` state. Mirrors `_CaretakerCalendarScreenState._selectedDay`.
@@ -120,6 +130,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         ),
         (label: context.t(calCategoryConfig(CalCategory.farrowing).labelKey), value: CalCategory.farrowing),
         (label: context.t(calCategoryConfig(CalCategory.vaccination).labelKey), value: CalCategory.vaccination),
+        (label: context.t(calCategoryConfig(CalCategory.heatCheck).labelKey), value: CalCategory.heatCheck),
       ];
 
   @override
@@ -128,6 +139,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final plans = context.watch<VaccinationController>().records;
     final breedingC = context.watch<BreedingController>();
     final caretakerC = context.watch<CaretakerController>();
+    // Heat check windows on the calendar.
+    final heatChecks = watchPregnancyChecks<PregnancyCheckController>(context);
 
     final loading =
         (!taskC.initialised && taskC.status == TaskLoadStatus.loading) ||
@@ -150,6 +163,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       sows: taskC.sows,
       includeCompletedTasks: true,
       plans: plans,
+      checks: heatChecks?.checks ?? const [],
     );
     // Overdue, then upcoming, then farrowing/other active events, with
     // completed tasks sinking to their own group at the bottom — see
@@ -157,7 +171,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
     // calendar screen so both follow the identical ordering.
     final categoryFiltered = sortCalendarEventsForDisplay([
       for (final e in allEvents)
-        if (eventMatchesFilter(e, _filter)) e,
+        if (eventMatchesFilter(e, _filter) &&
+            (_who == 'all' || (_who == 'mine') == (e.assignedTo == null)))
+          e,
     ]);
 
     final selectedDate = _selectedDay != null
@@ -237,10 +253,19 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     Border(bottom: BorderSide(color: AppColors.neutral200)),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: CalendarFilterChips(
-                value: _filter,
-                options: _filterOptions(context),
-                onChanged: (v) => setState(() => _filter = v),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (caretakerC.caretakers.any((c) => c.status == CaretakerStatus.active)) ...[
+                    _WhoFilter(value: _who, onChanged: (v) => setState(() => _who = v)),
+                    const SizedBox(height: 10),
+                  ],
+                  CalendarFilterChips(
+                    value: _filter,
+                    options: _filterOptions(context),
+                    onChanged: (v) => setState(() => _filter = v),
+                  ),
+                ],
               ),
             ),
             Padding(
@@ -273,10 +298,29 @@ class _CalendarScreenState extends State<CalendarScreen> {
     CaretakerController caretakerC,
     CalEvent event,
   ) {
+    final heat = event.heat;
+    if (heat != null) {
+      final breeding =
+          context.read<BreedingController>().breedings.where((b) => b.id == heat.breedingId).firstOrNull;
+      final sow = taskC.sowById(heat.sowId);
+      final caretaker = caretakerC.byId(sow?.assignedTo);
+      final active = caretaker != null && caretaker.status == CaretakerStatus.active ? caretaker : null;
+      openHeatWindowSheet(
+        context,
+        heat: heat,
+        breeding: breeding,
+        caretakerId: active?.id,
+        caretakerName: active?.name,
+        checks: context.read<PregnancyCheckController?>()?.checks ?? const [],
+        canRecord: true,
+        canAssign: true,
+      );
+      return;
+    }
     if (event.type == CalEventType.farrowing) {
       showAppBottomSheet<void>(
         context,
-        title: context.tRead('expectedFarrowingTitle'),
+        title: context.tRead(event.tentative ? 'expectedFarrowingIfPregnant' : 'expectedFarrowingTitle'),
         child: _ExpectedFarrowingSheet(breedingId: event.sourceId),
       );
       return;
@@ -313,9 +357,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
     if (task == null) return;
     final t = task;
     final assignedCaretakerName = caretakerC.byId(t.assignedTo)?.name;
+    final breedingC = context.read<BreedingController>();
+    final needsAssessment = taskNeedsAssessment(
+      t,
+      breedingC.initialised ? breedingC.breedings : null,
+      todayString(),
+    );
 
+    final needsHeatCheck = taskNeedsHeatCheck(t, breedingC.initialised ? breedingC.breedings : null);
     openTaskDetailSheet(
       context,
+      needsAssessment: needsAssessment,
+      needsHeatCheck: needsHeatCheck,
       task: t,
       relatedSow: taskC.sowById(t.sowId),
       assignedCaretakerName: assignedCaretakerName,
@@ -326,7 +379,25 @@ class _CalendarScreenState extends State<CalendarScreen> {
       // Also offered for a Caretaker-assigned task — same as Caretaker → View
       // Details. The backend keeps the assignment, records the Owner as the
       // completer, and notifies the Caretaker (taskCompletedByOwner).
-      onMarkDone: !t.completed ? () => _toggleTaskCompletion(taskC, t) : null,
+      onMarkDone: t.completed
+          ? null
+          : needsAssessment
+          // Completed by doing the sow's assessment — never a tick (unless
+          // she can't be assessed any more).
+          ? () {
+              Navigator.of(context).pop();
+              context.push(
+                '/sow-condition',
+                extra: HealthTaskLaunch(sowId: t.sowId!, taskId: t.id),
+              );
+            }
+          : needsHeatCheck
+          // Recorded on Home → Awaiting Confirmation.
+          ? () {
+              Navigator.of(context).pop();
+              context.go('/');
+            }
+          : () => _toggleTaskCompletion(taskC, t),
       // Only when the Owner themselves completed it — mirrors the backend's
       // canReopenTask and CaretakerDetailModal.tsx's `byOwner` gate (see
       // event_detail_sheet.dart's doc comment). A task the Caretaker
@@ -358,6 +429,57 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 }
 
+/// Everyone · Mine · Caretakers' — a small segmented switch (same as Web).
+class _WhoFilter extends StatelessWidget {
+  const _WhoFilter({required this.value, required this.onChanged});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option(String key, String label) {
+      final on = value == key;
+      return InkWell(
+        key: Key('calWho-$key'),
+        onTap: () => onChanged(key),
+        borderRadius: BorderRadius.circular(9),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: on ? AppColors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            boxShadow: on ? const [BoxShadow(color: Color(0x14000000), blurRadius: 3, offset: Offset(0, 1))] : null,
+          ),
+          child: Text(label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: on ? AppColors.emerald700 : AppColors.neutral500,
+              )),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral200),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          option('all', context.t('calWhoAll')),
+          option('mine', context.t('calWhoMine')),
+          option('caretakers', context.t('calWhoCaretakers')),
+        ],
+      ),
+    );
+  }
+}
+
 /// The "Expected Farrowing" bottom-sheet body — Figma `Calendar.tsx` embeds the
 /// shared `SowGestationCard`. This mirrors it with the app's [GestationCard]
 /// (edit / delete / "Farrowed" all handled inside that widget). Closes itself
@@ -386,7 +508,12 @@ class _ExpectedFarrowingSheet extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    return GestationCard(breeding: breeding, lockFarrowingDateToToday: true);
+    // Not confirmed yet: her pregnancy check (record, confirm…) — Farrowed
+    // comes once she's confirmed.
+    if (breeding.pregnancyStatus == Breeding.statusPending) {
+      return AwaitingConfirmationCard(breeding: breeding);
+    }
+    return GestationCard(breeding: breeding, lockFarrowingDateToToday: true, showDelete: false);
   }
 }
 

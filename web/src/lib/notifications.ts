@@ -20,6 +20,12 @@ const KNOWN_TYPES = {
   healthAssessmentCreated: true,
   healthAssessmentUpdated: true,
   careUpdatedByCaretaker: true,
+  heatCheckDue: true,
+  secondHeatCheckDue: true,
+  heatCheckRecorded: true,
+  heatCheckLastDay: true,
+  pregnancyConfirmedByCaretaker: true,
+  breedingUnsuccessfulByCaretaker: true,
 } satisfies Record<NotificationType, true>
 
 // Rows written by the superseded Health Assessment Request system still exist
@@ -106,6 +112,15 @@ export function notificationDestination(
       // whose task is gone" apart from "arrived some other way" by the key's
       // presence, so it can show a clear message.
       return { path: '/tasks', state: { openTaskId: notification.taskId } }
+    case 'heatCheckDue':
+    case 'secondHeatCheckDue':
+    case 'heatCheckRecorded':
+    case 'heatCheckLastDay':
+      // Sow in Gestation → Awaiting Confirmation, where the check is recorded.
+      return { path: '/gestation', state: { view: 'awaiting' } }
+    case 'pregnancyConfirmedByCaretaker':
+    case 'breedingUnsuccessfulByCaretaker':
+      return { path: notification.sowId ? `/sows/${notification.sowId}` : '/gestation' }
     case 'careUpdatedByCaretaker':
       // That sow's Vaccination, Medication & Practice.
       return notification.sowId ? { path: '/care', state: { vaxSowId: notification.sowId } } : { path: '/care' }

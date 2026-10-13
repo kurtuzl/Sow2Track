@@ -119,11 +119,8 @@ describe('NotificationSettingsModal + NotificationTimingModal (single source of 
     const select = within(timingDialog).getByDisplayValue('15 minutes before')
     fireEvent.change(select, { target: { value: '0' } })
 
-    // Inner "Save Settings" only closes the sub-form now — no PATCH yet.
+    // Inner "Save Settings" really saves (the parent's single PATCH).
     fireEvent.click(within(timingDialog).getByRole('button', { name: 'Save Settings' }))
-    expect(usersApi.updateMyProfile).not.toHaveBeenCalled()
-
-    fireEvent.click(outerSaveButton())
 
     await waitFor(() =>
       expect(usersApi.updateMyProfile).toHaveBeenCalledWith({
@@ -165,14 +162,16 @@ describe('NotificationSettingsModal + NotificationTimingModal (single source of 
     })
     fireEvent.click(within(timingDialog).getByRole('button', { name: 'Save Settings' }))
 
-    // The Timing modal is closed; only the outer modal remains.
-    expect(screen.queryAllByRole('dialog')).toHaveLength(1)
+    // Saved and closed; only the outer modal remains.
+    await waitFor(() => expect(screen.queryAllByRole('dialog')).toHaveLength(1))
+    expect(usersApi.updateMyProfile).toHaveBeenCalledTimes(1)
 
     fireEvent.click(outerSaveButton())
 
-    await waitFor(() => expect(usersApi.updateMyProfile).toHaveBeenCalledTimes(1))
-    const [[payload]] = vi.mocked(usersApi.updateMyProfile).mock.calls
-    expect(payload.notificationSettings?.taskReminderMinutes).toBe(0)
+    await waitFor(() => expect(usersApi.updateMyProfile).toHaveBeenCalledTimes(2))
+    for (const [payload] of vi.mocked(usersApi.updateMyProfile).mock.calls) {
+      expect(payload.notificationSettings?.taskReminderMinutes).toBe(0)
+    }
   })
 
   it('an outer toggle change survives opening and saving the Timing modal', async () => {

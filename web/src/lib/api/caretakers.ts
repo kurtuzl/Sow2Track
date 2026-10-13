@@ -16,6 +16,7 @@ export interface CaretakerApi {
   resend(id: string): Promise<Caretaker>
   /** Care Planning switch (Caretaker Details → Responsibilities). */
   setCarePermission(id: string, canManageCare: boolean): Promise<Caretaker>
+  setPregnancyPermission(id: string, canDecidePregnancy: boolean): Promise<Caretaker>
   remove(id: string): Promise<void>
   /** Owner declines a pending leave request — the caretaker stays active.
    *  Approving a request is deliberately not a separate call: it reuses
@@ -39,6 +40,13 @@ export const caretakerApi: CaretakerApi = {
     const res = await apiRequest<{ caretaker: Caretaker }>(`/api/caretakers/${id}/care-permission`, {
       method: 'PATCH',
       body: { canManageCare },
+    })
+    return res.caretaker
+  },
+  async setPregnancyPermission(id, canDecidePregnancy) {
+    const res = await apiRequest<{ caretaker: Caretaker }>(`/api/caretakers/${id}/pregnancy-permission`, {
+      method: 'PATCH',
+      body: { canDecidePregnancy },
     })
     return res.caretaker
   },

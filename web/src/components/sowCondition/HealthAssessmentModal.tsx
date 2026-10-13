@@ -1,39 +1,42 @@
 import { useRef, useState } from 'react'
-import {
-  Camera,
-  CheckCircle2,
-  ChevronLeft,
-  ClipboardList,
-  History,
-  ImagePlus,
-  X,
-} from 'lucide-react'
+import { Camera, ClipboardList, History, ImagePlus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  ASSESSMENT_QUESTIONS,
-  EMPTY_ASSESSMENT_FORM,
-  calculateAssessmentRisk,
-  isAssessmentComplete,
-  type AssessmentForm,
-} from '../../lib/assessment'
+  EMPTY_FORM_V2,
+  STAGE_LABEL_KEYS,
+  isFormV2Complete,
+  previewRiskV2,
+  signLabel,
+  signsOf,
+  toInputV2,
+  type AssessmentFormV2,
+} from '../../lib/assessmentRules'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { formatDate, getTodayString } from '../../lib/dates'
 import { gestationDay as gestationDayOf } from '../../lib/gestation'
-import { useAuth } from '../../hooks/useAuth'
+import { lactationOf } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
-import { assessedByText } from '../../lib/assessedBy'
-import type { Breeding, HealthAssessment, Sow } from '../../lib/types'
+import type { AssessmentStage, Breeding, HealthAssessment, Sow } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
+import { AssessmentChecklist } from './AssessmentChecklist'
+import { AssessmentDetails } from './AssessmentDetails'
 
 interface Props {
-  breeding: Breeding
-  sow?: Sow
+  sow: Sow
+  /** Her stage now — decides the stage-only questions. */
+  stage: AssessmentStage
+  /** Her current cycle (In Gestation / Bred / After Farrowing), or her last
+   *  one when Open (null if never bred) — for the day shown. */
+  breeding: Breeding | null
   onClose: () => void
   onSaved: (assessment: HealthAssessment) => void
   onViewHistory: () => void
-  /** The breeding's latest existing assessment, if any — shown as a reference
-   *  card on the checklist step when reassessing. */
+  /** Her latest existing assessment, if any — shown as a reference card on
+   *  the checklist when reassessing. */
   previousAssessment?: HealthAssessment
+  /** Opened from a Health Assessment task ("Do Assessment"): saving it
+   *  completes that task too. */
+  taskId?: string
 }
 
 type Step = 'checklist' | 'result'
@@ -46,7 +49,9 @@ async function compressImage(file: File): Promise<string> {
     const url = URL.createObjectURL(file)
     img.onload = () => {
       URL.revokeObjectURL(url)
-      const MAX = 900
+      // ~800px is clear enough for wounds or swelling and keeps each photo
+      // light (they are stored with the assessment).
+      const MAX = 800
       let { width, height } = img
       if (width > MAX || height > MAX) {
         if (width > height) {
@@ -61,104 +66,52 @@ async function compressImage(file: File): Promise<string> {
       canvas.width = width
       canvas.height = height
       canvas.getContext('2d')!.drawImage(img, 0, 0, width, height)
-      resolve(canvas.toDataURL('image/jpeg', 0.72))
+      resolve(canvas.toDataURL('image/jpeg', 0.65))
     }
     img.src = url
   })
 }
 
-function RadioOption({
-  selected,
-  label,
-  onChange,
-}: {
-  selected: boolean
-  label: string
-  onChange: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onChange}
-      className={`flex w-full items-center gap-3 rounded-xl border-2 px-4 py-3 text-sm font-medium transition-colors ${
-        selected
-          ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-          : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300'
-      }`}
-    >
-      <span
-        className={`flex size-5 flex-shrink-0 items-center justify-center rounded-full border-2 ${
-          selected ? 'border-emerald-600 bg-emerald-600' : 'border-neutral-300'
-        }`}
-      >
-        {selected && <span className="size-2 rounded-full bg-white" />}
-      </span>
-      {label}
-    </button>
-  )
-}
-
-function Question({
-  number,
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  number: number
-  label: string
-  value: string
-  options: ReadonlyArray<{ value: string; label: string }>
-  onChange: (v: string) => void
-}) {
-  return (
-    <div>
-      <div className="mb-3 flex items-center gap-2">
-        <span className="flex size-6 flex-shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">
-          {number}
-        </span>
-        <span className="font-semibold text-neutral-800">{label}</span>
-      </div>
-      <div className="space-y-2">
-        {options.map((opt) => (
-          <RadioOption
-            key={opt.value}
-            selected={value === opt.value}
-            label={opt.label}
-            onChange={() => onChange(opt.value)}
-          />
-        ))}
-      </div>
-    </div>
-  )
-}
-
-// Figma Make `HealthAssessmentModal`: a six-question daily checklist + optional
-// notes/photos, then an "Assessment Result" screen with the derived risk band,
-// indicators and recommendation. Persists through the real
-// `/api/health-assessments` endpoint.
+// Figma Make `HealthAssessmentModal` with the Health Assessment v2
+// checklist: short stage-aware sections, a live preview, then the same
+// content as View Assessment (AssessmentDetails) as its result — so the
+// follow-up can be recorded right away. Persists through
+// `POST /api/health-assessments` (formVersion 2); the server decides her
+// stage, the cycle and the result.
 export function HealthAssessmentModal({
-  breeding,
   sow,
+  stage,
+  breeding,
   onClose,
   onSaved,
   onViewHistory,
   previousAssessment,
+  taskId,
 }: Props) {
-  const { user } = useAuth()
   const { t } = useLanguage()
   const [step, setStep] = useState<Step>('checklist')
-  const [form, setForm] = useState<AssessmentForm>(EMPTY_ASSESSMENT_FORM)
+  const [form, setForm] = useState<AssessmentFormV2>(EMPTY_FORM_V2)
   const [saved, setSaved] = useState<HealthAssessment | null>(null)
   const [photos, setPhotos] = useState<string[]>([])
   const [photoLoading, setPhotoLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const day = gestationDayOf(breeding.breedingDate)
-  const preview = calculateAssessmentRisk(form)
+  const today = getTodayString()
+  const gestationDay = breeding && stage !== 'open' ? gestationDayOf(breeding.breedingDate) : 0
+  const lactation = stage === 'lactating' && breeding ? lactationOf([breeding], today) : null
+  const days = { stage, gestationDay, daysAfterFarrowing: lactation?.day ?? null }
+  const dayLine =
+    stage === 'lactating' && lactation
+      ? `${t('lactatingSectionTitle')} · ${t('dayXofY', { day: lactation.day, total: lactation.total })}`
+      : stage === 'gestation'
+        ? t('gestationDayInline', { day: gestationDay })
+        : stage === 'bred'
+          ? t('stageBredDay', { day: gestationDay })
+          : t(STAGE_LABEL_KEYS.open)
+  const complete = isFormV2Complete(form, stage)
+  const preview = previewRiskV2(form, days)
   const previewStyle = RISK_STYLES[preview.riskLevel]
-  const complete = isAssessmentComplete(form)
 
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? [])
@@ -179,7 +132,7 @@ export function HealthAssessmentModal({
     setPhotos((prev) => prev.filter((_, i) => i !== index))
   }
 
-  function setField(key: keyof AssessmentForm, value: string) {
+  function setField(key: 'notes', value: string) {
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
@@ -187,23 +140,9 @@ export function HealthAssessmentModal({
     if (!complete || submitting) return
     setSubmitting(true)
     try {
-      const assessment = await healthAssessmentApi.create({
-        breedingId: breeding.id,
-        appetite: form.appetite as Exclude<AssessmentForm['appetite'], ''>,
-        activityLevel: form.activityLevel as Exclude<
-          AssessmentForm['activityLevel'],
-          ''
-        >,
-        movement: form.movement as Exclude<AssessmentForm['movement'], ''>,
-        physicalCondition: form.physicalCondition as Exclude<
-          AssessmentForm['physicalCondition'],
-          ''
-        >,
-        behavior: form.behavior as Exclude<AssessmentForm['behavior'], ''>,
-        otherSigns: form.otherSigns as Exclude<AssessmentForm['otherSigns'], ''>,
-        notes: form.notes.trim() || undefined,
-        photos: photos.length > 0 ? photos : undefined,
-      })
+      const assessment = await healthAssessmentApi.create(
+        toInputV2(form, stage, sow.id, { photos, taskId }),
+      )
       setSaved(assessment)
       onSaved(assessment)
       toast.success(t('assessmentSavedToHistory'))
@@ -217,37 +156,36 @@ export function HealthAssessmentModal({
     }
   }
 
-
-  const cfg = saved ? RISK_STYLES[saved.riskLevel] : null
-  const previousCfg = previousAssessment
-    ? RISK_STYLES[previousAssessment.riskLevel]
-    : null
+  const previousCfg = previousAssessment ? RISK_STYLES[previousAssessment.riskLevel] : null
+  const savedCfg = saved ? RISK_STYLES[saved.riskLevel] : null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         {/* Header */}
-        <div className="z-10 flex items-center justify-between border-b border-neutral-200 bg-white px-6 py-4">
-          <div className="flex items-center gap-2">
-            {step === 'result' && (
-              <button
-                type="button"
-                onClick={() => setStep('checklist')}
-                className="-ml-2 rounded-full p-2 hover:bg-neutral-100"
-                aria-label={t('backToChecklist')}
-              >
-                <ChevronLeft className="size-5" />
-              </button>
-            )}
+        <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-6 py-4">
+          {step === 'checklist' || !saved || !savedCfg ? (
             <div>
-              <h2 className="text-lg font-semibold text-neutral-900">
-                {step === 'checklist' ? t('healthAssessmentTitle') : t('assessmentResultTitle')}
-              </h2>
+              <h2 className="text-lg font-semibold text-neutral-900">{t('healthAssessmentTitle')}</h2>
               <p className="text-xs text-neutral-500">
-                {breeding.sowNumber} · {t('gestationDayInline', { day })}
+                {sow.tagId} · {dayLine}
               </p>
             </div>
-          </div>
+          ) : (
+            // The result: the sow with her result, same as View Assessment.
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="min-w-0 truncate text-lg font-bold text-neutral-900" data-testid="assessment-sow">
+                {saved.sowNumber}
+              </h2>
+              <span
+                data-testid="assessment-header-result"
+                className={`flex flex-shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${savedCfg.bg} ${savedCfg.border} ${savedCfg.text}`}
+              >
+                <savedCfg.Icon className="size-3.5" />
+                {t(savedCfg.labelKey)}
+              </span>
+            </div>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -258,6 +196,7 @@ export function HealthAssessmentModal({
           </button>
         </div>
 
+        <div className="overflow-y-auto">
         {/* Checklist step */}
         {step === 'checklist' && (
           <div className="space-y-6 p-6">
@@ -279,7 +218,7 @@ export function HealthAssessmentModal({
                 </div>
                 {previousAssessment.riskIndicators.length > 0 && (
                   <p className="text-xs text-neutral-600">
-                    {previousAssessment.riskIndicators.join(' · ')}
+                    {signsOf(previousAssessment, t).map((s) => s.label).join(' · ')}
                   </p>
                 )}
                 {previousAssessment.actionTaken && (
@@ -290,11 +229,6 @@ export function HealthAssessmentModal({
                     <span className="text-xs text-neutral-700">
                       {previousAssessment.actionTaken}
                     </span>
-                    {previousAssessment.actionTakenBy && (
-                      <span className="ml-1 text-xs text-neutral-400">
-                        {t('byName', { name: previousAssessment.actionTakenBy })}
-                      </span>
-                    )}
                   </div>
                 )}
               </div>
@@ -305,38 +239,30 @@ export function HealthAssessmentModal({
               <div className="flex items-start justify-between">
                 <div>
                   <div className="font-semibold text-emerald-900">
-                    {breeding.sowNumber}
-                    {sow?.breed ? ` — ${sow.breed}` : ''}
+                    {sow.tagId}
+                    {sow.breed ? ` — ${sow.breed}` : ''}
                   </div>
-                  <div className="mt-1 text-sm text-emerald-700">
-                    {t('gestationDayInline', { day })}
-                  </div>
-                  <div className="text-sm text-emerald-700">
-                    {t('expectedFarrowingInline', {
-                      date: formatDate(breeding.expectedFarrowingDate),
-                    })}
-                  </div>
+                  <div className="mt-1 text-sm text-emerald-700" data-testid="assessment-stage-line">{dayLine}</div>
+                  {lactation ? (
+                    <div className="text-sm text-emerald-700">
+                      {t('weaningOnLabel', { date: formatDate(lactation.weaningDate) })}
+                    </div>
+                  ) : stage === 'gestation' && breeding ? (
+                    <div className="text-sm text-emerald-700">
+                      {t('expectedFarrowingInline', { date: formatDate(breeding.expectedFarrowingDate) })}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="text-right">
                   <div className="text-xs text-emerald-600">{t('assessmentDate')}</div>
                   <div className="text-sm font-semibold text-emerald-900">
-                    {formatDate(getTodayString())}
+                    {formatDate(today)}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Questions */}
-            {ASSESSMENT_QUESTIONS.map((q, i) => (
-              <Question
-                key={q.key}
-                number={i + 1}
-                label={t(q.labelKey)}
-                value={form[q.key]}
-                options={q.options.map((opt) => ({ value: opt.value, label: t(opt.labelKey) }))}
-                onChange={(v) => setField(q.key, v)}
-              />
-            ))}
+            <AssessmentChecklist form={form} onChange={setForm} days={days} />
 
             {/* Notes */}
             <div>
@@ -432,10 +358,10 @@ export function HealthAssessmentModal({
               )}
             </div>
 
-            {/* Questions → Risk Result → Smart Recommendation → Submit (Action
-                Taken is added later from View Assessment) */}
+            {/* Live preview — the server gives the final result (it also
+                checks whether she's improving since her last check). */}
             {complete && (
-              <div data-testid="assessment-risk-preview" className="space-y-3">
+              <div data-testid="assessment-risk-preview" className="space-y-2">
                 <div className="text-sm font-semibold text-neutral-800">{t('riskResultLabel')}</div>
                 <div
                   className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${previewStyle.bg} ${previewStyle.border}`}
@@ -443,10 +369,13 @@ export function HealthAssessmentModal({
                   <previewStyle.Icon className={`size-5 ${previewStyle.text}`} />
                   <span className={`font-bold ${previewStyle.text}`}>{t(previewStyle.labelKey)}</span>
                 </div>
-                <div className="text-sm font-semibold text-neutral-800">{t('smartRecommendation')}</div>
-                <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
-                  <p className="text-sm italic leading-relaxed text-blue-900">&ldquo;{preview.recommendation}&rdquo;</p>
-                </div>
+                {preview.codes.length > 0 && (
+                  <p className="text-xs text-neutral-600" data-testid="assessment-preview-signs">
+                    {preview.codes
+                      .map((c) => (preview.softCodes.includes(c) ? `${signLabel(c, t)} (${t('canBeNormalNow')})` : signLabel(c, t)))
+                      .join(' · ')}
+                  </p>
+                )}
               </div>
             )}
 
@@ -464,113 +393,22 @@ export function HealthAssessmentModal({
                 {t('answerAllQuestions')}
               </p>
             )}
-            {complete && (
-              <p className="-mt-3 text-center text-xs text-neutral-400">
-                {t('previewLabel', { label: t(RISK_STYLES[preview.riskLevel].labelKey) })}
-              </p>
-            )}
           </div>
         )}
 
-        {/* Result step */}
-        {step === 'result' && saved && cfg && (
-          <div className="space-y-5 p-6">
-            <div
-              className={`flex items-center gap-4 rounded-2xl border ${cfg.bg} ${cfg.border} p-5`}
-            >
-              <cfg.Icon className={`size-8 ${cfg.text}`} />
-              <div>
-                <div className="mb-0.5 text-xs font-medium text-neutral-500">
-                  {t('overallStatus')}
-                </div>
-                <div className={`text-2xl font-bold ${cfg.text}`}>
-                  {t(cfg.labelKey)}
-                </div>
-              </div>
+        {/* Result step — the same content as View Assessment */}
+        {step === 'result' && saved && (
+          <div data-testid="assessment-result">
+            <div className="pt-4">
+              <AssessmentDetails
+                assessment={saved}
+                onChanged={(updated) => {
+                  setSaved(updated)
+                  onSaved(updated)
+                }}
+              />
             </div>
-
-            <div className="grid grid-cols-2 gap-3 rounded-xl bg-neutral-50 p-4 text-sm">
-              <div>
-                <div className="mb-0.5 text-xs text-neutral-500">{t('sow')}</div>
-                <div className="font-semibold text-neutral-900">
-                  {saved.sowNumber}
-                </div>
-              </div>
-              <div>
-                <div className="mb-0.5 text-xs text-neutral-500">
-                  {t('gestationDayLabel')}
-                </div>
-                <div className="font-semibold text-neutral-900">
-                  {saved.gestationDay}
-                </div>
-              </div>
-              <div>
-                <div className="mb-0.5 text-xs text-neutral-500">
-                  {t('assessmentDate')}
-                </div>
-                <div className="font-semibold text-neutral-900">
-                  {formatDate(saved.assessmentDate)}
-                </div>
-              </div>
-              <div>
-                <div className="mb-0.5 text-xs text-neutral-500">
-                  {t('assessedByLabel')}
-                </div>
-                <div className="font-semibold text-neutral-900">
-                  {assessedByText(saved, user?.uid, t)}
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-2 text-sm font-semibold text-neutral-800">
-                {t('riskIndicatorsLabel')}
-              </div>
-              {saved.riskIndicators.length > 0 ? (
-                <div className="space-y-2">
-                  {saved.riskIndicators.map((indicator) => (
-                    <div
-                      key={indicator}
-                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 ${cfg.bg} ${cfg.border}`}
-                    >
-                      <cfg.Icon className={`size-4 flex-shrink-0 ${cfg.text}`} />
-                      <span className={`text-sm ${cfg.text}`}>{indicator}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
-                  <CheckCircle2 className="size-4 flex-shrink-0 text-emerald-600" />
-                  <span className="text-sm text-emerald-700">
-                    {t('noRiskIndicatorsObserved')}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div>
-              <div className="mb-2 text-sm font-semibold text-neutral-800">
-                {t('smartRecommendation')}
-              </div>
-              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
-                <p className="text-sm italic leading-relaxed text-blue-900">
-                  &ldquo;{saved.recommendation}&rdquo;
-                </p>
-              </div>
-            </div>
-
-            {/* Action Taken — an optional follow-up, added/edited from View
-                Assessment */}
-            <div className="space-y-1 rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
-              <div className="text-sm font-semibold text-neutral-800">
-                {t('actionTaken')}
-              </div>
-              <p className="text-sm text-neutral-500">
-                {saved.actionTaken || t('actionTakenNotRecorded')}
-              </p>
-            </div>
-
-            <div className="space-y-2 pt-2">
+            <div className="space-y-2 px-5 pb-6">
               <button
                 type="button"
                 onClick={onViewHistory}
@@ -589,6 +427,7 @@ export function HealthAssessmentModal({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   )

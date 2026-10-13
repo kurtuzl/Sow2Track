@@ -6,6 +6,29 @@ const {
 const { findMyActiveCaretaker, canSubmitHealthAssessment } = require("../utils/caretakerAccess");
 const { recordHealthActivity } = require("../utils/healthActivity");
 const { isHealthAssessmentTask } = require("../utils/healthAssessmentTasks");
+const {
+  assessableStage,
+  V1_NOT_ASSESSABLE_MESSAGE: NOT_ASSESSABLE_MESSAGE,
+  NOT_ASSESSABLE_MESSAGE: ARCHIVED_MESSAGE,
+  stageLoader,
+  resolveAssessmentStage,
+} = require("../utils/assessmentStage");
+const {
+  V2_FIELDS,
+  V2_LISTS,
+  RECOMMENDATIONS: V2_RECOMMENDATIONS,
+  NOT_IMPROVING_WINDOW_DAYS,
+  validateV2Answers,
+  v2CodesFor,
+  v1CodesFor,
+  stageContext,
+  softSignsFor,
+  evaluateV2,
+  tipsFor,
+} = require("../utils/assessmentRules");
+// Task notifications live in taskController — loaded lazily to keep the
+// require graph acyclic.
+const notifyTaskCaretaker = (...args) => require("./taskController").notifyCaretaker(...args);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FIELD_KEYS = Object.keys(ASSESSMENT_FIELDS);
@@ -34,7 +57,15 @@ const SELECT_COLUMNS = `id, farm_id, owner_id, breeding_id, sow_id, submitted_by
   submitted_by_name, assessment_date::text AS assessment_date, gestation_day, appetite,
   activity_level, movement, physical_condition, behavior, other_signs, notes, action_taken,
   action_taken_by, action_taken_at, photos, risk_level, risk_indicators, recommendation, created_at,
-  updated_at, task_id, undone_at, undone_by_name`;
+  updated_at, task_id, undone_at, undone_by_name, action_taken_by_uid,
+  form_version, stage, water_intake, breathing, body_condition, body_signs, pregnancy_signs, udder_signs,
+  manure, temperature_c, not_improving,
+  (SELECT fb.farrowing_date::text FROM breedings fb WHERE fb.id = health_assessments.breeding_id) AS cycle_farrowing_date`;
+
+// Lists (Health page, histories) send each assessment's photo COUNT, not the
+// photos: they are base64 images stored inline — the heaviest part of a row.
+// One assessment's photos load when it's viewed (GET /:id/photos).
+const LIST_COLUMNS = SELECT_COLUMNS.replace("photos,", "cardinality(photos) AS photo_count,");
 
 // Runs `fn(client)` inside BEGIN/COMMIT, rolling back and rethrowing on any
 // failure — same helper as breedingController.js/caretakerController.js. An
@@ -251,6 +282,16 @@ const notifyCaretaker = async (caretakerId, farmId, type, fields) => {
   );
 };
 
+// Days from the cycle's farrowing to the assessment — set only for an
+// After Farrowing assessment (made on or after the farrowing day).
+const daysAfterFarrowingOf = (row) => {
+  const farrowed = row.cycle_farrowing_date;
+  const assessed = row.assessment_date;
+  if (!farrowed || !assessed) return null;
+  const days = Math.round((Date.parse(assessed) - Date.parse(String(farrowed).slice(0, 10))) / 86_400_000);
+  return Number.isFinite(days) && days >= 0 ? days : null;
+};
+
 const actionByLabel = (req) => {
   const name = req.userProfile?.displayName || req.userProfile?.email || "Owner";
   const role = req.userProfile?.role || "Owner";
@@ -277,6 +318,51 @@ const gestationDayFor = (breedingDate, midnightMs) => {
   return Math.max(0, Math.floor((midnightMs - start) / MS_PER_DAY));
 };
 
+// Her stage when assessed: stored on v2 rows; derived for v1 rows (After
+// Farrowing when made on/after the cycle's farrowing day, else In Gestation).
+const stageOf = (row) => row.stage ?? (daysAfterFarrowingOf(row) !== null ? "lactating" : "gestation");
+
+// The v2 answers of a row (camelCase, as the rules read them).
+const v2AnswersOf = (row) => ({
+  appetite: row.appetite,
+  waterIntake: row.water_intake,
+  activityLevel: row.activity_level,
+  movement: row.movement,
+  breathing: row.breathing ?? [],
+  bodyCondition: row.body_condition,
+  bodySigns: row.body_signs ?? [],
+  pregnancySigns: row.pregnancy_signs ?? [],
+  udderSigns: row.udder_signs ?? [],
+  manure: row.manure,
+  behavior: row.behavior,
+  temperatureC: row.temperature_c === null || row.temperature_c === undefined ? null : Number(row.temperature_c),
+});
+
+/** Pure: the warning-sign codes of any assessment row (v1 or v2). */
+const codesForRow = (row) => (Number(row.form_version) === 2 ? v2CodesFor(v2AnswersOf(row)) : v1CodesFor(row));
+
+/** Pure: what the apps need to explain the result — the sign codes (to
+ *  translate), signs that can be normal for her stage, and practical tips.
+ *  The main suggestion is chosen by the app from the level and the viewer's
+ *  role. */
+const adviceForRow = (row) => {
+  const stage = stageOf(row);
+  const codes = codesForRow(row);
+  const daysAfterFarrowing = stage === "lactating" ? daysAfterFarrowingOf(row) : null;
+  const context = stageContext({ stage, gestationDay: row.gestation_day, daysAfterFarrowing });
+  const softCodes = Number(row.form_version) === 2 ? softSignsFor(codes, context) : [];
+  const notImproving = Boolean(row.not_improving);
+  return {
+    codes,
+    advice: {
+      tips: tipsFor(codes, { softCodes, notImproving, ...context }),
+      softCodes,
+      nearFarrowing: context.nearFarrowing,
+      earlyPostpartum: context.earlyPostpartum,
+    },
+  };
+};
+
 // Shape returned to clients — matches the HealthAssessment type in
 // web/src/lib/types.ts.
 const serializeAssessment = (row) => ({
@@ -294,11 +380,17 @@ const serializeAssessment = (row) => ({
   otherSigns: row.other_signs,
   notes: row.notes ?? "",
   photos: Array.isArray(row.photos) ? row.photos : [],
+  // How many photos it has — lists carry only this (photos load on view).
+  photoCount: Array.isArray(row.photos) ? row.photos.length : Number(row.photo_count ?? 0),
   riskLevel: row.risk_level,
   riskIndicators: Array.isArray(row.risk_indicators) ? row.risk_indicators : [],
   recommendation: row.recommendation || "",
   actionTaken: row.action_taken || "",
   actionTakenBy: row.action_taken_by || "",
+  // The account that saved Action Taken (null for older entries).
+  actionTakenByUid: row.action_taken_by_uid ?? null,
+  // Assessed after farrowing (until weaning): her day of lactation, else null.
+  daysAfterFarrowing: stageOf(row) === "lactating" ? daysAfterFarrowingOf(row) : null,
   // When Action Taken was last saved (null: never, or before this was kept).
   actionTakenAt: toISO(row.action_taken_at),
   submittedBy: row.submitted_by,
@@ -313,6 +405,25 @@ const serializeAssessment = (row) => ({
   undone: Boolean(row.undone_at),
   undoneAt: toISO(row.undone_at),
   undoneByName: row.undone_by_name ?? null,
+  // Health Assessment v2 (1 = the original six questions).
+  formVersion: Number(row.form_version) === 2 ? 2 : 1,
+  stage: stageOf(row),
+  ...(Number(row.form_version) === 2
+    ? {
+        waterIntake: row.water_intake ?? null,
+        breathing: row.breathing ?? [],
+        bodyCondition: row.body_condition ?? null,
+        bodySigns: row.body_signs ?? [],
+        pregnancySigns: row.pregnancy_signs ?? [],
+        udderSigns: row.udder_signs ?? [],
+        manure: row.manure ?? null,
+        temperatureC: v2AnswersOf(row).temperatureC,
+      }
+    : {}),
+  notImproving: Boolean(row.not_improving),
+  // Warning-sign codes (translated by the apps) + practical tips.
+  indicatorCodes: adviceForRow(row).codes,
+  advice: adviceForRow(row).advice,
 });
 
 // Validate one checklist answer against its allowed set.
@@ -346,7 +457,7 @@ const parsePhotos = (raw) => {
 const listAssessments = async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT ${SELECT_COLUMNS} FROM health_assessments WHERE farm_id = $1 AND undone_at IS NULL
+      `SELECT ${LIST_COLUMNS} FROM health_assessments WHERE farm_id = $1 AND undone_at IS NULL
        ORDER BY assessment_date DESC, created_at DESC`,
       [req.farmId]
     );
@@ -369,7 +480,7 @@ const getMyHealthAssessments = async (req, res) => {
     }
 
     const { rows } = await pool.query(
-      `SELECT ${SELECT_COLUMNS} FROM health_assessments
+      `SELECT ${LIST_COLUMNS} FROM health_assessments
        WHERE farm_id = $1 AND undone_at IS NULL
          AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2)
        ORDER BY assessment_date DESC, created_at DESC`,
@@ -412,10 +523,10 @@ const insertAssessment = async (req, body, breeding, { ownerId, farmId, submitte
        farm_id, owner_id, breeding_id, sow_id, submitted_by, sow_number, submitted_by_name,
        assessment_date, gestation_day, appetite, activity_level, movement, physical_condition,
        behavior, other_signs, notes, action_taken, action_taken_by, photos, risk_level,
-       risk_indicators, recommendation, task_id, action_taken_at
+       risk_indicators, recommendation, task_id, action_taken_at, action_taken_by_uid
      )
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,
-       CASE WHEN $17 <> '' THEN now() END)
+       CASE WHEN $17 <> '' THEN now() END, $24)
      RETURNING ${SELECT_COLUMNS}`,
     [
       farmId,
@@ -441,10 +552,234 @@ const insertAssessment = async (req, body, breeding, { ownerId, farmId, submitte
       risk.riskIndicators,
       risk.recommendation,
       taskId,
+      actionTaken ? req.user.uid : null,
     ]
   );
 
   return { row: rows[0], risk };
+};
+
+// ── Health Assessment v2 ───────────────────────────────────────────────
+// Any active sow, at any stage: POST { formVersion: 2, sowId, …answers }.
+// Her stage (and the cycle the assessment belongs to) is decided here, never
+// by the client; the rules (utils/assessmentRules.js) decide the result.
+
+/** Pure: the v2 answers from a request body (lists default to none). The
+ *  dropped questions (water, manure, breathing, temperature) are never
+ *  taken from a request. */
+const v2AnswersFrom = (body) => {
+  const answers = {};
+  for (const key of Object.keys(V2_FIELDS)) answers[key] = body[key];
+  for (const key of Object.keys(V2_LISTS)) answers[key] = body[key] === undefined ? [] : body[key];
+  answers.waterIntake = null;
+  answers.manure = null;
+  answers.breathing = [];
+  answers.temperatureC = null;
+  return answers;
+};
+
+// Her previous current assessment from the last 14 days (for "not
+// improving"), as sign codes.
+const previousCodesFor = async (sowId, today, excludeId = null, db = pool) => {
+  const { rows } = await db.query(
+    `SELECT ${SELECT_COLUMNS} FROM health_assessments
+     WHERE sow_id = $1 AND undone_at IS NULL AND ($3::text IS NULL OR id <> $3)
+       AND assessment_date >= ($2::date - $4::int)
+     ORDER BY assessment_date DESC, created_at DESC LIMIT 1`,
+    [sowId, today, excludeId, NOT_IMPROVING_WINDOW_DAYS]
+  );
+  return rows[0] ? codesForRow(rows[0]) : [];
+};
+
+const daysBetweenIso = (from, to) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${String(from).slice(0, 10)}T00:00:00Z`)) / MS_PER_DAY);
+
+const insertAssessmentV2 = async (req, target, answers, risk, { submittedByName, taskId }, db) => {
+  const actionTaken = typeof req.body?.actionTaken === "string" ? req.body.actionTaken.trim() : "";
+  const notes = typeof req.body?.notes === "string" ? req.body.notes.trim() : "";
+  const { rows } = await db.query(
+    `INSERT INTO health_assessments (
+       farm_id, owner_id, breeding_id, sow_id, submitted_by, sow_number, submitted_by_name,
+       assessment_date, gestation_day, appetite, activity_level, movement, physical_condition,
+       behavior, other_signs, notes, action_taken, action_taken_by, photos, risk_level,
+       risk_indicators, recommendation, task_id, action_taken_at, action_taken_by_uid,
+       form_version, stage, water_intake, breathing, body_condition, body_signs, pregnancy_signs,
+       udder_signs, manure, temperature_c, not_improving
+     )
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULL,$13,NULL,$14,$15,$16,$17,$18,$19,$20,$21,
+       CASE WHEN $15 <> '' THEN now() END, $22,
+       2,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32)
+     RETURNING ${SELECT_COLUMNS}`,
+    [
+      target.farmId,
+      target.ownerId,
+      target.breeding?.id ?? null,
+      target.sowId,
+      req.user.uid,
+      target.sowNumber,
+      submittedByName,
+      target.today,
+      target.gestationDay,
+      answers.appetite,
+      answers.activityLevel,
+      answers.movement,
+      answers.behavior,
+      notes,
+      actionTaken,
+      actionTaken ? actionByLabel(req) : "",
+      target.photos,
+      risk.riskLevel,
+      risk.riskIndicators,
+      V2_RECOMMENDATIONS[risk.riskLevel],
+      taskId,
+      actionTaken ? req.user.uid : null,
+      target.stage,
+      answers.waterIntake,
+      answers.breathing,
+      answers.bodyCondition,
+      answers.bodySigns,
+      answers.pregnancySigns,
+      answers.udderSigns,
+      answers.manure,
+      answers.temperatureC,
+      risk.notImproving,
+    ]
+  );
+  return rows[0];
+};
+
+// POST (Owner or Caretaker) with formVersion 2.
+const createAssessmentV2 = async (req, res, caretaker = null) => {
+  const body = req.body || {};
+  if (!body.sowId || typeof body.sowId !== "string") {
+    return res.status(400).json({ success: false, message: "sowId is required." });
+  }
+  const { rows: sowRows } = await pool.query(
+    `SELECT id, farm_id, owner_id, tag_id, assigned_to, archived FROM sows WHERE id = $1`,
+    [body.sowId]
+  );
+  const sow = sowRows[0];
+  const allowed = caretaker
+    ? Boolean(sow) && sow.farm_id === caretaker.farm_id && canSubmitHealthAssessment(sow, caretaker)
+    : Boolean(sow) && inFarm(sow, req);
+  if (!allowed) return res.status(404).json({ success: false, message: "Sow not found." });
+  if (sow.archived) return res.status(409).json({ success: false, message: ARCHIVED_MESSAGE });
+
+  const today = manilaToday();
+  const { stage, breeding } = resolveAssessmentStage(await stageLoader.loadSowBreedings(sow.id), today.string);
+  const answers = v2AnswersFrom(body);
+  const invalid = validateV2Answers(answers, stage);
+  if (invalid) return res.status(400).json({ success: false, message: invalid });
+  const photos = parsePhotos(body.photos);
+  if (photos.error) return res.status(400).json({ success: false, message: photos.error });
+
+  const gestationDay = breeding && stage !== "open" ? gestationDayFor(breeding.breeding_date, today.midnightMs) : 0;
+  const daysAfterFarrowing =
+    stage === "lactating" && breeding?.farrowing_date ? daysBetweenIso(breeding.farrowing_date, today.string) : null;
+
+  // Opened from a Health Assessment task: the submission completes it.
+  const taskId = typeof body.taskId === "string" && body.taskId ? body.taskId : null;
+  let task = null;
+  if (taskId) {
+    const { rows: taskRows } = await pool.query(
+      `SELECT id, farm_id, sow_id, assigned_to, title, completed, action FROM tasks WHERE id = $1`,
+      [taskId]
+    );
+    task = taskRows[0];
+    const mine = caretaker ? task?.assigned_to === caretaker.id : true;
+    if (!task || task.farm_id !== sow.farm_id || !isHealthAssessmentTask(task) || !mine) {
+      return res.status(404).json({ success: false, message: "Task not found." });
+    }
+    if (task.sow_id !== sow.id) {
+      return res.status(400).json({ success: false, message: "This task is for a different sow." });
+    }
+    if (task.completed) {
+      return res.status(409).json({ success: false, message: "This task is already completed." });
+    }
+  }
+
+  const submittedByName =
+    req.userProfile?.displayName || req.userProfile?.email || (caretaker ? "Caretaker" : "Owner");
+  const target = {
+    farmId: sow.farm_id,
+    ownerId: sow.owner_id,
+    sowId: sow.id,
+    sowNumber: sow.tag_id || "",
+    breeding,
+    stage,
+    today: today.string,
+    gestationDay,
+    photos: photos.value,
+  };
+
+  const row = await withTransaction(async (client) => {
+    const previousCodes = await previousCodesFor(sow.id, today.string, null, client);
+    const risk = evaluateV2({ answers, stage, gestationDay, daysAfterFarrowing, previousCodes });
+    const inserted = await insertAssessmentV2(req, target, answers, risk, { submittedByName, taskId }, client);
+    if (task) {
+      // Caretaker: completed_by = them. Owner: NULL (the tasks convention for
+      // the Owner's own completion — they can undo it).
+      const { rowCount } = await client.query(
+        `UPDATE tasks SET completed = true, completed_at = now(), completed_by = $2, updated_at = now()
+         WHERE id = $1 AND NOT completed`,
+        [task.id, caretaker ? req.user.uid : null]
+      );
+      if (rowCount === 0) throw Object.assign(new Error("task already completed"), { status: 409 });
+    }
+    await recordHealthActivity(client, {
+      farmId: sow.farm_id,
+      ownerId: sow.owner_id,
+      sowId: sow.id,
+      assessmentId: inserted.id,
+      taskId,
+      ...(caretaker ? { caretakerId: caretaker.id } : {}),
+      actorUid: req.user.uid,
+      actorName: submittedByName,
+      action: "completed",
+      sowNumber: target.sowNumber,
+      riskLevel: inserted.risk_level,
+    });
+    return inserted;
+  });
+
+  // Notices — never block the response.
+  try {
+    if (caretaker) {
+      await notifyOwner(sow.owner_id, sow.farm_id, "healthAssessmentCreated", {
+        caretakerName: submittedByName,
+        sowId: sow.id,
+        breedingId: breeding?.id ?? null,
+        healthAssessmentId: row.id,
+        sowNumber: target.sowNumber,
+        riskLevel: row.risk_level,
+        taskId,
+        taskTitle: task?.title,
+      });
+    } else {
+      if (task?.assigned_to) {
+        await notifyTaskCaretaker(task.assigned_to, task.farm_id, "taskCompletedByOwner", {
+          taskTitle: task.title,
+          sowId: task.sow_id,
+          taskId: task.id,
+          viaAssessment: true,
+          sowNumber: target.sowNumber,
+        });
+      }
+      if (sow.assigned_to && sow.assigned_to !== task?.assigned_to) {
+        await notifyCaretaker(sow.assigned_to, sow.farm_id, "healthAssessmentCreatedByOwner", {
+          sowId: sow.id,
+          breedingId: breeding?.id ?? null,
+          healthAssessmentId: row.id,
+          sowNumber: target.sowNumber,
+          riskLevel: row.risk_level,
+        });
+      }
+    }
+  } catch (notifyError) {
+    console.error(notifyError);
+  }
+
+  res.status(201).json({ success: true, assessment: serializeAssessment(row), completedTaskId: taskId });
 };
 
 // Action Taken is optional on submission (an assessment — and its task —
@@ -458,6 +793,7 @@ const insertAssessment = async (req, body, breeding, { ownerId, farmId, submitte
 const createAssessment = async (req, res) => {
   try {
     const body = req.body || {};
+    if (body.formVersion === 2) return await createAssessmentV2(req, res);
     if (!body.breedingId || typeof body.breedingId !== "string") {
       return res.status(400).json({ success: false, message: "breedingId is required." });
     }
@@ -472,14 +808,34 @@ const createAssessment = async (req, res) => {
     if (!breeding || !inFarm(breeding, req)) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
-    if (breeding.completed) {
-      return res.status(409).json({ success: false, message: "This gestation is already completed." });
-    }
-    if (breeding.pregnancy_status !== "confirmed") {
+    // In Gestation (confirmed), or After Farrowing until weaning.
+    if (!(await assessableStage(breeding))) {
       return res.status(409).json({
         success: false,
-        message: "Health assessments are only for confirmed gestations.",
+        message: breeding.completed ? NOT_ASSESSABLE_MESSAGE : "Health assessments are only for confirmed gestations.",
       });
+    }
+
+    // Opened from a Health Assessment task ("Do Assessment"): the Owner's
+    // submission IS that task's completion, same as the caretaker's — one
+    // transaction, so a task is never "done" without its assessment.
+    const taskId = typeof body.taskId === "string" && body.taskId ? body.taskId : null;
+    let task = null;
+    if (taskId) {
+      const { rows: taskRows } = await pool.query(
+        `SELECT id, farm_id, sow_id, assigned_to, title, completed, action FROM tasks WHERE id = $1`,
+        [taskId]
+      );
+      task = taskRows[0];
+      if (!task || task.farm_id !== (breeding.farm_id ?? req.farmId) || !isHealthAssessmentTask(task)) {
+        return res.status(404).json({ success: false, message: "Task not found." });
+      }
+      if (task.sow_id !== breeding.sow_id) {
+        return res.status(400).json({ success: false, message: "This task is for a different sow." });
+      }
+      if (task.completed) {
+        return res.status(409).json({ success: false, message: "This task is already completed." });
+      }
     }
 
     const ownerName = req.userProfile?.displayName || req.userProfile?.email || "Owner";
@@ -488,15 +844,30 @@ const createAssessment = async (req, res) => {
         req,
         body,
         breeding,
-        { ownerId: req.user.uid, farmId: breeding.farm_id ?? req.farmId, submittedByName: ownerName },
+        { ownerId: req.user.uid, farmId: breeding.farm_id ?? req.farmId, submittedByName: ownerName, taskId },
         client
       );
       if (inserted.error) return inserted;
+      if (task) {
+        // completed_by NULL = completed by the Owner (the tasks convention —
+        // see taskController.resolveCompletedByIdentity), so it shows as the
+        // Owner's and the Owner can undo it.
+        const { rowCount } = await client.query(
+          `UPDATE tasks SET completed = true, completed_at = now(), completed_by = NULL, updated_at = now()
+           WHERE id = $1 AND NOT completed`,
+          [task.id]
+        );
+        // Lost a race (completed meanwhile) — roll the assessment back too.
+        if (rowCount === 0) {
+          throw Object.assign(new Error("task already completed"), { status: 409 });
+        }
+      }
       await recordHealthActivity(client, {
         farmId: inserted.row.farm_id,
         ownerId: inserted.row.owner_id,
         sowId: inserted.row.sow_id,
         assessmentId: inserted.row.id,
+        taskId,
         actorUid: req.user.uid,
         actorName: ownerName,
         action: "completed",
@@ -509,6 +880,22 @@ const createAssessment = async (req, res) => {
       return res.status(error.status).json({ success: false, message: error.message });
     }
 
+    // The task's caretaker: "the Owner completed your task" (so they don't do
+    // it twice) — instead of the plain assessment notice.
+    if (task?.assigned_to) {
+      try {
+        await notifyTaskCaretaker(task.assigned_to, task.farm_id, "taskCompletedByOwner", {
+          taskTitle: task.title,
+          sowId: task.sow_id,
+          taskId: task.id,
+          viaAssessment: true,
+          sowNumber: breeding.sow_number || "",
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+
     // Notify the sow's assigned Caretaker, if any. Never blocks the Owner's
     // own response if it fails, and never fires when there is no assigned
     // Caretaker to notify.
@@ -517,7 +904,7 @@ const createAssessment = async (req, res) => {
         breeding.sow_id,
       ]);
       const assignedTo = sowRows[0]?.assigned_to ?? null;
-      if (assignedTo) {
+      if (assignedTo && assignedTo !== task?.assigned_to) {
         await notifyCaretaker(assignedTo, breeding.farm_id ?? req.farmId, "healthAssessmentCreatedByOwner", {
           sowId: breeding.sow_id,
           breedingId: body.breedingId,
@@ -530,8 +917,11 @@ const createAssessment = async (req, res) => {
       console.error(notifyError);
     }
 
-    res.status(201).json({ success: true, assessment: serializeAssessment(row) });
+    res.status(201).json({ success: true, assessment: serializeAssessment(row), completedTaskId: taskId });
   } catch (error) {
+    if (error && error.status === 409) {
+      return res.status(409).json({ success: false, message: "This task is already completed." });
+    }
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to save health assessment." });
   }
@@ -545,6 +935,11 @@ const createAssessment = async (req, res) => {
 const createMyAssessment = async (req, res) => {
   try {
     const body = req.body || {};
+    if (body.formVersion === 2) {
+      const caretaker = await findMyActiveCaretaker(req.user.uid);
+      if (!caretaker) return res.status(404).json({ success: false, message: "Sow not found." });
+      return await createAssessmentV2(req, res, caretaker);
+    }
     if (!body.breedingId || typeof body.breedingId !== "string") {
       return res.status(400).json({ success: false, message: "breedingId is required." });
     }
@@ -555,13 +950,11 @@ const createMyAssessment = async (req, res) => {
     }
     const { breeding } = resolved;
 
-    if (breeding.completed) {
-      return res.status(409).json({ success: false, message: "This gestation is already completed." });
-    }
-    if (breeding.pregnancy_status !== "confirmed") {
+    // In Gestation (confirmed), or After Farrowing until weaning.
+    if (!(await assessableStage(breeding))) {
       return res.status(409).json({
         success: false,
-        message: "Health assessments are only for confirmed gestations.",
+        message: breeding.completed ? NOT_ASSESSABLE_MESSAGE : "Health assessments are only for confirmed gestations.",
       });
     }
 
@@ -688,6 +1081,8 @@ const isMeaningfulAssessmentChange = (body, current) => {
     return body[key] !== current[FIELD_COLUMNS[key]];
   });
   if (fieldChanged) return true;
+  const v2Changed = ["bodyCondition", "bodySigns", "pregnancySigns", "udderSigns"].some((key) => body[key] !== undefined);
+  if (v2Changed) return true;
 
   if (body.actionTaken !== undefined) {
     const trimmed = typeof body.actionTaken === "string" ? body.actionTaken.trim() : "";
@@ -750,6 +1145,7 @@ const updateWithHistory = async (req, body, current, actor) =>
 // from a fixed whitelist (FIELD_COLUMNS plus the few literal names below),
 // never from user input; only values are parameterized.
 const applyAssessmentUpdate = async (req, body, current, db = pool) => {
+  if (Number(current.form_version) === 2) return applyAssessmentUpdateV2(req, body, current, db);
   const setClauses = ["updated_at = now()"];
   const values = [];
   const mergedForm = {};
@@ -796,6 +1192,8 @@ const applyAssessmentUpdate = async (req, body, current, db = pool) => {
     }
     values.push(trimmed ? actionByLabel(req) : "");
     setClauses.push(`action_taken_by = $${values.length}`);
+    values.push(trimmed ? req.user.uid : null);
+    setClauses.push(`action_taken_by_uid = $${values.length}`);
   }
 
   const risk = calculateAssessmentRisk(mergedForm);
@@ -806,6 +1204,91 @@ const applyAssessmentUpdate = async (req, body, current, db = pool) => {
   values.push(risk.recommendation);
   setClauses.push(`recommendation = $${values.length}`);
 
+  values.push(current.id);
+  const { rows } = await db.query(
+    `UPDATE health_assessments SET ${setClauses.join(", ")} WHERE id = $${values.length} RETURNING ${SELECT_COLUMNS}`,
+    values
+  );
+  return { row: rows[0] };
+};
+
+const V2_COLUMNS = {
+  appetite: "appetite",
+  activityLevel: "activity_level",
+  movement: "movement",
+  bodyCondition: "body_condition",
+  bodySigns: "body_signs",
+  pregnancySigns: "pregnancy_signs",
+  udderSigns: "udder_signs",
+  behavior: "behavior",
+};
+
+// v2 edit: merge the changed answers, re-validate for her stage, re-run the
+// rules (against the check before this one) — plus notes/photos/Action Taken.
+const applyAssessmentUpdateV2 = async (req, body, current, db) => {
+  const setClauses = ["updated_at = now()"];
+  const values = [];
+  const merged = v2AnswersOf(current);
+  const sent = v2AnswersFrom(body);
+  for (const key of Object.keys(V2_COLUMNS)) {
+    if (body[key] !== undefined) merged[key] = sent[key];
+  }
+  const stage = stageOf(current);
+  const invalid = validateV2Answers(merged, stage);
+  if (invalid) return { error: { status: 400, message: invalid } };
+  for (const [key, column] of Object.entries(V2_COLUMNS)) {
+    if (body[key] === undefined) continue;
+    values.push(merged[key]);
+    setClauses.push(`${column} = $${values.length}`);
+  }
+  if (body.notes !== undefined) {
+    values.push(typeof body.notes === "string" ? body.notes.trim() : "");
+    setClauses.push(`notes = $${values.length}`);
+  }
+  if (body.photos !== undefined) {
+    const photos = parsePhotos(body.photos);
+    if (photos.error) return { error: { status: 400, message: photos.error } };
+    values.push(photos.value);
+    setClauses.push(`photos = $${values.length}`);
+  }
+  if (body.actionTaken !== undefined) {
+    const trimmed = typeof body.actionTaken === "string" ? body.actionTaken.trim() : "";
+    values.push(trimmed);
+    setClauses.push(`action_taken = $${values.length}`);
+    if (trimmed !== (current.action_taken || "")) {
+      setClauses.push(trimmed ? "action_taken_at = now()" : "action_taken_at = NULL");
+    }
+    values.push(trimmed ? actionByLabel(req) : "");
+    setClauses.push(`action_taken_by = $${values.length}`);
+    values.push(trimmed ? req.user.uid : null);
+    setClauses.push(`action_taken_by_uid = $${values.length}`);
+  }
+  const answersChanged = Object.keys(V2_COLUMNS).some((key) => body[key] !== undefined);
+  if (answersChanged) {
+    // Re-answered with the current checklist: the dropped questions go.
+    merged.waterIntake = null;
+    merged.manure = null;
+    merged.breathing = [];
+    merged.temperatureC = null;
+    setClauses.push("water_intake = NULL", "manure = NULL", "breathing = '{}'", "temperature_c = NULL");
+    const previousCodes = await previousCodesFor(current.sow_id, current.assessment_date, current.id, db);
+    const risk = evaluateV2({
+      answers: merged,
+      stage,
+      gestationDay: current.gestation_day,
+      daysAfterFarrowing: stage === "lactating" ? daysAfterFarrowingOf(current) : null,
+      previousCodes,
+    });
+    for (const [column, value] of [
+      ["risk_level", risk.riskLevel],
+      ["risk_indicators", risk.riskIndicators],
+      ["recommendation", V2_RECOMMENDATIONS[risk.riskLevel]],
+      ["not_improving", risk.notImproving],
+    ]) {
+      values.push(value);
+      setClauses.push(`${column} = $${values.length}`);
+    }
+  }
   values.push(current.id);
   const { rows } = await db.query(
     `UPDATE health_assessments SET ${setClauses.join(", ")} WHERE id = $${values.length} RETURNING ${SELECT_COLUMNS}`,
@@ -999,6 +1482,9 @@ const serializeHistoryEntry = (row, trail = []) => ({
         createdAt: toISO(row.task_created_at),
         createdByName: row.task_created_by_name || "",
         assignedToName: row.task_assigned_to_name || "",
+        // null: the Owner's own task (a recheck they took).
+        assignedTo: row.task_assigned_to ?? null,
+        assignedToUid: row.task_assigned_to_uid ?? null,
         dueDate: row.task_due_date ?? null,
         dueTime: row.task_due_time ?? null,
       }
@@ -1010,20 +1496,23 @@ const serializeHistoryEntry = (row, trail = []) => ({
   })),
 });
 
-const loadHistory = async (breedingId) => {
+const loadHistory = async (breedingId, sowId = null) => {
   const { rows } = await pool.query(
     `SELECT h.*,
             t.title AS task_title, t.created_at AS task_created_at,
             t.due_date::text AS task_due_date, t.due_time AS task_due_time,
             COALESCE(cu.display_name, cu.email) AS task_created_by_name,
-            COALESCE(au.display_name, c.email) AS task_assigned_to_name
-     FROM (SELECT ${SELECT_COLUMNS} FROM health_assessments WHERE breeding_id = $1) h
+            COALESCE(au.display_name, c.email) AS task_assigned_to_name,
+            t.assigned_to AS task_assigned_to, c.caretaker_uid AS task_assigned_to_uid
+     FROM (SELECT ${LIST_COLUMNS} FROM health_assessments
+           WHERE ($1::text IS NOT NULL AND breeding_id = $1)
+              OR ($1::text IS NULL AND sow_id = $2 AND breeding_id IS NULL)) h
      LEFT JOIN tasks t ON t.id = h.task_id
      LEFT JOIN users cu ON cu.uid = COALESCE(t.created_by, t.owner_id)
      LEFT JOIN caretakers c ON c.id = t.assigned_to
      LEFT JOIN users au ON au.uid = c.caretaker_uid
      ORDER BY h.assessment_date DESC, h.created_at DESC`,
-    [breedingId]
+    [breedingId, sowId]
   );
   const ids = rows.map((r) => r.id);
   const { rows: trail } = ids.length
@@ -1039,9 +1528,18 @@ const loadHistory = async (breedingId) => {
 };
 
 // GET /api/health-assessments/history?breedingId= — Owner, farm-scoped.
+// ?sowId= instead: a never-bred sow's (Open-stage) assessments, no cycle.
 const getAssessmentHistory = async (req, res) => {
   try {
     const breedingId = req.query?.breedingId;
+    const sowId = req.query?.sowId;
+    if (!breedingId && typeof sowId === "string" && sowId) {
+      const { rows } = await pool.query(`SELECT farm_id, owner_id FROM sows WHERE id = $1`, [sowId]);
+      if (!rows[0] || !inFarm(rows[0], req)) {
+        return res.status(404).json({ success: false, message: "Sow not found." });
+      }
+      return res.json({ success: true, history: await loadHistory(null, sowId) });
+    }
     if (!breedingId || typeof breedingId !== "string") {
       return res.status(400).json({ success: false, message: "breedingId is required." });
     }
@@ -1061,6 +1559,15 @@ const getAssessmentHistory = async (req, res) => {
 const getMyAssessmentHistory = async (req, res) => {
   try {
     const breedingId = req.query?.breedingId;
+    const sowId = req.query?.sowId;
+    if (!breedingId && typeof sowId === "string" && sowId) {
+      const caretaker = await findMyActiveCaretaker(req.user.uid);
+      const { rows } = await pool.query(`SELECT farm_id, assigned_to FROM sows WHERE id = $1`, [sowId]);
+      if (!caretaker || !rows[0] || rows[0].farm_id !== caretaker.farm_id || !canSubmitHealthAssessment(rows[0], caretaker)) {
+        return res.status(404).json({ success: false, message: "Sow not found." });
+      }
+      return res.json({ success: true, history: await loadHistory(null, sowId) });
+    }
     if (!breedingId || typeof breedingId !== "string") {
       return res.status(400).json({ success: false, message: "breedingId is required." });
     }
@@ -1075,8 +1582,36 @@ const getMyAssessmentHistory = async (req, res) => {
   }
 };
 
+// GET /api/health-assessments/:id/photos — one assessment's photos (Owner).
+const getAssessmentPhotos = async (req, res) => {
+  try {
+    const row = await getOwned(req.params.id, req);
+    if (!row) return res.status(404).json({ success: false, message: "Health assessment not found." });
+    res.json({ success: true, photos: Array.isArray(row.photos) ? row.photos : [] });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load the photos." });
+  }
+};
+
+// GET /api/health-assessments/mine/:id/photos — the same, for a caretaker's
+// own sow.
+const getMyAssessmentPhotos = async (req, res) => {
+  try {
+    const resolved = await resolveMyOwnedAssessment(req, req.params.id);
+    if (!resolved) return res.status(404).json({ success: false, message: "Health assessment not found." });
+    const photos = resolved.current.photos;
+    res.json({ success: true, photos: Array.isArray(photos) ? photos : [] });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load the photos." });
+  }
+};
+
 module.exports = {
   listAssessments,
+  getAssessmentPhotos,
+  getMyAssessmentPhotos,
   createAssessment,
   updateAssessment,
   deleteAssessment,
@@ -1094,4 +1629,7 @@ module.exports = {
   isRecordableAssessmentEdit,
   serializeHistoryEntry,
   isActionTakenOnlyEdit,
+  codesForRow,
+  adviceForRow,
+  v2AnswersFrom,
 };

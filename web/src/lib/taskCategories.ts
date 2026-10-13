@@ -1,5 +1,6 @@
 import {
   Activity,
+  ClipboardCheck,
   ClipboardList,
   Droplets,
   Heart,
@@ -52,10 +53,10 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
   farrowing: {
     labelKey: 'categoryFarrowing',
     Icon: PiggyBank,
-    textClass: 'text-emerald-600',
-    bgClass: 'bg-emerald-50',
-    dotClass: 'bg-emerald-400',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    textClass: 'text-orange-600',
+    bgClass: 'bg-orange-50',
+    dotClass: 'bg-orange-500',
+    badgeClass: 'bg-orange-50 text-orange-700 border-orange-200',
   },
   feeding: {
     labelKey: 'categoryFeeding',
@@ -84,10 +85,18 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
   vaccination: {
     labelKey: 'categoryVaccination',
     Icon: Syringe,
-    textClass: 'text-teal-600',
-    bgClass: 'bg-teal-50',
-    dotClass: 'bg-teal-500',
-    badgeClass: 'bg-teal-50 text-teal-700 border-teal-200',
+    textClass: 'text-pink-600',
+    bgClass: 'bg-pink-50',
+    dotClass: 'bg-pink-500',
+    badgeClass: 'bg-pink-50 text-pink-700 border-pink-200',
+  },
+  'heat-check': {
+    labelKey: 'categoryHeatCheck',
+    Icon: ClipboardCheck,
+    textClass: 'text-red-700',
+    bgClass: 'bg-red-50',
+    dotClass: 'bg-red-600',
+    badgeClass: 'bg-red-50 text-red-700 border-red-200',
   },
   general: {
     labelKey: 'categoryGeneral',
@@ -102,15 +111,15 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
 /**
  * A planned vaccine / medication / practice on the Calendar. All three are
  * ONE category there — "Vaccination, Medication & Practice" (one tab, one
- * teal colour, same as that task category) — each keeping its own icon and
+ * pink colour, same as that task category) — each keeping its own icon and
  * label so a Vaccine still reads as a Vaccine. Icons mirror
  * `categoryStyles.ts` (the Health page's own icons).
  */
 const VACCINATION_TONE = {
-  textClass: 'text-teal-600',
-  bgClass: 'bg-teal-50',
-  dotClass: 'bg-teal-500',
-  badgeClass: 'bg-teal-50 text-teal-700 border-teal-200',
+  textClass: 'text-pink-600',
+  bgClass: 'bg-pink-50',
+  dotClass: 'bg-pink-500',
+  badgeClass: 'bg-pink-50 text-pink-700 border-pink-200',
 }
 const VACCINATION_CATEGORY_CONFIG: Record<VaccinationCategory, CategoryConfig> = {
   vaccine: { labelKey: 'vaccineCategory', Icon: Syringe, ...VACCINATION_TONE },
@@ -203,6 +212,7 @@ export const TASK_CATEGORY_OPTIONS: { value: TaskCategory; labelKey: Translation
   { value: 'health-monitoring', labelKey: 'categoryHealthMonitoring' },
   { value: 'farrowing', labelKey: 'categoryFarrowing' },
   { value: 'vaccination', labelKey: 'categoryVaccination' },
+  { value: 'heat-check', labelKey: 'categoryHeatCheck' },
 ]
 
 /**
@@ -236,9 +246,11 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
       case 'health-monitoring':
         return 'bg-amber-500 text-white border-amber-500'
       case 'farrowing':
-        return 'bg-emerald-500 text-white border-emerald-500'
+        return 'bg-orange-500 text-white border-orange-500'
       case 'vaccination':
-        return 'bg-teal-600 text-white border-teal-600'
+        return 'bg-pink-600 text-white border-pink-600'
+      case 'heat-check':
+        return 'bg-red-700 text-white border-red-700'
       default:
         return 'bg-neutral-600 text-white border-neutral-600'
     }
@@ -253,9 +265,11 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
     case 'health-monitoring':
       return 'bg-amber-50 text-amber-600 border-amber-200 hover:bg-amber-100'
     case 'farrowing':
-      return 'bg-emerald-50 text-emerald-600 border-emerald-200 hover:bg-emerald-100'
+      return 'bg-orange-50 text-orange-600 border-orange-200 hover:bg-orange-100'
     case 'vaccination':
-      return 'bg-teal-50 text-teal-600 border-teal-200 hover:bg-teal-100'
+      return 'bg-pink-50 text-pink-600 border-pink-200 hover:bg-pink-100'
+    case 'heat-check':
+      return 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
     default:
       return 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50'
   }
@@ -268,6 +282,8 @@ export const CALENDAR_LEGEND: { labelKey: TranslationKey; dotClass: string }[] =
   { labelKey: 'categoryFeeding', dotClass: 'bg-blue-500' },
   { labelKey: 'categoryCleaning', dotClass: 'bg-purple-500' },
   { labelKey: 'categoryHealthMonitoring', dotClass: 'bg-amber-400' },
-  { labelKey: 'farrowingTaskLegend', dotClass: 'bg-emerald-400' },
-  { labelKey: 'categoryVaccination', dotClass: 'bg-teal-500' },
+  { labelKey: 'farrowingTaskLegend', dotClass: 'bg-orange-500' },
+  { labelKey: 'categoryVaccination', dotClass: 'bg-pink-500' },
+  { labelKey: 'categoryHeatCheck', dotClass: 'bg-red-600' },
+  { labelKey: 'categoryGeneral', dotClass: 'bg-neutral-400' },
 ]

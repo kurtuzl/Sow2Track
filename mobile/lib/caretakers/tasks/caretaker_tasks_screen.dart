@@ -17,6 +17,7 @@ import '../../state/my_task_controller.dart';
 import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
 import '../sow_condition/caretaker_health_screen.dart';
+import '../sows/caretaker_sow_detail_screen.dart';
 import '../widgets/not_joined_farm_view.dart';
 import 'sheets/complete_task_sheet.dart';
 import 'sheets/create_my_task_sheet.dart';
@@ -209,6 +210,16 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
   /// already-completed task is a direct toggle, matching Figma's own
   /// fall-through behavior for un-completing.
   Future<void> _toggle(MyTaskController c, Task task) async {
+    // Heat Check task: never ticked — her page, where the check is recorded
+    // (recording completes the task). Undo (completed) is the usual toggle;
+    // it removes that check too.
+    if (task.isHeatCheck && !task.completed) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => CaretakerSowDetailScreen(sowId: task.sowId!)),
+      );
+      if (mounted) await c.load(silent: true);
+      return;
+    }
     // Health Assessment task: the circle never ticks it. Pending → open the
     // existing Health Risk Assessment for its sow (submitting completes the
     // task). Completed → Undo, which also marks that assessment Undone

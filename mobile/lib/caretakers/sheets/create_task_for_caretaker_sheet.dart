@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../core/task_sow_eligibility.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
 import '../../models/sow.dart';
@@ -15,10 +16,14 @@ import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../shared/widgets/time_field.dart';
 import '../../state/breeding_controller.dart';
+import '../../core/pregnancy_check.dart';
+import '../../state/pregnancy_check_controller.dart';
+import '../../models/breeding.dart';
 import '../../state/task_controller.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../tasks/widgets/task_form_fields.dart';
 import '../../tasks/widgets/vax_plan_task.dart';
+import '../../tasks/widgets/auto_task_name.dart';
 
 /// Same fields as the Tasks screen's `CreateTaskModal`, minus caretaker-
 /// irrelevant multi-sow selection (a single optional related sow instead) —
@@ -63,10 +68,14 @@ class _CreateTaskForCaretakerFormState
   String _dueTime = '09:00';
   bool _saving = false;
   // Health Assessment task (Health Monitoring only, opt-in).
-  bool _isHealthAssessment = false;
+  // On by default: a Health Monitoring task for a caretaker is usually "check
+  // this sow" — turn it off for a plain health task.
+  bool _isHealthAssessment = true;
   String? _healthTaskError;
   bool get _healthAssessment =>
       _isHealthAssessment && _category == TaskCategory.healthMonitoring;
+  // Heat Check: one of this caretaker's sows waiting for her pregnancy check.
+  bool get _heatCheck => _category == TaskCategory.heatCheck;
   // Vaccination, Medication & Practice: one of this caretaker's sows with
   // planned care, one of her plans; due on the plan's date.
   bool get _isVaccination => _category == TaskCategory.vaccination;
@@ -149,6 +158,10 @@ class _CreateTaskForCaretakerFormState
       if (missingPlan) return;
     }
     if (!formOk) return;
+    if (_heatCheck && _sowId == null) {
+      setState(() => _healthTaskError = context.tRead('heatCheckTaskNeedsSow'));
+      return;
+    }
     if (_healthAssessment) {
       final sows = context.read<TaskController>().activeSows;
       final invalid = healthAssessmentTaskError(
@@ -193,6 +206,8 @@ class _CreateTaskForCaretakerFormState
         title: _title.text.trim(),
         action: plan != null
             ? Task.vaccinationRecordAction
+            : _heatCheck
+            ? Task.heatCheckAction
             : _healthAssessment
             ? Task.healthAssessmentAction
             : null,
@@ -205,7 +220,10 @@ class _CreateTaskForCaretakerFormState
                   .map((s) => s.tagId)
                   .firstOrNull ??
               '';
-          return context.tRead('healthTaskDefaultTitle', {'sow': tag});
+          return context.tRead(
+            _heatCheck ? 'heatCheckTaskDefaultTitle' : 'healthTaskDefaultTitle',
+            {'sow': tag},
+          );
         },
         dueDate: plan?.scheduledDate ?? _dueDate,
         dueTime: _dueTime,
@@ -285,6 +303,7 @@ class _CreateTaskForCaretakerFormState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (!_healthAssessment && !_heatCheck) ...[
           TaskFormLabel(context.t('taskTitleLabel')),
           const SizedBox(height: 6),
           if (_manyPlans)
@@ -312,11 +331,12 @@ class _CreateTaskForCaretakerFormState
             // A Health Assessment task may leave the title blank — it then
             // defaults to "Health Assessment - <sow tag>".
             validator: (v) =>
-                (v == null || v.trim().isEmpty) && !_healthAssessment
+                (v == null || v.trim().isEmpty) && !_healthAssessment && !_heatCheck
                 ? context.tRead('taskTitleRequired')
                 : null,
           ),
           const SizedBox(height: 16),
+          ],
           TaskFormLabel(context.t('categoryLabel')),
           const SizedBox(height: 6),
           TaskCategoryDropdown(
@@ -335,6 +355,12 @@ class _CreateTaskForCaretakerFormState
                 _planError = null;
                 if (_title.text == _autoTitle) _title.text = '';
                 _autoTitle = '';
+              }
+              // Heat Check: only her sows waiting for their check, at the
+              // farm's Heat Check Time (Settings).
+              if (v == TaskCategory.heatCheck) {
+                _sowId = null;
+                _dueTime = heatCheckTimeOf(context.read<PregnancyCheckController?>()?.reminderHour);
               }
               _category = v;
             }),
@@ -363,6 +389,63 @@ class _CreateTaskForCaretakerFormState
               onSowChange: (id) => setState(() => _vaxSowId = id),
               onPlansChange: (p) => _choosePlans(p, sows),
             )
+          else if (_healthAssessment) ...[
+            TaskFormLabel(context.t('relatedSowLabel')),
+            const SizedBox(height: 6),
+            HealthAssessmentSowSelect(
+              sows: sows,
+              caretakerId: widget.caretaker.id,
+              caretakerName: widget.caretaker.name,
+              value: _sowId,
+              enabled: !_saving,
+              // A sow with no breedings: her saved status decides.
+              stageOf: (id) => breedingC.breedings.any((b) => b.sowId == id) ? stageOf(id) : null,
+              dayOf: (id) => breedingC.initialised
+                  ? assessmentDayOf([
+                      for (final b in breedingC.breedings)
+                        if (b.sowId == id) b,
+                    ], todayString())
+                  : null,
+              onChanged: (v) => setState(() {
+                _sowId = v;
+                _healthTaskError = null;
+              }),
+            ),
+          ]
+          else if (_heatCheck) ...[
+            TaskFormLabel(context.t('relatedSowLabel')),
+            const SizedBox(height: 6),
+            SowSingleSelect(
+              key: const Key('heatCheckSowSelect'),
+              sows: [
+                for (final s in sows)
+                  if (heatCheckSowIneligibility(s, widget.caretaker.id, stageOf(s.id)) == null &&
+                      context.watch<PregnancyCheckController?>()?.openTaskFor(s.id) == null)
+                    s,
+              ],
+              value: _sowId,
+              enabled: !_saving,
+              stageOf: stageOf,
+              onChanged: (v) => setState(() {
+                _sowId = v;
+                _healthTaskError = null;
+                // Due on her window's first day.
+                final b = v == null
+                    ? null
+                    : breedingC.breedings
+                        .where((x) => x.sowId == v && !x.completed && x.pregnancyStatus == Breeding.statusPending)
+                        .firstOrNull;
+                if (b != null) {
+                  final checks = context.read<PregnancyCheckController?>();
+                  final w = nextCheckWindow(
+                      b.breedingDate, attemptChecks(checks?.checks ?? const [], b.id, b.breedingDate), todayString());
+                  _dueDate = w.from.compareTo(todayString()) > 0 ? w.from : todayString();
+                }
+              }),
+            ),
+            const SizedBox(height: 6),
+            Text(context.t('heatCheckTaskHelp'), style: const TextStyle(fontSize: 12, color: AppColors.blue800)),
+          ]
           else ...[
             TaskFormLabel(context.t('relatedSowLabel'), optional: true),
             const SizedBox(height: 6),
@@ -382,16 +465,26 @@ class _CreateTaskForCaretakerFormState
             ),
           ],
           const SizedBox(height: 16),
-          TaskFormLabel(context.t('descriptionLabel'), optional: true),
+          TaskFormLabel(context.t('noteOptional')),
           const SizedBox(height: 6),
           TextFormField(
             controller: _description,
             enabled: !_saving,
-            maxLines: 3,
+            maxLines: _heatCheck ? 2 : 3,
             decoration: InputDecoration(
-              hintText: context.t('addMoreDetailsPlaceholder'),
+              hintText: context.t(_heatCheck ? 'notePlaceholder' : 'addMoreDetailsPlaceholder'),
             ),
           ),
+          if (_heatCheck || _healthAssessment) ...[
+            const SizedBox(height: 12),
+            AutoTaskName(
+              autoName: context.t(_heatCheck ? 'heatCheckTaskDefaultTitle' : 'healthTaskDefaultTitle', {
+                'sow': sows.where((s) => s.id == _sowId).map((s) => s.tagId).firstOrNull ?? '…',
+              }),
+              controller: _title,
+              enabled: !_saving,
+            ),
+          ],
           const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,

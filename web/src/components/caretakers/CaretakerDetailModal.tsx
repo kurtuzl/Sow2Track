@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import {
   AlertTriangle,
@@ -12,6 +13,7 @@ import {
   Plus,
   RotateCcw,
   Shield,
+  Stethoscope,
   Trash2,
   UserPlus,
   UserX,
@@ -27,6 +29,9 @@ import { formatDate, formatLongDate, formatTime12h, formatTimeString12h, getMani
 import { sortByCompletedDesc } from '../../lib/taskCategories'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker, Sow, Task } from '../../lib/types'
+import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
+import { canBeAssessed } from '../../lib/taskSowEligibility'
+import { useSowStages } from '../../hooks/useSowStages'
 import { VaxPlanTaskChip } from '../tasks/VaxPlanTaskPicker'
 
 interface Props {
@@ -101,6 +106,15 @@ export function CaretakerDetailModal({
   initialScrollToOverdue = false,
   initialFocusTaskId = null,
 }: Props) {
+  const navigate = useNavigate()
+  const stageOf = useSowStages()
+  // A Health Assessment task is done by assessing its sow — any active sow,
+  // at any stage; once she's archived it can be ticked done.
+  const needsAssessment = (task: Task) => {
+    if (!isHealthAssessmentTask(task)) return false
+    const sow = sows.find((sw) => sw.id === task.sowId)
+    return sow ? canBeAssessed(sow, stageOf(sow.id)) : true
+  }
   const { t } = useLanguage()
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null)
@@ -176,6 +190,11 @@ export function CaretakerDetailModal({
 
   function highlightClass(taskId: string): string {
     return highlightedTaskId === taskId ? 'ring-2 ring-emerald-400 ring-offset-2 bg-emerald-50/60' : ''
+  }
+
+  // "Do Assessment": that sow's Health Risk Assessment, carrying the task.
+  function openAssessment(task: Task) {
+    navigate('/sow-condition', { state: { sowId: task.sowId, assessTaskId: task.id } })
   }
 
   async function handleMarkDone(taskId: string) {
@@ -292,6 +311,18 @@ export function CaretakerDetailModal({
           </div>
         </div>
         <div className="mt-2.5 flex items-center justify-end gap-1.5">
+          {needsAssessment(task) ? (
+            // Completed only by doing the sow's assessment — never a tick.
+            <button
+              type="button"
+              data-testid={`do-assessment-${task.id}`}
+              onClick={() => openAssessment(task)}
+              className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700"
+            >
+              <Stethoscope className="size-3.5" />
+              {t('doAssessmentButton')}
+            </button>
+          ) : (
           <button
             type="button"
             onClick={() => void handleMarkDone(task.id)}
@@ -301,6 +332,7 @@ export function CaretakerDetailModal({
             <CheckCircle2 className="size-3.5" />
             {t('markDoneButton')}
           </button>
+          )}
           <button
             type="button"
             onClick={() => setEditingTask(task)}
@@ -347,6 +379,18 @@ export function CaretakerDetailModal({
           </div>
         </div>
         <div className="mt-2.5 flex items-center justify-end gap-1.5">
+          {needsAssessment(task) ? (
+            // Completed only by doing the sow's assessment — never a tick.
+            <button
+              type="button"
+              data-testid={`do-assessment-${task.id}`}
+              onClick={() => openAssessment(task)}
+              className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700"
+            >
+              <Stethoscope className="size-3.5" />
+              {t('doAssessmentButton')}
+            </button>
+          ) : (
           <button
             type="button"
             onClick={() => void handleMarkDone(task.id)}
@@ -356,6 +400,7 @@ export function CaretakerDetailModal({
             <CheckCircle2 className="size-3.5" />
             {t('markDoneButton')}
           </button>
+          )}
           <button
             type="button"
             onClick={() => setEditingTask(task)}
@@ -540,6 +585,7 @@ export function CaretakerDetailModal({
                   also plan, change and remove care for their sows (e.g.
                   while the Owner is away). */}
               <CarePlanningSwitch caretaker={caretaker} onUpdated={onCaretakerUpdated} />
+              <DecidePregnancySwitch caretaker={caretaker} onUpdated={onCaretakerUpdated} />
               <p className="border-t border-neutral-200/70 pt-3 text-[11px] text-neutral-400">
                 {t('tasksIndependentNote')}
               </p>
@@ -763,6 +809,64 @@ function CarePlanningSwitch({
         aria-checked={on}
         aria-label={t('carePlanningLabel')}
         data-testid="care-planning-switch"
+        disabled={saving || !active}
+        onClick={toggle}
+        className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${
+          on ? 'bg-emerald-600' : 'bg-neutral-300'
+        }`}
+      >
+        <span
+          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
+            on ? 'translate-x-6' : 'translate-x-1'
+          }`}
+        />
+      </button>
+    </div>
+  )
+}
+
+/** Responsibilities → Decide Pregnancy: Confirm Pregnant / Unsuccessful on
+ *  their own sows (off by default). */
+function DecidePregnancySwitch({
+  caretaker,
+  onUpdated,
+}: {
+  caretaker: Caretaker
+  onUpdated?: (caretaker: Caretaker) => void
+}) {
+  const { t } = useLanguage()
+  // Shown flipped while saving; otherwise the caretaker's saved value.
+  const [pending, setPending] = useState<boolean | null>(null)
+  const on = pending ?? Boolean(caretaker.canDecidePregnancy)
+  const saving = pending !== null
+  const active = caretaker.status === 'active'
+
+  async function toggle() {
+    const next = !on
+    setPending(next)
+    try {
+      const updated = await caretakerApi.setPregnancyPermission(caretaker.id, next)
+      onUpdated?.(updated)
+      toast.success(t(next ? 'decidePregnancyOnToast' : 'decidePregnancyOffToast', { name: caretaker.name }))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('decidePregnancySaveError'))
+    } finally {
+      setPending(null)
+    }
+  }
+
+  return (
+    <div data-testid="decide-pregnancy-row" className="flex items-center justify-between gap-4 border-t border-neutral-200/70 py-3">
+      <div className="min-w-0">
+        <div className="text-xs font-semibold text-neutral-700">{t('decidePregnancyLabel')}</div>
+        <div className="mt-0.5 text-[11px] text-neutral-400">{t(on ? 'decidePregnancyOnHelp' : 'decidePregnancyOffHelp')}</div>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={t('decidePregnancyLabel')}
+        data-testid="decide-pregnancy-switch"
         disabled={saving || !active}
         onClick={toggle}
         className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${

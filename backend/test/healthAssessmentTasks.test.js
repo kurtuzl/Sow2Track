@@ -30,6 +30,11 @@ const {
   isActionTakenOnlyEdit,
 } = require("../src/controllers/healthAssessmentController");
 const { validateHealthAssessmentTask } = require("../src/utils/healthAssessmentTasks");
+const { stageLoader } = require("../src/utils/assessmentStage");
+
+// Sow s1 is in a confirmed pregnancy (assessable) unless a test says otherwise.
+const PREGNANT = [{ id: "b1", completed: false, pregnancy_status: "confirmed", farrowing_date: null }];
+stageLoader.loadSowBreedings = async () => PREGNANT;
 
 function stubDb(routes) {
   const calls = [];
@@ -212,6 +217,23 @@ test("1b. a Health Assessment task must be Health Monitoring, have a sow, and go
   assert.equal(touches(calls, /INSERT INTO tasks/), false);
 });
 
+test("1e. the Owner may keep a Health Assessment task for themselves — even for a caretaker's sow", async () => {
+  const calls = stubDb([
+    [/SELECT farm_id, owner_id FROM sows/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }],
+    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    [/INSERT INTO tasks/, (sql, params) => ({ rows: [{ ...HA_TASK, assigned_to: null, action: params[10] }] })],
+  ]);
+  const res = makeRes();
+  await createTask(
+    { ...OWNER_REQ, body: { title: "Health Assessment - AYUN", category: "health-monitoring", sowId: "s1", dueDate: "2026-10-08", action: "health_assessment" } },
+    res
+  );
+  assert.equal(res.statusCode, 201);
+  const insert = find(calls, /INSERT INTO tasks/);
+  assert.equal(insert.params[3], null); // the Owner's own
+  assert.equal(insert.params[10], "health_assessment");
+});
+
 test("1c. other Health Monitoring tasks stay ordinary (action null)", async () => {
   const calls = stubDb([
     [/SELECT farm_id, owner_id FROM sows/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }],
@@ -386,6 +408,8 @@ test("10. the Owner sees the completed assessment (current list) and its task in
         task_due_time: "14:00",
         task_created_by_name: "Kurt",
         task_assigned_to_name: "Maria Santos",
+        task_assigned_to: "c1",
+        task_assigned_to_uid: "ct-uid-1",
       }],
     }],
     [/FROM health_assessment_activities/, { rows: [{ health_assessment_id: "a1", action: "completed", actor_name: "Maria Santos", created_at: ASSESSMENT_ROW.created_at }] }],
@@ -402,6 +426,8 @@ test("10. the Owner sees the completed assessment (current list) and its task in
     createdAt: "2026-10-08T05:00:00.000Z",
     createdByName: "Kurt",
     assignedToName: "Maria Santos",
+    assignedTo: "c1",
+    assignedToUid: "ct-uid-1",
     dueDate: "2026-10-08",
     dueTime: "14:00",
   });
@@ -747,4 +773,226 @@ test("a task's assessment is a NEW record — any previous assessment of the sow
   await createMyAssessment({ ...MARIA(), body: { breedingId: "b1", taskId: "t1", ...VALID_FORM, actionTaken: ACTION } }, makeRes());
   assert.equal(all(calls, /INSERT INTO health_assessments/).length, 1);
   assert.equal(touches(calls, /UPDATE health_assessments|DELETE FROM health_assessments/), false);
+});
+
+// ── Owner: "Do Assessment" completes the task; the tick can't ───────────
+
+const {
+  completeTask: ownerCompleteTask,
+  reopenTask: ownerReopenTask,
+} = require("../src/controllers/taskController");
+const { createAssessment: ownerCreateAssessment } = require("../src/controllers/healthAssessmentController");
+
+test("Owner: doing the assessment from the task completes it in ONE transaction; the caretaker is told the Owner did it", async () => {
+  const calls = stubDb([
+    [/FROM breedings WHERE id = \$1/, { rows: [BREEDING_ROW] }],
+    [/FROM tasks WHERE id = \$1/, { rows: [HA_TASK] }],
+    [/INSERT INTO health_assessments/, (sql, params) => ({ rows: [{ ...ASSESSMENT_ROW, submitted_by: "owner-1", task_id: params[22] }] })],
+    [/UPDATE tasks SET completed = true/, { rowCount: 1 }],
+    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+  ]);
+  const res = makeRes();
+  await ownerCreateAssessment({ ...OWNER_REQ, body: { breedingId: "b1", taskId: "t1", ...VALID_FORM } }, res);
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.completedTaskId, "t1");
+  assert.equal(find(calls, /INSERT INTO health_assessments/).params[22], "t1");
+  const complete = find(calls, /UPDATE tasks SET completed = true/);
+  // Completed by the Owner: completed_by NULL (the tasks convention), so it
+  // shows as the Owner's and the Owner can undo it.
+  assert.match(complete.sql, /completed_by = NULL/);
+  assert.deepEqual(complete.params, ["t1"]);
+  const idx = (re) => calls.findIndex((c) => re.test(c.sql));
+  assert.ok(idx(/^BEGIN$/) < idx(/INSERT INTO health_assessments/));
+  assert.ok(idx(/UPDATE tasks SET completed = true/) < idx(/^COMMIT$/));
+
+  // ONE caretaker notification: the Owner completed your task (not a second
+  // "assessment created" for the same person).
+  const notes = all(calls, /INSERT INTO notifications/);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].params[0], "taskCompletedByOwner");
+  // Says the Owner did the assessment (not just ticked it), and for which sow.
+  const data = JSON.parse(notes[0].params[notes[0].params.length - 1]);
+  assert.equal(data.viaAssessment, true);
+  assert.equal(data.sowNumber, "AYUN");
+});
+
+test("Owner: a task for another sow, or one already done, can't be completed with this assessment", async () => {
+  stubDb([
+    [/FROM breedings WHERE id = \$1/, { rows: [BREEDING_ROW] }],
+    [/FROM tasks WHERE id = \$1/, { rows: [{ ...HA_TASK, sow_id: "s9" }] }],
+  ]);
+  let res = makeRes();
+  await ownerCreateAssessment({ ...OWNER_REQ, body: { breedingId: "b1", taskId: "t1", ...VALID_FORM } }, res);
+  assert.equal(res.statusCode, 400);
+
+  const calls = stubDb([
+    [/FROM breedings WHERE id = \$1/, { rows: [BREEDING_ROW] }],
+    [/FROM tasks WHERE id = \$1/, { rows: [{ ...HA_TASK, completed: true }] }],
+  ]);
+  res = makeRes();
+  await ownerCreateAssessment({ ...OWNER_REQ, body: { breedingId: "b1", taskId: "t1", ...VALID_FORM } }, res);
+  assert.equal(res.statusCode, 409);
+  assert.equal(touches(calls, /INSERT INTO health_assessments/), false);
+});
+
+test("Owner: a Health Assessment task can't be ticked done (409) — never done without an assessment", async () => {
+  const calls = stubDb([[/FROM tasks WHERE id = \$1/, { rows: [HA_TASK] }]]);
+  const res = makeRes();
+  await ownerCompleteTask({ ...OWNER_REQ, params: { id: "t1" }, body: {} }, res);
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.reason, "HEALTH_ASSESSMENT_TASK");
+  assert.equal(touches(calls, /UPDATE/), false);
+});
+
+test("Owner: Undo on a task they completed undoes its assessment too (one transaction, nothing deleted)", async () => {
+  const calls = stubDb([
+    // Completed by the Owner (completed_by NULL).
+    [/FROM tasks WHERE id = \$1/, { rows: [{ ...HA_TASK, completed: true, completed_by: null }] }],
+    [/FROM health_assessments\s+WHERE task_id = \$1/, { rows: [ASSESSMENT_ROW] }],
+    [/UPDATE tasks SET completed = false/, { rows: [{ ...HA_TASK, completed: false }] }],
+  ]);
+  const res = makeRes();
+  await ownerReopenTask({ ...OWNER_REQ, params: { id: "t1" } }, res);
+
+  assert.equal(res.statusCode, 200);
+  const undone = find(calls, /UPDATE health_assessments\s+SET undone_at = now\(\)/);
+  assert.deepEqual(undone.params, ["a1", "owner-1", "Kurt"]);
+  assert.equal(touches(calls, /DELETE/), false);
+  const idx = (re) => calls.findIndex((c) => re.test(c.sql));
+  assert.ok(idx(/^BEGIN$/) < idx(/SET undone_at/) && idx(/UPDATE tasks SET completed = false/) < idx(/^COMMIT$/));
+});
+
+test("Owner: a task completed by their assessment shows as the Owner's (so their Undo is offered)", async () => {
+  const { resolveCompletedByIdentity } = require("../src/controllers/taskController");
+  // The row the Owner's "Do Assessment" leaves behind.
+  const done = { ...HA_TASK, completed: true, completed_by: null };
+  assert.deepEqual(resolveCompletedByIdentity(done), { uid: "owner-1", role: "owner" });
+});
+
+test("a task whose completed_by is the Owner's own uid counts as the Owner's (their Undo is offered)", () => {
+  const { resolveCompletedByIdentity, canReopenTask } = require("../src/controllers/taskController");
+  const done = { ...HA_TASK, completed: true, completed_by: "owner-1" };
+  assert.deepEqual(resolveCompletedByIdentity(done), { uid: "owner-1", role: "owner" });
+  // A caretaker's completion stays theirs.
+  assert.equal(resolveCompletedByIdentity({ ...done, completed_by: "ct-uid-1" }).role, "caretaker");
+  if (canReopenTask) assert.equal(canReopenTask(done, "owner-1"), true);
+});
+
+// ── After farrowing (until weaning) ─────────────────────────────────────
+
+const { manilaToday } = require("../src/utils/gestation");
+const { addDays } = require("../src/utils/vaccinationRules");
+const FARROWED = (daysAgo) => [
+  { id: "b1", completed: true, pregnancy_status: "confirmed", farrowing_date: addDays(manilaToday(), -daysAgo) },
+];
+const withStage = async (breedings, fn) => {
+  const saved = stageLoader.loadSowBreedings;
+  stageLoader.loadSowBreedings = async () => breedings;
+  try {
+    await fn();
+  } finally {
+    stageLoader.loadSowBreedings = saved;
+  }
+};
+
+test("After Farrowing: a caretaker can assess her during lactation (until weaning)", async () => {
+  await withStage(FARROWED(10), async () => {
+    stubDb([
+      [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
+      [/FROM breedings WHERE id = \$1/, { rows: [{ ...BREEDING_ROW, completed: true }] }],
+      [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+      [/INSERT INTO health_assessments/, { rows: [{ ...ASSESSMENT_ROW, task_id: null }] }],
+    ]);
+    const res = makeRes();
+    await createMyAssessment({ ...MARIA(), body: { breedingId: "b1", ...VALID_FORM } }, res);
+    assert.equal(res.statusCode, 201);
+  });
+});
+
+test("After weaning: no more assessments for that cycle (409)", async () => {
+  await withStage(FARROWED(60), async () => {
+    const calls = stubDb([
+      [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
+      [/FROM breedings WHERE id = \$1/, { rows: [{ ...BREEDING_ROW, completed: true }] }],
+      [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    ]);
+    const res = makeRes();
+    await createMyAssessment({ ...MARIA(), body: { breedingId: "b1", ...VALID_FORM } }, res);
+    assert.equal(res.statusCode, 409);
+    assert.match(res.body.message, /after farrowing until weaning/);
+    assert.equal(touches(calls, /INSERT INTO health_assessments/), false);
+  });
+});
+
+test("Health Assessment task: any stage now — but an archived sow is refused (400)", async () => {
+  await withStage([], async () => {
+    const calls = stubDb([
+      [/SELECT archived FROM sows/, { rows: [{ archived: true }] }],
+      [/SELECT farm_id, owner_id FROM sows/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }],
+      [/SELECT farm_id, owner_id, status FROM caretakers/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] }],
+      [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    ]);
+    const res = makeRes();
+    await createTask(
+      {
+        ...OWNER_REQ,
+        body: {
+          title: "Health Assessment - AYUN",
+          category: "health-monitoring",
+          sowId: "s1",
+          assignedTo: "c1",
+          dueDate: "2026-10-08",
+          dueTime: "14:00",
+          action: "health_assessment",
+        },
+      },
+      res
+    );
+    assert.equal(res.statusCode, 400);
+    assert.equal(touches(calls, /INSERT INTO tasks/), false);
+  });
+});
+
+test("Health Assessment task for an Open sow (weaned): allowed", async () => {
+  await withStage(FARROWED(60), async () => {
+    const calls = stubDb([
+      [/SELECT farm_id, owner_id FROM sows/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }],
+      [/SELECT farm_id, owner_id, status FROM caretakers/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] }],
+      [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+      [/INSERT INTO tasks/, { rows: [{ ...HA_TASK }] }],
+    ]);
+    const res = makeRes();
+    await createTask(
+      {
+        ...OWNER_REQ,
+        body: {
+          title: "Health Assessment - AYUN",
+          category: "health-monitoring",
+          sowId: "s1",
+          assignedTo: "c1",
+          dueDate: "2026-10-08",
+          dueTime: "14:00",
+          action: "health_assessment",
+        },
+      },
+      res
+    );
+    assert.equal(res.statusCode, 201);
+    assert.ok(touches(calls, /INSERT INTO tasks/));
+  });
+});
+
+test("a Health Assessment task whose sow was archived: the Owner can close it", async () => {
+  await withStage(FARROWED(60), async () => {
+    const calls = stubDb([
+      [/SELECT archived FROM sows/, { rows: [{ archived: true }] }],
+      [/FROM tasks WHERE id = \$1/, { rows: [HA_TASK] }],
+      [/UPDATE tasks SET completed = true/, { rows: [{ ...HA_TASK, completed: true }] }],
+    ]);
+    const res = makeRes();
+    await ownerCompleteTask({ ...OWNER_REQ, params: { id: "t1" }, body: {} }, res);
+    assert.equal(res.statusCode, 200);
+    assert.ok(touches(calls, /UPDATE tasks SET completed = true/));
+  });
 });

@@ -4,11 +4,14 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
+import '../../models/breeding.dart';
 import '../../models/health_assessment.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/snack.dart';
 import '../../sow_condition/vaccination/vaccination_tab.dart';
+import '../../core/vaccination_timeline.dart';
 import '../../sow_condition/widgets/health_page_header.dart';
+import '../../sow_condition/widgets/health_stage_filter.dart';
 import '../../state/my_caretaker_controller.dart';
 import '../../state/my_sow_condition_controller.dart';
 import '../../state/my_task_controller.dart';
@@ -75,6 +78,8 @@ class CaretakerHealthScreen extends StatefulWidget {
 
 class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
   HealthRiskFilter _filter = HealthRiskFilter.all;
+  // In Gestation · After Farrowing — one stage at a time.
+  SowLifecycle _stage = SowLifecycle.gestation;
   HealthTab get _tab => widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late String? _focusSowId = widget.focusSowId ?? widget.task?.sowId;
   bool _autoOpened = false;
@@ -132,7 +137,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
     _autoOpened = true;
     final c = context.read<MySowConditionController>();
     for (final row in c.rows) {
-      if (row.breeding.sowId == task.sowId) {
+      if (row.sowId == task.sowId) {
         _openAssess(row);
         return;
       }
@@ -143,15 +148,29 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
 
   void _openHistory(MyConditionRow row) => openCaretakerAssessmentHistorySheet(
     context,
-    breedingId: row.breeding.id,
-    sowNumber: row.breeding.sowNumber,
+    breedingId: row.breeding?.id ?? '',
+    sowId: row.sowId,
+    sowNumber: row.sowNumber,
+    cycleNumber: _cycleNumberOf(row),
   );
+
+  /// Her cycle's number (Cycle #1 = her first) — same as Reproductive History.
+  int? _cycleNumberOf(MyConditionRow row) {
+    final b = row.breeding;
+    if (b == null) return null;
+    final list = [
+      for (final x in context.read<MySowConditionController>().breedings)
+        if (x.sowId == row.sowId) x,
+    ]..sort(Breeding.compareChronology);
+    final i = list.indexWhere((x) => x.id == b.id);
+    return i < 0 ? null : i + 1;
+  }
 
   /// The pending Health Assessment task for [row]'s sow, if any: the task
   /// this screen was opened for, else the caretaker's own earliest-due
   /// pending one from their task list. Assessing the sow completes it.
   Task? _taskFor(MyConditionRow row, List<Task> tasks, String? caretakerId) {
-    final sowId = row.breeding.sowId;
+    final sowId = row.sowId;
     final opened = _pendingTask;
     if (opened != null && opened.sowId == sowId) return opened;
     final pending =
@@ -170,19 +189,20 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
     return pending.isEmpty ? null : pending.first;
   }
 
-  void _openAssess(MyConditionRow row, {Task? task}) =>
-      openCaretakerHealthAssessmentSheet(
-        context,
-        breeding: row.breeding,
-        sow: row.sow,
-        onViewHistory: () => _openHistory(row),
-        // Assessing the task's own sow completes the task.
-        task:
-            task ??
-            (_pendingTask != null && _pendingTask!.sowId == row.breeding.sowId
-                ? _pendingTask
-                : null),
-      );
+  void _openAssess(MyConditionRow row, {Task? task}) {
+    final sow = row.sow;
+    if (sow == null) return;
+    openCaretakerHealthAssessmentSheet(
+      context,
+      sow: sow,
+      stage: row.assessStage,
+      breeding: row.breeding,
+      previousAssessment: row.latest,
+      onViewHistory: () => _openHistory(row),
+      // Assessing the task's own sow completes the task.
+      task: task ?? (_pendingTask != null && _pendingTask!.sowId == row.sowId ? _pendingTask : null),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +249,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
           children: [
             HealthPageHeader(
               tab: _tab,
-              counts: c.counts,
+              counts: c.countsFor(_focusSowId == null ? _stage : null),
               filter: _filter,
               showAssessmentControls: !noAssignedSows && _focusSowId == null,
               onStatTap: (level) => setState(() {
@@ -296,15 +316,29 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
     }
 
     final focus = _focusSowId;
-    final rows = [
+    // Not in Gestation: "Waiting for pregnancy check", then "Open".
+    final grouped = focus == null && _stage == SowLifecycle.none;
+    bool waiting(MyConditionRow r) => r.assessStage == 'bred';
+    final matching = [
       for (final row in c.rows)
         if (focus != null
-            ? row.breeding.sowId == focus
-            : matchesHealthRiskFilter(_filter, row.latest?.riskLevel))
+            ? row.sowId == focus
+            : row.stage == _stage && matchesHealthRiskFilter(_filter, row.latest?.riskLevel))
           row,
     ];
+    final rows = grouped ? waitingForCheckFirst(matching, waiting) : matching;
     final task = _pendingTask;
     final header = <Widget>[
+      if (focus == null) ...[
+        HealthStageFilter(
+          stage: _stage,
+          gestationCount: c.rows.where((r) => r.stage == SowLifecycle.gestation).length,
+          lactatingCount: c.rows.where((r) => r.stage == SowLifecycle.lactating).length,
+          otherCount: c.rows.where((r) => r.stage == SowLifecycle.none).length,
+          onChanged: (s) => setState(() => _stage = s),
+        ),
+        const SizedBox(height: 12),
+      ],
       if (focus != null)
         Align(
           alignment: Alignment.centerLeft,
@@ -345,6 +379,11 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
           ...header,
           for (var i = 0; i < rows.length; i++) ...[
             if (i != 0) const SizedBox(height: 16),
+            if (grouped && (i == 0 || waiting(rows[i - 1]) != waiting(rows[i])))
+              NotInGestationGroupHeader(
+                waiting: waiting(rows[i]),
+                count: rows.where((r) => waiting(r) == waiting(rows[i])).length,
+              ),
             Builder(
               builder: (context) {
                 final row = rows[i];
@@ -354,14 +393,14 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
                     cardTask != null &&
                     !(bannerShown && cardTask.id == task.id);
                 return CaretakerConditionSowCard(
-                  key: Key('conditionCard-${row.breeding.sowId}'),
+                  key: Key('conditionCard-${row.sowId}'),
                   pendingTask: showStrip ? cardTask : null,
                   onOpenTask: cardTask == null
                       ? null
                       : () => _openAssess(row, task: cardTask),
                   row: rows[i],
-                  gestationDay: c.gestationDay(rows[i].breeding),
-                  progressPercent: c.progressPercent(rows[i].breeding),
+                  gestationDay: rows[i].breeding == null ? 0 : c.gestationDay(rows[i].breeding!),
+                  progressPercent: rows[i].breeding == null ? 0 : c.progressPercent(rows[i].breeding!),
                   onView: (HealthAssessment a) =>
                       openCaretakerAssessmentViewSheet(context, a),
                   onHistory: () => _openHistory(rows[i]),

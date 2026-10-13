@@ -92,6 +92,14 @@ GoRouter createRouter(AuthController auth) {
         path: '/sow-condition',
         builder: (context, state) {
           final extra = state.extra;
+          // "Do Assessment" on a Health Assessment task.
+          if (extra is HealthTaskLaunch) {
+            return SowConditionScreen(
+              key: ObjectKey(extra),
+              focusSowId: extra.sowId,
+              assessTaskId: extra.taskId,
+            );
+          }
           // An old link to the former Vaccination tab: its own page now.
           if (extra is HealthVaccinationLaunch) {
             return SowConditionScreen(key: ObjectKey(extra), care: true, vaxSowId: extra.sowId);

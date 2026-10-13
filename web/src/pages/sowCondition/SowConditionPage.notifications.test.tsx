@@ -83,7 +83,8 @@ function assessment(id: string, recommendation: string): HealthAssessment {
     riskLevel: 'low',
     riskIndicators: [],
     recommendation,
-    actionTaken: 'Checked',
+    // Shown in View Assessment — tells the two apart.
+    actionTaken: recommendation,
     actionTakenBy: '',
     submittedBy: 'ct-uid',
     submittedByName: 'Maria',

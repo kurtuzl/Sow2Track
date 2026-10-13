@@ -104,7 +104,7 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
                 : null,
           ),
           const SizedBox(height: 16),
-          TaskFormLabel(context.t('descriptionLabel'), optional: true),
+          TaskFormLabel(context.t('noteOptional')),
           const SizedBox(height: 6),
           TextFormField(
             controller: _description,

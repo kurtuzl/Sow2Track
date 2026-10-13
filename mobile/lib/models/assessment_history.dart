@@ -70,6 +70,8 @@ class AssessmentHistoryTask {
     required this.assignedToName,
     required this.dueDate,
     required this.dueTime,
+    this.ownTask = false,
+    this.assignedToUid,
   });
 
   final String id;
@@ -80,6 +82,12 @@ class AssessmentHistoryTask {
   final DateTime? createdAt;
   final String createdByName;
   final String assignedToName;
+
+  /// No assignee: the Owner's own task (a recheck they took).
+  final bool ownTask;
+
+  /// The assignee's account — to tell whether they did it themselves.
+  final String? assignedToUid;
   final String? dueDate;
   final String? dueTime;
 
@@ -91,6 +99,8 @@ class AssessmentHistoryTask {
         assignedToName: json['assignedToName'] as String? ?? '',
         dueDate: json['dueDate'] as String?,
         dueTime: json['dueTime'] as String?,
+        ownTask: json.containsKey('assignedTo') && json['assignedTo'] == null,
+        assignedToUid: json['assignedToUid'] as String?,
       );
 }
 

@@ -19,6 +19,13 @@ import '../../state/breeding_controller.dart';
 import '../../state/caretaker_controller.dart';
 import '../../state/task_controller.dart';
 import '../widgets/task_form_fields.dart';
+import '../widgets/heat_check_task_fields.dart';
+import '../widgets/auto_task_name.dart';
+import '../widgets/reminder_note.dart';
+import '../../services/user_api.dart';
+import '../../core/pregnancy_check.dart';
+import '../../models/breeding.dart';
+import '../../state/pregnancy_check_controller.dart';
 
 /// Figma Make `CreateTaskModal` → one `POST /api/tasks` per selected sow (or a
 /// single unassigned task when none are selected).
@@ -49,9 +56,65 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
   String _dueTime = '09:00';
   bool _saving = false;
   // Health Assessment task (Health Monitoring only, opt-in).
-  bool _isHealthAssessment = false;
+  // On by default: a Health Monitoring task for a caretaker is usually "check
+  // this sow" — turn it off for a plain health task.
+  bool _isHealthAssessment = true;
   String? _healthTaskError;
-  bool get _healthAssessment => _isHealthAssessment && _category == TaskCategory.healthMonitoring;
+  bool get _healthAssessment =>
+      _isHealthAssessment && _category == TaskCategory.healthMonitoring;
+  // Heat Check task(s): sows waiting for their pregnancy check; done by
+  // recording the check. No assignee = the Owner's own.
+  bool get _heatCheck => _category == TaskCategory.heatCheck;
+  // Her caretaker (or each sow's) or 'me'; the due date follows her window
+  // until the Owner changes it.
+  String _heatWho = 'caretaker';
+  bool _dueTouched = false;
+  // Heat shows best in the morning, at feeding — 7:00 AM unless changed.
+  bool _timeTouched = false;
+  // New heat check tasks start at the farm's Heat Check Time (Settings).
+  int? _heatHour;
+  String get _effectiveTime =>
+      _heatCheck && !_timeTouched ? heatCheckTimeOf(_heatHour) : _dueTime;
+  // "Reminder: 15 min before" — the Owner's Task reminder setting.
+  int? _taskReminderMinutes;
+
+  Breeding? _waitingBreedingOf(String sowId) {
+    final b = context.read<BreedingController>();
+    for (final x in b.breedings) {
+      if (x.sowId == sowId &&
+          !x.completed &&
+          x.pregnancyStatus == Breeding.statusPending) {
+        return x;
+      }
+    }
+    return null;
+  }
+
+  ({int round, String from, String to})? _windowOf(
+    String sowId,
+    PregnancyCheckController? checks,
+  ) {
+    final b = _waitingBreedingOf(sowId);
+    if (b == null) return null;
+    return nextCheckWindow(
+      b.breedingDate,
+      attemptChecks(checks?.checks ?? const [], b.id, b.breedingDate),
+      todayString(),
+    );
+  }
+
+  /// Her window's first day (not before today).
+  String? _heatDueOf(String sowId, PregnancyCheckController? checks) {
+    final w = _windowOf(sowId, checks);
+    if (w == null) return null;
+    final today = todayString();
+    return w.from.compareTo(today) > 0 ? w.from : today;
+  }
+
+  String _effectiveDue(PregnancyCheckController? checks) {
+    if (!_heatCheck || _dueTouched || _sowIds.isEmpty) return _dueDate;
+    return _heatDueOf(_sowIds.first, checks) ?? _dueDate;
+  }
 
   @override
   void initState() {
@@ -61,7 +124,23 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
       if (!c.initialised) c.load();
       final b = context.read<BreedingController>();
       if (!b.initialised) b.load();
+      _loadPrefs();
     });
+  }
+
+  /// Your reminder times (Settings): the reminder line and the heat check time.
+  void _loadPrefs() {
+    _maybeUserApi(context)
+        ?.fetchPreferences()
+        .then((p) {
+          if (mounted) {
+            setState(() {
+              _taskReminderMinutes = p.notificationSettings.taskReminderMinutes;
+              _heatHour = p.notificationSettings.heatCheckReminderHour;
+            });
+          }
+        })
+        .catchError((_) {});
   }
 
   @override
@@ -71,13 +150,27 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
     super.dispose();
   }
 
+  /// "Change" on the reminder line: Notification Timing, then the new times.
+  Future<void> _changeReminderTime() async {
+    await openReminderTimingSheet(context);
+    if (mounted) _loadPrefs();
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_heatCheck && _sowIds.isEmpty) {
+      setState(() => _healthTaskError = context.tRead('heatCheckTaskNeedsSow'));
+      return;
+    }
     if (_healthAssessment) {
       final sows = context.read<TaskController>().activeSows;
       final invalid = healthAssessmentTaskError(sows, _sowIds, _assignedTo);
       if (invalid != null) {
-        setState(() => _healthTaskError = context.tRead(invalid.key, {'sow': invalid.sow}));
+        setState(
+          () => _healthTaskError = context.tRead(invalid.key, {
+            'sow': invalid.sow,
+          }),
+        );
         return;
       }
     }
@@ -85,22 +178,38 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
       _healthTaskError = null;
       _saving = true;
     });
+    if (_heatCheck) {
+      await _submitHeatChecks();
+      return;
+    }
     try {
       final count = await context.read<TaskController>().createTasks(
-            title: _title.text.trim(),
-            action: _healthAssessment ? Task.healthAssessmentAction : null,
-            titleForSow: (sowId) {
-              final sows = context.read<TaskController>().activeSows;
-              final tag = sows.where((s) => s.id == sowId).map((s) => s.tagId).firstOrNull ?? '';
-              return context.tRead('healthTaskDefaultTitle', {'sow': tag});
-            },
-            dueDate: _dueDate,
-            dueTime: _dueTime,
-            category: _category,
-            description: _description.text,
-            sowIds: _sowIds,
-            assignedTo: _assignedTo,
+        title: _title.text.trim(),
+        action: _heatCheck
+            ? Task.heatCheckAction
+            : _healthAssessment
+            ? Task.healthAssessmentAction
+            : null,
+        titleForSow: (sowId) {
+          final sows = context.read<TaskController>().activeSows;
+          final tag =
+              sows
+                  .where((s) => s.id == sowId)
+                  .map((s) => s.tagId)
+                  .firstOrNull ??
+              '';
+          return context.tRead(
+            _heatCheck ? 'heatCheckTaskDefaultTitle' : 'healthTaskDefaultTitle',
+            {'sow': tag},
           );
+        },
+        dueDate: _dueDate,
+        dueTime: _dueTime,
+        category: _category,
+        description: _description.text,
+        sowIds: _sowIds,
+        assignedTo: _assignedTo,
+      );
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(
@@ -116,13 +225,87 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
     }
   }
 
-  /// Drops related sows the current category/assignee no longer allows
-  /// (Health Monitoring: the caretaker's own In Gestation sows only).
+  /// Heat Check: one task per sow — her caretaker (or yourself), due on her
+  /// own window's first day unless the Owner picked a date.
+  Future<void> _submitHeatChecks() async {
+    final tasks = context.read<TaskController>();
+    final caretakers = context.read<CaretakerController>();
+    final checks = context.read<PregnancyCheckController?>();
+    final sows = tasks.activeSows;
+    try {
+      for (final sowId in _sowIds) {
+        final sow = sows.where((s) => s.id == sowId).firstOrNull;
+        final caretaker = caretakers.byId(sow?.assignedTo);
+        await tasks.createTasks(
+          title: _title.text.trim().isEmpty
+              ? context.tRead('heatCheckTaskDefaultTitle', {
+                  'sow': sow?.tagId ?? '',
+                })
+              : _title.text.trim(),
+          action: Task.heatCheckAction,
+          dueDate: _dueTouched
+              ? _dueDate
+              : (_heatDueOf(sowId, checks) ?? _dueDate),
+          dueTime: _effectiveTime,
+          category: TaskCategory.heatCheck,
+          description: _description.text,
+          sowIds: [sowId],
+          assignedTo:
+              _heatWho == 'caretaker' &&
+                  caretaker != null &&
+                  caretaker.status.wire == 'active'
+              ? caretaker.id
+              : null,
+        );
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      showSnack(
+        context,
+        _sowIds.length > 1
+            ? context.tRead('tasksCreatedSuccess', {'n': _sowIds.length})
+            : context.tRead('taskCreatedSuccess'),
+      );
+      await checks?.ensureLoaded(force: true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  /// Drops related sows the current category/assignee no longer allows (a
+  /// Health Assessment task: the caretaker's own sows that can be assessed).
   void _pruneSows(List<Sow> sows) {
     _sowIds = [
       for (final id in _sowIds)
-        if (sows.any((s) => s.id == id && taskSowIneligibility(s, _category, _assignedTo) == null)) id,
+        if (sows.any(
+          (s) =>
+              s.id == id &&
+              (_heatCheck
+                      ? heatCheckSowIneligibility(s, _assignedTo, _stageOf(id))
+                      : taskSowIneligibility(
+                          s,
+                          _healthAssessment,
+                          _assignedTo,
+                          _stageOf(id),
+                        )) ==
+                  null,
+        ))
+          id,
     ];
+  }
+
+  /// Her stage from her breedings (null until they load, or when she has
+  /// none — then her saved status is used).
+  SowStage? _stageOf(String id) {
+    final breedingC = context.read<BreedingController>();
+    if (!breedingC.initialised) return null;
+    final own = [
+      for (final b in breedingC.breedings)
+        if (b.sowId == id) b,
+    ];
+    return own.isEmpty ? null : sowStageOf(own, todayString());
   }
 
   @override
@@ -130,27 +313,17 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
     final sows = context.watch<TaskController>().activeSows;
     final caretakers = context.watch<CaretakerController>().caretakers;
     // Each sow's stage tag (In Gestation / Lactating / Open).
-    final breedingC = context.watch<BreedingController>();
+    context.watch<BreedingController>(); // rebuild once stages load
+    // Heat Check: her window and any open Heat Check task.
+    final heatChecks = _heatCheck
+        ? watchPregnancyChecks<PregnancyCheckController>(context)
+        : null;
 
     return Form(
       key: _formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TaskFormLabel(context.t('taskTitleLabel')),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _title,
-            enabled: !_saving,
-            textInputAction: TextInputAction.next,
-            decoration: InputDecoration(hintText: context.t('taskTitlePlaceholder')),
-            // A Health Assessment task may leave the title blank — it then
-            // defaults to "Health Assessment - <sow tag>".
-            validator: (v) => (v == null || v.trim().isEmpty) && !_healthAssessment
-                ? context.tRead('taskTitleRequired')
-                : null,
-          ),
-          const SizedBox(height: 16),
           TaskFormLabel(context.t('categoryLabel')),
           const SizedBox(height: 6),
           TaskCategoryDropdown(
@@ -171,75 +344,251 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             onChanged: (v) => setState(() {
               _isHealthAssessment = v;
               _healthTaskError = null;
-            }),
-          ),
-          const SizedBox(height: 16),
-          TaskFormLabel(context.t('assignTo'), optional: true),
-          const SizedBox(height: 6),
-          CaretakerAssigneeDropdown(
-            caretakers: caretakers,
-            value: _assignedTo,
-            enabled: !_saving,
-            onChanged: (v) => setState(() {
-              _assignedTo = v;
               _pruneSows(sows);
             }),
           ),
-          const SizedBox(height: 16),
-          TaskFormLabel(context.t('relatedSowsLabel'), optional: true),
-          const SizedBox(height: 6),
-          SowMultiSelect(
-            sows: sows,
-            selectedIds: _sowIds,
-            enabled: !_saving,
-            onChanged: (ids) => setState(() => _sowIds = ids),
-            category: _category,
-            caretakerId: _assignedTo,
-            caretakers: caretakers,
-            stageOf: (id) => breedingC.initialised
-                ? sowStageOf([
-                    for (final b in breedingC.breedings)
-                      if (b.sowId == id) b,
-                  ], todayString())
-                : null,
-          ),
-          if (_healthTaskError != null) ...[
+          if (!_heatCheck && !_healthAssessment) ...[
+            const SizedBox(height: 16),
+            TaskFormLabel(context.t('taskTitleLabel')),
             const SizedBox(height: 6),
-            Text(_healthTaskError!, style: const TextStyle(fontSize: 12, color: AppColors.red600)),
+            TextFormField(
+              controller: _title,
+              enabled: !_saving,
+              textInputAction: TextInputAction.next,
+              decoration: InputDecoration(
+                hintText: context.t('taskTitlePlaceholder'),
+              ),
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? context.tRead('taskTitleRequired')
+                  : null,
+            ),
+          ],
+          if (_heatCheck)
+            Container(
+              key: const Key('heatCheckTaskHelp'),
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.blue50,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                context.t('heatCheckTaskHelp'),
+                style: const TextStyle(fontSize: 12, color: AppColors.blue800),
+              ),
+            ),
+          const SizedBox(height: 16),
+          if (_heatCheck)
+            HeatCheckTaskFields(
+              sows: [
+                for (final s in sows)
+                  if (_stageOf(s.id) == SowStage.awaiting) s,
+              ],
+              caretakers: caretakers,
+              openTasks: heatChecks?.openTasks ?? const [],
+              selectedIds: _sowIds,
+              enabled: !_saving,
+              onChanged: (ids) => setState(() {
+                _sowIds = ids;
+                _healthTaskError = null;
+              }),
+              who: _heatWho,
+              onWho: (v) => setState(() => _heatWho = v),
+              windowHint: _sowIds.length == 1
+                  ? _windowOf(_sowIds.first, heatChecks)
+                  : null,
+              dayOf: (id) {
+                final b = _waitingBreedingOf(id);
+                return b == null
+                    ? null
+                    : checkDayOf(b.breedingDate, todayString());
+              },
+              error: _healthTaskError,
+            ),
+          if (!_heatCheck) ...[
+            TaskFormLabel(context.t('assignTo')),
+            const SizedBox(height: 6),
+            CaretakerAssigneeDropdown(
+              caretakers: caretakers,
+              value: _assignedTo,
+              enabled: !_saving,
+              onChanged: (v) => setState(() {
+                _assignedTo = v;
+                _pruneSows(sows);
+                // An old "assign it to …" message no longer applies.
+                _healthTaskError = null;
+              }),
+            ),
+            const SizedBox(height: 16),
+            // Required for a Health Assessment task.
+            TaskFormLabel(
+              context.t('relatedSowsLabel'),
+              optional: !_healthAssessment,
+            ),
+            const SizedBox(height: 6),
+            SowMultiSelect(
+              sows: sows,
+              selectedIds: _sowIds,
+              enabled: !_saving,
+              onChanged: (ids) => setState(() => _sowIds = ids),
+              healthAssessment: _healthAssessment,
+              heatCheck: _heatCheck,
+              caretakerId: _assignedTo,
+              caretakers: caretakers,
+              stageOf: _stageOf,
+            ),
+            if (_healthTaskError != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _healthTaskError!,
+                style: const TextStyle(fontSize: 12, color: AppColors.red600),
+              ),
+            ],
+          ],
+          // Heat Check: "When?" only once a sow is picked.
+          if (!_heatCheck || _sowIds.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            TaskFormLabel(context.t('heatWhenLabel')),
+            const SizedBox(height: 6),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: DateField(
+                    label: context.t('dueDate'),
+                    value: _effectiveDue(heatChecks),
+                    enabled: !_saving,
+                    minDate: _heatCheck ? todayString() : null,
+                    onChanged: (v) => setState(() {
+                      _dueDate = v;
+                      _dueTouched = true;
+                    }),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: TimeField(
+                    label: context.t('timeLabel'),
+                    value: _effectiveTime,
+                    enabled: !_saving,
+                    onChanged: (v) => setState(() {
+                      _dueTime = v;
+                      _timeTouched = true;
+                    }),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (_heatCheck && _sowIds.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Builder(
+              builder: (context) {
+                final window = _windowOf(_sowIds.first, heatChecks);
+                final due = _effectiveDue(heatChecks);
+                final outside =
+                    window != null &&
+                    (due.compareTo(window.from) < 0 ||
+                        due.compareTo(window.to) > 0);
+                String short(String d) =>
+                    context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+                // Who gets the reminder, and when, in plain words.
+                final single = _sowIds.length == 1
+                    ? sows.where((s) => s.id == _sowIds.first).firstOrNull
+                    : null;
+                final caretaker = single == null
+                    ? null
+                    : caretakers
+                          .where((c) => c.id == single.assignedTo)
+                          .firstOrNull;
+                String? reminder;
+                if (_heatWho == 'caretaker' && caretaker != null) {
+                  reminder = context.t('remindCaretakerBefore', {
+                    'name': caretaker.name,
+                    'time': formatTimeString12h(_effectiveTime),
+                  });
+                } else if (_taskReminderMinutes != null &&
+                    !(_heatWho == 'caretaker' && single == null)) {
+                  final parts = _effectiveTime
+                      .split(':')
+                      .map(int.parse)
+                      .toList();
+                  final at = DateTime(
+                    2000,
+                    1,
+                    1,
+                    parts[0],
+                    parts[1],
+                  ).subtract(Duration(minutes: _taskReminderMinutes!));
+                  reminder = context.t('remindYouAt', {
+                    'time': formatTimeString12h(
+                      '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}',
+                    ),
+                  });
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (outside)
+                      Text(
+                        context.t('heatOutsideWindow', {
+                          'from': short(window.from),
+                          'to': short(window.to),
+                        }),
+                        key: const Key('heatOutsideWindow'),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.amber700,
+                        ),
+                      ),
+                    if (reminder != null)
+                      ReminderNote(
+                        text: reminder,
+                        onChange: _changeReminderTime,
+                      ),
+                  ],
+                );
+              },
+            ),
           ],
           const SizedBox(height: 16),
-          TaskFormLabel(context.t('descriptionLabel'), optional: true),
+          TaskFormLabel(context.t('noteOptional')),
           const SizedBox(height: 6),
           TextFormField(
             controller: _description,
             enabled: !_saving,
-            maxLines: 3,
-            decoration:
-                InputDecoration(hintText: context.t('addMoreDetailsPlaceholder')),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: DateField(
-                  label: context.t('dueDate'),
-                  value: _dueDate,
-                  enabled: !_saving,
-                  onChanged: (v) => setState(() => _dueDate = v),
-                ),
+            maxLines: _heatCheck ? 2 : 3,
+            decoration: InputDecoration(
+              hintText: context.t(
+                _heatCheck ? 'notePlaceholder' : 'addMoreDetailsPlaceholder',
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: TimeField(
-                  label: context.t('timeLabel'),
-                  value: _dueTime,
-                  enabled: !_saving,
-                  onChanged: (v) => setState(() => _dueTime = v),
-                ),
-              ),
-            ],
+            ),
           ),
+          if (_heatCheck || _healthAssessment) ...[
+            const SizedBox(height: 12),
+            AutoTaskName(
+              autoName:
+                  context.t(
+                    _heatCheck
+                        ? 'heatCheckTaskDefaultTitle'
+                        : 'healthTaskDefaultTitle',
+                    {
+                      'sow':
+                          sows
+                              .where(
+                                (s) =>
+                                    _sowIds.isNotEmpty && s.id == _sowIds.first,
+                              )
+                              .map((s) => s.tagId)
+                              .firstOrNull ??
+                          '…',
+                    },
+                  ) +
+                  (_sowIds.length > 1 ? ' …' : ''),
+              controller: _title,
+              enabled: !_saving,
+            ),
+          ],
           const SizedBox(height: 24),
           PrimaryButton(
             label: _sowIds.length > 1
@@ -251,5 +600,13 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
         ],
       ),
     );
+  }
+}
+
+UserApi? _maybeUserApi(BuildContext context) {
+  try {
+    return context.read<UserApi>();
+  } on ProviderNotFoundException {
+    return null;
   }
 }

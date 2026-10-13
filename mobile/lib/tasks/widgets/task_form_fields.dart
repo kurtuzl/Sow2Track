@@ -77,6 +77,95 @@ class TaskCategoryDropdown extends StatelessWidget {
   }
 }
 
+/// Related Sow for a Health Assessment task (the switch on): this caretaker's
+/// sows only — the ones that can be assessed now (In Gestation / After
+/// Farrowing, with the day she's on) first, the rest greyed with why. No "No
+/// specific sow": the sow is required.
+class HealthAssessmentSowSelect extends StatelessWidget {
+  const HealthAssessmentSowSelect({
+    super.key,
+    required this.sows,
+    required this.caretakerId,
+    required this.caretakerName,
+    required this.value,
+    required this.onChanged,
+    required this.stageOf,
+    required this.dayOf,
+    this.enabled = true,
+  });
+
+  final List<Sow> sows;
+  final String caretakerId;
+  final String caretakerName;
+  final String? value;
+  final ValueChanged<String?> onChanged;
+  final SowStage? Function(String sowId) stageOf;
+  final int? Function(String sowId) dayOf;
+  final bool enabled;
+
+  static const _headOk = '__can-be-assessed';
+  static const _headNo = '__not-available';
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = [for (final s in sows) if (s.assignedTo == caretakerId) s];
+    String? reason(Sow s) => taskSowIneligibility(s, true, caretakerId, stageOf(s.id));
+    final ok = [for (final s in mine) if (reason(s) == null) s];
+    final no = [for (final s in mine) if (reason(s) != null) s];
+    final safeValue = value != null && ok.any((s) => s.id == value) ? value : null;
+
+    DropdownMenuItem<String?> heading(String id, String label) => DropdownMenuItem<String?>(
+          value: id,
+          enabled: false,
+          child: Text(
+            label.toUpperCase(),
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+              color: AppColors.neutral500,
+            ),
+          ),
+        );
+    String name(Sow s) => '${s.tagId} — ${s.breed.isEmpty ? '—' : s.breed}';
+
+    return DropdownButtonFormField<String?>(
+      key: const Key('healthAssessmentSowSelect'),
+      initialValue: safeValue,
+      isExpanded: true,
+      hint: Text(context.t('selectSow')),
+      items: [
+        if (ok.isNotEmpty) heading(_headOk, context.t('healthCanBeAssessed')),
+        for (final s in ok)
+          DropdownMenuItem<String?>(
+            value: s.id,
+            child: Text(
+              '${name(s)} · ${switch (stageOf(s.id)) {
+                SowStage.lactating => context.t('healthSowLactationDay', {'day': dayOf(s.id) ?? '—'}),
+                SowStage.gestation => context.t('healthSowGestationDay', {'day': dayOf(s.id) ?? '—'}),
+                SowStage.awaiting => context.t('stageBred'),
+                _ => context.t('stageOpen'),
+              }}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        if (no.isNotEmpty) heading(_headNo, context.t('healthNotAssessable')),
+        for (final s in no)
+          DropdownMenuItem<String?>(
+            value: s.id,
+            enabled: false,
+            child: Text(
+              '${name(s)} · ${context.t(reason(s)!, {'name': caretakerName})}',
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: AppColors.neutral400),
+            ),
+          ),
+      ],
+      onChanged: enabled ? onChanged : null,
+    );
+  }
+}
+
 /// Single "Related Sow" dropdown for the Edit form (`EditTaskModal`).
 class SowSingleSelect extends StatelessWidget {
   const SowSingleSelect({
@@ -186,13 +275,58 @@ class CaretakerAssigneeDropdown extends StatelessWidget {
     final ids = assignable.map((c) => c.id).toSet();
     final safeValue = value != null && ids.contains(value) ? value : null;
 
+    if (assignable.length <= 4) {
+      Widget option(String? id, String label) {
+        final on = safeValue == id;
+        return InkWell(
+          key: Key('who-${id ?? 'me'}'),
+          onTap: enabled ? () => onChanged(id) : null,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              color: on ? AppColors.emerald50 : AppColors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: on ? AppColors.emerald600 : AppColors.neutral200, width: 2),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(on ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                    size: 18, color: on ? AppColors.emerald600 : AppColors.neutral400),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(label,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: on ? AppColors.emerald800 : AppColors.neutral700,
+                      )),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          option(null, context.t('taskWhoMe')),
+          for (final caretaker in assignable) option(caretaker.id, caretaker.name),
+        ],
+      );
+    }
+
     return DropdownButtonFormField<String?>(
       initialValue: safeValue,
       isExpanded: true,
       items: [
         DropdownMenuItem<String?>(
           value: null,
-          child: Text(context.t('unassignedOption')),
+          child: Text(context.t('taskWhoMe')),
         ),
         for (final caretaker in assignable)
           DropdownMenuItem<String?>(
@@ -216,7 +350,8 @@ class SowMultiSelect extends StatelessWidget {
     required this.selectedIds,
     required this.onChanged,
     this.enabled = true,
-    this.category,
+    this.healthAssessment = false,
+    this.heatCheck = false,
     this.caretakerId,
     this.caretakers = const [],
     this.stageOf,
@@ -225,17 +360,21 @@ class SowMultiSelect extends StatelessWidget {
   final List<Sow> sows;
   final List<String> selectedIds;
 
+  /// A Heat Check task: only sows waiting for their pregnancy check.
+  final bool heatCheck;
+
   /// Each sow's stage (In Gestation / Lactating / Open), shown instead of
   /// her saved status when given.
   final SowStage? Function(String sowId)? stageOf;
   final ValueChanged<List<String>> onChanged;
   final bool enabled;
 
-  /// The task's category + assignee: the picker lists sows as Assigned / Not
-  /// Assigned (Health Monitoring: Assigned split into In Gestation / Open) and,
-  /// for Health Monitoring, disables sows the rule in [taskSowIneligibility]
-  /// excludes — each with its reason.
-  final TaskCategory? category;
+  /// A Health Assessment task + its assignee: the picker lists sows as
+  /// Assigned / Not Assigned (a Health Assessment task: Assigned split into
+  /// "Can be assessed" / "Not available") and, for a Health Assessment task,
+  /// disables sows the rule in [taskSowIneligibility] excludes — each with
+  /// its reason.
+  final bool healthAssessment;
   final String? caretakerId;
 
   /// For each sow's "Assigned to {name}".
@@ -254,7 +393,8 @@ class SowMultiSelect extends StatelessWidget {
       builder: (_) => _SowPickerSheet(
         sows: sows,
         initial: selectedIds,
-        category: category,
+        healthAssessment: healthAssessment,
+        heatCheck: heatCheck,
         caretakerId: caretakerId,
         caretakers: caretakers,
         stageOf: stageOf,
@@ -359,7 +499,8 @@ class _SowPickerSheet extends StatefulWidget {
   const _SowPickerSheet({
     required this.sows,
     required this.initial,
-    this.category,
+    this.healthAssessment = false,
+    this.heatCheck = false,
     this.caretakerId,
     this.caretakers = const [],
     this.stageOf,
@@ -367,7 +508,8 @@ class _SowPickerSheet extends StatefulWidget {
 
   final List<Sow> sows;
   final List<String> initial;
-  final TaskCategory? category;
+  final bool healthAssessment;
+  final bool heatCheck;
   final String? caretakerId;
   final List<Caretaker> caretakers;
   final SowStage? Function(String sowId)? stageOf;
@@ -399,9 +541,11 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
 
   void _close() => Navigator.of(context).pop(_selected.toList());
 
-  bool get _healthMonitoring => widget.category == TaskCategory.healthMonitoring;
+  bool get _healthMonitoring => widget.healthAssessment;
 
-  String? _reason(Sow sow) => taskSowIneligibility(sow, widget.category, widget.caretakerId);
+  String? _reason(Sow sow) => widget.heatCheck
+      ? heatCheckSowIneligibility(sow, widget.caretakerId, widget.stageOf?.call(sow.id))
+      : taskSowIneligibility(sow, widget.healthAssessment, widget.caretakerId, widget.stageOf?.call(sow.id));
 
   String _caretakerName(String? id) {
     for (final c in widget.caretakers) {
@@ -416,17 +560,28 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
       });
 
   /// Assigned / Not Assigned; for Health Monitoring the Assigned section is
-  /// split into In Gestation / Open.
+  /// split into Can be assessed (every active sow) / Not available (archived
+  /// — hidden when there's none).
   List<(String, List<Sow>)> _sections(BuildContext context, List<Sow> sows) {
     final assigned = [for (final s in sows) if (s.assignedTo != null) s];
     final notAssigned = [for (final s in sows) if (s.assignedTo == null) s];
     final assignedLabel = context.t('assignedSowsLabel');
+    if (widget.heatCheck) {
+      bool waiting(Sow s) => !s.archived && widget.stageOf?.call(s.id) == SowStage.awaiting;
+      final others = [for (final s in sows) if (!waiting(s)) s];
+      return [
+        (context.t('heatCheckSowsWaiting'), [for (final s in sows) if (waiting(s)) s]),
+        if (others.isNotEmpty) (context.t('healthNotAssessable'), others),
+      ];
+    }
     return _healthMonitoring
         ? [
-            ('$assignedLabel · ${context.t('inGestation')}', [for (final s in assigned) if (s.isInGestation) s]),
-            ('$assignedLabel · ${context.t('openStatus')}', [for (final s in assigned) if (!s.isInGestation) s]),
+            ('$assignedLabel · ${context.t('healthCanBeAssessed')}',
+                [for (final s in assigned) if (canBeAssessed(s, widget.stageOf?.call(s.id))) s]),
+            ('$assignedLabel · ${context.t('healthNotAssessable')}',
+                [for (final s in assigned) if (!canBeAssessed(s, widget.stageOf?.call(s.id))) s]),
             (context.t('notAssignedSowsLabel'), notAssigned),
-          ]
+          ].where((section) => !section.$1.endsWith(context.t('healthNotAssessable')) || section.$2.isNotEmpty).toList()
         : [
             (assignedLabel, assigned),
             (context.t('notAssignedSowsLabel'), notAssigned),
@@ -910,16 +1065,17 @@ class _PickerEmptyState extends StatelessWidget {
 }
 
 /// Why the selection can't be a Health Assessment task (a translation key +
-/// sow tag), or null when it can: at least one related sow, an assignee, and
-/// every selected sow assigned to that caretaker (the backend enforces the
-/// same rule).
+/// sow tag), or null when it can: at least one related sow, and — for a
+/// caretaker — every selected sow assigned to them (the Owner may keep it for
+/// themselves). The backend enforces the same rule.
 ({String key, String sow})? healthAssessmentTaskError(
   List<Sow> sows,
   List<String> sowIds,
   String? caretakerId,
 ) {
   if (sowIds.isEmpty) return (key: 'healthTaskNeedsSow', sow: '');
-  if (caretakerId == null) return (key: 'healthTaskNeedsCaretaker', sow: '');
+  // The Owner's own: they can assess any sow (same as Web).
+  if (caretakerId == null) return null;
   for (final id in sowIds) {
     Sow? sow;
     for (final s in sows) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
   Activity,
@@ -17,6 +17,9 @@ import { RISK_STYLES } from '../../components/sowCondition/riskStyles'
 import { breedingApi } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
+import { taskApi } from '../../lib/api/tasks'
+import { caretakerApi } from '../../lib/api/caretakers'
+import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
 import { formatDate, getTodayString } from '../../lib/dates'
 import {
   cappedGestationDay,
@@ -25,9 +28,12 @@ import {
   gestationWeek,
   totalGestationWeeks,
 } from '../../lib/gestation'
+import { lactationOf, sowLifecycleOf } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
-import type { Breeding, HealthAssessment, RiskLevel, Sow } from '../../lib/types'
+import { signsOf } from '../../lib/assessmentRules'
+import { cycleNumbersOf } from '../../lib/cycles'
+import type { AssessmentStage, Breeding, Caretaker, HealthAssessment, RiskLevel, Sow, Task } from '../../lib/types'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
 
@@ -39,8 +45,25 @@ const FILTER_CHIPS: { value: RiskFilter; labelKey: TranslationKey }[] = [
   { value: 'none', labelKey: 'notAssessedFilter' },
 ]
 
-// Figma Make `SowCondition.tsx` — daily health-risk monitoring for every active
-// (confirmed, not completed) gestation. Events come from the real
+/** Her stage now and the cycle a new assessment belongs to — the same rule
+ *  as the server (utils/assessmentStage.resolveAssessmentStage). */
+function assessmentStageOf(list: Breeding[], today: string): { stage: AssessmentStage; breeding: Breeding | null } {
+  const life = sowLifecycleOf(list, today)
+  if (life.status === 'gestation' || life.status === 'lactating') return { stage: life.status, breeding: life.breeding }
+  // A check that said "not pregnant" (Needs Rebreeding) makes her Open.
+  if (life.breeding && !life.breeding.completed && life.breeding.pregnancyStatus !== 'unsuccessful') {
+    return { stage: 'bred', breeding: life.breeding }
+  }
+  const latest = [...list].sort((a, b) => b.breedingDate.localeCompare(a.breedingDate))[0] ?? null
+  return { stage: 'open', breeding: latest }
+}
+
+type StageTab = 'gestation' | 'lactating' | 'other'
+const tabOf = (stage: AssessmentStage): StageTab =>
+  stage === 'gestation' || stage === 'lactating' ? stage : 'other'
+
+// Figma Make `SowCondition.tsx` — daily health-risk monitoring for every
+// active sow, at every stage. Events come from the real
 // `/api/health-assessments`, `/api/breedings` and `/api/sows` endpoints.
 export function SowConditionPage() {
   const { t } = useLanguage()
@@ -49,7 +72,15 @@ export function SowConditionPage() {
   const navState = location.state as
     // tab/vaxSowId: an old link to the former Vaccination tab — it now has
     // its own page (/care), so those are sent there.
-    | { sowId?: string; assessmentId?: string | null; tab?: 'assessment' | 'vaccination'; vaxSowId?: string }
+    | {
+        sowId?: string
+        assessmentId?: string | null
+        tab?: 'assessment' | 'vaccination'
+        vaxSowId?: string
+        /** "Do Assessment" on a Health Assessment task: its sow's form opens
+         *  and saving it completes the task. */
+        assessTaskId?: string
+      }
     | null
   const focusedSowId = navState?.sowId
   // Set by a health notification (Health Assessment Created/Updated, Sow
@@ -64,22 +95,38 @@ export function SowConditionPage() {
   const [errorMessage, setErrorMessage] = useState('')
 
   const [filter, setFilter] = useState<RiskFilter>('all')
-  const [assessingBreedingId, setAssessingBreedingId] = useState<string | null>(
-    null,
-  )
+  const [assessingSowId, setAssessingSowId] = useState<string | null>(null)
   const [historyFor, setHistoryFor] = useState<{
-    breedingId: string
+    breedingId: string | null
+    sowId: string
     sowNumber: string
   } | null>(null)
   const [viewing, setViewing] = useState<HealthAssessment | null>(null)
+  // Caretakers' Health Assessment tasks — assessing a sow with one pending
+  // completes it (same as on the caretaker's Health page). Extra: the page
+  // loads without them.
+  const [caretakerTasks, setCaretakerTasks] = useState<Task[]>([])
+  const [caretakers, setCaretakers] = useState<Caretaker[]>([])
 
   const loadData = useCallback(async () => {
     try {
-      const [sowList, breedingList, assessmentList] = await Promise.all([
+      const [sowList, breedingList, assessmentList, taskList, caretakerList] = await Promise.all([
         sowApi.list(),
         breedingApi.list(),
         healthAssessmentApi.list(),
+        // Caretakers' tasks, plus the Owner's own Health Assessment tasks
+        // (rechecks they took).
+        Promise.all([
+          taskApi.listCaretakerManagement().catch(() => [] as Task[]),
+          taskApi
+            .list()
+            .then((own) => own.filter((tk) => isHealthAssessmentTask(tk) && !tk.assignedTo))
+            .catch(() => [] as Task[]),
+        ]).then(([theirs, own]) => [...theirs, ...own]),
+        caretakerApi.list().catch(() => [] as Caretaker[]),
       ])
+      setCaretakerTasks(taskList)
+      setCaretakers(caretakerList)
       setSows(sowList)
       setBreedings(breedingList)
       setAssessments(assessmentList)
@@ -115,34 +162,74 @@ export function SowConditionPage() {
     }
   }, [focusedAssessmentId, status, assessments, location.key, t])
 
-  const visibleBreedings = useMemo(
-    () =>
-      breedings.filter((b) => {
-        if (b.completed) return false
-        if (b.pregnancyStatus !== 'confirmed') return false
-        if (focusedSowId) return b.sowId === focusedSowId
-        return true
-      }),
-    [breedings, focusedSowId],
-  )
+  // "Do Assessment" from a task: once per navigation, open that sow's
+  // assessment form, carrying the task.
+  const [assessTaskId, setAssessTaskId] = useState<string | null>(null)
+  const openedTaskForKey = useRef<string | null>(null)
+  useEffect(() => {
+    const taskId = navState?.assessTaskId
+    if (!taskId || !focusedSowId || status !== 'ready') return
+    if (openedTaskForKey.current === location.key) return
+    openedTaskForKey.current = location.key
+    // Any active sow can be assessed, at any stage.
+    if (sows.some((sw) => sw.id === focusedSowId && !sw.archived)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setAssessTaskId(taskId)
+      setAssessingSowId(focusedSowId)
+    } else {
+      toast.error(t('assessTaskNoGestation'))
+    }
+  }, [navState?.assessTaskId, focusedSowId, status, sows, location.key, t])
+
+  // Each sow's earliest pending Health Assessment task (a caretaker's, or the
+  // Owner's own recheck).
+  const pendingTaskBySow = useMemo(() => {
+    const map = new Map<string, Task>()
+    const pending = caretakerTasks
+      .filter((tk) => isHealthAssessmentTask(tk) && !tk.completed && tk.sowId)
+      .sort((a, b) => `${a.dueDate} ${a.dueTime}`.localeCompare(`${b.dueDate} ${b.dueTime}`))
+    for (const tk of pending) if (!map.has(tk.sowId!)) map.set(tk.sowId!, tk)
+    return map
+  }, [caretakerTasks])
+  // Assess / Reassess on a sow: carries its pending task, if any.
+  function openAssess(sowId: string) {
+    setAssessTaskId(pendingTaskBySow.get(sowId)?.id ?? null)
+    setAssessingSowId(sowId)
+  }
+
+  // Every active sow, at every stage — In Gestation, After Farrowing, and
+  // Open & waiting (weaned / not bred, or bred and waiting for her check).
+  const [stageTab, setStageTab] = useState<StageTab>('gestation')
+  const stageRows = useMemo(() => {
+    const today = getTodayString()
+    return sows
+      .filter((sow) => !sow.archived && (!focusedSowId || sow.id === focusedSowId))
+      .map((sow) => ({ sow, ...assessmentStageOf(breedings.filter((b) => b.sowId === sow.id), today) }))
+  }, [sows, breedings, focusedSowId])
+  const stageCounts = {
+    gestation: stageRows.filter((r) => tabOf(r.stage) === 'gestation').length,
+    lactating: stageRows.filter((r) => tabOf(r.stage) === 'lactating').length,
+    other: stageRows.filter((r) => tabOf(r.stage) === 'other').length,
+  }
 
   const sowData = useMemo(() => {
     const rank: Record<RiskLevel, number> = { high: 0, medium: 1, low: 2 }
-    return visibleBreedings
-      .map((breeding) => {
-        const sow = sows.find((s) => s.id === breeding.sowId)
-        const forBreeding = assessments
-          .filter((a) => a.breedingId === breeding.id)
-          .sort((a, b) => b.assessmentDate.localeCompare(a.assessmentDate))
-        const latestAssessment = forBreeding[0] ?? null
+    // One stage at a time (a sow-focused link shows her whatever her stage).
+    return stageRows
+      .filter((r) => focusedSowId || tabOf(r.stage) === stageTab)
+      .map(({ sow, stage, breeding }) => {
+        // Her latest assessment, whatever the stage it was made in.
+        const forSow = assessments
+          .filter((a) => a.sowId === sow.id)
+          .sort((a, b) => `${b.assessmentDate}${b.createdAt}`.localeCompare(`${a.assessmentDate}${a.createdAt}`))
+        const latestAssessment = forSow[0] ?? null
         return {
-          breeding,
           sow,
+          stage,
+          breeding,
           latestAssessment,
-          hasAssessmentToday: forBreeding.some(
-            (a) => a.assessmentDate === getTodayString(),
-          ),
-          assessmentCount: forBreeding.length,
+          hasAssessmentToday: forSow.some((a) => a.assessmentDate === getTodayString()),
+          assessmentCount: forSow.length,
         }
       })
       .sort((a, b) => {
@@ -150,7 +237,7 @@ export function SowConditionPage() {
         const rb = b.latestAssessment ? rank[b.latestAssessment.riskLevel] : 3
         return ra - rb
       })
-  }, [visibleBreedings, sows, assessments])
+  }, [stageRows, stageTab, focusedSowId, assessments])
 
   const counts = useMemo(() => {
     const c = { low: 0, medium: 0, high: 0, none: 0 }
@@ -167,9 +254,19 @@ export function SowConditionPage() {
     return sowData.filter((d) => d.latestAssessment?.riskLevel === filter)
   }, [sowData, filter])
 
-  const assessingBreeding = assessingBreedingId
-    ? (breedings.find((b) => b.id === assessingBreedingId) ?? null)
-    : null
+  // Not in Gestation: two groups — waiting for her pregnancy check (she may
+  // be pregnant) first, then Open (between litters).
+  const showGroups = !focusedSowId && stageTab === 'other'
+  const groupOf = (stage: AssessmentStage) => (stage === 'bred' ? 'waiting' : 'open')
+  const displayData = useMemo(
+    () =>
+      showGroups
+        ? [...filteredData.filter((d) => d.stage === 'bred'), ...filteredData.filter((d) => d.stage !== 'bred')]
+        : filteredData,
+    [filteredData, showGroups],
+  )
+
+  const assessing = assessingSowId ? (stageRows.find((r) => r.sow.id === assessingSowId) ?? null) : null
 
   function handleSaved(assessment: HealthAssessment) {
     setAssessments((prev) => [
@@ -197,7 +294,7 @@ export function SowConditionPage() {
   // assessments are its own history, reachable instead from Sow Details →
   // Reproductive History → "View Health Assessments" (GestationAssessmentsModal).
   const historyAssessments = historyFor
-    ? assessments.filter((a) => a.breedingId === historyFor.breedingId)
+    ? assessments.filter((a) => a.breedingId === historyFor.breedingId && a.sowId === historyFor.sowId)
     : []
 
   // The former Vaccination tab is its own page now.
@@ -222,10 +319,36 @@ export function SowConditionPage() {
 
         <h1 className="mb-1 text-2xl font-bold text-neutral-900">
           {focusedSowId
-            ? t('healthForSowTitle', { sow: sowData[0]?.breeding.sowNumber ?? t('sow') })
+            ? t('healthForSowTitle', { sow: sowData[0]?.sow.tagId ?? t('sow') })
             : t('healthPageTitle')}
         </h1>
         <p className="text-sm text-neutral-500">{t('dailyConditionMonitoring')}</p>
+
+        {/* In Gestation · After Farrowing · Open & waiting */}
+        {!focusedSowId && (
+          <div role="group" data-testid="health-stage-filter" className="mt-4 flex w-fit gap-1 rounded-xl bg-neutral-100 p-1">
+            {(['gestation', 'lactating', 'other'] as const).map((stage) => (
+              <button
+                key={stage}
+                type="button"
+                data-testid={`health-stage-${stage}`}
+                aria-pressed={stageTab === stage}
+                onClick={() => setStageTab(stage)}
+                className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+                  stageTab === stage ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-700'
+                }`}
+              >
+                <span
+                  className={`size-2 rounded-full ${
+                    stage === 'gestation' ? 'bg-emerald-500' : stage === 'lactating' ? 'bg-pink-500' : 'bg-neutral-400'
+                  }`}
+                />
+                {t(stage === 'gestation' ? 'inGestation' : stage === 'lactating' ? 'lactatingSectionTitle' : 'otherStagesTab')} (
+                {stageCounts[stage]})
+              </button>
+            ))}
+          </div>
+        )}
 
         {!focusedSowId && (
           <>
@@ -318,17 +441,33 @@ export function SowConditionPage() {
                 </p>
               </div>
             ) : (
-              filteredData.map(
-                ({ breeding, sow, latestAssessment, hasAssessmentToday }) => {
+              displayData.map(
+                ({ sow, stage, breeding, latestAssessment, hasAssessmentToday }, index) => {
+                  const group = groupOf(stage)
+                  const groupStarts =
+                    showGroups && (index === 0 || groupOf(displayData[index - 1].stage) !== group)
                   const cfg = latestAssessment
                     ? RISK_STYLES[latestAssessment.riskLevel]
                     : null
-                  const day = gestationDayOf(breeding.breedingDate)
-                  const progress = gestationProgress(day, breeding.gestationDays)
+                  const day = breeding ? gestationDayOf(breeding.breedingDate) : 0
+                  const progress = breeding ? gestationProgress(day, breeding.gestationDays) : 0
+                  // After Farrowing: day of lactation and weaning date instead.
+                  const lactation =
+                    stage === 'lactating' && breeding ? lactationOf([breeding], getTodayString()) : null
 
                   return (
+                    <Fragment key={sow.id}>
+                    {groupStarts && (
+                      <div
+                        data-testid={`health-group-${group}`}
+                        className="col-span-full pt-1 text-xs font-semibold uppercase tracking-wide text-neutral-500"
+                      >
+                        {t(group === 'waiting' ? 'groupWaitingCheck' : 'groupOpenSows')} (
+                        {displayData.filter((d) => groupOf(d.stage) === group).length})
+                      </div>
+                    )}
                     <div
-                      key={breeding.id}
+                      data-testid={`health-card-${sow.id}`}
                       className={`flex flex-col overflow-hidden rounded-2xl border bg-white shadow-sm ${
                         cfg ? cfg.border : 'border-neutral-100'
                       }`}
@@ -338,16 +477,29 @@ export function SowConditionPage() {
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="text-base font-semibold text-neutral-900">
-                              {breeding.sowNumber}
+                              {sow.tagId}
                             </div>
-                            <div className="text-sm text-neutral-500">
-                              {sow?.breed || '—'} · {t('gestationDayInline', { day })}
+                            <div className="text-sm text-neutral-500" data-testid={`health-stage-line-${sow.id}`}>
+                              {sow.breed || '—'} ·{' '}
+                              {stage === 'lactating'
+                                ? t('lactatingSectionTitle')
+                                : stage === 'gestation'
+                                  ? t('gestationDayInline', { day })
+                                  : stage === 'bred'
+                                    ? t('stageBredDay', { day })
+                                    : breeding && !breeding.completed && breeding.pregnancyStatus === 'unsuccessful'
+                                      ? t('stageNeedsRebreeding')
+                                      : t('stageOpen')}
                             </div>
-                            <div className="mt-0.5 text-xs text-neutral-400">
-                              {t('expectedFarrowingInline', {
-                                date: formatDate(breeding.expectedFarrowingDate),
-                              })}
-                            </div>
+                            {(lactation || (stage === 'gestation' && breeding)) && (
+                              <div className="mt-0.5 text-xs text-neutral-400">
+                                {lactation
+                                  ? t('weaningOnLabel', { date: formatDate(lactation.weaningDate) })
+                                  : t('expectedFarrowingInline', {
+                                      date: formatDate(breeding!.expectedFarrowingDate),
+                                    })}
+                              </div>
+                            )}
                           </div>
 
                           {cfg && latestAssessment ? (
@@ -373,7 +525,24 @@ export function SowConditionPage() {
                           )}
                         </div>
 
-                        {/* Gestation progress */}
+                        {/* After Farrowing: lactation progress (until weaning) */}
+                        {lactation && breeding ? (
+                          <div className="mt-3" data-testid={`health-lactation-${breeding.id}`}>
+                            <div className="mb-1 flex justify-between text-xs text-neutral-500">
+                              <span>{t('dayXofY', { day: lactation.day, total: lactation.total })}</span>
+                              <span className="font-semibold text-pink-700">
+                                {t('weaningOnLabel', { date: formatDate(lactation.weaningDate) })}
+                              </span>
+                            </div>
+                            <div className="h-2 overflow-hidden rounded-full bg-neutral-100">
+                              <div
+                                className="h-full rounded-full bg-pink-500"
+                                style={{ width: `${Math.min(100, Math.round((lactation.day / lactation.total) * 100))}%` }}
+                              />
+                            </div>
+                          </div>
+                        ) : stage === 'gestation' && breeding ? (
+                        /* Gestation progress */
                         <div className="mt-3">
                           <div className="mb-1 flex justify-between text-xs text-neutral-500">
                             <span>{t('gestationProgress')}</span>
@@ -397,6 +566,7 @@ export function SowConditionPage() {
                             </span>
                           </div>
                         </div>
+                        ) : null}
 
                         {latestAssessment && (
                           <div className="mt-2 text-xs text-neutral-500">
@@ -406,6 +576,16 @@ export function SowConditionPage() {
                                 ✓ {t('doneToday')}
                               </span>
                             )}
+                          </div>
+                        )}
+                        {/* Monitor / Needs Attention with no follow-up yet */}
+                        {latestAssessment && latestAssessment.riskLevel !== 'low' && !latestAssessment.actionTaken && (
+                          <div
+                            data-testid={`sow-no-action-${sow.id}`}
+                            className="mt-2 flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800"
+                          >
+                            <span className="size-1.5 rounded-full bg-amber-500" />
+                            {t('noActionRecordedYet')}
                           </div>
                         )}
                       </div>
@@ -424,11 +604,33 @@ export function SowConditionPage() {
                               <p
                                 className={`text-xs leading-relaxed ${cfg.text}`}
                               >
-                                {latestAssessment.riskIndicators.join(' · ')}
+                                {signsOf(latestAssessment, t).map((sign) => sign.label).join(' · ')}
                               </p>
                             </div>
                           </div>
                         )}
+
+                      {/* A caretaker's pending Health Assessment task for
+                          this sow — assessing it here completes it. */}
+                      {pendingTaskBySow.get(sow.id) && (
+                        <div
+                          data-testid={`sow-pending-task-${sow.id}`}
+                          className="flex items-start gap-1.5 border-t border-emerald-100 bg-emerald-50/60 px-4 py-2.5 text-xs text-emerald-800"
+                        >
+                          <ClipboardCheck className="mt-0.5 size-3.5 flex-shrink-0" />
+                          <span>
+                            {t('ownerPendingAssessmentTask', {
+                              title: pendingTaskBySow.get(sow.id)!.title,
+                              // No assignee: the Owner's own recheck.
+                              name: !pendingTaskBySow.get(sow.id)!.assignedTo
+                                ? t('youLabel')
+                                : (caretakers.find((c) => c.id === pendingTaskBySow.get(sow.id)!.assignedTo)
+                                    ?.name ?? t('caretakerRoleWord')),
+                              date: formatDate(pendingTaskBySow.get(sow.id)!.dueDate),
+                            })}
+                          </span>
+                        </div>
+                      )}
 
                       {/* Actions — mt-auto pins this to the bottom of the
                           card regardless of how much content sits above it
@@ -461,8 +663,9 @@ export function SowConditionPage() {
                             onClick={() =>
                               latestAssessment &&
                               setHistoryFor({
-                                breedingId: breeding.id,
-                                sowNumber: breeding.sowNumber,
+                                breedingId: breeding?.id ?? null,
+                                sowId: sow.id,
+                                sowNumber: sow.tagId,
                               })
                             }
                             disabled={!latestAssessment}
@@ -478,7 +681,7 @@ export function SowConditionPage() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => setAssessingBreedingId(breeding.id)}
+                          onClick={() => openAssess(sow.id)}
                           className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
                         >
                           {latestAssessment ? (
@@ -495,6 +698,7 @@ export function SowConditionPage() {
                         </button>
                       </div>
                     </div>
+                    </Fragment>
                   )
                 },
               )
@@ -503,22 +707,38 @@ export function SowConditionPage() {
         )}
       </div>
 
-      {assessingBreeding && (
+      {assessing && (
         <HealthAssessmentModal
-          breeding={assessingBreeding}
-          sow={sows.find((s) => s.id === assessingBreeding.sowId)}
+          sow={assessing.sow}
+          stage={assessing.stage}
+          breeding={assessing.breeding}
           previousAssessment={
-            sowData.find((d) => d.breeding.id === assessingBreeding.id)
-              ?.latestAssessment ?? undefined
+            assessments
+              .filter((a) => a.sowId === assessing.sow.id)
+              .sort((a, b) => `${b.assessmentDate}${b.createdAt}`.localeCompare(`${a.assessmentDate}${a.createdAt}`))[0]
           }
-          onClose={() => setAssessingBreedingId(null)}
-          onSaved={handleSaved}
+          taskId={assessTaskId ?? undefined}
+          onClose={() => {
+            setAssessingSowId(null)
+            setAssessTaskId(null)
+          }}
+          onSaved={(assessment) => {
+            handleSaved(assessment)
+            if (assessTaskId) {
+              toast.success(t('assessTaskCompleted'))
+              // Its task is done: drop it from the sow's card.
+              const doneId = assessTaskId
+              setCaretakerTasks((prev) => prev.map((tk) => (tk.id === doneId ? { ...tk, completed: true } : tk)))
+            }
+            setAssessTaskId(null)
+          }}
           onViewHistory={() => {
             setHistoryFor({
-              breedingId: assessingBreeding.id,
-              sowNumber: assessingBreeding.sowNumber,
+              breedingId: assessing.breeding?.id ?? null,
+              sowId: assessing.sow.id,
+              sowNumber: assessing.sow.tagId,
             })
-            setAssessingBreedingId(null)
+            setAssessingSowId(null)
           }}
         />
       )}
@@ -526,7 +746,13 @@ export function SowConditionPage() {
       {historyFor && (
         <AssessmentHistoryModal
           breedingId={historyFor.breedingId}
+          sowId={historyFor.sowId}
           sowNumber={historyFor.sowNumber}
+          cycleNumber={
+            historyFor.breedingId
+              ? cycleNumbersOf(breedings.filter((b) => b.sowId === historyFor.sowId))[historyFor.breedingId]
+              : null
+          }
           assessments={historyAssessments}
           onClose={() => setHistoryFor(null)}
           onChanged={handleChanged}

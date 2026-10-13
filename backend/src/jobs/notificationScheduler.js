@@ -9,6 +9,9 @@ const {
   generateMyFarrowingReminders,
   generateMyTaskNotifications,
   generateMySowAttentionAlerts,
+  generateHeatCheckReminders,
+  generateMyHeatCheckReminders,
+  loadWaitingBreedings,
 } = require("../controllers/notificationController");
 
 // Proactive scheduler. Runs the EXACT SAME generation functions the on-demand
@@ -23,7 +26,33 @@ const {
 // No new infrastructure: this is a plain in-process setInterval inside the
 // same long-running `node server.js` process.
 
-const TICK_INTERVAL_MS = 60_000; // 1 minute.
+// Light on the database (a free-tier cloud PostgreSQL bills compute time and
+// only sleeps when nothing queries it): one pass every 15 minutes (override
+// with NOTIFICATIONS_SCHEDULER_MINUTES), none at night, and an .env switch to
+// turn it off while developing. Opening the notification bell still generates
+// due notifications on demand, so nothing is lost — a scheduled reminder just
+// arrives up to one interval later.
+const DEFAULT_TICK_MINUTES = 15;
+const tickMinutes = () => {
+  const n = Number.parseInt(process.env.NOTIFICATIONS_SCHEDULER_MINUTES ?? "", 10);
+  return Number.isInteger(n) && n >= 1 && n <= 120 ? n : DEFAULT_TICK_MINUTES;
+};
+const TICK_INTERVAL_MS = tickMinutes() * 60_000;
+
+// Quiet hours, Philippine time: 10 PM – 5 AM. No reminder is due then (heat
+// check reminders start at 5 AM at the earliest), and the database can sleep.
+const QUIET_FROM_HOUR = 22;
+const QUIET_TO_HOUR = 5;
+const manilaHourOf = (now) => new Date(now + 8 * 60 * 60 * 1000).getUTCHours();
+
+/** Pure: whether a scheduled pass should run at `now` (ms). */
+const isQuietHour = (now = Date.now()) => {
+  const hour = manilaHourOf(now);
+  return hour >= QUIET_FROM_HOUR || hour < QUIET_TO_HOUR;
+};
+
+/** NOTIFICATIONS_SCHEDULER=off (or false / 0) turns the scheduler off. */
+const schedulerDisabled = () => /^(off|false|0|no)$/i.test(String(process.env.NOTIFICATIONS_SCHEDULER ?? "").trim());
 
 const settingsFor = async (uid) => {
   const { rows } = await pool.query(`SELECT notification_settings FROM users WHERE uid = $1`, [uid]);
@@ -50,6 +79,7 @@ const runOwnerGeneration = async (today, now) => {
     await generateFarrowingReminders(ctx, settings, today);
     await generateTaskNotifications(ctx, settings, today, now);
     await generateSowAttentionAlerts(ctx, settings);
+    await generateHeatCheckReminders(ctx, settings, today);
   }
 };
 
@@ -83,7 +113,7 @@ const runCaretakerGeneration = async (today, now) => {
       [farmId]
     );
     const { rows: taskRows } = await pool.query(
-      `SELECT id, sow_id, assigned_to, title, due_date::text AS due_date, due_time
+      `SELECT id, sow_id, assigned_to, title, due_date::text AS due_date, due_time, action
        FROM tasks WHERE farm_id = $1 AND NOT completed`,
       [farmId]
     );
@@ -92,6 +122,8 @@ const runCaretakerGeneration = async (today, now) => {
        FROM health_assessments WHERE farm_id = $1 AND risk_level IN ('high', 'medium') AND undone_at IS NULL`,
       [farmId]
     );
+
+    const waitingRows = await loadWaitingBreedings(farmId);
 
     for (const caretaker of caretakers) {
       const settings = await settingsFor(caretaker.caretakerUid);
@@ -102,6 +134,7 @@ const runCaretakerGeneration = async (today, now) => {
       await generateMyFarrowingReminders(caretaker, settings, today, assignedSowIds, breedingRows);
       await generateMyTaskNotifications(caretaker, settings, today, assignedSowIds, now, taskRows);
       await generateMySowAttentionAlerts(caretaker, settings, assignedSowIds, healthAssessmentRows);
+      await generateMyHeatCheckReminders(caretaker, settings, today, assignedSowIds, waitingRows);
     }
   }
 };
@@ -113,9 +146,10 @@ const runCaretakerGeneration = async (today, now) => {
 // unrelated event already written this same tick (and every event's
 // eligibility is re-evaluated fresh on the next tick regardless, so partial
 // progress within a tick is safe, not harmful).
-const runTick = async () => {
+const runTick = async ({ force = false } = {}) => {
   const today = manilaTodayString();
   const now = Date.now();
+  if (!force && isQuietHour(now)) return;
   try {
     await runOwnerGeneration(today, now);
     await runCaretakerGeneration(today, now);
@@ -126,6 +160,12 @@ const runTick = async () => {
     // means nothing is lost or duplicated either way. No quota-style cooldown
     // here: PostgreSQL/Neon has no equivalent of Firestore's daily
     // RESOURCE_EXHAUSTED free-tier exhaustion, so none is invented.
+    // The database refusing every query (e.g. Neon's plan quota, code 53000)
+    // is one line, not a full stack trace every interval.
+    if (error && error.code === "53000") {
+      console.error(`notificationScheduler: database quota exceeded — skipped (${error.message})`);
+      return;
+    }
     console.error("notificationScheduler tick failed:", error);
   }
 };
@@ -136,7 +176,14 @@ const runTick = async () => {
 let schedulerHandle = null;
 const startNotificationScheduler = () => {
   if (schedulerHandle) return schedulerHandle;
-  schedulerHandle = setInterval(runTick, TICK_INTERVAL_MS);
+  if (schedulerDisabled()) {
+    console.log("notificationScheduler: off (NOTIFICATIONS_SCHEDULER=off) — notifications update when the bell is opened.");
+    return null;
+  }
+  schedulerHandle = setInterval(() => runTick(), TICK_INTERVAL_MS);
+  console.log(
+    `notificationScheduler: every ${TICK_INTERVAL_MS / 60_000} min, quiet ${QUIET_FROM_HOUR}:00–${QUIET_TO_HOUR}:00 (Philippine time).`
+  );
   return schedulerHandle;
 };
 
@@ -146,4 +193,7 @@ module.exports = {
   // Exported for unit tests only (backend/test/notificationScheduler.test.js).
   runOwnerGeneration,
   runCaretakerGeneration,
+  isQuietHour,
+  schedulerDisabled,
+  TICK_INTERVAL_MS,
 };

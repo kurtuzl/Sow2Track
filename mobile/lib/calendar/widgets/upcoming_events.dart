@@ -162,8 +162,7 @@ String _dateHeading(String isoDate) {
 
 /// An overdue (not-yet-done, past-due) task — farrowing events and completed
 /// tasks are never "overdue".
-bool _isOverdue(CalEvent event) =>
-    event.isToDo && !event.completed && event.date.compareTo(todayString()) < 0;
+bool _isOverdue(CalEvent event) => calendarEventOverdue(event);
 
 /// Event card — same as Web's `CalendarEventCard`: icon tile, primary line
 /// (the sow tag, else the task title) with an OVERDUE tag, a coloured badge
@@ -190,7 +189,9 @@ class _EventCard extends StatelessWidget {
     // Same primary/secondary split as Web.
     final primary = event.sowNumber ?? event.title;
     final secondary = farrowing
-        ? context.t('expectedFarrowingTitle')
+        ? context.t(event.tentative ? 'expectedFarrowingIfPregnant' : 'expectedFarrowingTitle')
+        : event.heat != null
+        ? heatEventLabel(context, event.heat!)
         : planType != null
         ? '${context.t(planType.labelKey)} · ${event.title}'
         : (event.sowNumber != null ? event.title : context.t(cfg.labelKey));
@@ -208,7 +209,7 @@ class _EventCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Opacity(
-          opacity: completed ? 0.75 : 1,
+          opacity: completed || event.tentative ? 0.75 : 1,
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
@@ -261,7 +262,7 @@ class _EventCard extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(999),
                               ),
                               child: Text(
-                                context.t('overdue').toUpperCase(),
+                                context.t(event.heat != null ? 'heatRowMissed' : 'overdue').toUpperCase(),
                                 style: const TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,

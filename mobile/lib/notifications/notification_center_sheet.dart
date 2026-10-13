@@ -53,6 +53,19 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       // Caretaker-facing only — unreachable here.
       case AppNotificationType.carePlanningChanged:
         return null;
+      // Heat checks: Home's Awaiting Confirmation, where they're recorded.
+      case AppNotificationType.heatCheckDue:
+      case AppNotificationType.secondHeatCheckDue:
+      case AppNotificationType.heatCheckRecorded:
+        return '/';
+      case AppNotificationType.heatCheckLastDay:
+        return '/';
+      case AppNotificationType.pregnancyConfirmedByCaretaker:
+      case AppNotificationType.breedingUnsuccessfulByCaretaker:
+        return notification.sowId != null ? '/sow/${notification.sowId}' : '/';
+      // Caretaker-facing only — unreachable here.
+      case AppNotificationType.pregnancyDecisionChanged:
+        return null;
       case AppNotificationType.farrowingReminder:
       case AppNotificationType.farrowingRecorded:
         return notification.sowId != null ? '/sow/${notification.sowId}' : '/';
@@ -302,6 +315,33 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.teal50,
           foreground: AppColors.teal700,
         );
+      case AppNotificationType.heatCheckDue:
+      case AppNotificationType.secondHeatCheckDue:
+        return (
+          icon: Icons.assignment_turned_in_outlined,
+          background: AppColors.blue50,
+          foreground: AppColors.blue600,
+        );
+      case AppNotificationType.heatCheckRecorded:
+        return (
+          icon: Icons.assignment_turned_in_outlined,
+          background: AppColors.purple50,
+          foreground: AppColors.purple600,
+        );
+      case AppNotificationType.heatCheckLastDay:
+        return (
+          icon: Icons.assignment_turned_in_outlined,
+          background: AppColors.amber50,
+          foreground: AppColors.amber600,
+        );
+      case AppNotificationType.pregnancyConfirmedByCaretaker:
+      case AppNotificationType.breedingUnsuccessfulByCaretaker:
+      case AppNotificationType.pregnancyDecisionChanged:
+        return (
+          icon: Icons.pregnant_woman_rounded,
+          background: AppColors.purple50,
+          foreground: AppColors.purple600,
+        );
       case AppNotificationType.farrowingReminder:
         return (
           icon: Icons.savings_rounded,
@@ -449,6 +489,20 @@ class _NotificationRow extends StatelessWidget {
         return context.t('careUpdatedByCaretakerLabel');
       case AppNotificationType.carePlanningChanged:
         return context.t('carePlanningChangedLabel');
+      case AppNotificationType.heatCheckDue:
+        return context.t('heatCheckDueLabel');
+      case AppNotificationType.secondHeatCheckDue:
+        return context.t('secondHeatCheckDueLabel');
+      case AppNotificationType.heatCheckRecorded:
+        return context.t('heatCheckRecordedLabel');
+      case AppNotificationType.heatCheckLastDay:
+        return context.t('heatCheckLastDayLabel');
+      case AppNotificationType.pregnancyConfirmedByCaretaker:
+        return context.t('pregnancyConfirmedByCaretakerLabel');
+      case AppNotificationType.breedingUnsuccessfulByCaretaker:
+        return context.t('breedingUnsuccessfulByCaretakerLabel');
+      case AppNotificationType.pregnancyDecisionChanged:
+        return context.t('pregnancyDecisionChangedLabel');
       case AppNotificationType.farrowingReminder:
         return context.t('farrowingReminderLabel');
       case AppNotificationType.taskReminder:
@@ -530,6 +584,43 @@ class _NotificationRow extends StatelessWidget {
         }, values);
       case AppNotificationType.carePlanningChanged:
         return '';
+      case AppNotificationType.heatCheckDue:
+      case AppNotificationType.secondHeatCheckDue:
+        return context.t(
+          notification.type == AppNotificationType.heatCheckDue ? 'notifHeatCheckDueBody' : 'notifSecondHeatCheckDueBody',
+          {
+            'sow': notification.sowNumber ?? '',
+            'from': _formatDueDate(notification.windowFrom),
+            'to': _formatDueDate(notification.windowTo),
+          },
+        );
+      case AppNotificationType.heatCheckRecorded:
+        return context.t(
+          switch (notification.checkResult) {
+            'heat' => 'notifHeatCheckRecordedHeat',
+            'pregnant' => 'notifScanRecordedPregnant',
+            'not-pregnant' => 'notifScanRecordedNotPregnant',
+            _ => 'notifHeatCheckRecordedNoHeat',
+          },
+          {'name': notification.caretakerName ?? '', 'sow': notification.sowNumber ?? '', 'day': notification.checkDay},
+        );
+      case AppNotificationType.heatCheckLastDay:
+        return context.t(
+          notification.checkRound == 2 ? 'notifHeatCheckLastDaySecondBody' : 'notifHeatCheckLastDayBody',
+          {'sow': notification.sowNumber ?? ''},
+        );
+      case AppNotificationType.pregnancyConfirmedByCaretaker:
+      case AppNotificationType.breedingUnsuccessfulByCaretaker:
+        return context.t(
+          notification.type == AppNotificationType.pregnancyConfirmedByCaretaker
+              ? 'notifPregnancyConfirmedByCaretakerBody'
+              : 'notifBreedingUnsuccessfulByCaretakerBody',
+          {'name': notification.caretakerName ?? '', 'sow': notification.sowNumber ?? ''},
+        );
+      case AppNotificationType.pregnancyDecisionChanged:
+        return context.t(
+          notification.carePlanningAllowed ? 'notifPregnancyDecisionOnBody' : 'notifPregnancyDecisionOffBody',
+        );
       case AppNotificationType.farrowingReminder:
         final sow = notification.sowNumber ?? '';
         if (days <= 0) return context.t('notifFarrowingBodyToday', {'sow': sow});

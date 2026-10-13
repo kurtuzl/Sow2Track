@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/date_utils.dart';
 import '../core/errors.dart';
+import '../core/task_sow_eligibility.dart';
 import '../core/task_categories.dart';
 import '../i18n/t.dart';
 import '../models/notification.dart';
@@ -14,6 +15,7 @@ import '../models/task.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
+import '../state/breeding_controller.dart';
 import '../state/caretaker_controller.dart';
 import '../state/task_controller.dart';
 import 'sheets/create_task_sheet.dart';
@@ -107,7 +109,40 @@ class _TasksScreenState extends State<TasksScreen> {
     super.dispose();
   }
 
+  /// The Owner's own Health Assessment task (a recheck they took) while her
+  /// sow can be assessed: done by assessing her — same as the Calendar.
+  bool _needsAssessment(Task task) {
+    final b = context.read<BreedingController?>();
+    return !task.completed &&
+        taskNeedsAssessment(task, b != null && b.initialised ? b.breedings : null, todayString());
+  }
+
+  /// A Heat Check task while her check is open: recorded on Home's Awaiting
+  /// Confirmation.
+  bool _needsHeatCheck(Task task) {
+    final b = context.read<BreedingController?>();
+    return taskNeedsHeatCheck(task, b != null && b.initialised ? b.breedings : null);
+  }
+
+  bool _heatNotNeeded(Task task) {
+    final b = context.read<BreedingController?>();
+    return heatCheckTaskNotNeeded(task, b != null && b.initialised ? b.breedings : null);
+  }
+
+  void _doHeatCheck() => context.go('/');
+
+  void _doAssessment(Task task) =>
+      context.push('/sow-condition', extra: HealthTaskLaunch(sowId: task.sowId!, taskId: task.id));
+
   Future<void> _toggle(TaskController c, Task task) async {
+    if (_needsAssessment(task)) {
+      _doAssessment(task);
+      return;
+    }
+    if (_needsHeatCheck(task)) {
+      _doHeatCheck();
+      return;
+    }
     setState(() => _busy.add(task.id));
     try {
       final updated = await c.toggleCompletion(task);
@@ -384,6 +419,9 @@ class _TasksScreenState extends State<TasksScreen> {
                   onToggle: () => _toggle(c, task),
                   onEdit: () => openEditTaskSheet(context, task),
                   onDelete: () => _delete(c, task),
+                  onDoAssessment: _needsAssessment(task) ? () => _doAssessment(task) : null,
+                  onDoHeatCheck: _needsHeatCheck(task) ? _doHeatCheck : null,
+                  notNeeded: _heatNotNeeded(task),
                 ),
               ),
             ),

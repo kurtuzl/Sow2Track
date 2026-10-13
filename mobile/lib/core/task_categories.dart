@@ -84,6 +84,15 @@ const Map<TaskCategory, CategoryConfig> _config = {
     dot: AppColors.teal500,
     activeColor: AppColors.teal600,
   ),
+  TaskCategory.heatCheck: CategoryConfig(
+    labelKey: 'categoryHeatCheck',
+    icon: Icons.assignment_turned_in_outlined,
+    foreground: AppColors.pink700,
+    background: AppColors.pink50,
+    border: AppColors.pink200,
+    dot: AppColors.pink500,
+    activeColor: AppColors.pink600,
+  ),
   TaskCategory.general: CategoryConfig(
     labelKey: 'categoryGeneral',
     icon: Icons.checklist_rounded,
@@ -107,6 +116,7 @@ const List<TaskCategory> taskCategoryOrder = [
   TaskCategory.healthMonitoring,
   TaskCategory.farrowing,
   TaskCategory.vaccination,
+  TaskCategory.heatCheck,
 ];
 
 /// Every category except Vaccination, Medication & Practice — that one is

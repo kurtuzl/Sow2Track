@@ -33,7 +33,8 @@ const SELECT_COLUMNS = `id, sow_id, sow_number, breed,
   pregnancy_status, breeding_attempts, completed,
   farrowing_date::text AS farrowing_date, total_born, born_alive, stillborn,
   mummified, farrowing_notes, farrowed_by_role, farrowed_by_user_id,
-  farrowed_by_name, farm_id, owner_id, created_at, updated_at`;
+  farrowed_by_name, pregnancy_decided_by_uid, pregnancy_decided_by_name,
+  pregnancy_decided_by_role, pregnancy_decided_at, farm_id, owner_id, created_at, updated_at`;
 
 // Runs `fn(client)` inside BEGIN/COMMIT, rolling back and rethrowing on any
 // failure. Used by every handler that changes more than one PostgreSQL row
@@ -223,6 +224,15 @@ const serializeBreeding = (row) => ({
   farrowingNotes: row.farrowing_notes ?? "",
   farrowedBy: row.farrowed_by_role
     ? { role: row.farrowed_by_role, userId: row.farrowed_by_user_id, name: row.farrowed_by_name }
+    : null,
+  // Who confirmed the pregnancy / marked the breeding unsuccessful.
+  decidedBy: row.pregnancy_decided_by_role
+    ? {
+        role: row.pregnancy_decided_by_role,
+        userId: row.pregnancy_decided_by_uid ?? null,
+        name: row.pregnancy_decided_by_name ?? "",
+        at: toISO(row.pregnancy_decided_at),
+      }
     : null,
   // Computed at read time, never stored — same rule as before.
   actualGestationDays:
@@ -683,6 +693,9 @@ const updateBreeding = async (req, res) => {
       current.breeding_date > manilaToday();
     if (resetPrematureConfirmation) {
       setClauses.push(`pregnancy_status = 'pending'`);
+      setClauses.push(
+        `pregnancy_decided_by_uid = NULL, pregnancy_decided_by_name = NULL, pregnancy_decided_by_role = NULL, pregnancy_decided_at = NULL`
+      );
     }
     // Keep the attempt history in step: only the CURRENT (newest) attempt's
     // date follows the edited breeding date (and, on a reset above, its
@@ -752,6 +765,13 @@ const updateBreeding = async (req, res) => {
         `UPDATE breedings SET ${setClauses.join(", ")} WHERE id = $${values.length} RETURNING ${SELECT_COLUMNS}`,
         values
       );
+      // A corrected breeding date keeps this attempt's heat checks with it.
+      if (breedingDateChanged) {
+        await client.query(
+          `UPDATE pregnancy_checks SET attempt_date = $1 WHERE breeding_id = $2 AND attempt_date = $3`,
+          [body.breedingDate, req.params.id, current.breeding_date]
+        );
+      }
       // A corrected breeding date / gestation length moves the expected
       // farrowing — open before-farrowing plans move with it.
       if (
@@ -810,116 +830,128 @@ const updateBreeding = async (req, res) => {
   }
 };
 
+// ── Pregnancy decisions: Confirm / Unsuccessful ──────────────────────────
+// The Owner, or a caretaker the Owner allowed (caretakers.can_decide_pregnancy)
+// on their own sow. Same effect either way; who decided is saved on the
+// breeding. The other party is told.
+
+/** The decision's state change. `actor` = { uid, name, role }. Returns
+ *  { saved, changed } or { error: { status, message } }. */
+const applyDecision = async (current, decision, actor, farmId) => {
+  const toConfirmed = decision === "confirmed";
+  // A pregnancy can't be confirmed for a breeding that hasn't happened yet.
+  if (toConfirmed && current.breeding_date > manilaToday()) {
+    return {
+      error: { status: 400, message: `Cannot confirm a pregnancy before its breeding date (${current.breeding_date}).` },
+    };
+  }
+  // Captured BEFORE the update: a repeated call must not re-notify (or plan
+  // the pen transfer again).
+  const changed = current.pregnancy_status !== decision;
+  const saved = await withTransaction(async (client) => {
+    const nextAttempts = withLastAttempt(current.breeding_attempts, decision);
+    const { rows: updatedRows } = await client.query(
+      `UPDATE breedings SET pregnancy_status = $1, breeding_attempts = $2,
+         pregnancy_decided_by_uid = $3, pregnancy_decided_by_name = $4, pregnancy_decided_by_role = $5,
+         pregnancy_decided_at = now(), updated_at = now()
+       WHERE id = $6 RETURNING ${SELECT_COLUMNS}`,
+      [decision, JSON.stringify(nextAttempts), actor.uid, actor.name, actor.role, current.id]
+    );
+    await setSowStatus(client, current.sow_id, farmId, toConfirmed ? "In Gestation" : "Open");
+    // Every pregnant sow is moved to a farrowing pen — plan it now.
+    if (toConfirmed && changed) await autoPlanPenTransfer(client, updatedRows[0]);
+    return updatedRows[0];
+  });
+  return { saved, changed };
+};
+
 // POST /api/breedings/:id/confirm
-const confirmPregnancy = async (req, res) => {
+const confirmPregnancy = (req, res) => ownerDecision(req, res, "confirmed");
+// POST /api/breedings/:id/unsuccessful
+const markUnsuccessful = (req, res) => ownerDecision(req, res, "unsuccessful");
+
+const ownerDecision = async (req, res, decision) => {
   try {
-    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [
-      req.params.id,
-    ]);
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [req.params.id]);
     const current = rows[0];
     if (!current || !inFarm(current, req)) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
+    const actor = { uid: req.user.uid, name: req.userProfile?.displayName || req.userProfile?.email || "Owner", role: "Owner" };
+    const result = await applyDecision(current, decision, actor, req.farmId);
+    if (result.error) return res.status(result.error.status).json({ success: false, message: result.error.message });
 
-    // Captured BEFORE the update — this is the actual state transition check:
-    // a redundant re-confirm (already "confirmed") must not re-notify. The
-    // endpoint's own update behavior is unchanged either way (still applies
-    // the same UPDATE regardless), per the batch's "do not modify unrelated
-    // behavior" instruction — only the notification is gated on this.
-    const wasAlreadyConfirmed = current.pregnancy_status === "confirmed";
-
-    // A pregnancy can't be confirmed for a breeding that hasn't happened yet.
-    if (current.breeding_date > manilaToday()) {
-      return res.status(400).json({
-        success: false,
-        message: `Cannot confirm a pregnancy before its breeding date (${current.breeding_date}).`,
-      });
-    }
-
-    const saved = await withTransaction(async (client) => {
-      const nextAttempts = withLastAttempt(current.breeding_attempts, "confirmed");
-      const { rows: updatedRows } = await client.query(
-        `UPDATE breedings SET pregnancy_status = 'confirmed', breeding_attempts = $1, updated_at = now()
-         WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
-        [JSON.stringify(nextAttempts), req.params.id]
-      );
-      await setSowStatus(client, current.sow_id, req.farmId, "In Gestation");
-      // Every pregnant sow is moved to a farrowing pen — plan it now.
-      if (!wasAlreadyConfirmed) await autoPlanPenTransfer(client, updatedRows[0]);
-      return updatedRows[0];
-    });
-
-    if (!wasAlreadyConfirmed) {
+    if (result.changed) {
       try {
-        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
-          current.sow_id,
-        ]);
+        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [current.sow_id]);
         const assignedTo = sowRows[0]?.assigned_to ?? null;
         if (assignedTo) {
-          await notifyCaretaker(assignedTo, req.farmId, "pregnancyConfirmedByOwner", {
-            sowId: current.sow_id,
-            breedingId: req.params.id,
-            sowNumber: current.sow_number,
-          });
+          await notifyCaretaker(
+            assignedTo,
+            req.farmId,
+            decision === "confirmed" ? "pregnancyConfirmedByOwner" : "breedingUnsuccessfulByOwner",
+            { sowId: current.sow_id, breedingId: req.params.id, sowNumber: current.sow_number }
+          );
         }
       } catch (notifyError) {
         console.error(notifyError);
       }
     }
-
-    res.json({ success: true, breeding: serializeBreeding(saved) });
+    res.json({ success: true, breeding: serializeBreeding(result.saved) });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ success: false, message: "Failed to confirm pregnancy." });
+    res
+      .status(500)
+      .json({ success: false, message: decision === "confirmed" ? "Failed to confirm pregnancy." : "Failed to update breeding." });
   }
 };
 
-// POST /api/breedings/:id/unsuccessful
-const markUnsuccessful = async (req, res) => {
+// POST /api/breedings/mine/:id/confirm and /mine/:id/unsuccessful — a
+// caretaker with the Owner's "decide pregnancy" switch on, on their own sow,
+// for a breeding waiting for its check. They still can't edit, delete or
+// rebreed.
+const confirmMyPregnancy = (req, res) => caretakerDecision(req, res, "confirmed");
+const markMyUnsuccessful = (req, res) => caretakerDecision(req, res, "unsuccessful");
+
+const caretakerDecision = async (req, res, decision) => {
   try {
-    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [
-      req.params.id,
-    ]);
+    const caretaker = await findMyActiveCaretaker(req.user.uid);
+    if (!caretaker) return res.status(404).json({ success: false, message: "Breeding not found." });
+    if (caretaker.can_decide_pregnancy !== true) {
+      return res.status(403).json({ success: false, message: "Only the Owner can confirm pregnancies on this farm." });
+    }
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [req.params.id]);
     const current = rows[0];
-    if (!current || !inFarm(current, req)) {
+    if (!current || current.farm_id !== caretaker.farm_id) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
-
-    // Captured BEFORE the update — same "was this a real transition" gate as
-    // confirmPregnancy's own wasAlreadyConfirmed above. A repeated call on an
-    // already-unsuccessful breeding must not re-notify.
-    const wasAlreadyUnsuccessful = current.pregnancy_status === "unsuccessful";
-
-    const saved = await withTransaction(async (client) => {
-      const nextAttempts = withLastAttempt(current.breeding_attempts, "unsuccessful");
-      const { rows: updatedRows } = await client.query(
-        `UPDATE breedings SET pregnancy_status = 'unsuccessful', breeding_attempts = $1, updated_at = now()
-         WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
-        [JSON.stringify(nextAttempts), req.params.id]
-      );
-      await setSowStatus(client, current.sow_id, req.farmId, "Open");
-      return updatedRows[0];
-    });
-
-    if (!wasAlreadyUnsuccessful) {
-      try {
-        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
-          current.sow_id,
-        ]);
-        const assignedTo = sowRows[0]?.assigned_to ?? null;
-        if (assignedTo) {
-          await notifyCaretaker(assignedTo, req.farmId, "breedingUnsuccessfulByOwner", {
-            sowId: current.sow_id,
-            breedingId: req.params.id,
-            sowNumber: current.sow_number,
-          });
-        }
-      } catch (notifyError) {
-        console.error(notifyError);
-      }
+    const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [current.sow_id]);
+    if (!canRecordFarrowing(sowRows[0] ?? null, caretaker)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
     }
+    if (current.completed || current.pregnancy_status !== "pending") {
+      return res.status(409).json({ success: false, message: "This breeding isn't waiting for a pregnancy check." });
+    }
+    const name = req.userProfile?.displayName || req.userProfile?.email || "Caretaker";
+    const result = await applyDecision(current, decision, { uid: req.user.uid, name, role: "Caretaker" }, caretaker.farm_id);
+    if (result.error) return res.status(result.error.status).json({ success: false, message: result.error.message });
 
-    res.json({ success: true, breeding: serializeBreeding(saved) });
+    try {
+      await pool.query(
+        `INSERT INTO notifications (type, farm_id, owner_id, sow_id, breeding_id, data) VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+          decision === "confirmed" ? "pregnancyConfirmedByCaretaker" : "breedingUnsuccessfulByCaretaker",
+          current.farm_id,
+          current.owner_id,
+          current.sow_id,
+          current.id,
+          JSON.stringify({ caretakerName: name, sowNumber: current.sow_number }),
+        ]
+      );
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+    res.json({ success: true, breeding: serializeBreeding(result.saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to update breeding." });
@@ -987,7 +1019,9 @@ const rebreed = async (req, res) => {
 
     const { rows: updatedRows } = await pool.query(
       `UPDATE breedings SET breeding_date = $1, boar_id = $2, pregnancy_status = 'pending',
-         expected_farrowing_date = $3, breeding_attempts = $4, updated_at = now()
+         expected_farrowing_date = $3, breeding_attempts = $4, pregnancy_decided_by_uid = NULL,
+         pregnancy_decided_by_name = NULL, pregnancy_decided_by_role = NULL, pregnancy_decided_at = NULL,
+         updated_at = now()
        WHERE id = $5 RETURNING ${SELECT_COLUMNS}`,
       [
         body.breedingDate,
@@ -1401,6 +1435,8 @@ module.exports = {
   updateBreeding,
   confirmPregnancy,
   markUnsuccessful,
+  confirmMyPregnancy,
+  markMyUnsuccessful,
   rebreed,
   deleteBreeding,
   farrowBreeding,

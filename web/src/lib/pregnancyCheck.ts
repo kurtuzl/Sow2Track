@@ -1,0 +1,266 @@
+// Guided pregnancy check — the same rules as the server
+// (backend/src/utils/pregnancyCheck.js) and Mobile (core/pregnancy_check.dart).
+//
+// A sow that isn't pregnant usually comes back into heat about 21 days after
+// breeding, so farmers check on Day 18–24 (boar near her, or pressing on her
+// back) and again on Day 38–45. Ultrasound by a vet or technician is optional,
+// from about Day 25. The app only suggests — the Owner decides.
+
+import type { TranslationKey } from './i18n/translations'
+
+export type CheckMethod = 'boar' | 'back-pressure' | 'ultrasound'
+export type CheckResult = 'heat' | 'no-heat' | 'pregnant' | 'not-pregnant'
+
+export interface PregnancyCheck {
+  id: string
+  breedingId: string
+  sowId: string
+  /** The breeding date of the attempt it belongs to (a rebreed starts fresh). */
+  attemptDate: string
+  checkDate: string
+  /** Days since breeding on the check date. */
+  day: number
+  method: CheckMethod
+  result: CheckResult
+  notes: string
+  checkedByUid: string | null
+  checkedByRole: 'Owner' | 'Caretaker'
+  checkedByName: string
+  createdAt: string | null
+}
+
+export interface PregnancyCheckInput {
+  method: CheckMethod
+  result: CheckResult
+  checkDate: string
+  notes?: string
+}
+
+export type CheckPhase =
+  | 'heat-seen'
+  | 'scan-pregnant'
+  | 'no-return'
+  | 'before-first'
+  | 'first-due'
+  | 'first-missed'
+  | 'waiting-second'
+  | 'second-due'
+  | 'second-missed'
+
+export const FIRST_WINDOW = { from: 18, to: 24 }
+export const SECOND_WINDOW = { from: 38, to: 45 }
+export const ULTRASOUND_FROM_DAY = 25
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const toUtc = (date: string) => Date.parse(`${date}T00:00:00Z`)
+/** Days since breeding (breeding day = 0). */
+export const dayOf = (breedingDate: string, date: string) => Math.round((toUtc(date) - toUtc(breedingDate)) / DAY_MS)
+export const addDays = (date: string, n: number) => new Date(toUtc(date) + n * DAY_MS).toISOString().slice(0, 10)
+
+export function windowsOf(breedingDate: string) {
+  return {
+    first: { from: addDays(breedingDate, FIRST_WINDOW.from), to: addDays(breedingDate, FIRST_WINDOW.to) },
+    second: { from: addDays(breedingDate, SECOND_WINDOW.from), to: addDays(breedingDate, SECOND_WINDOW.to) },
+  }
+}
+
+/** This attempt's checks (a rebreed keeps the old ones in history only). */
+export const attemptChecks = (checks: PregnancyCheck[], breedingId: string, breedingDate: string) =>
+  checks.filter((c) => c.breedingId === breedingId && c.attemptDate === breedingDate)
+
+export interface CheckStatus {
+  day: number
+  phase: CheckPhase
+  suggestion: 'confirm' | 'unsuccessful' | null
+  windows: ReturnType<typeof windowsOf>
+  checkCount: number
+}
+
+export function checkStatusOf(
+  breedingDate: string,
+  checks: Pick<PregnancyCheck, 'checkDate' | 'result' | 'createdAt'>[],
+  today: string,
+): CheckStatus {
+  const day = dayOf(breedingDate, today)
+  const list = [...checks].sort(
+    (a, b) => a.checkDate.localeCompare(b.checkDate) || String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')),
+  )
+  const decisive = list.filter((c) => c.result !== 'no-heat')
+  const last = decisive[decisive.length - 1]
+  const noHeat = list.filter((c) => c.result === 'no-heat')
+  const hasFirst = noHeat.some((c) => dayOf(breedingDate, c.checkDate) >= FIRST_WINDOW.from)
+  const hasSecond = noHeat.some((c) => dayOf(breedingDate, c.checkDate) >= SECOND_WINDOW.from)
+
+  let phase: CheckPhase
+  if (last && (last.result === 'heat' || last.result === 'not-pregnant')) phase = 'heat-seen'
+  else if (last && last.result === 'pregnant') phase = 'scan-pregnant'
+  else if (hasSecond) phase = 'no-return'
+  else if (day < FIRST_WINDOW.from) phase = 'before-first'
+  else if (day <= FIRST_WINDOW.to) phase = hasFirst ? 'waiting-second' : 'first-due'
+  else if (day < SECOND_WINDOW.from) phase = hasFirst ? 'waiting-second' : 'first-missed'
+  else if (day <= SECOND_WINDOW.to) phase = 'second-due'
+  else phase = 'second-missed'
+
+  const suggestion =
+    phase === 'heat-seen' ? 'unsuccessful' : phase === 'scan-pregnant' || phase === 'no-return' ? 'confirm' : null
+  return { day, phase, suggestion, windows: windowsOf(breedingDate), checkCount: list.length }
+}
+
+/** Why this check can't be saved (a translation key), or null — the same
+ *  limits the server checks. */
+export function checkInputError(input: PregnancyCheckInput, breedingDate: string, today: string): TranslationKey | null {
+  if (!input.checkDate || input.checkDate > today) return 'heatCheckDateInvalid'
+  const day = dayOf(breedingDate, input.checkDate)
+  if (input.method === 'ultrasound' && day < ULTRASOUND_FROM_DAY) return 'heatCheckUltrasoundFrom'
+  if (day < FIRST_WINDOW.from) return 'heatCheckTooEarly'
+  return null
+}
+
+/** Status line per phase: text, tone. */
+export const PHASE_DISPLAY: Record<CheckPhase, { key: TranslationKey; tone: 'neutral' | 'due' | 'missed' | 'good' | 'bad' }> = {
+  'before-first': { key: 'heatPhaseBeforeFirst', tone: 'neutral' },
+  'first-due': { key: 'heatPhaseFirstDue', tone: 'due' },
+  'first-missed': { key: 'heatPhaseFirstMissed', tone: 'missed' },
+  'waiting-second': { key: 'heatPhaseWaitingSecond', tone: 'neutral' },
+  'second-due': { key: 'heatPhaseSecondDue', tone: 'due' },
+  'second-missed': { key: 'heatPhaseSecondMissed', tone: 'missed' },
+  'no-return': { key: 'heatPhaseNoReturn', tone: 'good' },
+  'scan-pregnant': { key: 'heatPhaseScanPregnant', tone: 'good' },
+  'heat-seen': { key: 'heatPhaseHeatSeen', tone: 'bad' },
+}
+
+export const METHOD_KEYS: Record<CheckMethod, TranslationKey> = {
+  boar: 'heatMethodBoar',
+  'back-pressure': 'heatMethodBackPressure',
+  ultrasound: 'heatMethodUltrasound',
+}
+
+export const RESULT_KEYS: Record<CheckResult, TranslationKey> = {
+  heat: 'heatResultHeatShort',
+  'no-heat': 'heatResultNoHeatShort',
+  pregnant: 'scanResultPregnant',
+  'not-pregnant': 'scanResultNotPregnant',
+}
+
+// ── The card: one row per check, the Record button, the next reminder ──────
+
+export type CheckRowStatus =
+  | { kind: 'done'; key: TranslationKey; day: number; bad: boolean }
+  | { kind: 'upcoming' | 'due' | 'missed' | 'not-needed' }
+
+const DECIDED: CheckPhase[] = ['heat-seen', 'scan-pregnant', 'no-return']
+
+/** The 1st / 2nd heat check rows: the window and what happened in it. */
+export function checkRowsOf(breedingDate: string, checks: PregnancyCheck[], today: string) {
+  const status = checkStatusOf(breedingDate, checks, today)
+  const decided = DECIDED.includes(status.phase)
+  const row = (round: 1 | 2) => {
+    const window = round === 1 ? status.windows.first : status.windows.second
+    const from = round === 1 ? FIRST_WINDOW.from : SECOND_WINDOW.from
+    const to = round === 1 ? FIRST_WINDOW.to : SECOND_WINDOW.to
+    const inRound = checks
+      .filter((c) => (round === 1 ? c.day < SECOND_WINDOW.from : c.day >= SECOND_WINDOW.from))
+      .sort((a, b) => a.checkDate.localeCompare(b.checkDate) || String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')))
+    const last = inRound[inRound.length - 1]
+    let rowStatus: CheckRowStatus
+    if (last) {
+      const key: TranslationKey =
+        last.result === 'heat'
+          ? 'heatRowHeat'
+          : last.result === 'pregnant'
+            ? 'heatRowScanPregnant'
+            : last.result === 'not-pregnant'
+              ? 'heatRowScanNot'
+              : 'heatRowNoHeat'
+      rowStatus = { kind: 'done', key, day: last.day, bad: last.result === 'heat' || last.result === 'not-pregnant' }
+    } else if (decided) rowStatus = { kind: 'not-needed' }
+    else if (status.day < from) rowStatus = { kind: 'upcoming' }
+    else if (status.day <= to) rowStatus = { kind: 'due' }
+    else rowStatus = { kind: 'missed' }
+    return { round, window, status: rowStatus }
+  }
+  return { status, rows: [row(1), row(2)] }
+}
+
+/** Whether "Record heat check" can be used now, or why not (a key + date). */
+export function recordBlockOf(status: CheckStatus): { key: TranslationKey; date?: string } | null {
+  if (status.day < FIRST_WINDOW.from) return { key: 'recordAvailableFrom', date: status.windows.first.from }
+  if (status.phase === 'heat-seen') return { key: 'recordHeatSeen' }
+  if (status.phase === 'no-return' || status.phase === 'scan-pregnant') return { key: 'recordChecksDone' }
+  return null
+}
+
+/** The next heat check reminder's date (the server sends them on Day 18 /
+ *  Day 38, and on the window's last day if still not checked), or null. */
+export function nextReminderDate(status: CheckStatus, today: string): string | null {
+  const { first, second } = status.windows
+  const candidates =
+    status.phase === 'before-first'
+      ? [first.from]
+      : status.phase === 'first-due'
+        ? [first.to]
+        : status.phase === 'waiting-second' || status.phase === 'first-missed'
+          ? [second.from]
+          : status.phase === 'second-due'
+            ? [second.to]
+            : []
+  return candidates.find((d) => d > today) ?? null
+}
+
+/** A sow's open Heat Check task (one per sow) — who and when. */
+export interface OpenHeatTask {
+  taskId: string
+  sowId: string
+  assignedTo: string | null
+  assigneeName: string | null
+  dueDate: string
+  dueTime?: string | null
+}
+
+/** The check window she's in or heading to: the 1st until a no-heat check is
+ *  in (or Day 24 passes), then the 2nd. */
+export function nextCheckWindow(breedingDate: string, checks: PregnancyCheck[], today: string) {
+  const status = checkStatusOf(breedingDate, checks, today)
+  const round: 1 | 2 = status.phase === 'before-first' || status.phase === 'first-due' ? 1 : 2
+  const window = round === 1 ? status.windows.first : status.windows.second
+  return { round, from: window.from, to: window.to }
+}
+
+/** The card's reminder line (without the time): the next heat check
+ *  reminder — on her window's first day, then the last-day reminder. */
+export function reminderLineOf(
+  status: CheckStatus,
+  today: string,
+): { key: TranslationKey; date?: string } | null {
+  const { first, second } = status.windows
+  const inWindow = (w: { from: string; to: string }) =>
+    today === w.to
+      ? { key: 'heatReminderLastDayToday' as TranslationKey }
+      : today === w.from
+        ? { key: 'heatReminderTodayAndLast' as TranslationKey, date: w.to }
+        : { key: 'heatReminderLastDay' as TranslationKey, date: w.to }
+  switch (status.phase) {
+    case 'before-first':
+      return { key: 'heatReminderAt', date: first.from }
+    case 'first-due':
+      return inWindow(first)
+    case 'waiting-second':
+    case 'first-missed':
+      return { key: 'heatReminderAt', date: second.from }
+    case 'second-due':
+      return inWindow(second)
+    default:
+      return null
+  }
+}
+
+/** The farm's Heat Check Time as a task time ("06:00"): heat check
+ *  reminders and new heat check tasks both use it. */
+export const heatCheckTimeOf = (hour: number | null | undefined) =>
+  `${String(hour ?? 6).padStart(2, '0')}:00`
+
+/** "6:00 AM" for a reminder hour (0–23). */
+export const reminderHourLabel = (hour: number) => {
+  const h = ((hour % 24) + 24) % 24
+  return `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? 'AM' : 'PM'}`
+}

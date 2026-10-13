@@ -37,7 +37,7 @@ const { pool } = require("../config/postgres");
 // declined).
 const findMyActiveCaretaker = async (uid) => {
   const { rows } = await pool.query(
-    `SELECT id, farm_id, owner_id, status, can_manage_care FROM caretakers WHERE caretaker_uid = $1`,
+    `SELECT id, farm_id, owner_id, status, can_manage_care, can_decide_pregnancy FROM caretakers WHERE caretaker_uid = $1`,
     [uid]
   );
   const row = rows[0];
@@ -85,6 +85,11 @@ const isTaskVisibleToCaretaker = (task, caretaker, sowIsMine) => {
   const sowId = task.sow_id !== undefined ? task.sow_id : task.sowId;
   if (assignedTo === caretaker.id) return true;
   if (assignedTo) return false;
+  // A Health Assessment task with no assignee is the Owner's own (a recheck
+  // the Owner took) — never shown to the sow's caretaker.
+  if (task.action === "health_assessment") return false;
+  // …and so is a Heat Check task with no assignee.
+  if (task.action === "heat_check") return false;
   return Boolean(sowId) && Boolean(sowIsMine);
 };
 

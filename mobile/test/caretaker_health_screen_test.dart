@@ -91,7 +91,7 @@ HealthAssessment _assessment(String id, String breedingId, String sowId, String 
       'physicalCondition': 'no-concern',
       'behavior': 'normal',
       'otherSigns': 'none',
-      'notes': '',
+      'notes': 'Continue routine care.',
       'photos': const [],
       'riskLevel': 'low',
       'riskIndicators': const [],

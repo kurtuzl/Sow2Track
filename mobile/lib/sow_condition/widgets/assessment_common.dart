@@ -5,8 +5,13 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
+import '../../core/assessment_rules.dart';
 import '../../i18n/t.dart';
 import '../../models/health_assessment.dart';
+import 'package:provider/provider.dart';
+import '../../state/auth_controller.dart';
+import '../../services/my_home_api.dart';
+import '../../services/health_assessment_api.dart';
 
 /// Shared building blocks for the Sow Condition sheets — Figma Make
 /// `HealthAssessmentModal` / `AssessmentViewModal` / `AssessmentHistoryModal`
@@ -47,10 +52,14 @@ class RiskIndicators extends StatelessWidget {
     super.key,
     required this.riskLevel,
     required this.indicators,
+    this.compact = false,
   });
 
   final String riskLevel;
   final List<String> indicators;
+
+  /// Chips inside one panel (View Assessment) instead of one row each.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +74,46 @@ class RiskIndicators extends StatelessWidget {
       );
     }
     final cfg = riskStyle(riskLevel);
+    if (compact) {
+      return Container(
+        key: const Key('riskIndicatorChips'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: cfg.bg,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: cfg.border),
+        ),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final text in indicators)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: cfg.border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(cfg.icon, size: 13, color: cfg.text),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        text,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: cfg.text),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -164,9 +213,69 @@ class ObservationGrid extends StatelessWidget {
 
   final HealthAssessment assessment;
 
+  /// A v2 assessment: one cell per question of her stage (lists: "None"
+  /// when nothing was ticked), plus the temperature when taken.
+  List<Widget> _v2Cells(BuildContext context) {
+    final a = assessment;
+    final singles = <String, String?>{
+      'appetite': a.appetite,
+      'waterIntake': a.waterIntake,
+      'activityLevel': a.activityLevel,
+      'movement': a.movement,
+      'bodyCondition': a.bodyCondition,
+      'manure': a.manure,
+      'behavior': a.behavior,
+    };
+    final lists = <String, List<String>>{
+      'breathing': a.breathing,
+      'bodySigns': a.bodySigns,
+      'pregnancySigns': a.pregnancySigns,
+      'udderSigns': a.udderSigns,
+    };
+    String labelOf(ChecklistQuestion q, String v) {
+      for (final o in q.options) {
+        if (o.value == v) return context.t(o.labelKey);
+      }
+      final earlier = earlierPregnancyOptionKeys[v];
+      return earlier == null ? v : context.t(earlier);
+    }
+
+    final questions = checklistSectionsFor(a.stage).expand((s) => s.questions).toList();
+    // Pregnancy signs recorded where the section isn't asked any more.
+    final pregnancyNotAsked = !questions.any((q) => q.key == 'pregnancySigns') && a.pregnancySigns.isNotEmpty;
+    final pregnancyQuestion = checklistSectionsFor('gestation').expand((s) => s.questions).firstWhere((q) => q.key == 'pregnancySigns');
+
+    return [
+      for (final q in questions)
+        _cell(
+          context.t(q.labelKey),
+          q.multi
+              ? ((lists[q.key] ?? const []).isEmpty
+                  ? context.t('optNoneSeen')
+                  : lists[q.key]!.map((v) => labelOf(q, v)).join(', '))
+              : (singles[q.key] == null || singles[q.key]!.isEmpty ? '—' : labelOf(q, singles[q.key]!)),
+        ),
+      if (pregnancyNotAsked)
+        _cell(context.t('qPregnancySigns'), a.pregnancySigns.map((v) => labelOf(pregnancyQuestion, v)).join(', ')),
+      // Asked by the earlier checklist only — shown when answered.
+      if (a.waterIntake != null)
+        _cell(context.t('qWater'),
+            context.t(const {'normal': 'optNormalV2', 'less': 'optDrinkingLess', 'unsure': 'optNotSure'}[a.waterIntake] ?? 'optNotSure')),
+      if (a.breathing.isNotEmpty)
+        _cell(context.t('qBreathingSigns'),
+            a.breathing.map((v) => context.t(v == 'coughing' ? 'optCoughing' : 'optHeavyBreathing')).join(', ')),
+      if (a.manure != null)
+        _cell(
+            context.t('qManure'),
+            context.t(const {'normal': 'optNormalV2', 'hard': 'optManureHard', 'watery': 'optManureWatery', 'bloody': 'optManureBloody'}[a.manure] ??
+                'optNormalV2')),
+      if (a.temperatureC != null) _cell(context.t('secTemperature'), '${a.temperatureC} °C'),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final cells = <Widget>[
+    final cells = assessment.isV2 ? _v2Cells(context) : <Widget>[
       _cell(context.t('qAppetite'),
           context.t(assessmentOptionLabelKey('appetite', assessment.appetite))),
       _cell(
@@ -229,6 +338,74 @@ class ObservationGrid extends StatelessWidget {
           ),
         ],
       );
+}
+
+/// An assessment's photos: the ones it has, or — when a list sent only the
+/// count (photos are the heaviest part of an assessment) — loaded here, from
+/// the Owner's or the caretaker's endpoint.
+class LazyAssessmentPhotoGrid extends StatefulWidget {
+  const LazyAssessmentPhotoGrid({super.key, required this.assessment, this.columns = 3});
+
+  final HealthAssessment assessment;
+  final int columns;
+
+  @override
+  State<LazyAssessmentPhotoGrid> createState() => _LazyAssessmentPhotoGridState();
+}
+
+class _LazyAssessmentPhotoGridState extends State<LazyAssessmentPhotoGrid> {
+  List<String>? _loaded;
+
+  @override
+  void initState() {
+    super.initState();
+    final a = widget.assessment;
+    if (a.photos.isEmpty && a.photoCount > 0) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final auth = _maybe<AuthController>(context);
+      final caretaker = auth != null && auth.isCaretaker;
+      final photos = caretaker
+          ? await _maybe<MyHomeApi>(context)?.myAssessmentPhotos(widget.assessment.id)
+          : await _maybe<HealthAssessmentApi>(context)?.photos(widget.assessment.id);
+      if (mounted) setState(() => _loaded = photos ?? const []);
+    } catch (_) {
+      if (mounted) setState(() => _loaded = const []);
+    }
+  }
+
+  static T? _maybe<T>(BuildContext context) {
+    try {
+      return context.read<T>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.assessment;
+    final photos = a.photos.isNotEmpty ? a.photos : _loaded;
+    if (photos == null) {
+      return GridView.count(
+        key: const Key('assessmentPhotosLoading'),
+        crossAxisCount: widget.columns,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        children: [
+          for (var i = 0; i < a.photoCount; i++)
+            Container(
+              decoration: BoxDecoration(color: AppColors.neutral100, borderRadius: BorderRadius.circular(12)),
+            ),
+        ],
+      );
+    }
+    return AssessmentPhotoGrid(photos: photos, columns: widget.columns);
+  }
 }
 
 /// A grid of the assessment photos (base64 `data:image/...` URLs). Renders

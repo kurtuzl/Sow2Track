@@ -114,7 +114,7 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
             onChanged: (v) => setState(() => _sowId = v),
           ),
           const SizedBox(height: 16),
-          TaskFormLabel(context.t('descriptionLabel'), optional: true),
+          TaskFormLabel(context.t('noteOptional')),
           const SizedBox(height: 6),
           TextFormField(
             controller: _description,

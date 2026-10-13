@@ -170,6 +170,16 @@ class MyHomeController extends ChangeNotifier {
     return list;
   }
 
+  /// Their sows bred and waiting for the pregnancy check (breeding date
+  /// reached), oldest first — Home's "Waiting for Pregnancy Check".
+  List<Breeding> get waitingBreedings {
+    final today = todayString();
+    return _activeBreedings
+        .where((b) => b.pregnancyStatus == Breeding.statusPending && b.breedingDate.compareTo(today) <= 0)
+        .toList()
+      ..sort((a, b) => a.breedingDate.compareTo(b.breedingDate));
+  }
+
   int get assignedCount => confirmedBreedings.length;
 
   int get nearFarrowingCount => confirmedBreedings.where((b) {

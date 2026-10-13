@@ -53,11 +53,11 @@ Future<void> openPlanDetailSheet(
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: AppColors.teal50,
+                  color: AppColors.pink50,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 alignment: Alignment.center,
-                child: Icon(style.icon, size: 20, color: AppColors.teal700),
+                child: Icon(style.icon, size: 20, color: AppColors.pink700),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -74,7 +74,7 @@ Future<void> openPlanDetailSheet(
                     ),
                     Text(
                       context.t(style.labelKey),
-                      style: const TextStyle(fontSize: 12, color: AppColors.teal700),
+                      style: const TextStyle(fontSize: 12, color: AppColors.pink700),
                     ),
                   ],
                 ),
@@ -139,6 +139,8 @@ Future<void> openTaskDetailSheet(
   required VoidCallback onEdit,
   VoidCallback? onMarkDone,
   VoidCallback? onUndo,
+  bool? needsAssessment,
+  bool needsHeatCheck = false,
 }) {
   return showAppBottomSheet<void>(
     context,
@@ -150,6 +152,8 @@ Future<void> openTaskDetailSheet(
       onEdit: onEdit,
       onMarkDone: onMarkDone,
       onUndo: onUndo,
+      needsAssessment: needsAssessment ?? task.isHealthAssessment,
+      needsHeatCheck: needsHeatCheck,
     ),
   );
 }
@@ -162,7 +166,16 @@ class _TaskDetail extends StatelessWidget {
     required this.onEdit,
     required this.onMarkDone,
     this.onUndo,
+    this.needsAssessment = false,
+    this.needsHeatCheck = false,
   });
+
+  /// A Health Assessment task whose sow can still be assessed: its button
+  /// opens the assessment instead of ticking it.
+  final bool needsAssessment;
+
+  /// A Heat Check task while her check is open: "Do Heat Check".
+  final bool needsHeatCheck;
 
   final Task task;
   final Sow? relatedSow;
@@ -355,8 +368,18 @@ class _TaskDetail extends StatelessWidget {
               Expanded(
                 child: ElevatedButton.icon(
                   onPressed: onMarkDone,
-                  icon: const Icon(Icons.check_circle_rounded, size: 16),
-                  label: Text(context.t('markDone')),
+                  icon: Icon(
+                    needsAssessment
+                        ? Icons.monitor_heart_rounded
+                        : Icons.check_circle_rounded,
+                    size: 16,
+                  ),
+                  // A Health Assessment task: do the sow's assessment.
+                  label: Text(context.t(needsAssessment
+                      ? 'doAssessmentButton'
+                      : needsHeatCheck
+                          ? 'doHeatCheckButton'
+                          : 'markDone')),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.emerald600,
                     foregroundColor: AppColors.white,

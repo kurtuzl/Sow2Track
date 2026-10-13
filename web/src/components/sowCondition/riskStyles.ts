@@ -30,7 +30,8 @@ export interface RiskStyle {
   ring: string
   /** Solid dot colour. */
   dot: string
-  /** Solid header background (AssessmentViewModal hero). */
+  /** Solid header background (AssessmentViewModal hero) — a darker shade so
+   *  its white text stays readable. */
   headerBg: string
 }
 
@@ -45,7 +46,7 @@ export const RISK_STYLES: Record<RiskLevel, RiskStyle> = {
     activeBorder: 'border-emerald-500',
     ring: 'ring-emerald-200',
     dot: 'bg-emerald-500',
-    headerBg: 'bg-emerald-600',
+    headerBg: 'bg-emerald-700',
   },
   medium: {
     labelKey: 'needsMonitoringLabel',
@@ -57,7 +58,7 @@ export const RISK_STYLES: Record<RiskLevel, RiskStyle> = {
     activeBorder: 'border-amber-500',
     ring: 'ring-amber-200',
     dot: 'bg-amber-500',
-    headerBg: 'bg-amber-500',
+    headerBg: 'bg-amber-700',
   },
   high: {
     labelKey: 'needsAttention',
@@ -69,6 +70,6 @@ export const RISK_STYLES: Record<RiskLevel, RiskStyle> = {
     activeBorder: 'border-red-500',
     ring: 'ring-red-200',
     dot: 'bg-red-500',
-    headerBg: 'bg-red-600',
+    headerBg: 'bg-red-700',
   },
 }

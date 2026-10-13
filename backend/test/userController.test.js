@@ -56,6 +56,8 @@ const USER_ROW = {
     taskReminders: true,
     sowAttentionAlerts: true,
     caretakerActivity: true,
+    heatCheckReminders: true,
+    heatCheckReminderHour: 6,
     farrowingPrepDays: 7,
     taskReminderDays: 1,
     taskReminderMinutes: 15

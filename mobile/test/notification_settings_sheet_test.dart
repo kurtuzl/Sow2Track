@@ -129,16 +129,20 @@ void main() {
     await tester.tap(find.text('At task time').last);
     await tester.pumpAndSettle();
 
-    // The timing sheet's own Save Settings only closes it — no PATCH yet.
+    // The timing sheet's own Save Settings really saves (then closes).
+    await tester.ensureVisible(_timingSaveButton());
+    await tester.pumpAndSettle();
     await tester.tap(_timingSaveButton());
     await tester.pumpAndSettle();
-    expect(api.updateMeCalls, isEmpty);
+    expect(api.updateMeCalls, hasLength(1));
 
+    await tester.ensureVisible(_outerSaveButton());
+    await tester.pumpAndSettle();
     await tester.tap(_outerSaveButton());
     await tester.pumpAndSettle();
 
-    expect(api.updateMeCalls, hasLength(1));
-    expect(api.updateMeCalls.single.taskReminderMinutes, 0);
+    expect(api.updateMeCalls, hasLength(2));
+    expect(api.updateMeCalls.last.taskReminderMinutes, 0);
   });
 
   testWidgets('saves At task time (0) -> 15 minutes before', (tester) async {
@@ -150,14 +154,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('15 minutes before').last);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(_timingSaveButton());
+    await tester.pumpAndSettle();
     await tester.tap(_timingSaveButton());
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(_outerSaveButton());
+    await tester.pumpAndSettle();
     await tester.tap(_outerSaveButton());
     await tester.pumpAndSettle();
 
-    expect(api.updateMeCalls, hasLength(1));
-    expect(api.updateMeCalls.single.taskReminderMinutes, 15);
+    expect(api.updateMeCalls, hasLength(2));
+    expect(api.updateMeCalls.last.taskReminderMinutes, 15);
   });
 
   testWidgets(
@@ -174,6 +182,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('At task time').last);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(_timingSaveButton());
+    await tester.pumpAndSettle();
     await tester.tap(_timingSaveButton());
     await tester.pumpAndSettle();
 
@@ -183,8 +193,8 @@ void main() {
     await tester.tap(find.widgetWithText(ElevatedButton, 'Save Settings'));
     await tester.pumpAndSettle();
 
-    expect(api.updateMeCalls, hasLength(1));
-    expect(api.updateMeCalls.single.taskReminderMinutes, 0);
+    expect(api.updateMeCalls, hasLength(2));
+    expect(api.updateMeCalls.last.taskReminderMinutes, 0);
   });
 
   testWidgets(
@@ -202,17 +212,21 @@ void main() {
 
     // Open the Timing sheet and save it (no change made there).
     await _openTiming(tester);
+    await tester.ensureVisible(_timingSaveButton());
+    await tester.pumpAndSettle();
     await tester.tap(_timingSaveButton());
     await tester.pumpAndSettle();
 
     // The outer toggle must still reflect the user's change.
     expect(tester.widget<Switch>(farrowingSwitch).value, isFalse);
 
+    await tester.ensureVisible(_outerSaveButton());
+    await tester.pumpAndSettle();
     await tester.tap(_outerSaveButton());
     await tester.pumpAndSettle();
 
-    expect(api.updateMeCalls, hasLength(1));
-    expect(api.updateMeCalls.single.farrowingReminders, isFalse);
+    expect(api.updateMeCalls, hasLength(2));
+    expect(api.updateMeCalls.last.farrowingReminders, isFalse);
   });
 
   testWidgets('changing the Timing setting does not drop any other notification setting',
@@ -231,14 +245,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('At task time').last);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(_timingSaveButton());
+    await tester.pumpAndSettle();
     await tester.tap(_timingSaveButton());
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(_outerSaveButton());
+    await tester.pumpAndSettle();
     await tester.tap(_outerSaveButton());
     await tester.pumpAndSettle();
 
-    expect(api.updateMeCalls, hasLength(1));
-    final saved = api.updateMeCalls.single;
+    expect(api.updateMeCalls, hasLength(2));
+    final saved = api.updateMeCalls.last;
     expect(saved.farrowingReminders, isFalse);
     expect(saved.taskReminders, isTrue);
     expect(saved.sowAttentionAlerts, isFalse);

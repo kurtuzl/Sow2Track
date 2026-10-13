@@ -167,7 +167,7 @@ describe('Create Task (Caretaker card) — Vaccination, Medication & Practice', 
     expect(linkable()).toHaveBeenCalledWith()
     expect([...select.options].map((o) => o.value)).toEqual(['', 's1'])
     // The single "Related Sow" field is replaced by this one.
-    expect(screen.queryByLabelText(/Related Sow/)).toBeNull()
+    expect(screen.queryByLabelText(/Which sow/)).toBeNull()
     // No plan until a sow is picked; the due date waits for the plan.
     expect(screen.queryByTestId('vax-plan-option-v1')).toBeNull()
     expect(screen.getByTestId('vax-plan-due-date').textContent).toContain(en('vaxTaskPickPlanFirst'))
@@ -277,7 +277,7 @@ describe('Create Task (Tasks page) — the Owner\'s own tasks', () => {
     expect([...category.options].map((o) => o.value)).not.toContain('vaccination')
     fireEvent.change(category, { target: { value: 'health-monitoring' } })
     expect(screen.queryByTestId('vax-plan-fields')).toBeNull()
-    expect(screen.getByLabelText(/Assign to/)).toBeTruthy()
+    expect(screen.getByLabelText(/Who will do it/)).toBeTruthy()
   })
 
   it('related sows show their stage — a nursing sow says Lactating', async () => {
@@ -369,7 +369,7 @@ describe('Edit Task — a plan task', () => {
     expect(within(screen.getByTestId('vax-plan-task-locked')).getByText(/Mycoplasma Vaccine/)).toBeTruthy()
     expect(screen.getByTestId('vax-plan-due-date').textContent).toContain(formatDate('2026-12-04'))
     expect((screen.getByLabelText('Category') as HTMLSelectElement).disabled).toBe(true)
-    expect((screen.getByLabelText(/Related Sow/) as HTMLSelectElement).disabled).toBe(true)
+    expect((screen.getByLabelText(/Which sow/) as HTMLSelectElement).disabled).toBe(true)
   })
 })
 

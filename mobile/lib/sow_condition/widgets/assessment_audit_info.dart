@@ -5,7 +5,6 @@ import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../models/assessment_history.dart';
-import '../../models/health_assessment.dart';
 import '../../models/task.dart';
 
 /// Who is reading the Condition History — the Owner sees who a task was
@@ -260,7 +259,8 @@ class AssessmentTaskContext extends StatelessWidget {
           (context.t('historyTaskCreated'), _when(t.createdAt)),
         ] else
           (context.t('historyAssignedBy'), t.createdByName.isEmpty ? '—' : t.createdByName),
-        (context.t('historyCompletedBy'), done.completedByName.isEmpty ? '—' : done.completedByName),
+        if (viewer != HistoryViewer.owner || done.completedByName != t.assignedToName)
+          (context.t('historyCompletedBy'), done.completedByName.isEmpty ? '—' : done.completedByName),
         (context.t('historyCompleted'), _when(done.completedAt)),
       ];
       title = t.title;
@@ -314,52 +314,70 @@ String formatRecentDateTime(BuildContext context, DateTime at) {
   return sameDay ? '${context.t('today')} · $time' : '${DateFormat('MM/dd/yyyy').format(local)} · $time';
 }
 
-/// View Assessment's task strip: loads the assessment's History entry (the
-/// same endpoint Condition History uses — no new API) and shows
-/// [AssessmentTaskContext] once it's there. Renders nothing for an
-/// assessment that wasn't submitted for a task.
-class AssessmentTaskContextLoader extends StatefulWidget {
-  const AssessmentTaskContextLoader({
-    super.key,
-    required this.assessment,
-    required this.viewer,
-    required this.loadHistory,
-  });
+/// Quiet "From task" line at the bottom of View Assessment — the task this
+/// assessment completed, who it was assigned to (Owner) or by (Caretaker),
+/// and when it was created. Who did it and when is the assessment itself
+/// (the hero), so it isn't repeated. Same as Web.
+class AssessmentFromTaskLine extends StatelessWidget {
+  const AssessmentFromTaskLine({super.key, required this.entry, required this.viewer, this.viewerUid});
 
-  final HealthAssessment assessment;
+  final AssessmentHistoryEntry entry;
   final HistoryViewer viewer;
-  final Future<List<AssessmentHistoryEntry>> Function(String breedingId) loadHistory;
 
-  @override
-  State<AssessmentTaskContextLoader> createState() => _AssessmentTaskContextLoaderState();
-}
-
-class _AssessmentTaskContextLoaderState extends State<AssessmentTaskContextLoader> {
-  AssessmentHistoryEntry? _entry;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.assessment.taskId != null) _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final history = await widget.loadHistory(widget.assessment.breedingId);
-      final match = history.where((e) => e.assessment.id == widget.assessment.id && e.task != null);
-      if (mounted && match.isNotEmpty) setState(() => _entry = match.first);
-    } catch (_) {
-      // The task strip is context only — the assessment itself still shows.
-    }
-  }
+  /// The viewer's account — "Done by You instead".
+  final String? viewerUid;
 
   @override
   Widget build(BuildContext context) {
-    final entry = _entry;
-    if (entry == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: AssessmentTaskContext.completed(entry: entry, viewer: widget.viewer),
+    final task = entry.task;
+    if (task == null) return const SizedBox.shrink();
+    final a = entry.assessment;
+    // No assignee: the Owner's own task (a recheck they took).
+    final who = task.ownTask
+        ? context.t(viewer == HistoryViewer.owner ? 'fromTaskOwnRecheck' : 'fromTaskOwnersTask')
+        : viewer == HistoryViewer.owner
+            ? '${context.t('historyAssignedTo')} ${task.assignedToName.isEmpty ? '—' : task.assignedToName}'
+            : '${context.t('historyAssignedBy')} ${task.createdByName.isEmpty ? '—' : task.createdByName}';
+    // Done by someone other than the assignee (e.g. the Owner did it).
+    final doneBy = !task.ownTask &&
+            task.assignedToUid != null &&
+            a.submittedBy.isNotEmpty &&
+            a.submittedBy != task.assignedToUid
+        ? (a.submittedBy == viewerUid
+            ? context.t('youLabel')
+            : (a.submittedByName.isNotEmpty ? a.submittedByName : entry.completedByName))
+        : null;
+    const style = TextStyle(fontSize: 12, color: AppColors.neutral500);
+    return Container(
+      key: const Key('assessmentTaskContext'),
+      padding: const EdgeInsets.only(top: 12),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.neutral100)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.assignment_outlined, size: 14, color: AppColors.neutral400),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${context.t('fromTaskLabel')}: ${task.title}', style: style),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    who,
+                    if (doneBy != null) context.t('fromTaskDoneInstead', {'name': doneBy}),
+                    context.t('taskCreatedShort', {'when': _when(task.createdAt)}),
+                  ].join(' · '),
+                  style: style,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

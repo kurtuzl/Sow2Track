@@ -1,0 +1,90 @@
+import '../models/breeding.dart';
+import 'pregnancy_check.dart';
+
+/// One heat check window on the calendar. Same as Web's `HeatWindowEntry`.
+class HeatWindowEntry {
+  const HeatWindowEntry({
+    required this.id,
+    required this.breedingId,
+    required this.sowId,
+    required this.sowNumber,
+    required this.round,
+    required this.from,
+    required this.to,
+    required this.date,
+    required this.state,
+    this.doneKey,
+    this.doneDay,
+    this.bad = false,
+  });
+
+  final String id;
+  final String breedingId;
+  final String sowId;
+  final String sowNumber;
+  final int round;
+  final String from;
+  final String to;
+
+  /// The day it sits on: the window's first day; the check day once done;
+  /// the last day once missed.
+  final String date;
+
+  /// 'upcoming' | 'due' | 'done' | 'missed'
+  final String state;
+
+  /// Done: what was found (heatRowNoHeat / heatRowHeat / …) and on which day.
+  final String? doneKey;
+  final int? doneDay;
+
+  /// Done with a sign she isn't pregnant (heat seen / scan not pregnant).
+  final bool bad;
+}
+
+/// The calendar's heat check windows (Day 18–24, Day 38–45) — the same rules
+/// as the Gestation card, so the two always agree:
+/// - a bred sow waiting for her check: each window (upcoming / due / missed);
+/// - a recorded check: shown done on its day (also after the decision);
+/// - a sow with an open Heat Check task: the task is shown instead of her
+///   open window — one item per job.
+/// Same as Web's `heatWindowEntries`.
+List<HeatWindowEntry> heatWindowEntries(
+  List<Breeding> breedings,
+  List<PregnancyCheck> checks,
+  Set<String> sowsWithHeatTask,
+  String today,
+) {
+  final out = <HeatWindowEntry>[];
+  for (final b in breedings) {
+    if (b.completed) continue;
+    final waiting = b.pregnancyStatus == Breeding.statusPending;
+    final mine = attemptChecks(checks, b.id, b.breedingDate);
+    final rows = checkRowsOf(statusOfChecks(b.breedingDate, mine, today), mine);
+    for (final row in rows) {
+      HeatWindowEntry entry(String date, String state) => HeatWindowEntry(
+            id: 'h-${b.id}-${row.round}',
+            breedingId: b.id,
+            sowId: b.sowId,
+            sowNumber: b.sowNumber,
+            round: row.round,
+            from: row.window.from,
+            to: row.window.to,
+            date: date,
+            state: state,
+            doneKey: row.kind == 'done' ? row.doneKey : null,
+            doneDay: row.kind == 'done' ? row.day : null,
+            bad: row.kind == 'done' && row.bad,
+          );
+      if (row.kind == 'done') {
+        out.add(entry(addCheckDays(b.breedingDate, row.day), 'done'));
+      } else if (!waiting || row.kind == 'not-needed') {
+        continue;
+      } else if (row.kind == 'missed') {
+        out.add(entry(row.window.to, 'missed'));
+      } else if (!sowsWithHeatTask.contains(b.sowId)) {
+        out.add(entry(row.window.from, row.kind));
+      }
+    }
+  }
+  return out;
+}

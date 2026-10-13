@@ -100,6 +100,12 @@ class CaretakerController extends ChangeNotifier {
     await load(silent: true);
   }
 
+  /// Turns a caretaker's Decide Pregnancy on or off.
+  Future<void> setPregnancyPermission(String id, bool canDecidePregnancy) async {
+    await caretakerApi.setPregnancyPermission(id, canDecidePregnancy);
+    await load(silent: true);
+  }
+
   Future<void> resend(String id) async {
     await caretakerApi.resend(id);
     await load(silent: true);

@@ -134,7 +134,7 @@ Map<String, dynamic> _assessmentJsonFor(String id, String recommendation) => {
       'physicalCondition': 'no-concern',
       'behavior': 'normal',
       'otherSigns': 'none',
-      'notes': '',
+      'notes': recommendation,
       'photos': const [],
       'riskLevel': 'low',
       'riskIndicators': const [],
@@ -159,7 +159,7 @@ HealthAssessment _assessment(String id, String breedingId, String sowId, String 
       'physicalCondition': 'no-concern',
       'behavior': 'normal',
       'otherSigns': 'none',
-      'notes': '',
+      'notes': recommendation,
       'photos': const [],
       'riskLevel': 'low',
       'riskIndicators': const [],
@@ -233,6 +233,7 @@ class _FakeAssessmentApi extends HealthAssessmentApi {
     String? notes,
     List<String>? photos,
     String? actionTaken,
+    String? taskId,
   }) async {
     createdActions.add(actionTaken);
     return HealthAssessment.fromJson({
@@ -241,6 +242,24 @@ class _FakeAssessmentApi extends HealthAssessmentApi {
       'actionTakenBy': 'Kurt • Owner',
     });
   }
+
+  @override
+  Future<HealthAssessment> createV2({
+    required String sowId,
+    required Map<String, dynamic> answers,
+    String? notes,
+    List<String>? photos,
+    String? taskId,
+  }) =>
+      create(
+        breedingId: '',
+        appetite: '',
+        activityLevel: '',
+        movement: '',
+        physicalCondition: '',
+        behavior: '',
+        otherSigns: '',
+      );
 
   /// a1 was submitted for the caretaker's Health Assessment task.
   @override
@@ -506,25 +525,23 @@ void main() {
       expect(find.text('View All Sows'), findsOneWidget);
     });
 
-    testWidgets("View Assessment shows the task it completed: assigned to, task created, completed by/at", (tester) async {
+    testWidgets('View Assessment ends with the task it completed: assigned to, created', (tester) async {
       await pumpHealth(tester, const SowConditionScreen(focusSowId: 's1', viewAssessmentId: 'a1'));
       final strip = find.byKey(const Key('assessmentTaskContext'));
-      Finder inStrip(String text) => find.descendant(of: strip, matching: find.text(text));
-      expect(inStrip('Task: Health Assessment - AYUN'), findsOneWidget);
-      expect(inStrip('Assigned to'), findsOneWidget);
-      expect(inStrip('Task Created'), findsOneWidget);
-      expect(inStrip('Completed by'), findsOneWidget);
-      expect(inStrip('Maria Santos'), findsNWidgets(2));
-      expect(inStrip('Completed'), findsOneWidget);
+      Finder inStrip(String text) => find.descendant(of: strip, matching: find.textContaining(text));
+      expect(inStrip('From task: Health Assessment - AYUN'), findsOneWidget);
+      expect(inStrip('Assigned to Maria Santos · Created '), findsOneWidget);
+      // Who did it and when is the assessment itself (the hero).
+      expect(inStrip('Completed'), findsNothing);
       // Submitted by the caretaker (not the owner-1 farm owner).
-      expect(find.text('Assessed By: Caretaker · Maria Santos'), findsOneWidget);
+      expect(find.text('Assessed by: Caretaker · Maria Santos'), findsOneWidget);
     });
 
-    testWidgets('View Assessment: no Action Taken yet → "Not recorded yet" + Add Action Taken (not an error)', (tester) async {
+    testWidgets('View Assessment, Normal with no Action Taken: just an "Add a note" link (not an error)', (tester) async {
       await pumpHealth(tester, const SowConditionScreen(focusSowId: 's1', viewAssessmentId: 'a3'));
       expect(find.textContaining('Third recommendation'), findsOneWidget);
-      expect(find.text('Not recorded yet'), findsOneWidget);
-      expect(find.text('Add Action Taken'), findsOneWidget);
+      expect(find.byKey(const Key('addActionNote')), findsOneWidget);
+      expect(find.textContaining('Not recorded yet', findRichText: true), findsNothing);
     });
 
     testWidgets('Owner new assessment: no Action Taken in the form — it submits without one', (tester) async {
@@ -539,12 +556,17 @@ void main() {
         await tester.pump();
       }
 
-      await tap(inSheet(find.text('Normal')).at(0));
-      await tap(inSheet(find.text('Normal')).at(1));
-      await tap(inSheet(find.text('Normal')).at(2));
-      await tap(inSheet(find.text('No visible concern')));
-      await tap(inSheet(find.text('Normal')).at(3));
-      await tap(inSheet(find.text('None')));
+      for (final key in const [
+        'opt-appetite-normal',
+        'opt-activityLevel-normal',
+        'opt-movement-normal',
+        'opt-bodyCondition-good',
+        'opt-bodySigns-none',
+        'opt-pregnancySigns-none',
+        'opt-behavior-normal',
+      ]) {
+        await tap(find.byKey(Key(key)));
+      }
       expect(inSheet(find.byKey(const Key('assessmentRiskPreview'))), findsOneWidget);
 
       expect(inSheet(find.byKey(const Key('assessmentActionTaken'))), findsNothing);
@@ -561,7 +583,7 @@ void main() {
       expect(find.byKey(const Key('assessmentTaskContext')), findsNothing);
       // A recorded Action Taken shows with Edit, not "Not recorded yet".
       expect(find.text('Checked'), findsOneWidget);
-      expect(find.text('Not recorded yet'), findsNothing);
+      expect(find.textContaining('Not recorded yet', findRichText: true), findsNothing);
     });
 
     testWidgets('an assessment that is gone gets a message, the sow stays focused', (tester) async {

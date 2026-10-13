@@ -1,6 +1,6 @@
 // Owner Mobile — creating a Health Assessment task through the existing
-// Caretaker "Create Task" sheet (opt-in, Health Monitoring only, the sow must
-// be that caretaker's).
+// Caretaker "Create Task" sheet (Health Monitoring only, the switch on by
+// default; the sow is required and must be that caretaker's).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -135,8 +135,8 @@ Future<void> _pickCategory(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _pickSow(WidgetTester tester, String tag) async {
-  await tester.tap(find.text('No specific sow').last);
+Future<void> _pickSow(WidgetTester tester, String tag, {String from = 'Select Sow'}) async {
+  await tester.tap(find.text(from).last);
   await tester.pumpAndSettle();
   await tester.tap(find.textContaining(tag).last);
   await tester.pumpAndSettle();
@@ -152,11 +152,17 @@ void main() {
     expect(find.text('Health Risk Assessment task'), findsOneWidget);
   });
 
+  testWidgets('the switch is on by default for Health Monitoring', (tester) async {
+    await _open(tester);
+    await _pickCategory(tester, 'Health Monitoring');
+    expect(tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value, isTrue);
+    expect(find.byKey(const Key('healthAssessmentSowSelect')), findsOneWidget);
+    expect(find.text('No specific sow'), findsNothing);
+  });
+
   testWidgets('creates a Health Assessment task for the caretaker\'s sow with a default title', (tester) async {
     final api = await _open(tester);
     await _pickCategory(tester, 'Health Monitoring');
-    await tester.tap(find.text('Health Risk Assessment task'));
-    await tester.pumpAndSettle();
     await _pickSow(tester, 'AYUN');
     await tester.ensureVisible(find.text('Create Task'));
     await tester.tap(find.text('Create Task'));
@@ -172,17 +178,33 @@ void main() {
     });
   });
 
-  testWidgets('refuses a sow that is not this caretaker\'s', (tester) async {
+  testWidgets('offers only this caretaker\'s sows, and the sow is required', (tester) async {
+    final api = await _open(tester);
+    await _pickCategory(tester, 'Health Monitoring');
+    await tester.tap(find.text('Select Sow').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('AYUN'), findsWidgets);
+    expect(find.textContaining('BELLA'), findsNothing); // another caretaker's
+    await tester.tapAt(Offset.zero); // close the menu
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Create Task'));
+    await tester.tap(find.text('Create Task'));
+    await tester.pumpAndSettle();
+    expect(api.creates, isEmpty);
+  });
+
+  testWidgets('turning the switch off: an ordinary Health Monitoring task, any sow or none', (tester) async {
     final api = await _open(tester);
     await _pickCategory(tester, 'Health Monitoring');
     await tester.tap(find.text('Health Risk Assessment task'));
     await tester.pumpAndSettle();
-    await _pickSow(tester, 'BELLA');
+    expect(find.text('No specific sow'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, 'Check temperature');
     await tester.ensureVisible(find.text('Create Task'));
     await tester.tap(find.text('Create Task'));
     await tester.pumpAndSettle();
-
-    expect(find.text('BELLA is not assigned to this caretaker.'), findsOneWidget);
-    expect(api.creates, isEmpty);
+    expect(api.creates, hasLength(1));
+    expect(api.creates.single['action'], isNull);
   });
 }

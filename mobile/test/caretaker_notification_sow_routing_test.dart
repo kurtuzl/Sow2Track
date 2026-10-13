@@ -104,6 +104,7 @@ AppNotification _notification({
   String? sowId,
   String? taskId,
   String? healthAssessmentId,
+  Map<String, dynamic> data = const {},
 }) =>
     AppNotification.fromJson({
       'id': 'n1',
@@ -113,7 +114,7 @@ AppNotification _notification({
       'taskId': taskId,
       'healthAssessmentId': healthAssessmentId,
       'caretakerId': null,
-      'data': <String, dynamic>{},
+      'data': <String, dynamic>{...data},
       'read': false,
       'readAt': null,
       'createdAt': '2026-01-01T00:00:00.000Z',
@@ -228,5 +229,31 @@ void main() {
     final screen = tester.widget<CaretakerTasksScreen>(find.byType(CaretakerTasksScreen));
     expect(screen.initialOpenTaskId, 't1');
     expect(screen.openedFromNotification, isTrue);
+  });
+
+  // A Health Assessment task the Owner completed by assessing the sow: the
+  // caretaker is told the sow was checked, not just "task completed".
+  testWidgets('Task Completed by the Owner\'s assessment: says the sow was already checked', (tester) async {
+    await _pump(
+      tester,
+      _notification(type: 'taskCompletedByOwner', taskId: 't1', data: {
+        'taskTitle': 'Health Assessment - S-001',
+        'viaAssessment': true,
+        'sowNumber': 'S-001',
+      }),
+    );
+    expect(
+      find.text('The Owner did the health assessment for S-001 ("Health Assessment - S-001") — no need to do it again.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an ordinary Task Completed keeps its usual wording', (tester) async {
+    await _pump(
+      tester,
+      _notification(type: 'taskCompletedByOwner', taskId: 't1', data: {'taskTitle': 'Clean pen'}),
+    );
+    expect(find.textContaining('no need to do it again'), findsNothing);
+    expect(find.textContaining('Clean pen'), findsWidgets);
   });
 }

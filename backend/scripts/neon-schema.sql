@@ -293,7 +293,8 @@ CREATE TABLE health_assessments (
   id                 TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   farm_id            TEXT NOT NULL REFERENCES farms(id) ON DELETE RESTRICT,
   owner_id           TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
-  breeding_id        TEXT NOT NULL REFERENCES breedings(id) ON DELETE RESTRICT,
+  -- NULL only for an Open-stage assessment of a never-bred sow (2026-10-12).
+  breeding_id        TEXT REFERENCES breedings(id) ON DELETE RESTRICT,
   sow_id             TEXT NOT NULL REFERENCES sows(id) ON DELETE RESTRICT,
   -- submitted_by is NOT NULL + RESTRICT (not SET NULL): SET NULL on a
   -- NOT NULL column is self-contradictory. No delete-user feature exists
@@ -306,15 +307,34 @@ CREATE TABLE health_assessments (
   gestation_day      INTEGER NOT NULL,
   appetite           TEXT NOT NULL CHECK (appetite IN ('normal', 'reduced', 'no-appetite')),
   activity_level     TEXT NOT NULL CHECK (activity_level IN ('normal', 'less-active', 'very-inactive')),
-  movement           TEXT NOT NULL CHECK (movement IN ('normal', 'difficulty-walking')),
-  physical_condition TEXT NOT NULL CHECK (physical_condition IN ('no-concern', 'swelling', 'wound-or-injury')),
-  behavior           TEXT NOT NULL CHECK (behavior IN ('normal', 'unusual')),
-  other_signs        TEXT NOT NULL CHECK (other_signs IN ('none', 'unusual-discharge', 'other-concern')),
+  movement           TEXT NOT NULL CHECK (movement IN ('normal', 'difficulty-walking', 'cannot-stand')),
+  -- v1 only (NULL on v2 rows, which use body_signs / pregnancy_signs instead).
+  physical_condition TEXT CHECK (physical_condition IN ('no-concern', 'swelling', 'wound-or-injury')),
+  behavior           TEXT NOT NULL CHECK (behavior IN ('normal', 'unusual', 'restless', 'isolating', 'aggressive')),
+  other_signs        TEXT CHECK (other_signs IN ('none', 'unusual-discharge', 'other-concern')),
+  -- Health Assessment v2 (2026-10-12): 1 = the original six questions,
+  -- 2 = the stage-aware checklist below.
+  form_version       SMALLINT NOT NULL DEFAULT 1,
+  -- Her stage when assessed (NULL on v1 rows: derived from the cycle).
+  stage              TEXT CHECK (stage IS NULL OR stage IN ('gestation', 'lactating', 'open', 'bred')),
+  water_intake       TEXT CHECK (water_intake IS NULL OR water_intake IN ('normal', 'less', 'unsure')),
+  breathing          TEXT[] NOT NULL DEFAULT '{}',
+  body_condition     TEXT CHECK (body_condition IS NULL OR body_condition IN ('thin', 'good', 'fat')),
+  body_signs         TEXT[] NOT NULL DEFAULT '{}',
+  pregnancy_signs    TEXT[] NOT NULL DEFAULT '{}',
+  udder_signs        TEXT[] NOT NULL DEFAULT '{}',
+  manure             TEXT CHECK (manure IS NULL OR manure IN ('normal', 'hard', 'watery', 'bloody')),
+  -- Optional, °C.
+  temperature_c      NUMERIC(4, 1) CHECK (temperature_c IS NULL OR temperature_c BETWEEN 35 AND 43),
+  -- The same warning sign as at her previous check (raised one level).
+  not_improving      BOOLEAN NOT NULL DEFAULT false,
   notes              TEXT NOT NULL DEFAULT '',
   -- Optional follow-up, added/edited from View Assessment; '' until then
   -- (shown as "Not recorded yet").
   action_taken       TEXT NOT NULL DEFAULT '',
   action_taken_by    TEXT NOT NULL DEFAULT '',
+  -- The account that saved Action Taken (2026-10-12; NULL for older rows).
+  action_taken_by_uid TEXT,
   -- When Action Taken was last saved; NULL if never (or before this column).
   action_taken_at    TIMESTAMPTZ,
   -- TEXT[], not JSONB: photos is an array of plain base64 strings, the same
@@ -340,11 +360,33 @@ CREATE TABLE health_assessments (
 CREATE INDEX idx_assessments_task ON health_assessments(task_id);
 CREATE INDEX idx_assessments_farm ON health_assessments(farm_id);
 CREATE INDEX idx_assessments_breeding ON health_assessments(breeding_id);
+CREATE INDEX idx_assessments_sow ON health_assessments(sow_id);
 CREATE INDEX idx_assessments_farm_risk ON health_assessments(farm_id, risk_level);
 
 -- ============================================================================
 -- 9. notifications
 -- ============================================================================
+-- Guided pregnancy check (2026-10-12): heat checks / scans for a breeding
+-- waiting for its pregnancy check; attempt_date = the breeding date of the
+-- attempt it belongs to. A check never changes pregnancy_status.
+CREATE TABLE pregnancy_checks (
+  id               TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  farm_id          TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
+  breeding_id      TEXT NOT NULL REFERENCES breedings(id) ON DELETE CASCADE,
+  sow_id           TEXT NOT NULL REFERENCES sows(id) ON DELETE CASCADE,
+  attempt_date     DATE NOT NULL,
+  check_date       DATE NOT NULL,
+  method           TEXT NOT NULL CHECK (method IN ('boar', 'back-pressure', 'ultrasound')),
+  result           TEXT NOT NULL CHECK (result IN ('heat', 'no-heat', 'pregnant', 'not-pregnant')),
+  notes            TEXT NOT NULL DEFAULT '',
+  checked_by_uid   TEXT REFERENCES users(uid) ON DELETE SET NULL,
+  checked_by_role  TEXT NOT NULL CHECK (checked_by_role IN ('Owner', 'Caretaker')),
+  checked_by_name  TEXT NOT NULL DEFAULT '',
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_pregnancy_checks_breeding ON pregnancy_checks (breeding_id);
+CREATE INDEX idx_pregnancy_checks_farm ON pregnancy_checks (farm_id);
+
 CREATE TABLE notifications (
   id                    TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   -- event_key is UNIQUE but nullable: Postgres UNIQUE allows any number of
@@ -372,7 +414,11 @@ CREATE TABLE notifications (
                            -- by the current app.
                            'healthAssessmentRequested', 'healthAssessmentRequestCompleted', 'healthAssessmentUndone',
                            -- 2026-10-11 Caretaker Care Planning.
-                           'careUpdatedByCaretaker', 'carePlanningChanged'
+                           'careUpdatedByCaretaker', 'carePlanningChanged',
+                           -- 2026-10-12 Guided pregnancy check.
+                           'heatCheckDue', 'secondHeatCheckDue', 'heatCheckRecorded',
+                           'heatCheckLastDay', 'pregnancyConfirmedByCaretaker', 'breedingUnsuccessfulByCaretaker',
+                           'pregnancyDecisionChanged'
                          )),
   farm_id               TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   -- owner_id / caretaker_id: deliberately nullable, no CHECK requiring one of
@@ -535,3 +581,27 @@ CREATE TABLE health_assessment_activities (
 CREATE INDEX idx_haa_farm_created ON health_assessment_activities(farm_id, created_at DESC);
 CREATE INDEX idx_haa_assessment ON health_assessment_activities(health_assessment_id);
 CREATE INDEX idx_haa_task ON health_assessment_activities(task_id);
+
+-- Added 2026-10-12 (migrations/2026-10-12-pregnancy-check-tasks.sql):
+-- the Owner's "decide pregnancy" switch for caretakers, Heat Check tasks
+-- (completed by recording the check), the task a check completed, and who
+-- confirmed / marked a breeding unsuccessful.
+ALTER TABLE caretakers ADD COLUMN IF NOT EXISTS can_decide_pregnancy BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_category_check;
+ALTER TABLE tasks ADD CONSTRAINT tasks_category_check CHECK (
+  category IN ('general', 'feeding', 'cleaning', 'health-monitoring', 'farrowing', 'assisted-farrowing', 'vaccination',
+               'heat-check')
+);
+ALTER TABLE tasks DROP CONSTRAINT IF EXISTS chk_tasks_action;
+ALTER TABLE tasks ADD CONSTRAINT chk_tasks_action CHECK (
+  action IS NULL OR action IN ('health_assessment', 'vaccination_record', 'heat_check')
+);
+
+ALTER TABLE pregnancy_checks ADD COLUMN IF NOT EXISTS task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL;
+
+ALTER TABLE breedings ADD COLUMN IF NOT EXISTS pregnancy_decided_by_uid TEXT REFERENCES users(uid) ON DELETE SET NULL;
+ALTER TABLE breedings ADD COLUMN IF NOT EXISTS pregnancy_decided_by_name TEXT;
+ALTER TABLE breedings ADD COLUMN IF NOT EXISTS pregnancy_decided_by_role TEXT
+  CHECK (pregnancy_decided_by_role IS NULL OR pregnancy_decided_by_role IN ('Owner', 'Caretaker'));
+ALTER TABLE breedings ADD COLUMN IF NOT EXISTS pregnancy_decided_at TIMESTAMPTZ;

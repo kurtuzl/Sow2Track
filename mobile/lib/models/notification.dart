@@ -154,7 +154,19 @@ enum AppNotificationType {
   careUpdatedByCaretaker('careUpdatedByCaretaker'),
   // The Owner turned this caretaker's Care Planning on or off
   // (caretakerController.js's setCarePermission, data.allowed).
-  carePlanningChanged('carePlanningChanged');
+  carePlanningChanged('carePlanningChanged'),
+  // Guided pregnancy check: Day 18 / Day 38 reminders (Owner and the sow's
+  // caretaker), and a caretaker's recorded check (Owner-facing).
+  heatCheckDue('heatCheckDue'),
+  secondHeatCheckDue('secondHeatCheckDue'),
+  heatCheckRecorded('heatCheckRecorded'),
+  // The window's last day, still not checked (data.round 1 / 2).
+  heatCheckLastDay('heatCheckLastDay'),
+  // A caretaker (with the Owner's switch on) decided a pregnancy — Owner-facing.
+  pregnancyConfirmedByCaretaker('pregnancyConfirmedByCaretaker'),
+  breedingUnsuccessfulByCaretaker('breedingUnsuccessfulByCaretaker'),
+  // The Owner turned this caretaker's Decide Pregnancy on or off (data.allowed).
+  pregnancyDecisionChanged('pregnancyDecisionChanged');
 
   const AppNotificationType(this.wire);
 
@@ -258,12 +270,27 @@ class AppNotification {
 
   /// careUpdatedByCaretaker: recorded / planned / changed / deleted, the
   /// care's name and how many (several plans added in a row).
+  /// taskCompletedByOwner: the Owner completed a Health Assessment task by
+  /// doing the assessment (sowNumber is set too).
+  bool get viaAssessment => data['viaAssessment'] == true;
+
   String? get careAction => data['action'] as String?;
   String? get careName => data['name'] as String?;
   int get careCount => (data['count'] as num?)?.toInt() ?? 1;
 
   /// carePlanningChanged: whether Care Planning is now on.
   bool get carePlanningAllowed => data['allowed'] == true;
+
+  /// heatCheckDue / secondHeatCheckDue: the window ("YYYY-MM-DD").
+  String? get windowFrom => data['from'] as String?;
+  String? get windowTo => data['to'] as String?;
+
+  /// heatCheckRecorded: what the caretaker saw, on which day.
+  String? get checkResult => data['result'] as String?;
+  int get checkDay => (data['day'] as num?)?.toInt() ?? 0;
+
+  /// heatCheckDue / secondHeatCheckDue / heatCheckLastDay: 1st or 2nd check.
+  int get checkRound => (data['round'] as num?)?.toInt() ?? 1;
 
   /// Set on `breedingRecordedByOwner` — "YYYY-MM-DD", when known.
   String? get expectedFarrowingDate => data['expectedFarrowingDate'] as String?;
@@ -322,6 +349,16 @@ List<AppNotification> knownNotifications(List<AppNotification> list) =>
 /// `GoRoute.extra` for a `/sow-condition` navigation from a health
 /// notification (Health Assessment Created/Updated, Sow Attention): the
 /// Health page focuses on [sowId] and opens assessment [assessmentId].
+/// `GoRoute.extra` for `/sow-condition` from a Health Assessment task's
+/// "Do Assessment" (Owner): that sow's Health Risk Assessment opens, and
+/// saving it completes [taskId].
+class HealthTaskLaunch {
+  const HealthTaskLaunch({required this.sowId, required this.taskId});
+
+  final String sowId;
+  final String taskId;
+}
+
 /// `GoRoute.extra` for `/sow-condition` from Sow Details' care card ("Open
 /// in Health"): opens the Vaccination, Medication, & Practice tab on [sowId].
 class HealthVaccinationLaunch {

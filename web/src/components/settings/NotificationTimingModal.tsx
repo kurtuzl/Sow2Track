@@ -2,6 +2,10 @@ import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import type { NotificationSettings } from '../../lib/api/users'
 import { useLanguage } from '../../hooks/useLanguage'
+import { reminderHourLabel } from '../../lib/pregnancyCheck'
+
+/** Morning hours offered for heat check reminders (the feeding round). */
+const HEAT_REMINDER_HOURS = [5, 6, 7, 8, 9]
 
 interface NotificationTimingModalProps {
   /** The parent `NotificationSettingsModal`'s own in-progress draft — the
@@ -11,6 +15,9 @@ interface NotificationTimingModalProps {
   /** Applies a timing change directly to the parent's draft. */
   onChange: (settings: NotificationSettings) => void
   onClose: () => void
+  /** Saves the whole notification settings (one PATCH, the parent's). */
+  onSave?: () => void
+  saving?: boolean
 }
 
 const SELECT_CLASS =
@@ -25,14 +32,16 @@ const SELECT_CLASS =
 // draft, and every edit here is applied immediately to that same draft via
 // `onChange`, so there is exactly one notificationSettings value in memory
 // and exactly one PATCH (the parent's "Save Settings" button). This modal's
-// own "Save Settings" button therefore only closes it — the change it made
-// is already live in the shared draft. Task Overdue / Sow Attention stay
+// own "Save Settings" button saves through the parent (the same single
+// PATCH), so a farmer's change is never lost by closing only this window. Task Overdue / Sow Attention stay
 // fixed "Immediately", matching the prototype (no control exists there to
 // change them).
 export function NotificationTimingModal({
   settings,
   onChange,
   onClose,
+  onSave,
+  saving,
 }: NotificationTimingModalProps) {
   const { t } = useLanguage()
 
@@ -79,6 +88,25 @@ export function NotificationTimingModal({
           <p className="text-sm text-neutral-500">{t('notifyBeforeTaskDue')}</p>
         </div>
 
+        <div className="border-b border-neutral-100 py-3" data-testid="heat-reminder-time-row">
+          <div className="mb-1 flex items-center justify-between">
+            <div className="font-medium text-neutral-900">{t('heatReminderTimeLabel')}</div>
+            <select
+              aria-label={t('heatReminderTimeLabel')}
+              value={settings.heatCheckReminderHour ?? 6}
+              onChange={(e) => onChange({ ...settings, heatCheckReminderHour: parseInt(e.target.value, 10) })}
+              className={SELECT_CLASS}
+            >
+              {HEAT_REMINDER_HOURS.map((h) => (
+                <option key={h} value={h}>
+                  {reminderHourLabel(h)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className="text-sm text-neutral-500">{t('heatReminderTimeDesc')}</p>
+        </div>
+
         <div className="border-b border-neutral-100 py-3">
           <div className="mb-1 flex items-center justify-between">
             <div className="font-medium text-neutral-900">{t('taskOverdueLabel')}</div>
@@ -99,7 +127,7 @@ export function NotificationTimingModal({
           <p className="text-sm text-neutral-500">{t('notifyWhenSowNeedsAttention')}</p>
         </div>
 
-        <Button type="button" fullWidth size="lg" onClick={onClose}>
+        <Button type="button" fullWidth size="lg" loading={saving} onClick={onSave ?? onClose}>
           {t('saveSettingsButton')}
         </Button>
       </div>

@@ -6,7 +6,7 @@
 // useNavigate/useLocation.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SowConditionPage } from './SowConditionPage'
 import { CarePage } from '../care/CarePage'
@@ -16,7 +16,22 @@ import * as sowsApi from '../../lib/api/sows'
 import * as breedingsApi from '../../lib/api/breedings'
 import * as healthAssessmentsApi from '../../lib/api/healthAssessments'
 import * as vaxApi from '../../lib/api/vaccinationRecords'
+import * as tasksApi from '../../lib/api/tasks'
+import * as caretakersApi from '../../lib/api/caretakers'
 
+// The assessment form reads the signed-in user (for 'Assessed by').
+vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: null, profile: null }) }))
+vi.mock('../../lib/api/tasks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api/tasks')>()
+  return {
+    ...actual,
+    taskApi: { ...actual.taskApi, listCaretakerManagement: vi.fn(async () => []), list: vi.fn(async () => []) },
+  }
+})
+vi.mock('../../lib/api/caretakers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api/caretakers')>()
+  return { ...actual, caretakerApi: { ...actual.caretakerApi, list: vi.fn(async () => []) } }
+})
 vi.mock('../../lib/api/sows', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/sows')>()
   return { ...actual, sowApi: { ...actual.sowApi, list: vi.fn() } }
@@ -89,5 +104,183 @@ describe('Health and Vaccination & Care are separate pages', () => {
   it('an old link to the former Vaccination tab opens Vaccination & Care instead', async () => {
     renderPage({ pathname: '/sow-condition', state: { tab: 'vaccination', vaxSowId: 's1' } })
     expect(await screen.findByRole('heading', { name: translations.en.vaccinationMedicationTabLabel })).toBeTruthy()
+  })
+})
+
+describe('Health — "Do Assessment" from a task', () => {
+  it("opens that sow's assessment form, ready to complete the task", async () => {
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([
+      { id: 's1', tagId: 'AYUN', breed: 'Landrace', weight: '', status: 'In Gestation', notes: '', archived: false, assignedTo: 'c1', createdAt: '' },
+    ] as never)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      {
+        id: 'b1',
+        sowId: 's1',
+        sowNumber: 'AYUN',
+        breed: 'Landrace',
+        breedingDate: '2026-08-01',
+        gestationDays: 114,
+        expectedFarrowingDate: '2026-11-23',
+        pregnancyStatus: 'confirmed',
+        completed: false,
+        breedingAttempts: [],
+        boarId: '',
+        notes: '',
+      },
+    ] as never)
+    renderPage({ pathname: '/sow-condition', state: { sowId: 's1', assessTaskId: 't1' } })
+    expect(await screen.findByText(translations.en.healthAssessmentTitle)).toBeTruthy()
+  })
+})
+
+describe('Health — a caretaker task pending on the sow', () => {
+  it('shows on the sow card; Assess opens the form ready to complete it', async () => {
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([
+      { id: 's1', tagId: 'AYUN', breed: 'Landrace', weight: '', status: 'In Gestation', notes: '', archived: false, assignedTo: 'c1', createdAt: '' },
+    ] as never)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      {
+        id: 'b1', sowId: 's1', sowNumber: 'AYUN', breed: 'Landrace', breedingDate: '2026-08-01', gestationDays: 114,
+        expectedFarrowingDate: '2026-11-23', pregnancyStatus: 'confirmed', completed: false, breedingAttempts: [], boarId: '', notes: '',
+      },
+    ] as never)
+    vi.mocked(tasksApi.taskApi.listCaretakerManagement).mockResolvedValue([
+      {
+        id: 't1', title: 'Health Assessment - AYUN', description: '', category: 'health-monitoring', sowId: 's1',
+        dueDate: '2026-10-12', dueTime: '09:00', completed: false, completedAt: null, createdAt: '', assignedTo: 'c1',
+        action: 'health_assessment',
+      },
+    ] as never)
+    vi.mocked(caretakersApi.caretakerApi.list).mockResolvedValue([{ id: 'c1', name: 'Kurtaker' }] as never)
+    renderPage()
+
+    const line = await screen.findByTestId('sow-pending-task-s1')
+    expect(line.textContent).toContain('Health Assessment - AYUN')
+    expect(line.textContent).toContain('Kurtaker')
+    fireEvent.click(screen.getByRole('button', { name: translations.en.startAssessment }))
+    expect(await screen.findByText(translations.en.healthAssessmentTitle)).toBeTruthy()
+  })
+})
+
+describe('Health — follow-up still missing', () => {
+  const sow = (id: string, tagId: string) =>
+    ({ id, tagId, breed: 'Landrace', weight: '', status: 'In Gestation', notes: '', archived: false, assignedTo: null, createdAt: '' })
+  const breeding = (id: string, sowId: string, sowNumber: string) => ({
+    id, sowId, sowNumber, breed: 'Landrace', breedingDate: '2026-08-01', gestationDays: 114,
+    expectedFarrowingDate: '2026-11-23', pregnancyStatus: 'confirmed', completed: false, breedingAttempts: [], boarId: '', notes: '',
+  })
+  const assessment = (id: string, breedingId: string, sowId: string, riskLevel: string, actionTaken: string) => ({
+    id, breedingId, sowId, sowNumber: '', assessmentDate: '2026-10-10', gestationDay: 70, riskLevel,
+    riskIndicators: [], recommendation: '', actionTaken, actionTakenBy: '', photos: [], notes: '',
+    submittedBy: 'u', submittedByName: 'U', ownerId: 'u', createdAt: '',
+  })
+
+  it('Needs Attention with no Action Taken shows "No action recorded yet"; Normal or followed-up does not', async () => {
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([sow('s1', 'AYUN'), sow('s2', 'BELLA'), sow('s3', 'CORA')] as never)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      breeding('b1', 's1', 'AYUN'), breeding('b2', 's2', 'BELLA'), breeding('b3', 's3', 'CORA'),
+    ] as never)
+    vi.mocked(healthAssessmentsApi.healthAssessmentApi.list).mockResolvedValue([
+      assessment('a1', 'b1', 's1', 'high', ''),
+      assessment('a2', 'b2', 's2', 'low', ''),
+      assessment('a3', 'b3', 's3', 'medium', 'Called the vet'),
+    ] as never)
+    renderPage()
+
+    expect((await screen.findByTestId('sow-no-action-s1')).textContent).toBe(translations.en.noActionRecordedYet)
+    expect(screen.queryByTestId('sow-no-action-s2')).toBeNull()
+    expect(screen.queryByTestId('sow-no-action-s3')).toBeNull()
+  })
+})
+
+describe("Health — the Owner's own recheck", () => {
+  it("the Owner's own pending Health Assessment task shows on the sow and is carried by Assess", async () => {
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([
+      { id: 's1', tagId: 'AYUN', breed: 'Landrace', weight: '', status: 'In Gestation', notes: '', archived: false, assignedTo: null, createdAt: '' },
+    ] as never)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      {
+        id: 'b1', sowId: 's1', sowNumber: 'AYUN', breed: 'Landrace', breedingDate: '2026-08-01', gestationDays: 114,
+        expectedFarrowingDate: '2026-11-23', pregnancyStatus: 'confirmed', completed: false, breedingAttempts: [], boarId: '', notes: '',
+      },
+    ] as never)
+    vi.mocked(healthAssessmentsApi.healthAssessmentApi.list).mockResolvedValue([])
+    vi.mocked(tasksApi.taskApi.listCaretakerManagement).mockResolvedValue([])
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([
+      {
+        id: 'rc', title: 'Health Assessment Recheck - AYUN', description: '', category: 'health-monitoring', sowId: 's1',
+        dueDate: '2026-10-15', dueTime: '08:00', completed: false, completedAt: null, createdAt: '', assignedTo: null,
+        action: 'health_assessment',
+      },
+      // An ordinary Owner task is not a pending assessment.
+      {
+        id: 'x', title: 'Clean pen', description: '', category: 'cleaning', sowId: 's1',
+        dueDate: '2026-10-15', dueTime: '08:00', completed: false, completedAt: null, createdAt: '', assignedTo: null,
+        action: null,
+      },
+    ] as never)
+    renderPage()
+    const line = await screen.findByTestId('sow-pending-task-s1')
+    expect(line.textContent).toContain('Health Assessment Recheck - AYUN')
+    expect(line.textContent).toContain(' · You · ')
+    expect(line.textContent).not.toContain('Clean pen')
+  })
+})
+
+describe('Health — every stage', () => {
+  it('an Open (never-bred) sow is listed under "Open & waiting" and can be assessed; an archived one is not listed', async () => {
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([
+      { id: 's1', tagId: 'AYUN', breed: 'Landrace', weight: '', status: 'Open', notes: '', archived: false, assignedTo: null, createdAt: '' },
+      { id: 's2', tagId: 'OLD', breed: 'Landrace', weight: '', status: 'Open', notes: '', archived: true, assignedTo: null, createdAt: '' },
+    ] as never)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([])
+    vi.mocked(healthAssessmentsApi.healthAssessmentApi.list).mockResolvedValue([])
+    renderPage()
+    const other = await screen.findByTestId('health-stage-other')
+    expect(other.textContent).toContain(translations.en.otherStagesTab)
+    expect(other.textContent).toContain('(1)')
+    fireEvent.click(other)
+    expect(screen.getByTestId('health-stage-line-s1').textContent).toContain(translations.en.stageOpen)
+    expect(screen.queryByTestId('health-card-s2')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: translations.en.startAssessment }))
+    expect(await screen.findByText(translations.en.secEatingEnergy)).toBeTruthy()
+    expect(screen.queryByTestId('q-pregnancySigns')).toBeNull()
+  })
+
+  it('Not in Gestation: "Waiting for pregnancy check" first, then "Open" (incl. Needs rebreeding); waiting gets "After breeding"', async () => {
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([
+      { id: 's1', tagId: 'CORA', breed: 'Landrace', weight: '', status: 'Open', notes: '', archived: false, assignedTo: null, createdAt: '' },
+      { id: 's2', tagId: 'BELLA', breed: 'Landrace', weight: '', status: 'Bred', notes: '', archived: false, assignedTo: null, createdAt: '' },
+      { id: 's3', tagId: 'DORA', breed: 'Landrace', weight: '', status: 'Bred', notes: '', archived: false, assignedTo: null, createdAt: '' },
+    ] as never)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      {
+        id: 'b2', sowId: 's2', sowNumber: 'BELLA', breed: 'Landrace', breedingDate: '2026-10-05', gestationDays: 114,
+        expectedFarrowingDate: '2027-01-27', pregnancyStatus: 'pending', completed: false, breedingAttempts: [], boarId: '', notes: '',
+      },
+      {
+        id: 'b3', sowId: 's3', sowNumber: 'DORA', breed: 'Landrace', breedingDate: '2026-09-01', gestationDays: 114,
+        expectedFarrowingDate: '2026-12-24', pregnancyStatus: 'unsuccessful', completed: false, breedingAttempts: [], boarId: '', notes: '',
+      },
+    ] as never)
+    vi.mocked(healthAssessmentsApi.healthAssessmentApi.list).mockResolvedValue([])
+    renderPage()
+    fireEvent.click(await screen.findByTestId('health-stage-other'))
+    const waiting = screen.getByTestId('health-group-waiting')
+    const open = screen.getByTestId('health-group-open')
+    expect(waiting.textContent).toContain(translations.en.groupWaitingCheck)
+    expect(waiting.textContent).toContain('(1)')
+    expect(open.textContent).toContain('(2)')
+    // The check said "not pregnant": Open, labelled Needs rebreeding.
+    expect(screen.getByTestId('health-stage-line-s3').textContent).toContain(translations.en.stageNeedsRebreeding)
+    const order = [waiting, screen.getByTestId('health-card-s2'), open, screen.getByTestId('health-card-s1')]
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    const startButtons = screen.getAllByRole('button', { name: translations.en.startAssessment })
+    fireEvent.click(startButtons[0])
+    expect(await screen.findByText(translations.en.secAfterBreeding)).toBeTruthy()
+    expect(screen.getByTestId('q-pregnancySigns').textContent).toContain(translations.en.qVulvaDischarge)
+    expect(screen.queryByText(translations.en.optVulvaBleeding)).toBeNull()
   })
 })

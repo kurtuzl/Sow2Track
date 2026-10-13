@@ -236,6 +236,29 @@ class _FakeMyHomeApi extends MyHomeApi {
     return saved;
   }
 
+  /// Health Assessment v2 — same server behaviour as above.
+  @override
+  Future<HealthAssessment> createMyAssessmentV2({
+    required String sowId,
+    required Map<String, dynamic> answers,
+    String? notes,
+    List<String>? photos,
+    String? taskId,
+  }) =>
+      createMyAssessment(
+        breedingId: '',
+        appetite: '',
+        activityLevel: '',
+        movement: '',
+        physicalCondition: '',
+        behavior: '',
+        otherSigns: '',
+        taskId: taskId,
+      );
+
+  @override
+  Future<List<AssessmentHistoryEntry>> myHistoryForSow(String sowId) async => history;
+
   @override
   Future<HealthAssessment> updateMyAssessment(
     String id, {
@@ -342,24 +365,30 @@ Future<void> _tapSubmit(WidgetTester tester) async {
 ElevatedButton _submitButton(WidgetTester tester) =>
     tester.widget<ElevatedButton>(find.ancestor(of: _inSheet(find.text('Submit Assessment')), matching: find.byType(ElevatedButton)));
 
-/// Answers the existing checklist with all-normal values.
+/// Answers the Health Assessment checklist with all-normal values (the
+/// stage-only section too, whichever it is).
 Future<void> _answerAllNormal(WidgetTester tester) async {
-  // Scoped to the sheet: the sow card behind it can show a 'Normal' risk
-  // badge too, and tapping that would hit the barrier and dismiss the sheet.
-  Finder inSheet(Finder f) => find.descendant(of: find.byType(BottomSheet), matching: f);
-  Future<void> pick(Finder f) async {
+  Future<void> pick(String key) async {
+    final f = find.byKey(Key(key));
     await tester.ensureVisible(f);
     await tester.pump();
     await tester.tap(f);
     await tester.pump();
   }
 
-  await pick(inSheet(find.text('Normal')).at(0)); // appetite
-  await pick(inSheet(find.text('Normal')).at(1)); // activity
-  await pick(inSheet(find.text('Normal')).at(2)); // movement
-  await pick(inSheet(find.text('No visible concern')));
-  await pick(inSheet(find.text('Normal')).at(3)); // behavior
-  await pick(inSheet(find.text('None')));
+  for (final key in const [
+    'opt-appetite-normal',
+    'opt-activityLevel-normal',
+    'opt-movement-normal',
+    'opt-bodyCondition-good',
+    'opt-bodySigns-none',
+    'opt-behavior-normal',
+  ]) {
+    await pick(key);
+  }
+  for (final key in const ['opt-pregnancySigns-none', 'opt-udderSigns-none']) {
+    if (find.byKey(Key(key)).evaluate().isNotEmpty) await pick(key);
+  }
 }
 
 void main() {
@@ -402,14 +431,13 @@ void main() {
     expect(inStrip('Pending'), findsOneWidget);
   });
 
-  testWidgets('the form has no Action Taken: Risk Result + Smart Recommendation, then Submit (enabled without it)', (tester) async {
+  testWidgets('the form has no Action Taken: a live result preview, then Submit (enabled without it)', (tester) async {
     await _pump(tester, const CaretakerTasksScreen());
     await _tapCircle(tester, 'Health Assessment - AYUN');
     expect(_submitButton(tester).onPressed, isNull); // questions not answered yet
     await _answerAllNormal(tester);
 
     expect(_inSheet(find.byKey(const Key('assessmentRiskPreview'))), findsOneWidget);
-    expect(_inSheet(find.text('Smart Recommendation')), findsOneWidget);
     expect(_inSheet(find.byKey(const Key('assessmentActionTaken'))), findsNothing);
     expect(_inSheet(find.textContaining('Action Taken')), findsNothing);
     expect(_submitButton(tester).onPressed, isNotNull);
@@ -593,7 +621,7 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('View Assessment').first);
     await _settle(tester);
-    expect(_inSheet(find.text('Assessed By: Owner · Kurt')), findsOneWidget);
+    expect(_inSheet(find.text('Assessed by: Owner · Kurt')), findsOneWidget);
   });
 
   testWidgets('View Assessment shows the task + who completed it; editing Action Taken never reopens the task', (tester) async {
@@ -620,11 +648,10 @@ void main() {
     await tester.tap(find.text('View Assessment').first);
     await _settle(tester);
     final strip = _inSheet(find.byKey(const Key('assessmentTaskContext')));
-    expect(find.descendant(of: strip, matching: find.text('Task: Health Assessment - AYUN')), findsOneWidget);
-    expect(find.descendant(of: strip, matching: find.text('Assigned by')), findsOneWidget);
-    expect(find.descendant(of: strip, matching: find.text('Kurt')), findsOneWidget);
-    expect(find.descendant(of: strip, matching: find.text('Completed by')), findsOneWidget);
-    expect(find.descendant(of: strip, matching: find.text('Maria Santos')), findsOneWidget);
+    // A quiet "From task" line: who assigned it; who did it is the hero.
+    expect(find.descendant(of: strip, matching: find.text('From task: Health Assessment - AYUN')), findsOneWidget);
+    expect(find.descendant(of: strip, matching: find.textContaining('Assigned by Kurt · Created ')), findsOneWidget);
+    expect(find.descendant(of: strip, matching: find.textContaining('Completed by')), findsNothing);
     expect(_inSheet(find.text('Checked temperature.')), findsOneWidget);
 
     // Edit Action Taken → saved on the assessment; the task stays completed.
@@ -648,6 +675,8 @@ void main() {
     final completedAt = h.tasks.tasks.single.completedAt;
     final entry = AssessmentHistoryEntry.fromJson({
       ..._assessmentJson('a2', taskId: 't1'),
+      // Needs Attention: Action Taken is a follow-up to record.
+      'riskLevel': 'high',
       'completedAt': '2026-10-08T07:35:00.000Z',
       'completedByName': 'Maria Santos',
       'undone': false,
@@ -662,9 +691,9 @@ void main() {
     await tester.tap(find.text('View Assessment').first);
     await _settle(tester);
     // An optional follow-up — no open field, no error.
-    expect(_inSheet(find.text('Not recorded yet')), findsOneWidget);
+    expect(_inSheet(find.textContaining('Not recorded yet', findRichText: true)), findsOneWidget);
     expect(_inSheet(find.byType(TextField)), findsNothing);
-    final add = _inSheet(find.text('Add Action Taken'));
+    final add = _inSheet(find.text('Record action'));
     await tester.ensureVisible(add);
     await tester.tap(add);
     await tester.pump();
@@ -679,7 +708,7 @@ void main() {
     expect(h.home.updatedActions, ['Checked temperature and continued monitoring.']);
     expect(_inSheet(find.text('Checked temperature and continued monitoring.')), findsOneWidget);
     expect(_inSheet(find.textContaining('Updated: Today · ')), findsOneWidget);
-    expect(_inSheet(find.text('Not recorded yet')), findsNothing);
+    expect(_inSheet(find.textContaining('Not recorded yet', findRichText: true)), findsNothing);
     // The task: still completed, completion time untouched.
     expect(h.tasks.reopened, isEmpty);
     expect(h.tasks.tasks.single.completed, isTrue);

@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/assessment_rules.dart';
+import '../assessment_display.dart';
+import '../widgets/assessment_checklist.dart';
+
 import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
 import '../../core/date_utils.dart';
@@ -12,6 +16,7 @@ import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/health_assessment_controller.dart';
 import '../widgets/assessment_common.dart';
+import '../action_taken.dart';
 import '../assessed_by.dart';
 import '../widgets/assessment_audit_info.dart';
 
@@ -23,7 +28,9 @@ import '../widgets/assessment_audit_info.dart';
 Future<void> openAssessmentHistorySheet(
   BuildContext context, {
   required String breedingId,
+  String sowId = '',
   required String sowNumber,
+  int? cycleNumber,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -35,7 +42,9 @@ Future<void> openAssessmentHistorySheet(
     ),
     builder: (_) => _AssessmentHistorySheet(
       breedingId: breedingId,
+      sowId: sowId,
       sowNumber: sowNumber,
+      cycleNumber: cycleNumber,
     ),
   );
 }
@@ -43,11 +52,19 @@ Future<void> openAssessmentHistorySheet(
 class _AssessmentHistorySheet extends StatefulWidget {
   const _AssessmentHistorySheet({
     required this.breedingId,
+    this.sowId = '',
     required this.sowNumber,
+    this.cycleNumber,
   });
 
+  /// Her cycle — '' for a never-bred sow's (Open-stage) assessments, read by
+  /// [sowId] instead.
   final String breedingId;
+  final String sowId;
   final String sowNumber;
+
+  /// Her cycle's number (Cycle #1 = her first) — same as Reproductive History.
+  final int? cycleNumber;
 
   @override
   State<_AssessmentHistorySheet> createState() =>
@@ -58,6 +75,8 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
   String? _expandedId;
   String? _editingId;
   AssessmentForm? _editForm;
+  // Editing an assessment made with the stage-aware checklist (v2).
+  ChecklistForm? _editV2;
   final TextEditingController _editNotes = TextEditingController();
   String? _actionEditId;
   final TextEditingController _actionDraft = TextEditingController();
@@ -76,7 +95,10 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
 
   Future<void> _loadHistory() async {
     try {
-      final history = await context.read<HealthAssessmentController>().assessmentApi.history(widget.breedingId);
+      final api = context.read<HealthAssessmentController>().assessmentApi;
+      final history = widget.breedingId.isNotEmpty
+          ? await api.history(widget.breedingId)
+          : await api.historyForSow(widget.sowId);
       if (mounted) setState(() => _history = history);
     } catch (_) {
       // Keep showing the current assessments; history detail is additive.
@@ -91,6 +113,15 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
   }
 
   void _startEdit(HealthAssessment a) {
+    if (a.isV2) {
+      setState(() {
+        _editingId = a.id;
+        _expandedId = a.id;
+        _editV2 = ChecklistForm.fromAssessment(a);
+        _editNotes.text = a.notes;
+      });
+      return;
+    }
     setState(() {
       _editingId = a.id;
       _expandedId = a.id;
@@ -111,7 +142,33 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
     setState(() {
       _editingId = null;
       _editForm = null;
+      _editV2 = null;
     });
+  }
+
+  Future<void> _saveEditV2(HealthAssessment a) async {
+    final form = _editV2;
+    if (form == null || !isChecklistComplete(form, a.stage) || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await context.read<HealthAssessmentController>().updateAssessmentV2(
+            a.id,
+            checklistBody(form, a.stage),
+            notes: _editNotes.text,
+          );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _editingId = null;
+        _editV2 = null;
+      });
+      _loadHistory();
+      showSnack(context, context.tRead('assessmentUpdated'));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showSnack(context, describeError(error), isError: true);
+    }
   }
 
   Future<void> _saveEdit(HealthAssessment a) async {
@@ -216,9 +273,11 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
     final media = MediaQuery.of(context);
     final current = context
         .watch<HealthAssessmentController>()
-        .assessmentsForBreeding(widget.breedingId);
+        .historyRowsFor(widget.breedingId, widget.sowId);
     final entries = _history ?? [for (final a in current) AssessmentHistoryEntry.current(a)];
     final rows = [for (final e in entries) e.assessment];
+    // During gestation · After farrowing · After weaning (Open).
+    final layout = historyLayout(rows);
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: media.size.height * 0.9),
@@ -246,7 +305,12 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        widget.sowNumber,
+                        widget.breedingId.isEmpty
+                            ? '${widget.sowNumber} · ${context.t('beforeFirstBreeding')}'
+                            : widget.cycleNumber != null
+                                ? '${widget.sowNumber} · ${context.t('cycleNumber', {'n': widget.cycleNumber!})}'
+                                : widget.sowNumber,
+                        key: const Key('historyCycle'),
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.neutral500,
@@ -269,14 +333,21 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
                 ? const _EmptyHistory()
                 : ListView.separated(
                     padding: const EdgeInsets.all(24),
-                    itemCount: rows.length,
+                    itemCount: layout.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, i) => _HistoryCard(
+                    itemBuilder: (context, n) {
+                      final i = layout[n].index;
+                      if (i == null) {
+                        return HistorySectionHeader(section: layout[n].section, count: layout[n].count);
+                      }
+                      return _HistoryCard(
                       assessment: rows[i],
                       entry: entries[i],
                       expanded: _expandedId == rows[i].id,
                       editing: _editingId == rows[i].id,
                       editForm: _editingId == rows[i].id ? _editForm : null,
+                      editV2: _editingId == rows[i].id ? _editV2 : null,
+                      onSaveEditV2: () => _saveEditV2(rows[i]),
                       editNotes: _editNotes,
                       busy: _busy,
                       onToggle: () => setState(() {
@@ -293,7 +364,8 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
                       onStartEditAction: () => _startEditAction(rows[i]),
                       onCancelEditAction: _cancelEditAction,
                       onSaveAction: () => _saveAction(rows[i]),
-                    ),
+                    );
+                    },
                   ),
           ),
         ],
@@ -341,6 +413,8 @@ class _HistoryCard extends StatelessWidget {
     required this.expanded,
     required this.editing,
     required this.editForm,
+    this.editV2,
+    this.onSaveEditV2,
     required this.editNotes,
     required this.busy,
     required this.onToggle,
@@ -366,6 +440,8 @@ class _HistoryCard extends StatelessWidget {
   final bool expanded;
   final bool editing;
   final AssessmentForm? editForm;
+  final ChecklistForm? editV2;
+  final VoidCallback? onSaveEditV2;
   final TextEditingController editNotes;
   final bool busy;
   final VoidCallback onToggle;
@@ -387,9 +463,8 @@ class _HistoryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = assessment;
     final cfg = riskStyle(a.riskLevel);
-    final mainConcern = a.riskIndicators.isNotEmpty
-        ? a.riskIndicators.first
-        : context.t('noConcernsReported');
+    final signs = assessmentSigns(context, a);
+    final mainConcern = signs.isNotEmpty ? signs.first.label : context.t('noConcernsReported');
 
     return Container(
       decoration: BoxDecoration(
@@ -464,6 +539,7 @@ class _HistoryCard extends StatelessWidget {
             ),
           ),
           if (expanded && !editing) _details(context),
+          if (expanded && editing && editV2 != null) _editorV2(context),
           if (expanded && editing && editForm != null) _editor(context),
         ],
       ),
@@ -482,22 +558,25 @@ class _HistoryCard extends StatelessWidget {
         children: [
           AssessmentAuditInfo(entry: entry, viewer: HistoryViewer.owner),
           Text(
-            '${context.t('gestationDayInline', {'day': a.gestationDay})}'
+            '${assessmentDayText(context, a)}'
             '${context.t('assessedByInline', {'who': assessedByText(context, a)})}',
             style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
           ),
           const SizedBox(height: 12),
-          RiskIndicators(riskLevel: a.riskLevel, indicators: a.riskIndicators),
+          RiskIndicators(
+            riskLevel: a.riskLevel,
+            indicators: [for (final sign in assessmentSigns(context, a)) signText(context, sign)],
+          ),
           const SizedBox(height: 12),
-          AssessmentSectionLabel(context.t('recommendationLabel')),
+          AssessmentSectionLabel(context.t('suggestedNextStepLabel')),
           const SizedBox(height: 6),
-          RecommendationCard(text: a.recommendation),
-          if (a.photos.isNotEmpty) ...[
+          SuggestedNextStep(assessment: a, compact: true),
+          if (a.photosTotal > 0) ...[
             const SizedBox(height: 12),
             AssessmentSectionLabel(
-                context.t('photosCountParen', {'n': a.photos.length})),
+                context.t('photosCountParen', {'n': a.photosTotal})),
             const SizedBox(height: 6),
-            AssessmentPhotoGrid(photos: a.photos),
+            LazyAssessmentPhotoGrid(assessment: a),
           ],
           if (a.notes.trim().isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -621,6 +700,10 @@ class _HistoryCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
+            ActionQuickPicks(controller: actionDraft, enabled: !busy),
+            const SizedBox(height: 8),
+            const SavedAsYouHint(),
+            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -688,7 +771,7 @@ class _HistoryCard extends StatelessWidget {
                         if (a.actionTakenBy.isNotEmpty) ...[
                           const SizedBox(height: 4),
                           Text(
-                            a.actionTakenBy,
+                            actionRecordedByText(context, a),
                             style: const TextStyle(
                               fontSize: 11,
                               color: AppColors.emerald600,
@@ -706,6 +789,82 @@ class _HistoryCard extends StatelessWidget {
               context.t('noActionRecordedYet'),
               style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
             ),
+        ],
+      ),
+    );
+  }
+
+  /// Edit a v2 assessment: the same checklist as a new one.
+  Widget _editorV2(BuildContext context) {
+    final form = editV2!;
+    final a = assessment;
+    return Container(
+      key: const Key('historyEditV2'),
+      decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.neutral100))),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            context.t('editAssessmentDash', {'date': formatDate(a.assessmentDate)}),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.neutral700),
+          ),
+          const SizedBox(height: 12),
+          AssessmentChecklist(
+            form: form,
+            stage: a.stage,
+            gestationDay: a.gestationDay,
+            daysAfterFarrowing: a.daysAfterFarrowing,
+            enabled: !busy,
+            onChanged: onEditChanged,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            '${context.t('notes')} (${context.t('optional')})',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral700),
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            controller: editNotes,
+            enabled: !busy,
+            maxLines: 2,
+            style: const TextStyle(fontSize: 13),
+            decoration: InputDecoration(hintText: context.t('additionalObservationsPlaceholder')),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: isChecklistComplete(form, a.stage) && !busy ? onSaveEditV2 : null,
+                  icon: const Icon(Icons.save_rounded, size: 14),
+                  label: Text(context.t('saveChanges')),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.emerald600,
+                    foregroundColor: AppColors.white,
+                    disabledBackgroundColor: AppColors.neutral300,
+                    disabledForegroundColor: AppColors.white,
+                    elevation: 0,
+                    minimumSize: const Size.fromHeight(42),
+                    textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: busy ? null : onCancelEdit,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.neutral700,
+                    side: const BorderSide(color: AppColors.neutral300),
+                    minimumSize: const Size.fromHeight(42),
+                    textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  child: Text(context.t('cancel')),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );

@@ -47,7 +47,10 @@ export function AssessmentAuditInfo({ entry }: { entry: HealthAssessmentHistoryE
             {t('historyTaskLabel')}: {entry.task.title}
           </div>
           <dl className="space-y-1">
-            <Row label={t('historyAssignedTo')} value={entry.task.assignedToName || '—'} />
+            <Row
+              label={t('historyAssignedTo')}
+              value={entry.task.assignedTo === null ? t('fromTaskOwnRecheck') : entry.task.assignedToName || '—'}
+            />
             <Row label={t('historyTaskCreated')} value={formatDateTime(entry.task.createdAt)} />
             <Row label={t('historyCompletedBy')} value={entry.completedByName || '—'} />
             <Row label={t('historyCompleted')} value={formatDateTime(entry.completedAt)} />
@@ -75,27 +78,56 @@ export function AssessmentAuditInfo({ entry }: { entry: HealthAssessmentHistoryE
   )
 }
 
-/** Compact "submitted for this Task" strip at the top of View Assessment —
- *  what the Owner asked for, who it went to, and when it was actually done.
- *  The assessment itself stays the main content. */
-export function AssessmentTaskContext({ entry }: { entry: HealthAssessmentHistoryEntry }) {
+/** Quiet "From task" line at the bottom of View Assessment — the task this
+ *  assessment completed, who it was assigned to and when it was created. Who
+ *  did it and when is the assessment itself (the hero), so it isn't repeated. */
+export function AssessmentTaskContext({
+  entry,
+  viewerUid,
+}: {
+  entry: HealthAssessmentHistoryEntry
+  viewerUid?: string | null
+}) {
   const { t } = useLanguage()
   if (!entry.task) return null
+  const task = entry.task
+  // No assignee: the Owner's own task (a recheck they took) — Web is the Owner's.
+  const ownTask = task.assignedTo === null
+  // Done by someone other than the assignee (e.g. the Owner did it).
+  const doneBy =
+    !ownTask && task.assignedToUid && entry.submittedBy && entry.submittedBy !== task.assignedToUid
+      ? entry.submittedBy === viewerUid
+        ? t('youLabel')
+        : entry.submittedByName || entry.completedByName
+      : null
   return (
     <div
       data-testid="assessment-task-context"
-      className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3.5 py-2.5 text-xs"
+      className="flex items-start gap-2 border-t border-neutral-100 pt-3 text-xs text-neutral-500"
     >
-      <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-emerald-800">
-        <ClipboardList className="size-3.5" />
-        {t('historyTaskLabel')}: {entry.task.title}
+      <ClipboardList className="mt-0.5 size-3.5 flex-shrink-0 text-neutral-400" />
+      <div className="min-w-0">
+        <p>
+          {t('fromTaskLabel')}: <span className="font-medium text-neutral-700">{task.title}</span>
+        </p>
+        <p className="mt-0.5">
+          {ownTask ? (
+            <span className="font-medium text-neutral-700">{t('fromTaskOwnRecheck')}</span>
+          ) : (
+            <>
+              {t('historyAssignedTo')} <span className="font-medium text-neutral-700">{task.assignedToName || '—'}</span>
+            </>
+          )}
+          {doneBy && (
+            <>
+              {' · '}
+              <span className="font-medium text-neutral-700">{t('fromTaskDoneInstead', { name: doneBy })}</span>
+            </>
+          )}
+          {' · '}
+          {t('taskCreatedShort', { when: formatDateTime(task.createdAt) })}
+        </p>
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
-        <Row label={t('historyAssignedTo')} value={entry.task.assignedToName || '—'} />
-        <Row label={t('historyTaskCreated')} value={formatDateTime(entry.task.createdAt)} />
-        <Row label={t('historyCompletedBy')} value={entry.completedByName || '—'} />
-        <Row label={t('historyCompleted')} value={formatDateTime(entry.completedAt)} />
-      </dl>
     </div>
   )
 }

@@ -20,8 +20,8 @@ int photosPayloadBytes(List<String> photos) =>
 const int maxPhotosPayloadBytes = 900000;
 
 /// Picks one image from [source] (camera or gallery), asks the platform to
-/// resize it to at most 900px on the long edge and re-encode as JPEG at ~72%
-/// quality — the same limits as the Figma prototype's `compressImage` — and
+/// resize it to at most 800px on the long edge and re-encode as JPEG at ~65%
+/// quality — the same limits as Web's `compressImage` — and
 /// returns it as a data URL. Returns `null` if the user cancels.
 Future<String?> pickAssessmentPhoto(
   ImageSource source, {
@@ -29,9 +29,11 @@ Future<String?> pickAssessmentPhoto(
 }) async {
   final file = await (picker ?? ImagePicker()).pickImage(
     source: source,
-    maxWidth: 900,
-    maxHeight: 900,
-    imageQuality: 72,
+    // ~800px is clear enough for wounds or swelling and keeps each photo
+    // light (they are stored with the assessment).
+    maxWidth: 800,
+    maxHeight: 800,
+    imageQuality: 65,
     requestFullMetadata: false,
   );
   if (file == null) return null;

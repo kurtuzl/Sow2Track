@@ -270,7 +270,7 @@ const RiskStyle _lowStyle = RiskStyle(
   bg: AppColors.emerald50,
   border: AppColors.emerald200,
   dot: AppColors.emerald500,
-  headerBg: AppColors.emerald600,
+  headerBg: AppColors.emerald700,
 );
 
 const RiskStyle _mediumStyle = RiskStyle(
@@ -281,7 +281,7 @@ const RiskStyle _mediumStyle = RiskStyle(
   bg: AppColors.amber50,
   border: AppColors.amber200,
   dot: AppColors.amber500,
-  headerBg: AppColors.amber500,
+  headerBg: AppColors.amber700,
 );
 
 const RiskStyle _highStyle = RiskStyle(
@@ -292,7 +292,7 @@ const RiskStyle _highStyle = RiskStyle(
   bg: AppColors.red50,
   border: AppColors.red200,
   dot: AppColors.red500,
-  headerBg: AppColors.red600,
+  headerBg: AppColors.red700,
 );
 
 /// Style tokens for a `low` | `medium` | `high` risk level (any other value

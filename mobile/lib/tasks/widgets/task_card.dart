@@ -25,6 +25,9 @@ class TaskCard extends StatelessWidget {
     required this.onToggle,
     required this.onEdit,
     required this.onDelete,
+    this.onDoAssessment,
+    this.onDoHeatCheck,
+    this.notNeeded = false,
   });
 
   final Task task;
@@ -48,6 +51,16 @@ class TaskCard extends StatelessWidget {
   final VoidCallback onToggle;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+
+  /// A Health Assessment task (the Owner's own recheck): done by assessing
+  /// its sow. Null hides the button.
+  final VoidCallback? onDoAssessment;
+
+  /// A Heat Check task while her check is open: record it. Null hides it.
+  final VoidCallback? onDoHeatCheck;
+
+  /// A Heat Check task whose pregnancy was already decided.
+  final bool notNeeded;
 
   @override
   Widget build(BuildContext context) {
@@ -205,6 +218,41 @@ class TaskCard extends StatelessWidget {
                   const SizedBox(height: 10),
                   Wrap(spacing: 6, runSpacing: 6, children: chips),
                 ],
+                if (!completed && onDoAssessment != null) ...[
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    key: Key('taskDoAssessment-${task.id}'),
+                    onPressed: busy ? null : onDoAssessment,
+                    icon: const Icon(Icons.medical_services_outlined, size: 16),
+                    label: Text(context.t('doAssessmentButton')),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.emerald600,
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+                if (!completed && onDoHeatCheck != null) ...[
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    key: Key('taskDoHeatCheck-${task.id}'),
+                    onPressed: busy ? null : onDoHeatCheck,
+                    icon: const Icon(Icons.assignment_turned_in_outlined, size: 16),
+                    label: Text(context.t('doHeatCheckButton')),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.emerald600,
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+                if (!completed && notNeeded)
+                  Padding(
+                    key: Key('taskNotNeeded-${task.id}'),
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(context.t('taskNotNeeded'),
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral500)),
+                  ),
                 if (completed && (task.completionNotes ?? '').trim().isNotEmpty)
                   Container(
                     key: const Key('taskCompletionNotes'),

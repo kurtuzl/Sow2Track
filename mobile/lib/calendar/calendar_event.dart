@@ -7,10 +7,14 @@ import '../models/sow.dart';
 import '../models/task.dart';
 import '../models/vaccination_record.dart';
 import '../core/vaccination_timeline.dart';
+import '../core/heat_calendar.dart';
+import '../core/pregnancy_check.dart';
+import '../i18n/t.dart';
 
 /// [vaccination]: a planned vaccine / medication / practice (a
 /// `vaccination_records` row) on its scheduled date.
-enum CalEventType { farrowing, task, vaccination }
+/// [heat]: a heat check window (Day 18–24 / 38–45) of a bred sow.
+enum CalEventType { farrowing, task, vaccination, heat }
 
 /// Calendar-only category set — Figma `Calendar.tsx` `CAT_CONFIG`. Distinct from
 /// [TaskCategory]: breeding-derived events are `expectedFarrowing` (emerald),
@@ -26,6 +30,9 @@ enum CalCategory {
   /// Vaccination, Medication & Practice — every planned vaccine / medication
   /// / practice, and the task made for one (one category, same as Web).
   vaccination,
+
+  /// Heat Check tasks (guided pregnancy check).
+  heatCheck,
 }
 
 /// Pill / dot styling for a [CalCategory] — mirrors `Calendar.tsx` `CAT_CONFIG`.
@@ -56,9 +63,10 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.farrowing: CalCategoryConfig(
     labelKey: 'categoryFarrowing',
     icon: Icons.savings_rounded,
-    pillBackground: AppColors.green50,
-    pillForeground: AppColors.green700,
-    dot: AppColors.green500,
+    // Orange — clearly apart from the green Expected Farrowing (same as Web).
+    pillBackground: AppColors.orange50,
+    pillForeground: AppColors.orange700,
+    dot: AppColors.orange500,
   ),
   CalCategory.feeding: CalCategoryConfig(
     labelKey: 'categoryFeeding',
@@ -85,9 +93,16 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.vaccination: CalCategoryConfig(
     labelKey: 'categoryVaccination',
     icon: Icons.vaccines_rounded,
-    pillBackground: AppColors.teal50,
-    pillForeground: AppColors.teal700,
-    dot: AppColors.teal500,
+    pillBackground: AppColors.pink50,
+    pillForeground: AppColors.pink700,
+    dot: AppColors.pink500,
+  ),
+  CalCategory.heatCheck: CalCategoryConfig(
+    labelKey: 'categoryHeatCheck',
+    icon: Icons.assignment_turned_in_outlined,
+    pillBackground: AppColors.red50,
+    pillForeground: AppColors.red700,
+    dot: AppColors.red600,
   ),
   CalCategory.general: CalCategoryConfig(
     labelKey: 'categoryGeneral',
@@ -107,6 +122,7 @@ CalCategory calCategoryFromTask(TaskCategory category) => switch (category) {
       TaskCategory.cleaning => CalCategory.cleaning,
       TaskCategory.healthMonitoring => CalCategory.healthMonitoring,
       TaskCategory.vaccination => CalCategory.vaccination,
+      TaskCategory.heatCheck => CalCategory.heatCheck,
       TaskCategory.general => CalCategory.general,
     };
 
@@ -125,7 +141,15 @@ class CalEvent {
     this.assignedTo,
     this.completed = false,
     this.planCategory,
+    this.heat,
+    this.tentative = false,
   });
+
+  /// A heat check window ([CalEventType.heat]).
+  final HeatWindowEntry? heat;
+
+  /// Expected farrowing of a breeding not yet confirmed — "if pregnant".
+  final bool tentative;
 
   /// A plan event's own type — `vaccine` / `medication` / `practice` —
   /// for its icon and label (its [category] is always [CalCategory.vaccination]).
@@ -197,12 +221,16 @@ List<CalEvent> buildCalendarEvents({
   required List<Sow> sows,
   bool includeCompletedTasks = false,
   List<VaccinationRecord> plans = const [],
+  // Heat check windows — from the farm's (or the caretaker's) recorded checks.
+  List<PregnancyCheck>? checks,
 }) {
   final events = <CalEvent>[];
 
   for (final b in breedings) {
-    if (b.completed) continue;
+    // Never for a breeding marked unsuccessful (she won't farrow from it).
+    if (b.completed || b.pregnancyStatus == Breeding.statusUnsuccessful) continue;
     events.add(CalEvent(
+      tentative: b.pregnancyStatus == Breeding.statusPending,
       id: 'breeding-${b.id}',
       type: CalEventType.farrowing,
       category: CalCategory.expectedFarrowing,
@@ -268,8 +296,53 @@ List<CalEvent> buildCalendarEvents({
     ));
   }
 
+  // Heat check windows — the same rules as the Gestation card. A sow with an
+  // open Heat Check task shows the task instead (one item per job).
+  if (checks != null) {
+    final withTask = {
+      for (final t in tasks)
+        if (t.isHeatCheck && !t.completed) t.sowId!,
+    };
+    for (final h in heatWindowEntries(breedings, checks, withTask, todayString())) {
+      if (h.state == 'done' && !includeCompletedTasks) continue;
+      events.add(CalEvent(
+        id: h.id,
+        type: CalEventType.heat,
+        category: CalCategory.heatCheck,
+        title: h.sowNumber,
+        sowNumber: h.sowNumber,
+        date: h.date,
+        sourceId: h.breedingId,
+        sowId: h.sowId,
+        assignedTo: h.state == 'done' ? null : sowById(h.sowId)?.assignedTo,
+        completed: h.state == 'done',
+        heat: h,
+      ));
+    }
+  }
+
   events.sort((a, b) => a.date.compareTo(b.date));
   return events;
+}
+
+/// "1st heat check · Oct 9 – Oct 15", "… missed …", or what was found.
+String heatEventLabel(BuildContext context, HeatWindowEntry h) {
+  String short(String d) => context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+  final round = context.t(h.round == 1 ? 'heatRowFirst' : 'heatRowSecond');
+  if (h.state == 'done' && h.doneKey != null) return '$round · ${context.t(h.doneKey!, {'day': h.doneDay ?? 0})}';
+  return context.t(h.state == 'missed' ? 'heatCalMissed' : 'heatCalWindow', {
+    'round': round,
+    'from': short(h.from),
+    'to': short(h.to),
+  });
+}
+
+/// Overdue on the calendar: a past-due open task / plan, or a missed heat
+/// check window.
+bool calendarEventOverdue(CalEvent event) {
+  final heat = event.heat;
+  if (heat != null) return heat.state == 'missed';
+  return event.isToDo && !event.completed && event.date.compareTo(todayString()) < 0;
 }
 
 /// Whether [event] passes the active category filter (`null` = "All Events").
@@ -284,6 +357,8 @@ bool eventMatchesFilter(CalEvent event, CalCategory? filter) =>
 /// already use — rather than a separate Calendar-only calculation. Shared by
 /// both calendar_screen.dart (Owner) and caretaker_calendar_screen.dart.
 int calendarEventTier(CalEvent event) {
+  final heat = event.heat;
+  if (heat != null) return heat.state == 'missed' ? 0 : heat.state == 'done' ? 3 : 1;
   if (event.isToDo) {
     switch (taskStatus(completed: event.completed, dueDate: event.date)) {
       case TaskStatus.overdue:

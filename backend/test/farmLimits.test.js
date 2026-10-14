@@ -47,7 +47,7 @@ test("confirmTooEarlyError — from Day 18 (the first heat check)", () => {
   assert.equal(confirmTooEarlyError("2026-10-01", "2026-10-19"), null);
   assert.equal(
     confirmTooEarlyError("2026-10-01", "2026-10-18"),
-    "Too early to confirm (Day 17). You can confirm from Day 18 (2026-10-19)."
+    "Too early to confirm (Day 17). You can confirm from Day 18 (Oct 19, 2026)."
   );
 });
 
@@ -130,7 +130,7 @@ test("New Breeding — dated on or before her last farrowing is refused", async 
     res
   );
   assert.equal(res.statusCode, 400);
-  assert.equal(res.body.message, "The breeding date must be after her last farrowing (2026-05-01).");
+  assert.equal(res.body.message, "The breeding date must be after her last farrowing (May 1, 2026).");
 });
 
 test("Confirm — refused before Day 18", async () => {
@@ -140,4 +140,11 @@ test("Confirm — refused before Day 18", async () => {
   await confirmPregnancy({ ...REQ, params: { id: "b1" } }, res);
   assert.equal(res.statusCode, 400);
   assert.match(res.body.message, /Too early to confirm \(Day 5\)\. You can confirm from Day 18/);
+});
+
+test("readableDate — messages show dates the way people read them", () => {
+  const { readableDate } = require("../src/utils/gestation");
+  assert.equal(readableDate("2026-09-21"), "Sep 21, 2026");
+  assert.equal(readableDate("2027-01-05"), "Jan 5, 2027");
+  assert.equal(readableDate("not a date"), "not a date");
 });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { DateField } from '../ui/DateField'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -123,21 +123,23 @@ export function AssignHeatCheckModal({ breeding, sow, checks, openTask, onClose,
           highlightRange={nextWindow}
         />
         <p className="text-xs text-neutral-500">{t('heatCheckTaskHelp')}</p>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            className="flex-1"
-            disabled={saving || caretakers === null || !dueDate || Boolean(openTask)}
-            loading={saving}
-            onClick={() => void create()}
-            data-testid="create-heat-check-task"
-          >
-            {t('createHeatCheckTask')}
-          </Button>
-          <Button type="button" variant="ghost" className="flex-1" onClick={onClose}>
-            {t('cancel')}
-          </Button>
-        </div>
+        <ModalFooter>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              className="flex-1"
+              disabled={saving || caretakers === null || !dueDate || Boolean(openTask)}
+              loading={saving}
+              onClick={() => void create()}
+              data-testid="create-heat-check-task"
+            >
+              {t('createHeatCheckTask')}
+            </Button>
+            <Button type="button" variant="ghost" className="flex-1" onClick={onClose}>
+              {t('cancel')}
+            </Button>
+          </div>
+        </ModalFooter>
       </div>
     </Modal>
   )

@@ -410,7 +410,11 @@ export function CaretakersPage() {
       </div>
 
       {showInvite && (
-        <InviteCaretakerModal onClose={() => setShowInvite(false)} onInvited={handleInvited} />
+        <InviteCaretakerModal
+          onClose={() => setShowInvite(false)}
+          onInvited={handleInvited}
+          takenEmails={caretakers.map((c) => c.email)}
+        />
       )}
 
       {/* Declared before taskModalFor/assignModalFor/assignSowsModalFor below: all

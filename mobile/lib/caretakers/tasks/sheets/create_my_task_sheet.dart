@@ -11,8 +11,8 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/snack.dart';
 import '../../../shared/widgets/time_field.dart';
 import '../../../state/my_task_controller.dart';
-import '../../../core/task_categories.dart';
 import '../../../tasks/widgets/task_form_fields.dart';
+import '../../../shared/widgets/form_notes.dart';
 
 /// The Caretaker's own "Create Task" sheet — visually mirrors Owner's
 /// `CreateTaskModal`/`create_task_sheet.dart` but with NO assignee picker at
@@ -42,7 +42,8 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
   final _title = TextEditingController();
   final _description = TextEditingController();
 
-  TaskCategory _category = TaskCategory.general;
+  // Plain tasks only.
+  final TaskCategory _category = TaskCategory.general;
   String? _sowId;
   String _dueDate = todayString();
   String _dueTime = '09:00';
@@ -82,6 +83,8 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
 
     return Form(
       key: _formKey,
+      // Early warnings: re-checked as you type.
+      onChanged: () => setState(() {}),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -94,15 +97,6 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
             decoration: InputDecoration(hintText: context.t('taskTitlePlaceholder')),
             validator: (v) =>
                 (v == null || v.trim().isEmpty) ? context.tRead('taskTitleRequired') : null,
-          ),
-          const SizedBox(height: 16),
-          TaskFormLabel(context.t('categoryLabel')),
-          const SizedBox(height: 6),
-          TaskCategoryDropdown(
-            value: _category,
-            enabled: !_saving,
-            categories: ordinaryTaskCategories,
-            onChanged: (v) => setState(() => _category = v),
           ),
           const SizedBox(height: 16),
           TaskFormLabel(context.t('relatedSowsLabel'), optional: true),
@@ -131,6 +125,7 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
                   label: context.t('dueDate'),
                   value: _dueDate,
                   enabled: !_saving,
+                  minDate: todayString(),
                   onChanged: (v) => setState(() => _dueDate = v),
                 ),
               ),
@@ -146,10 +141,15 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
             ],
           ),
           const SizedBox(height: 24),
+          if (_dueDate.compareTo(todayString()) < 0) ...[
+            const SizedBox(height: 8),
+            FieldNote(key: const Key('taskPastDue'), tone: NoteTone.error, text: context.t('dueDateFromToday')),
+          ],
+          StillNeeded(items: [if (_title.text.trim().isEmpty) context.t('taskTitleLabel')]),
           PrimaryButton(
             label: context.t('createTask'),
             loading: _saving,
-            onPressed: _submit,
+            onPressed: _title.text.trim().isEmpty || (_dueDate.compareTo(todayString()) < 0) ? null : _submit,
           ),
         ],
       ),

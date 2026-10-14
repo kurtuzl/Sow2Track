@@ -247,6 +247,7 @@ void main() {
     // Dated within her current stage: from her breeding date to today.
     expect(find.byKey(const Key('vaxCompletedRange')), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'Antibiotic');
+    await tester.pump();
     final save = find.byType(ElevatedButton).last;
     await tester.ensureVisible(save);
     await tester.tap(save);

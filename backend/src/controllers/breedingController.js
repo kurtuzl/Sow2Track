@@ -21,6 +21,7 @@ const {
   farrowingDayError,
   litterSizeError,
   confirmTooEarlyError,
+  readableDate,
 } = require("../utils/gestation");
 const { findMyActiveCaretaker, canRecordFarrowing, isAssignedSow } = require("../utils/caretakerAccess");
 
@@ -553,7 +554,7 @@ const createBreeding = async (req, res) => {
     if (lastFarrowing && breedingDate <= lastFarrowing) {
       return res.status(400).json({
         success: false,
-        message: `The breeding date must be after her last farrowing (${lastFarrowing}).`,
+        message: `The breeding date must be after her last farrowing (${readableDate(lastFarrowing)}).`,
       });
     }
 
@@ -689,7 +690,7 @@ const updateBreeding = async (req, res) => {
       if (prior && body.breedingDate < prior) {
         return res.status(400).json({
           success: false,
-          message: `breedingDate cannot be before the previous breeding attempt (${prior}).`,
+          message: `The breeding date can't be before the previous breeding attempt (${readableDate(prior)}).`,
         });
       }
     }
@@ -697,7 +698,7 @@ const updateBreeding = async (req, res) => {
     if (nextFarrowingDate && nextFarrowingDate < nextBreedingDate) {
       return res.status(400).json({
         success: false,
-        message: `farrowingDate (${nextFarrowingDate}) cannot be before the breeding date (${nextBreedingDate}).`,
+        message: `The farrowing date (${readableDate(nextFarrowingDate)}) can't be before the breeding date (${readableDate(nextBreedingDate)}).`,
       });
     }
     // Only when a date actually changes — an untouched old record is never
@@ -713,7 +714,7 @@ const updateBreeding = async (req, res) => {
       if (lastFarrowing && nextBreedingDate <= lastFarrowing) {
         return res.status(400).json({
           success: false,
-          message: `The breeding date must be after her last farrowing (${lastFarrowing}).`,
+          message: `The breeding date must be after her last farrowing (${readableDate(lastFarrowing)}).`,
         });
       }
     }
@@ -894,7 +895,7 @@ const applyDecision = async (current, decision, actor, farmId) => {
   // A pregnancy can't be confirmed for a breeding that hasn't happened yet.
   if (toConfirmed && current.breeding_date > manilaToday()) {
     return {
-      error: { status: 400, message: `Cannot confirm a pregnancy before its breeding date (${current.breeding_date}).` },
+      error: { status: 400, message: `A pregnancy can't be confirmed before its breeding date (${readableDate(current.breeding_date)}).` },
     };
   }
   // Nobody can tell before the first heat check (Day 18).
@@ -947,7 +948,7 @@ const markPregnancyLost = async (req, res) => {
     if (lostDate < current.breeding_date) {
       return res.status(400).json({
         success: false,
-        message: `lostDate cannot be before the breeding date (${current.breeding_date}).`,
+        message: `The date can't be before the breeding date (${readableDate(current.breeding_date)}).`,
       });
     }
 
@@ -1314,7 +1315,7 @@ const farrowBreeding = async (req, res) => {
     if (value.farrowingDate < current.breeding_date) {
       return res.status(400).json({
         success: false,
-        message: `farrowingDate cannot be before the breeding date (${current.breeding_date}).`,
+        message: `The farrowing date can't be before the breeding date (${readableDate(current.breeding_date)}).`,
       });
     }
     const dayError = farrowingDayError(current.breeding_date, value.farrowingDate);
@@ -1516,7 +1517,7 @@ const farrowMyBreeding = async (req, res) => {
     if (value.farrowingDate < breedingRow.breeding_date) {
       return res.status(400).json({
         success: false,
-        message: `farrowingDate cannot be before the breeding date (${breedingRow.breeding_date}).`,
+        message: `The farrowing date can't be before the breeding date (${readableDate(breedingRow.breeding_date)}).`,
       });
     }
     const dayError = farrowingDayError(breedingRow.breeding_date, value.farrowingDate);

@@ -1,17 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
-import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { getTodayString } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import { useSowStages } from '../../hooks/useSowStages'
 import { sowStageLabelKey } from '../../lib/sowStageLabels'
-import { HealthAssessmentTaskToggle } from '../tasks/HealthAssessmentTaskToggle'
 import { useSowStageDetails } from '../../hooks/useSowStageDetails'
 import { taskSowIneligibility } from '../../lib/taskSowEligibility'
 import { PlanDueDate, VaxPlanTaskFields } from '../tasks/VaxPlanTaskPicker'
@@ -25,16 +23,20 @@ import {
   healthAssessmentTaskError,
 } from '../../lib/healthAssessmentTasks'
 import type { Caretaker, Sow, Task, TaskCategory, VaccinationRecord } from '../../lib/types'
+import { FieldNote, StillNeeded } from '../ui/FormNotes'
+import { TaskKindsGuide } from '../tasks/TaskKindsGuide'
 
 interface Props {
   caretaker: Caretaker
   sows: Sow[]
   onClose: () => void
   onCreated: (task: Task) => void
-  /** Opened from a plan's "Assign to caretaker" (Health page): a
-   *  Vaccination, Medication & Practice task for that plan — sow and plan
-   *  fixed. */
-  preset?: { plan: VaccinationRecord }
+  /** Opened from a plan's "Assign to caretaker" (Vaccination & Care): a
+   *  task for that plan — sow and plan fixed. Or from a sow's "Assign" on
+   *  the Health page: a Health Assessment task for her — sow fixed.
+   *  Without a preset it's a plain task (other kinds are made on their own
+   *  pages). */
+  preset?: { plan: VaccinationRecord } | { healthSow: Sow }
 }
 
 // Owner-side "Create Task" shortcut from a caretaker's card on the
@@ -45,14 +47,20 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
   const { t } = useLanguage()
   const activeSows = sows.filter((s) => !s.archived)
   const stageOf = useSowStages()
-  const presetTitle = preset
-    ? t('vaxTaskDefaultTitle', vaxTaskTitleParams(preset.plan, activeSows.find((s) => s.id === preset.plan.sowId)))
+  const presetPlan = preset && 'plan' in preset ? preset.plan : null
+  const presetHealthSow = preset && 'healthSow' in preset ? preset.healthSow : null
+  const presetTitle = presetPlan
+    ? t('vaxTaskDefaultTitle', vaxTaskTitleParams(presetPlan, activeSows.find((s) => s.id === presetPlan.sowId)))
     : ''
 
   const [title, setTitle] = useState(presetTitle)
   const [description, setDescription] = useState('')
-  const [category, setCategory] = useState<TaskCategory>(preset ? VACCINATION_CATEGORY : 'general')
-  const [sowId, setSowId] = useState('')
+  const category: TaskCategory = presetPlan
+    ? VACCINATION_CATEGORY
+    : presetHealthSow
+      ? HEALTH_MONITORING_CATEGORY
+      : 'general'
+  const [sowId, setSowId] = useState(presetHealthSow?.id ?? '')
   const [dueDate, setDueDate] = useState(getTodayString())
   const [dueTime, setDueTime] = useState('09:00')
   const [submitting, setSubmitting] = useState(false)
@@ -61,15 +69,15 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
   // sow's Health Risk Assessment (never by ticking it).
   // On by default: a Health Monitoring task for a caretaker is usually "check
   // this sow" — turn it off for a plain health task.
-  const [isHealthAssessment, setIsHealthAssessment] = useState(true)
+  const isHealthAssessment = true
   const stageDetails = useSowStageDetails()
   const healthAssessment = isHealthAssessment && category === HEALTH_MONITORING_CATEGORY
   // Vaccination, Medication & Practice: one of this caretaker's sows with
   // planned care, one of her plans; due on the plan's date.
   const isVaccination = category === VACCINATION_CATEGORY
-  const [vaxSowId, setVaxSowId] = useState(preset?.plan.sowId ?? '')
+  const [vaxSowId, setVaxSowId] = useState(presetPlan?.sowId ?? '')
   // One task per ticked plan.
-  const [plans, setPlans] = useState<VaccinationRecord[]>(preset ? [preset.plan] : [])
+  const [plans, setPlans] = useState<VaccinationRecord[]>(presetPlan ? [presetPlan] : [])
   const [autoTitle, setAutoTitle] = useState(presetTitle)
   const plan = plans.length === 1 ? plans[0] : null
   // Several plans: each task is named after its own plan.
@@ -88,8 +96,26 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
     setAutoTitle(nextTitle)
   }
 
+  // Early warnings (before Create): what's still needed, a sow that isn't
+  // this caretaker's, a past date.
+  const todayStr = getTodayString()
+  const liveSow = activeSows.find((s) => s.id === sowId)
+  const liveTitle =
+    title.trim() ||
+    (healthAssessment && liveSow ? t('healthAssessmentTaskDefaultTitle', { sow: liveSow.tagId }) : '')
+  const liveSowError = healthAssessment && sowId ? healthAssessmentTaskError(activeSows, [sowId], caretaker.id) : null
+  const pastDue = !isVaccination && Boolean(dueDate && dueDate < todayStr)
+  const stillNeeded = [
+    ...(!liveTitle && !manyPlans ? [t('taskTitleLabel')] : []),
+    ...(healthAssessment && !sowId ? [t('sow')] : []),
+    ...(isVaccination && plans.length === 0 ? [t('plannedCareItem')] : []),
+    ...(!isVaccination && !dueDate ? [t('dueDate')] : []),
+  ]
+  const createBlocked = stillNeeded.length > 0 || Boolean(liveSowError) || pastDue
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    if (createBlocked) return
     const nextErrors: { title?: string; dueDate?: string; sow?: string } = {}
     const sow = activeSows.find((s) => s.id === sowId)
     // A Health Assessment task may leave the title blank — it defaults to
@@ -206,57 +232,16 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
         />
         )}
 
-        <div>
-          <label
-            htmlFor="caretaker-task-category"
-            className="mb-1.5 block text-sm font-medium text-neutral-700"
-          >
-            {t('categoryLabel')}
-          </label>
-          <select
-            id="caretaker-task-category"
-            value={category}
-            onChange={(e) => {
-              const next = e.target.value as TaskCategory
-              setCategory(next)
-              // Leaving / entering Vaccination, Medication & Practice starts
-              // its sow and plan over.
-              if (!preset && (next === VACCINATION_CATEGORY) !== isVaccination) {
-                setVaxSowId('')
-                choosePlans([])
-              }
-            }}
-            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            {TASK_CATEGORY_OPTIONS.filter((option) => !preset || option.value === VACCINATION_CATEGORY).map((option) => (
-              <option key={option.value} value={option.value}>
-                {t(option.labelKey)}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <HealthAssessmentTaskToggle
-          category={category}
-          checked={isHealthAssessment}
-          onChange={(checked) => {
-            setIsHealthAssessment(checked)
-            setErrors((p) => ({ ...p, sow: undefined }))
-          }}
-        />
-
-        {category === 'farrowing' && (
-          <p data-testid="farrowing-task-help" className="-mt-2 rounded-xl bg-blue-50 px-3 py-2 text-xs text-blue-800">
-            {t('farrowingTaskHelp')}
-          </p>
-        )}
+        {/* Plain tasks here — vaccine, health, heat-check and farrowing work
+            is assigned on its own page (the guide links there). */}
+        {!preset && <TaskKindsGuide />}
 
         {isVaccination && (
           <VaxPlanTaskFields
             sows={activeSows}
             caretakers={[caretaker]}
             fixedCaretakerId={caretaker.id}
-            lockedPlan={preset?.plan ?? null}
+            lockedPlan={presetPlan}
             stageOf={stageOf}
             sowId={vaxSowId}
             plans={plans}
@@ -287,6 +272,7 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
                 setDueDate(value)
                 setErrors((p) => ({ ...p, dueDate: undefined }))
               }}
+              minDate={todayStr}
             />
           )}
           <div>
@@ -376,9 +362,22 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
           </div>
         )}
 
-        <Button type="submit" fullWidth size="lg" loading={submitting}>
-          {manyPlans ? t('vaxTaskCreateN', { n: plans.length }) : t('createTask')}
-        </Button>
+        {liveSowError && (
+          <FieldNote tone="error" testId="task-sow-error">
+            {t(liveSowError.key, { sow: liveSowError.sow ?? '' })}
+          </FieldNote>
+        )}
+        {pastDue && (
+          <FieldNote tone="error" testId="task-past-due">
+            {t('dueDateFromToday')}
+          </FieldNote>
+        )}
+        <ModalFooter>
+          <StillNeeded items={stillNeeded} />
+          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={createBlocked}>
+            {manyPlans ? t('vaxTaskCreateN', { n: plans.length }) : t('createTask')}
+          </Button>
+        </ModalFooter>
       </form>
     </Modal>
   )

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/date_utils.dart';
 import '../../../core/errors.dart';
 import '../../../i18n/t.dart';
 import '../../../models/task.dart';
@@ -12,6 +13,7 @@ import '../../../shared/widgets/time_field.dart';
 import '../../../state/my_task_controller.dart';
 import '../../../core/task_categories.dart';
 import '../../../tasks/widgets/task_form_fields.dart';
+import '../../../shared/widgets/form_notes.dart';
 
 /// The Caretaker's own "Edit Task" sheet — `PATCH /api/tasks/mine/:id`.
 /// Mirrors Owner's `edit_task_sheet.dart` but with NO assignee dropdown at
@@ -88,6 +90,8 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
 
     return Form(
       key: _formKey,
+      // Early warnings: re-checked as you type.
+      onChanged: () => setState(() {}),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -123,6 +127,7 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
                   label: context.t('dueDate'),
                   value: _dueDate,
                   enabled: !_saving,
+                  minDate: todayString(),
                   onChanged: (v) => setState(() => _dueDate = v),
                 ),
               ),
@@ -156,10 +161,15 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
             onChanged: (v) => setState(() => _sowId = v),
           ),
           const SizedBox(height: 24),
+          if (_dueDate != widget.task.dueDate && _dueDate.compareTo(todayString()) < 0) ...[
+            const SizedBox(height: 8),
+            FieldNote(key: const Key('taskPastDue'), tone: NoteTone.error, text: context.t('dueDateFromToday')),
+          ],
+          StillNeeded(items: [if (_title.text.trim().isEmpty) context.t('taskTitleLabel')]),
           PrimaryButton(
             label: context.t('updateTask'),
             loading: _saving,
-            onPressed: _submit,
+            onPressed: _title.text.trim().isEmpty || (_dueDate != widget.task.dueDate && _dueDate.compareTo(todayString()) < 0) ? null : _submit,
           ),
         ],
       ),

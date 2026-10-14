@@ -5,7 +5,6 @@ import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../i18n/t.dart';
-import '../../core/task_categories.dart';
 import '../../core/task_sow_eligibility.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../models/sow.dart';
@@ -26,6 +25,8 @@ import '../../services/user_api.dart';
 import '../../core/pregnancy_check.dart';
 import '../../models/breeding.dart';
 import '../../state/pregnancy_check_controller.dart';
+import '../../shared/widgets/form_notes.dart';
+import '../widgets/task_kinds_guide.dart';
 
 /// Figma Make `CreateTaskModal` → one `POST /api/tasks` per selected sow (or a
 /// single unassigned task when none are selected).
@@ -49,7 +50,8 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
   final _title = TextEditingController();
   final _description = TextEditingController();
 
-  TaskCategory _category = TaskCategory.general;
+  // Plain tasks only (other kinds are made on their own pages).
+  final TaskCategory _category = TaskCategory.general;
   List<String> _sowIds = const [];
   String? _assignedTo;
   String _dueDate = todayString();
@@ -58,7 +60,7 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
   // Health Assessment task (Health Monitoring only, opt-in).
   // On by default: a Health Monitoring task for a caretaker is usually "check
   // this sow" — turn it off for a plain health task.
-  bool _isHealthAssessment = true;
+  final bool _isHealthAssessment = true;
   String? _healthTaskError;
   bool get _healthAssessment =>
       _isHealthAssessment && _category == TaskCategory.healthMonitoring;
@@ -321,32 +323,14 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
 
     return Form(
       key: _formKey,
+      // Early warnings: re-checked as you type.
+      onChanged: () => setState(() {}),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TaskFormLabel(context.t('categoryLabel')),
-          const SizedBox(height: 6),
-          TaskCategoryDropdown(
-            value: _category,
-            enabled: !_saving,
-            // Vaccination, Medication & Practice is only for a caretaker
-            // task (Caretaker → New Task).
-            categories: ordinaryTaskCategories,
-            onChanged: (v) => setState(() {
-              _category = v;
-              _pruneSows(sows);
-            }),
-          ),
-          HealthAssessmentTaskToggle(
-            category: _category,
-            value: _isHealthAssessment,
-            enabled: !_saving,
-            onChanged: (v) => setState(() {
-              _isHealthAssessment = v;
-              _healthTaskError = null;
-              _pruneSows(sows);
-            }),
-          ),
+          // Vaccine, health, heat-check and farrowing work is assigned on
+          // its own page — the guide links there.
+          const TaskKindsGuide(),
           if (!_heatCheck && !_healthAssessment) ...[
             const SizedBox(height: 16),
             TaskFormLabel(context.t('taskTitleLabel')),
@@ -466,7 +450,7 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
                     label: context.t('dueDate'),
                     value: _effectiveDue(heatChecks),
                     enabled: !_saving,
-                    minDate: _heatCheck ? todayString() : null,
+                    minDate: todayString(),
                     onChanged: (v) => setState(() {
                       _dueDate = v;
                       _dueTouched = true;
@@ -598,12 +582,39 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             ),
           ],
           const SizedBox(height: 24),
+          // Early warnings (before Create): a picked sow that can't get this
+          // task, a past date, what's still needed.
+          if (_healthAssessment && _sowIds.isNotEmpty)
+            if (healthAssessmentTaskError(context.read<TaskController>().activeSows, _sowIds, _assignedTo)
+                case final invalid?) ...[
+              FieldNote(
+                key: const Key('taskSowError'),
+                tone: NoteTone.error,
+                text: context.t(invalid.key, {'sow': invalid.sow}),
+              ),
+              const SizedBox(height: 8),
+            ],
+          if (_effectiveDue(heatChecks).compareTo(todayString()) < 0) ...[
+            const SizedBox(height: 8),
+            FieldNote(key: const Key('taskPastDue'), tone: NoteTone.error, text: context.t('dueDateFromToday')),
+          ],
+          StillNeeded(items: [
+            if (!_healthAssessment && !_heatCheck && _title.text.trim().isEmpty) context.t('taskTitleLabel'),
+            if ((_healthAssessment || _heatCheck) && _sowIds.isEmpty) context.t('sow'),
+          ]),
           PrimaryButton(
             label: _sowIds.length > 1
                 ? context.t('createTasksCount', {'n': _sowIds.length})
                 : context.t('createTask'),
             loading: _saving,
-            onPressed: _submit,
+            onPressed: (!_healthAssessment && !_heatCheck && _title.text.trim().isEmpty) ||
+                    ((_healthAssessment || _heatCheck) && _sowIds.isEmpty) ||
+                    (_healthAssessment &&
+                        healthAssessmentTaskError(context.read<TaskController>().activeSows, _sowIds, _assignedTo) !=
+                            null) ||
+                    _effectiveDue(heatChecks).compareTo(todayString()) < 0
+                ? null
+                : _submit,
           ),
         ],
       ),

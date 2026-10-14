@@ -73,3 +73,19 @@ export function Modal({
     </div>
   )
 }
+
+/** A form's buttons, kept visible at the bottom of a long modal (the body
+ *  scrolls behind it). Put it last in the modal body; `inset` matches the
+ *  body's padding (p-6 → 6, py-5 → 5). */
+export function ModalFooter({ children, inset = 6 }: { children: ReactNode; inset?: 5 | 6 }) {
+  return (
+    <div
+      data-testid="modal-footer"
+      className={`sticky bottom-0 z-10 mt-2 space-y-2 border-t border-neutral-200 bg-white px-6 py-4 ${
+        inset === 5 ? '-mx-6 -mb-5' : '-mx-6 -mb-6'
+      }`}
+    >
+      {children}
+    </div>
+  )
+}

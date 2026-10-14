@@ -60,6 +60,14 @@ export const RECOMMENDED_PIGLET_SCHEDULE: RecommendedVaxItem[] = [
  *  breeding/litter `records` was already filtered to by the caller). Once a
  *  recommendation is applied, this naturally stops returning it — the same
  *  real record just satisfies the match. */
+/** The recommendations for one timeline slot (e.g. "1 week after") —
+ *  offered as one-tap choices when adding a record there. The farrowing
+ *  pen move is left out: the system plans it on its own. */
+export function slotRecommendations(type: 'sow' | 'piglet', timingKey: string): RecommendedVaxItem[] {
+  const list = type === 'piglet' ? RECOMMENDED_PIGLET_SCHEDULE : RECOMMENDED_SOW_SCHEDULE
+  return list.filter((i) => i.timingKey === timingKey && i.name !== 'Transfer to Farrowing Pen')
+}
+
 export function pendingRecommendations(
   schedule: RecommendedVaxItem[],
   records: Pick<VaccinationRecord, 'timingKey' | 'name'>[],

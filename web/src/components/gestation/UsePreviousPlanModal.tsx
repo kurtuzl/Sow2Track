@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { History } from 'lucide-react'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { useLanguage } from '../../hooks/useLanguage'
 import { formatReadableDate } from '../../lib/dates'
 import { PIGLET_COLS, SOW_COLS, timingLabelOf } from '../../lib/vaccinationTimeline'
@@ -103,25 +103,27 @@ export function UsePreviousPlanModal({
             </section>
           )
         })}
-        <div className="flex gap-3 pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 rounded-xl border border-neutral-300 py-2.5 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-          >
-            {t('notNow')}
-          </button>
-          <button
-            type="button"
-            data-testid="previous-plan-apply"
-            disabled={saving || picked.length === 0}
-            onClick={() => void apply()}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <History className="size-4" />
-            {t('previousPlanApply', { n: picked.length })}
-          </button>
-        </div>
+        <ModalFooter inset={5}>
+          <div className="flex gap-3 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-xl border border-neutral-300 py-2.5 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+            >
+              {t('notNow')}
+            </button>
+            <button
+              type="button"
+              data-testid="previous-plan-apply"
+              disabled={saving || picked.length === 0}
+              onClick={() => void apply()}
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <History className="size-4" />
+              {t('previousPlanApply', { n: picked.length })}
+            </button>
+          </div>
+        </ModalFooter>
       </div>
     </Modal>
   )

@@ -131,7 +131,7 @@ test("validateCompletedDate — real, not future, not before the window opens", 
   const rec = { type: "sow", timingKey: "2w-bf", scheduledDate: "2026-04-02" };
   assert.match(rules.validateCompletedDate("2026-02-30", rec, "2026-04-15", "2026-10-10"), /real date/);
   assert.match(rules.validateCompletedDate("2026-10-11", rec, "2026-04-15", "2026-10-10"), /future/);
-  assert.match(rules.validateCompletedDate("2026-03-31", rec, "2026-04-15", "2026-10-10"), /before 2026-04-01/);
+  assert.match(rules.validateCompletedDate("2026-03-31", rec, "2026-04-15", "2026-10-10"), /before Apr 1, 2026/);
   assert.equal(rules.validateCompletedDate("2026-04-01", rec, "2026-04-15", "2026-10-10"), null); // window start, early OK
 });
 
@@ -188,7 +188,7 @@ test("create — scheduled date outside its column window: 400", async () => {
     res
   );
   assert.equal(res.statusCode, 400);
-  assert.match(res.body.message, /between 2026-12-11 and 2026-12-14/);
+  assert.match(res.body.message, /between Dec 11, 2026 and Dec 14, 2026/);
 });
 
 test("create — impossible date: 400 (not a 500)", async () => {
@@ -253,7 +253,7 @@ test("Mark Done — before the record's window opens: 400, no UPDATE", async () 
   const res = makeRes();
   await completeRecord({ ...REQ, params: { id: "v1" }, body: {} }, res);
   assert.equal(res.statusCode, 400);
-  assert.match(res.body.message, /can't be completed before/);
+  assert.match(res.body.message, /can't be marked done before/);
   assert.equal(calls.some((c) => /UPDATE/.test(c.sql)), false);
 });
 

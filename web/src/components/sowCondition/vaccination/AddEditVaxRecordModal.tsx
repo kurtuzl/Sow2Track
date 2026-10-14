@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Lock } from 'lucide-react'
-import { Modal } from '../../ui/Modal'
+import { Modal, ModalFooter } from '../../ui/Modal'
 import { Button } from '../../ui/Button'
 import { TextField } from '../../ui/TextField'
 import { TextArea } from '../../ui/TextArea'
@@ -13,6 +13,8 @@ import { useLanguage } from '../../../hooks/useLanguage'
 import { completableFromOf, timingLabelOf, slotDateRangeOf, SOW_COLS, PIGLET_COLS } from '../../../lib/vaccinationTimeline'
 import type { VaccinationCategory, VaccinationRecord, VaccinationRecordType } from '../../../lib/types'
 import { CATEGORY_ORDER, CATEGORY_STYLES } from './categoryStyles'
+import { StillNeeded } from '../../ui/FormNotes'
+import { slotRecommendations } from '../../../lib/vaccinationRecommendations'
 
 interface CreateModeProps {
   mode: 'create'
@@ -26,6 +28,8 @@ interface CreateModeProps {
    *  and locks the slot; omitted for a true custom record (a no-cycle sow's
    *  "Add Record"), which leaves the date freely editable instead. */
   timingKey?: string
+  /** Names already planned in this slot — their recommendation chips say so. */
+  plannedNames?: string[]
   timingLabel?: string
   scheduledDate?: string
   /** The breeding cycle's own farrowing date (expected for an active cycle,
@@ -148,6 +152,10 @@ export function AddEditVaxRecordModal(props: Props) {
   const [completionNotes, setCompletionNotes] = useState(existing?.completionNotes ?? '')
   const [submitting, setSubmitting] = useState(false)
   const [nameError, setNameError] = useState<string | undefined>()
+  // One-tap recommendations for the slot that was clicked ("+ Add").
+  const slotRecs =
+    props.mode === 'create' && props.timingKey ? slotRecommendations(props.type, props.timingKey) : []
+  const plannedLower = (props.mode === 'create' ? (props.plannedNames ?? []) : []).map((n) => n.trim().toLowerCase())
 
   // "Completed By" is never a free-text field — it's always the signed-in
   // user, shown as the fixed word "You" and submitted as their real
@@ -283,6 +291,40 @@ export function AddEditVaxRecordModal(props: Props) {
           placeholder={t('recordNamePlaceholder')}
           autoFocus
         />
+
+        {/* This slot's recommendations — tap to fill the name and category. */}
+        {props.mode === 'create' && props.timingKey && !props.recordGiven && slotRecs.length > 0 && (
+          <div data-testid="slot-recommendations">
+            <p className="mb-1.5 text-xs font-medium text-neutral-500">{t('recommendedForSlot')}</p>
+            <div className="flex flex-wrap gap-2">
+              {slotRecs.map((item) => {
+                const planned = plannedLower.includes(item.name.toLowerCase())
+                const chosen = name.trim().toLowerCase() === item.name.toLowerCase()
+                return (
+                  <button
+                    key={item.name}
+                    type="button"
+                    data-testid={`slot-rec-${item.name}`}
+                    disabled={planned}
+                    onClick={() => {
+                      setName(item.name)
+                      setNameError(undefined)
+                      setCategory(item.category)
+                    }}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      chosen
+                        ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
+                        : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+                    }`}
+                  >
+                    {item.name}
+                    {planned && <span className="ml-1 text-neutral-400">· {t('alreadyPlannedChip')}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
 
         {/* 2. Category */}
         <div>
@@ -468,9 +510,12 @@ export function AddEditVaxRecordModal(props: Props) {
         />
 
         {/* 10. Save */}
-        <Button type="submit" fullWidth size="lg" loading={submitting}>
-          {t('save')}
-        </Button>
+        <ModalFooter>
+          <StillNeeded items={name.trim() ? [] : [t('recordNameLabel')]} />
+          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={!name.trim()}>
+            {t('save')}
+          </Button>
+        </ModalFooter>
       </form>
     </Modal>
   )

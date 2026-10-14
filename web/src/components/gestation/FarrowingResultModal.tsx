@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { AlertCircle, Syringe } from 'lucide-react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { TextArea } from '../ui/TextArea'
@@ -326,38 +326,39 @@ export function FarrowingResultModal({
           </div>
         )}
 
-        <StillNeeded
-          items={[
-            ...(totalBorn === '' ? [t('totalBorn')] : []),
-            ...(bornAlive === '' ? [t('bornAlive')] : []),
-            ...(stillborn === '' ? [t('stillborn')] : []),
-            ...(mummified === '' ? [t('mummified')] : []),
-          ]}
-        />
-        <Button
-          type="submit"
-          fullWidth
-          size="lg"
-          loading={submitting}
-          disabled={Boolean(limitError) || !allEntered || sumMismatch}
-        >
-          {editMode ? t('updateFarrowingRecord') : t('saveFarrowingResult')}
-        </Button>
-
-        {editMode && onRemove && (
-          <p className="text-center text-xs text-neutral-500">
-            {t('removeFarrowingPrompt')}{' '}
-            <button
-              type="button"
-              data-testid="remove-farrowing-link"
-              onClick={onRemove}
-              disabled={submitting}
-              className="font-semibold text-red-600 hover:underline"
-            >
-              {t('removeFarrowingLink')}
-            </button>
-          </p>
-        )}
+        <ModalFooter>
+          <StillNeeded
+            items={[
+              ...(totalBorn === '' ? [t('totalBorn')] : []),
+              ...(bornAlive === '' ? [t('bornAlive')] : []),
+              ...(stillborn === '' ? [t('stillborn')] : []),
+              ...(mummified === '' ? [t('mummified')] : []),
+            ]}
+          />
+          <Button
+            type="submit"
+            fullWidth
+            size="lg"
+            loading={submitting}
+            disabled={Boolean(limitError) || !allEntered || sumMismatch}
+          >
+            {editMode ? t('updateFarrowingRecord') : t('saveFarrowingResult')}
+          </Button>
+          {editMode && onRemove && (
+            <p className="text-center text-xs text-neutral-500">
+              {t('removeFarrowingPrompt')}{' '}
+              <button
+                type="button"
+                data-testid="remove-farrowing-link"
+                onClick={onRemove}
+                disabled={submitting}
+                className="font-semibold text-red-600 hover:underline"
+              >
+                {t('removeFarrowingLink')}
+              </button>
+            </p>
+          )}
+        </ModalFooter>
       </form>
     </Modal>
   )

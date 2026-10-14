@@ -116,7 +116,7 @@ test("validateEventDate — real date, not in the future (PH time), optional low
   assert.match(validateEventDate("2026-02-30", "breedingDate", { now }), /real date/);
   assert.match(
     validateEventDate("2026-10-01", "breedingDate", { now, notBefore: "2026-10-05", notBeforeLabel: "X" }),
-    /cannot be before X \(2026-10-05\)/
+    /cannot be before X \(Oct 5, 2026\)/
   );
   assert.equal(validateEventDate("2026-10-05", "breedingDate", { now, notBefore: "2026-10-05" }), null);
 });
@@ -174,7 +174,7 @@ test("updateBreeding — 400 when the new breeding date is before the previous (
   const res = makeRes();
   await updateBreeding({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2025-12-31" } }, res);
   assert.equal(res.statusCode, 400);
-  assert.match(res.body.message, /previous breeding attempt \(2026-01-01\)/);
+  assert.match(res.body.message, /previous breeding attempt \(Jan 1, 2026\)/);
 });
 
 test("updateBreeding — editing the breeding date updates only the current attempt in the history", async () => {
@@ -229,7 +229,7 @@ test("updateBreeding — 400 when moving the breeding date after an existing far
   const res = makeRes();
   await updateBreeding({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-06-01" } }, res);
   assert.equal(res.statusCode, 400);
-  assert.match(res.body.message, /cannot be before the breeding date/);
+  assert.match(res.body.message, /can't be before the breeding date/);
 });
 
 // ── confirmPregnancy ─────────────────────────────────────────────────────
@@ -276,7 +276,7 @@ test("rebreed — 400 for a future, impossible, or before-the-failed-attempt dat
   for (const [date, pattern] of [
     [FUTURE, /future/],
     ["2026-02-30", /real date/],
-    ["2025-12-31", /before the unsuccessful breeding attempt \(2026-01-01\)/],
+    ["2025-12-31", /before the unsuccessful breeding attempt \(Jan 1, 2026\)/],
   ]) {
     const calls = queuePool([{ rows: [FAILED] }]);
     const res = makeRes();
@@ -319,7 +319,7 @@ test("farrowBreeding — 400 for a farrowing date before the breeding date", asy
   const res = makeRes();
   await farrowBreeding({ params: { id: "b1" }, ...REQ, body: { farrowingDate: "2026-01-19", ...LITTER } }, res);
   assert.equal(res.statusCode, 400);
-  assert.match(res.body.message, /before the breeding date \(2026-01-20\)/);
+  assert.match(res.body.message, /before the breeding date \(Jan 20, 2026\)/);
   assert.equal(tx.length, 0);
 });
 

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:mobile/breeding/sheets/create_breeding_sheet.dart';
+import 'package:mobile/breeding/sheets/edit_breeding_sheet.dart';
 import 'package:mobile/breeding/sheets/farrowing_result_sheet.dart';
 import 'package:mobile/core/api_client.dart';
 import 'package:mobile/core/date_utils.dart';
@@ -208,5 +209,31 @@ void main() {
     expect(find.byKey(const Key('deleteBlockedDialog')), findsOneWidget);
     expect(find.text(_en('deleteBlockedDoneCare')), findsOneWidget);
     expect(find.widgetWithText(ElevatedButton, _en('delete')), findsNothing);
+  });
+
+  testWidgets('Edit Breeding: says from when she can be bred (her last farrowing), up front', (tester) async {
+    final last = _plusDays(-20);
+    final active = Breeding.fromJson({
+      'id': 'b2',
+      'sowId': 's1',
+      'sowNumber': 'AYUNS',
+      'breed': 'Landrace',
+      'breedingDate': _plusDays(-2),
+      'gestationDays': 114,
+      'expectedFarrowingDate': _plusDays(112),
+      'boarId': 'bo1',
+      'notes': '',
+      'pregnancyStatus': 'pending',
+      'breedingAttempts': const [],
+      'completed': false,
+      'ownerId': 'owner-1',
+    });
+    await _pump(tester, [active, _breeding(farrowingDate: last)], _opener((c) => openEditBreedingSheet(c, active)));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(_en('canBreedFrom', {'sow': 'AYUNS', 'date': formatDate(last), 'from': formatDate(_plusDays(-19))})),
+      findsOneWidget,
+    );
   });
 }

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
@@ -94,21 +94,23 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
           />
         )}
 
-        <StillNeeded
-          items={[
-            ...(name.trim() ? [] : [t('fullNameLabel')]),
-            ...(emailChanged && !emailPassword ? [t('currentPasswordLabel')] : []),
-          ]}
-        />
-        <Button
-          type="submit"
-          fullWidth
-          size="lg"
-          loading={savingAccount}
-          disabled={!name.trim() || (emailChanged && !emailPassword)}
-        >
-          {t('saveChanges')}
-        </Button>
+        <ModalFooter>
+          <StillNeeded
+            items={[
+              ...(name.trim() ? [] : [t('fullNameLabel')]),
+              ...(emailChanged && !emailPassword ? [t('currentPasswordLabel')] : []),
+            ]}
+          />
+          <Button
+            type="submit"
+            fullWidth
+            size="lg"
+            loading={savingAccount}
+            disabled={!name.trim() || (emailChanged && !emailPassword)}
+          >
+            {t('saveChanges')}
+          </Button>
+        </ModalFooter>
       </form>
     </Modal>
   )

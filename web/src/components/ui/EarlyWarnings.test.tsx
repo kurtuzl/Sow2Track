@@ -6,6 +6,10 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { BreedingFormModal } from '../gestation/BreedingFormModal'
+import { EditBreedingModal } from '../gestation/EditBreedingModal'
+import { InviteCaretakerModal } from '../caretakers/InviteCaretakerModal'
+import { AddEditVaxRecordModal } from '../sowCondition/vaccination/AddEditVaxRecordModal'
+import { AuthContext, type AuthContextValue } from '../../context/auth-context'
 import { FarrowingResultModal } from '../gestation/FarrowingResultModal'
 import { VaxRecordCard } from '../sowCondition/vaccination/VaxRecordCard'
 import { SowRegistrationForm } from '../../pages/sows/SowRegistrationForm'
@@ -170,5 +174,76 @@ describe('Delete breeding — care marked done', () => {
     fireEvent.click(await screen.findByRole('button', { name: en.deleteBreeding }))
     expect((await screen.findByTestId('delete-blocked-note')).textContent).toBe(en.deleteBlockedDoneCare)
     expect((screen.getByRole('button', { name: en.delete }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('Edit Breeding — before Update', () => {
+  it('says from when she can be bred (her last farrowing); the picker keeps the date after it', () => {
+    const lastFarrowing = addDaysToDate(today, -20)
+    const active = breeding({ id: 'b2', pregnancyStatus: 'pending', breedingDate: addDaysToDate(today, -2), breedingAttempts: [] })
+    withLanguage(
+      <EditBreedingModal
+        breeding={active}
+        boars={[]}
+        onClose={vi.fn()}
+        onUpdated={vi.fn()}
+        breedings={[active, breeding({ completed: true, farrowingDate: lastFarrowing })]}
+      />,
+    )
+    const update = () => screen.getByRole('button', { name: en.updateBreeding }) as HTMLButtonElement
+    // Why the date can't go earlier is said up front (grey: the date is fine).
+    const note = screen.getByTestId('edit-breeding-date-note')
+    expect(note.textContent).toBe(
+      t('canBreedFrom', { sow: 'AYUNS', date: fmt(lastFarrowing), from: fmt(addDaysToDate(lastFarrowing, 1)) }),
+    )
+    expect(note.getAttribute('data-tone')).toBe('info')
+    expect(update().disabled).toBe(false)
+    const [y, m, d] = lastFarrowing.split('-')
+    fireEvent.change(screen.getByLabelText(new RegExp(en.breedingDate)), { target: { value: `${m}${d}${y}` } })
+    // The picker itself refuses that date (it starts the day after) — nothing changes.
+    expect(update().disabled).toBe(false)
+  })
+})
+
+describe('Invite caretaker — while typing', () => {
+  it('a used email (any case) or an incomplete one is said right away; Send waits', () => {
+    withLanguage(<InviteCaretakerModal onClose={vi.fn()} onInvited={vi.fn()} takenEmails={['maria@farm.com']} />)
+    const send = () => screen.getByRole('button', { name: en.sendInvitation }) as HTMLButtonElement
+    expect(send().disabled).toBe(true)
+    const field = screen.getByLabelText(new RegExp(en.caretakerEmailLabel))
+    fireEvent.change(field, { target: { value: 'MARIA@farm.com' } })
+    expect(screen.getByText(t('emailAlreadyInvited', { email: 'MARIA@farm.com' }))).toBeTruthy()
+    expect(send().disabled).toBe(true)
+    fireEvent.change(field, { target: { value: 'juan@farm' } })
+    expect(screen.getByText(en.invalidCaretakerEmail)).toBeTruthy()
+    fireEvent.change(field, { target: { value: 'juan@farm.com' } })
+    expect(send().disabled).toBe(false)
+  })
+})
+
+describe('Add Record — recommendations for the clicked phase', () => {
+  it('shows the recommendations for this slot; tapping one fills the name; planned ones say so', () => {
+    withLanguage(
+      <AuthContext.Provider value={{ user: { uid: 'owner-1' } } as unknown as AuthContextValue}>
+      <AddEditVaxRecordModal
+        mode="create"
+        sowId="s1"
+        breedingId="b1"
+        type="sow"
+        sowLabel="AYUNS"
+        timingKey="30d-af"
+        plannedNames={['Weaning']}
+        awaitingFarrowing
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+      </AuthContext.Provider>,
+    )
+    const box = screen.getByTestId('slot-recommendations')
+    expect(box.textContent).toContain(en.recommendedForSlot)
+    expect((screen.getByTestId('slot-rec-Weaning') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('slot-rec-Deworming'))
+    expect((screen.getByLabelText(new RegExp(en.recordNameLabel)) as HTMLInputElement).value).toBe('Deworming')
+    expect((screen.getByRole('button', { name: en.save }) as HTMLButtonElement).disabled).toBe(false)
   })
 })

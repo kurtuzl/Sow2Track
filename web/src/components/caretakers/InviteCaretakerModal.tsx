@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { ApiError } from '../../lib/api/client'
@@ -11,6 +11,8 @@ import type { Caretaker } from '../../lib/types'
 interface Props {
   onClose: () => void
   onInvited: (caretaker: Caretaker) => void
+  /** Emails already invited or on the team — said while typing. */
+  takenEmails?: string[]
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -19,11 +21,20 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 // creates a "pending" record — there is no real email service and no
 // Caretaker-side accept flow yet (deferred phase), so the invite always just
 // shows up as pending in the Owner UI.
-export function InviteCaretakerModal({ onClose, onInvited }: Props) {
+export function InviteCaretakerModal({ onClose, onInvited, takenEmails = [] }: Props) {
   const { t } = useLanguage()
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  // Early warnings while typing: a full email, not already on the team.
+  const typed = email.trim()
+  const liveError =
+    typed && typed.includes('@') && !EMAIL_RE.test(typed)
+      ? t('invalidCaretakerEmail')
+      : typed && takenEmails.some((e) => e.toLowerCase() === typed.toLowerCase())
+        ? t('emailAlreadyInvited', { email: typed })
+        : ''
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -65,7 +76,7 @@ export function InviteCaretakerModal({ onClose, onInvited }: Props) {
           }
           type="email"
           required
-          error={error}
+          error={error || liveError}
           value={email}
           onChange={(e) => {
             setEmail(e.target.value)
@@ -74,9 +85,11 @@ export function InviteCaretakerModal({ onClose, onInvited }: Props) {
           placeholder={t('caretakerEmailPlaceholder')}
         />
 
-        <Button type="submit" fullWidth size="lg" loading={submitting}>
-          {t('sendInvitation')}
-        </Button>
+        <ModalFooter>
+          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={Boolean(liveError) || !email.trim()}>
+            {t('sendInvitation')}
+          </Button>
+        </ModalFooter>
       </form>
     </Modal>
   )

@@ -14,7 +14,7 @@
 // Only the cycle the sow is CURRENTLY in (gestation or lactating) is ever
 // writable; every other cycle's records are view-only.
 
-const { manilaToday, isRealDate } = require("./gestation");
+const { manilaToday, isRealDate, readableDate } = require("./gestation");
 const { syncLinkedTaskDueDates } = require("./vaccinationRecordTasks");
 
 /** Lactation ends with the last scheduled column (piglet "Day 37"). */
@@ -305,7 +305,7 @@ const validateScheduledDate = (record, refDate, today = manilaToday(), unchanged
   }
   const range = slotRangeOf(record.type, record.timingKey, refDate);
   if (range && (record.scheduledDate < range.minDate || record.scheduledDate > range.maxDate)) {
-    return `scheduledDate must be between ${range.minDate} and ${range.maxDate} for this timing.`;
+    return `The planned date must be between ${readableDate(range.minDate)} and ${readableDate(range.maxDate)} for this timing.`;
   }
   return null;
 };
@@ -317,7 +317,7 @@ const validateCompletedDate = (completedDate, record, refDate, today = manilaTod
   if (completedDate > today) return "completedDate cannot be in the future (Philippine time).";
   const from = completableFrom(record, refDate);
   if (from && completedDate < from) {
-    return `This record can't be completed before ${from}.`;
+    return `This can't be marked done before ${readableDate(from)}.`;
   }
   return null;
 };
@@ -348,8 +348,8 @@ const validateRecordGivenDate = (date, type, cycle, today = manilaToday()) => {
   if (date > range.max) return "completedDate cannot be in the future (Philippine time).";
   if (range.min && date < range.min) {
     return cycle.status === "gestation"
-      ? `Care given in this pregnancy can only be dated from her breeding date (${range.min}).`
-      : `Care given after farrowing can only be dated from the farrowing date (${range.min}).`;
+      ? `Care given in this pregnancy can only be dated from her breeding date (${readableDate(range.min)}).`
+      : `Care given after farrowing can only be dated from the farrowing date (${readableDate(range.min)}).`;
   }
   return null;
 };

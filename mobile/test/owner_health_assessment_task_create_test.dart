@@ -95,7 +95,7 @@ class _FakeSowApi extends SowApi {
   Future<List<Sow>> list() async => [_sow('s1', 'AYUN', 'c1'), _sow('s2', 'BELLA', 'c2')];
 }
 
-Future<_FakeTaskApi> _open(WidgetTester tester) async {
+Future<_FakeTaskApi> _open(WidgetTester tester, {Sow? healthSow}) async {
   tester.view.physicalSize = const Size(900, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -115,7 +115,7 @@ Future<_FakeTaskApi> _open(WidgetTester tester) async {
         home: Builder(
           builder: (context) => Scaffold(
             body: TextButton(
-              onPressed: () => openCreateTaskForCaretakerSheet(context, _maria()),
+              onPressed: () => openCreateTaskForCaretakerSheet(context, _maria(), healthSow: healthSow),
               child: const Text('open'),
             ),
           ),
@@ -128,42 +128,13 @@ Future<_FakeTaskApi> _open(WidgetTester tester) async {
   return api;
 }
 
-Future<void> _pickCategory(WidgetTester tester, String label) async {
-  await tester.tap(find.text('General').last);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(label).last);
-  await tester.pumpAndSettle();
-}
-
-Future<void> _pickSow(WidgetTester tester, String tag, {String from = 'Select Sow'}) async {
-  await tester.tap(find.text(from).last);
-  await tester.pumpAndSettle();
-  await tester.tap(find.textContaining(tag).last);
-  await tester.pumpAndSettle();
-}
-
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  testWidgets('the opt-in only appears for Health Monitoring', (tester) async {
-    await _open(tester);
-    expect(find.text('Health Risk Assessment task'), findsNothing);
-    await _pickCategory(tester, 'Health Monitoring');
-    expect(find.text('Health Risk Assessment task'), findsOneWidget);
-  });
-
-  testWidgets('the switch is on by default for Health Monitoring', (tester) async {
-    await _open(tester);
-    await _pickCategory(tester, 'Health Monitoring');
-    expect(tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value, isTrue);
-    expect(find.byKey(const Key('healthAssessmentSowSelect')), findsOneWidget);
-    expect(find.text('No specific sow'), findsNothing);
-  });
-
-  testWidgets('creates a Health Assessment task for the caretaker\'s sow with a default title', (tester) async {
-    final api = await _open(tester);
-    await _pickCategory(tester, 'Health Monitoring');
-    await _pickSow(tester, 'AYUN');
+  testWidgets("Health page → Assign: her sow is set, no category asked; sends one health_assessment task", (tester) async {
+    final api = await _open(tester, healthSow: _sow('s1', 'AYUN', 'c1'));
+    expect(find.text('Category'), findsNothing);
+    expect(find.byKey(const Key('taskKindsGuide')), findsNothing);
     await tester.ensureVisible(find.text('Create Task'));
     await tester.tap(find.text('Create Task'));
     await tester.pumpAndSettle();
@@ -178,33 +149,19 @@ void main() {
     });
   });
 
-  testWidgets('offers only this caretaker\'s sows, and the sow is required', (tester) async {
+  testWidgets('Caretaker card → Create Task: a plain task; a guide points to where the other kinds are made', (tester) async {
     final api = await _open(tester);
-    await _pickCategory(tester, 'Health Monitoring');
-    await tester.tap(find.text('Select Sow').last);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('AYUN'), findsWidgets);
-    expect(find.textContaining('BELLA'), findsNothing); // another caretaker's
-    await tester.tapAt(Offset.zero); // close the menu
-    await tester.pumpAndSettle();
-
+    expect(find.text('Category'), findsNothing);
+    expect(find.byKey(const Key('taskKindsGuide')), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, 'Clean pen 3');
+    await tester.pump();
     await tester.ensureVisible(find.text('Create Task'));
     await tester.tap(find.text('Create Task'));
     await tester.pumpAndSettle();
-    expect(api.creates, isEmpty);
-  });
 
-  testWidgets('turning the switch off: an ordinary Health Monitoring task, any sow or none', (tester) async {
-    final api = await _open(tester);
-    await _pickCategory(tester, 'Health Monitoring');
-    await tester.tap(find.text('Health Risk Assessment task'));
-    await tester.pumpAndSettle();
-    expect(find.text('No specific sow'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField).first, 'Check temperature');
-    await tester.ensureVisible(find.text('Create Task'));
-    await tester.tap(find.text('Create Task'));
-    await tester.pumpAndSettle();
     expect(api.creates, hasLength(1));
+    expect(api.creates.single['title'], 'Clean pen 3');
+    expect(api.creates.single['category'], 'general');
     expect(api.creates.single['action'], isNull);
   });
 }

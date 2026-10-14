@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextArea } from '../ui/TextArea'
 import { TextField } from '../ui/TextField'
@@ -156,21 +156,23 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
           placeholder={t('notesPlaceholder')}
         />
 
-        <StillNeeded
-          items={[
-            ...(boarNumber.trim() ? [] : [t('boarId')]),
-            ...(breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
-          ]}
-        />
-        <Button
-          type="submit"
-          loading={submitting}
-          fullWidth
-          size="lg"
-          disabled={!boarNumber.trim() || idTaken || weightBad || (breed === OTHER_BREED && !otherBreedText.trim())}
-        >
-          {t('saveChanges')}
-        </Button>
+        <ModalFooter>
+          <StillNeeded
+            items={[
+              ...(boarNumber.trim() ? [] : [t('boarId')]),
+              ...(breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
+            ]}
+          />
+          <Button
+            type="submit"
+            loading={submitting}
+            fullWidth
+            size="lg"
+            disabled={!boarNumber.trim() || idTaken || weightBad || (breed === OTHER_BREED && !otherBreedText.trim())}
+          >
+            {t('saveChanges')}
+          </Button>
+        </ModalFooter>
       </form>
     </Modal>
   )

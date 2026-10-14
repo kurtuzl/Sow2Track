@@ -131,21 +131,6 @@ Future<void> _open(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// "Who will do it?" — tap the caretaker's button.
-Future<void> _who(WidgetTester tester, String name) async {
-  await tester.ensureVisible(find.text(name).last);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(name).last);
-  await tester.pumpAndSettle();
-}
-
-Future<void> _pick(WidgetTester tester, String current, String next) async {
-  await tester.tap(find.text(current).last);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(next).last);
-  await tester.pumpAndSettle();
-}
-
 Future<void> _openPicker(WidgetTester tester) async {
   await tester.ensureVisible(find.text('Select sows'));
   await tester.tap(find.text('Select sows'));
@@ -220,61 +205,5 @@ void main() {
     await tester.tap(find.text('Select All'));
     await tester.pump();
     expect(find.text('4 of 4 selected'), findsOneWidget);
-  });
-
-  testWidgets('Health Monitoring + caretaker: only their sows selectable — Open ones too; no "Not available" when none is archived', (tester) async {
-    await _open(tester);
-    await _pick(tester, 'General', 'Health Monitoring');
-    await _who(tester, 'Maria Santos');
-    await _openPicker(tester);
-
-    expect(find.text('ASSIGNED SOWS · CAN BE ASSESSED (3)'), findsOneWidget);
-    expect(find.textContaining('NOT AVAILABLE'), findsNothing);
-    expect(find.text('NOT ASSIGNED SOWS (1)'), findsOneWidget);
-    expect(find.byKey(const Key('healthSowRestriction')), findsOneWidget);
-
-    expect(_disabled(tester, 's1'), isFalse);
-    expect(_disabled(tester, 's4'), isFalse); // Open — can be assessed now
-    for (final id in ['s2', 's3']) {
-      expect(_disabled(tester, id), isTrue, reason: id);
-    }
-    expect(_inRow('s2', 'Not assigned to Maria Santos'), findsOneWidget);
-    expect(_inRow('s3', 'Not assigned to Maria Santos'), findsOneWidget);
-
-    // Select All takes Maria's sows: AYUN and DORA.
-    await tester.tap(find.text('Select All'));
-    await tester.pump();
-    expect(find.text('2 of 4 selected'), findsOneWidget);
-  });
-
-  testWidgets('switching to Health Monitoring drops selected sows that are no longer allowed', (tester) async {
-    await _open(tester);
-    await _who(tester, 'Maria Santos');
-    await _openPicker(tester);
-    await tester.tap(find.text('Select All'));
-    await tester.pump();
-    await tester.tap(find.text('Done · 4 selected'));
-    await tester.pumpAndSettle();
-    expect(find.text('4 sows selected'), findsOneWidget);
-
-    await _pick(tester, 'General', 'Health Monitoring');
-    expect(find.text('2 sows selected'), findsOneWidget); // Maria's: AYUN and DORA
-  });
-
-  testWidgets('the Health Risk Assessment switch is on by default; turning it off frees the selection', (tester) async {
-    await _open(tester);
-    await _pick(tester, 'General', 'Health Monitoring');
-    await _who(tester, 'Maria Santos');
-    final toggle = find.byType(CheckboxListTile);
-    await tester.ensureVisible(toggle);
-    expect(tester.widget<CheckboxListTile>(toggle).value, isTrue);
-
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    await _openPicker(tester);
-    expect(find.byKey(const Key('healthSowRestriction')), findsNothing);
-    for (final id in ['s1', 's2', 's3', 's4']) {
-      expect(_disabled(tester, id), isFalse, reason: id);
-    }
   });
 }

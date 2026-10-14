@@ -7,7 +7,9 @@ import {
   Eye,
   History,
   RefreshCw,
+  UserPlus,
 } from 'lucide-react'
+import { CreateCaretakerTaskModal } from '../../components/caretakers/CreateCaretakerTaskModal'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { HealthAssessmentModal } from '../../components/sowCondition/HealthAssessmentModal'
@@ -107,6 +109,9 @@ export function SowConditionPage() {
   // loads without them.
   const [caretakerTasks, setCaretakerTasks] = useState<Task[]>([])
   const [caretakers, setCaretakers] = useState<Caretaker[]>([])
+  // "Assign" on a sow's card: a Health Assessment task for her caretaker
+  // (e.g. when the Owner is away).
+  const [assigningHealthFor, setAssigningHealthFor] = useState<{ sow: Sow; caretaker: Caretaker } | null>(null)
 
   const loadData = useCallback(async () => {
     try {
@@ -679,10 +684,17 @@ export function SowConditionPage() {
                             {t('history')}
                           </button>
                         </div>
+                        {(() => {
+                          const sowCaretaker = caretakers.find(
+                            (c) => c.id === sow.assignedTo && c.status === 'active',
+                          )
+                          const pending = pendingTaskBySow.get(sow.id)
+                          return (
+                        <div className="flex gap-2">
                         <button
                           type="button"
                           onClick={() => openAssess(sow.id)}
-                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                          className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
                         >
                           {latestAssessment ? (
                             <>
@@ -696,6 +708,33 @@ export function SowConditionPage() {
                             </>
                           )}
                         </button>
+                        {/* Hand the check to her caretaker (said up front when
+                            she has none, or one is already waiting). */}
+                        <button
+                          type="button"
+                          data-testid={`assign-health-${sow.id}`}
+                          disabled={!sowCaretaker || Boolean(pending)}
+                          title={
+                            !sowCaretaker
+                              ? t('healthAssignNoCaretaker')
+                              : pending
+                                ? t('healthAssignTaskSent')
+                                : undefined
+                          }
+                          onClick={() => sowCaretaker && setAssigningHealthFor({ sow, caretaker: sowCaretaker })}
+                          className="flex items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-sm font-semibold text-teal-700 transition-colors hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <UserPlus className="size-4" />
+                          {t('assignHealthCheck')}
+                        </button>
+                        </div>
+                          )
+                        })()}
+                        {!caretakers.some((c) => c.id === sow.assignedTo && c.status === 'active') && (
+                          <p data-testid={`assign-health-note-${sow.id}`} className="text-center text-[11px] text-neutral-400">
+                            {t('healthAssignNoCaretaker')}
+                          </p>
+                        )}
                       </div>
                     </div>
                     </Fragment>
@@ -767,6 +806,19 @@ export function SowConditionPage() {
           onChanged={(assessment) => {
             handleChanged(assessment)
             setViewing(assessment)
+          }}
+        />
+      )}
+      {assigningHealthFor && (
+        <CreateCaretakerTaskModal
+          caretaker={assigningHealthFor.caretaker}
+          sows={sows}
+          preset={{ healthSow: assigningHealthFor.sow }}
+          onClose={() => setAssigningHealthFor(null)}
+          onCreated={() => {
+            setAssigningHealthFor(null)
+            toast.success(t('taskCreatedSuccess'))
+            void loadData()
           }}
         />
       )}

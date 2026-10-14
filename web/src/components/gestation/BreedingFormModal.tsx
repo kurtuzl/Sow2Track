@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
@@ -282,16 +282,18 @@ export function BreedingFormModal({
           </div>
         )}
 
-        <StillNeeded items={missing} />
-        <Button
-          type="submit"
-          fullWidth
-          size="lg"
-          loading={submitting}
-          disabled={noSows || noBoars || missing.length > 0 || dateTooEarly}
-        >
-          {t('createBreeding')}
-        </Button>
+        <ModalFooter>
+          <StillNeeded items={missing} />
+          <Button
+            type="submit"
+            fullWidth
+            size="lg"
+            loading={submitting}
+            disabled={noSows || noBoars || missing.length > 0 || dateTooEarly}
+          >
+            {t('createBreeding')}
+          </Button>
+        </ModalFooter>
       </form>
     </Modal>
   )

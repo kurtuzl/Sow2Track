@@ -1,12 +1,13 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
-import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate } from '../../lib/gestation'
+import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate, lastFarrowingOf } from '../../lib/gestation'
+import { FieldNote } from '../ui/FormNotes'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
 
@@ -20,11 +21,15 @@ interface EditBreedingModalProps {
   boars: Boar[]
   onClose: () => void
   onUpdated: (breeding: Breeding) => void
+  /** Every breeding (incl. farrowed) — to say up front when a new date falls
+   *  on or before her last farrowing. */
+  breedings?: Breeding[]
 }
 
 export function EditBreedingModal({
   breeding,
   boars,
+  breedings = [],
   onClose,
   onUpdated,
 }: EditBreedingModalProps) {
@@ -39,6 +44,16 @@ export function EditBreedingModal({
   const [boarId, setBoarId] = useState(breeding.boarId)
   const [notes, setNotes] = useState(breeding.notes)
   const [submitting, setSubmitting] = useState(false)
+
+  // Early warning: an active breeding can't be dated on or before her last
+  // farrowing (an unchanged date is left alone, so old records still save).
+  const otherLastFarrowing = breeding.completed
+    ? null
+    : lastFarrowingOf(breedings.filter((b) => b.id !== breeding.id), breeding.sowId)
+  const canBreedFrom = otherLastFarrowing ? expectedFarrowingDate(otherLastFarrowing, 1) : null
+  const dateTooEarly = Boolean(
+    canBreedFrom && breedingDate && breedingDate !== breeding.breedingDate && breedingDate < canBreedFrom,
+  )
 
   // Gestation Days is fixed — not user-editable here. A breeding keeps
   // whatever value it already has (almost always the 114-day standard);
@@ -108,9 +123,23 @@ export function EditBreedingModal({
           required
           value={breedingDate}
           onChange={setBreedingDate}
-          minDate={previousAttemptDate}
+          minDate={
+            canBreedFrom && (!previousAttemptDate || canBreedFrom > previousAttemptDate)
+              ? canBreedFrom
+              : previousAttemptDate
+          }
           maxDate={latestBreedingDate}
         />
+        {/* Why the date can't go earlier — said up front (red if it does). */}
+        {otherLastFarrowing && canBreedFrom && (
+          <FieldNote tone={dateTooEarly ? 'error' : 'info'} testId="edit-breeding-date-note">
+            {t('canBreedFrom', {
+              sow: breeding.sowNumber,
+              date: formatDisplayDate(otherLastFarrowing, language),
+              from: formatDisplayDate(canBreedFrom, language),
+            })}
+          </FieldNote>
+        )}
 
         <div>
           <span className="mb-1.5 block text-sm font-medium text-neutral-700">
@@ -167,9 +196,11 @@ export function EditBreedingModal({
           <span className="text-emerald-600"> ({gestationDays} {t('daysAfterBreeding')})</span>
         </div>
 
-        <Button type="submit" fullWidth size="lg" loading={submitting}>
-          {t('updateBreeding')}
-        </Button>
+        <ModalFooter>
+          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={dateTooEarly}>
+            {t('updateBreeding')}
+          </Button>
+        </ModalFooter>
       </form>
     </Modal>
   )

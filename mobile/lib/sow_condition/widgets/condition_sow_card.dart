@@ -23,6 +23,8 @@ class ConditionSowCard extends StatelessWidget {
     required this.onView,
     required this.onHistory,
     required this.onAssess,
+    this.onAssign,
+    this.assignNote,
     this.pendingTaskText,
   });
 
@@ -36,6 +38,10 @@ class ConditionSowCard extends StatelessWidget {
   final ValueChanged<HealthAssessment> onView;
   final VoidCallback onHistory;
   final VoidCallback onAssess;
+
+  /// "Assign" the check to her caretaker (null = can't: [assignNote] says why).
+  final VoidCallback? onAssign;
+  final String? assignNote;
 
   @override
   Widget build(BuildContext context) {
@@ -333,15 +339,44 @@ class ConditionSowCard extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 8),
-                _PrimaryButton(
-                  icon: latest != null
-                      ? Icons.refresh
-                      : Icons.assignment_turned_in_rounded,
-                  label: latest != null
-                      ? context.t('reassess')
-                      : context.t('startAssessment'),
-                  onTap: onAssess,
+                Row(
+                  children: [
+                    Expanded(
+                      child: _PrimaryButton(
+                        icon: latest != null
+                            ? Icons.refresh
+                            : Icons.assignment_turned_in_rounded,
+                        label: latest != null
+                            ? context.t('reassess')
+                            : context.t('startAssessment'),
+                        onTap: onAssess,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // Hand the check to her caretaker (e.g. the Owner is away).
+                    OutlinedButton.icon(
+                      key: Key('assignHealth-${row.sowId}'),
+                      onPressed: onAssign,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        foregroundColor: AppColors.teal700,
+                        side: const BorderSide(color: AppColors.teal200),
+                        backgroundColor: AppColors.teal50,
+                      ),
+                      icon: const Icon(Icons.person_add_alt_rounded, size: 16),
+                      label: Text(context.t('assignHealthCheck')),
+                    ),
+                  ],
                 ),
+                if (assignNote != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    assignNote!,
+                    key: Key('assignHealthNote-${row.sowId}'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
+                  ),
+                ],
               ],
             ),
           ),

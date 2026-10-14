@@ -33,6 +33,15 @@ const withLastAttempt = (attempts, result) => {
 };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "2026-09-21" → "Sep 21, 2026" — how a date reads in a message people see
+ *  (same style as the apps). Anything else is returned as it is. */
+const readableDate = (iso) => {
+  if (typeof iso !== "string" || !DATE_RE.test(iso)) return iso;
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${MONTHS[m - 1]} ${d}, ${y}`;
+};
 const PHT_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 /**
@@ -67,7 +76,7 @@ const validateEventDate = (value, field, { notBefore, notBeforeLabel, now } = {}
     return `${field} cannot be in the future (Philippine time).`;
   }
   if (notBefore && value < notBefore) {
-    return `${field} cannot be before ${notBeforeLabel || "the breeding date"} (${notBefore}).`;
+    return `${field} cannot be before ${notBeforeLabel || "the breeding date"} (${readableDate(notBefore)}).`;
   }
   return null;
 };
@@ -129,10 +138,11 @@ const confirmTooEarlyError = (breedingDate, today) => {
   const day = dayOf(breedingDate, today);
   if (day >= CONFIRM_FROM_DAY) return null;
   const from = new Date(toUTC(breedingDate) + CONFIRM_FROM_DAY * DAY_MS).toISOString().slice(0, 10);
-  return `Too early to confirm (Day ${day}). You can confirm from Day ${CONFIRM_FROM_DAY} (${from}).`;
+  return `Too early to confirm (Day ${day}). You can confirm from Day ${CONFIRM_FROM_DAY} (${readableDate(from)}).`;
 };
 
 module.exports = {
+  readableDate,
   MAX_LITTER,
   CONFIRM_FROM_DAY,
   dayOf,

@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/errors.dart';
-import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
@@ -19,6 +18,7 @@ import '../../state/task_controller.dart';
 import '../widgets/task_form_fields.dart';
 import '../widgets/vax_plan_task.dart';
 import 'sow_task_edit_sheet.dart';
+import '../../shared/widgets/form_notes.dart';
 
 /// Figma Make `EditTaskModal` → `PATCH /api/tasks/:id`. Same fields as Create,
 /// but a single Related Sow dropdown (an edit applies to one task record).
@@ -55,7 +55,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
   late final TextEditingController _description =
       TextEditingController(text: widget.task.description);
 
-  late TaskCategory _category = widget.task.category;
+  late final TaskCategory _category = widget.task.category;
 
   /// A task made for a planned vaccine / medicine / practice: its sow,
   /// category and due date come from the plan (the server enforces it).
@@ -114,6 +114,8 @@ class _EditTaskFormState extends State<_EditTaskForm> {
 
     return Form(
       key: _formKey,
+      // Early warnings: re-checked as you type.
+      onChanged: () => setState(() {}),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -164,6 +166,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
                         label: context.t('dueDate'),
                         value: _dueDate,
                         enabled: !_saving,
+                        minDate: todayString(),
                         onChanged: (v) => setState(() => _dueDate = v),
                       ),
               ),
@@ -179,20 +182,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             ],
           ),
           const SizedBox(height: 16),
-          TaskFormLabel(context.t('categoryLabel')),
-          const SizedBox(height: 6),
-          TaskCategoryDropdown(
-            value: _category,
-            enabled: !_saving && !_forPlan,
-            categories: _forPlan
-                ? const [TaskCategory.vaccination]
-                : [
-                    for (final c in ordinaryTaskCategories)
-                      if (c != TaskCategory.heatCheck || widget.task.category == TaskCategory.heatCheck) c,
-                  ],
-            onChanged: (v) => setState(() => _category = v),
-          ),
-          const SizedBox(height: 16),
+          // A task keeps its kind — no category picker.
           TaskFormLabel(context.t('relatedSowLabel'), optional: true),
           const SizedBox(height: 6),
           SowSingleSelect(
@@ -220,10 +210,18 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             onChanged: (v) => setState(() => _assignedTo = v),
           ),
           const SizedBox(height: 24),
+          if (_dueDate != widget.task.dueDate && _dueDate.compareTo(todayString()) < 0) ...[
+            const SizedBox(height: 8),
+            FieldNote(key: const Key('taskPastDue'), tone: NoteTone.error, text: context.t('dueDateFromToday')),
+          ],
+          StillNeeded(items: [if (_title.text.trim().isEmpty) context.t('taskTitleLabel')]),
           PrimaryButton(
             label: context.t('updateTask'),
             loading: _saving,
-            onPressed: _submit,
+            onPressed: _title.text.trim().isEmpty ||
+                    (_dueDate != widget.task.dueDate && _dueDate.compareTo(todayString()) < 0)
+                ? null
+                : _submit,
           ),
         ],
       ),

@@ -1,4 +1,4 @@
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import type { NotificationSettings } from '../../lib/api/users'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -127,9 +127,11 @@ export function NotificationTimingModal({
           <p className="text-sm text-neutral-500">{t('notifyWhenSowNeedsAttention')}</p>
         </div>
 
-        <Button type="button" fullWidth size="lg" loading={saving} onClick={onSave ?? onClose}>
-          {t('saveSettingsButton')}
-        </Button>
+        <ModalFooter>
+          <Button type="button" fullWidth size="lg" loading={saving} onClick={onSave ?? onClose}>
+            {t('saveSettingsButton')}
+          </Button>
+        </ModalFooter>
       </div>
     </Modal>
   )

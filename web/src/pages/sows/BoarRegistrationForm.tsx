@@ -8,6 +8,7 @@ import { getTodayString } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, BoarRegistrationInput } from '../../lib/types'
 import { StillNeeded } from '../../components/ui/FormNotes'
+import { ModalFooter } from '../../components/ui/Modal'
 import { useTakenIds } from '../../hooks/useTakenIds'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
@@ -284,28 +285,30 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
           placeholder={t('notesPlaceholder')}
         />
 
-        <StillNeeded items={missing} />
-        {mode === 'single' ? (
-          <Button type="submit" loading={submitting} fullWidth size="lg" disabled={blocked}>
-            {t('add')} {t('boar')}
-          </Button>
-        ) : (
-          <div className="flex gap-3">
+        <ModalFooter>
+          <StillNeeded items={missing} />
+          {mode === 'single' ? (
             <Button type="submit" loading={submitting} fullWidth size="lg" disabled={blocked}>
-              {t('saveAndAddAnother')}
+              {t('add')} {t('boar')}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              fullWidth
-              size="lg"
-              disabled={submitting}
-              onClick={handleDone}
-            >
-              {t('done')}
-            </Button>
-          </div>
-        )}
+          ) : (
+            <div className="flex gap-3">
+              <Button type="submit" loading={submitting} fullWidth size="lg" disabled={blocked}>
+                {t('saveAndAddAnother')}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                fullWidth
+                size="lg"
+                disabled={submitting}
+                onClick={handleDone}
+              >
+                {t('done')}
+              </Button>
+            </div>
+          )}
+        </ModalFooter>
       </form>
     </>
   )

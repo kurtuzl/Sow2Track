@@ -1199,6 +1199,14 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
           type={addingContext.type}
           sowLabel={addingSowLabel}
           timingKey={addingContext.timingKey}
+          plannedNames={records
+            .filter(
+              (r) =>
+                r.breedingId === addingBreedingId &&
+                r.type === addingContext.type &&
+                r.timingKey === addingContext.timingKey,
+            )
+            .map((r) => r.name)}
           timingLabel={addingContext.timingLabel}
           scheduledDate={addingContext.scheduledDate}
           cycleAnchor={addingCycleAnchor}

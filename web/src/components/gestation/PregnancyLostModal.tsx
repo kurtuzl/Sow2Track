@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { DateField } from '../ui/DateField'
 import { useLanguage } from '../../hooks/useLanguage'
 import { getTodayString } from '../../lib/dates'
@@ -68,24 +68,26 @@ export function PregnancyLostModal({
             ))}
           </div>
         </fieldset>
-        <div className="flex gap-3 pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 rounded-xl border border-neutral-300 py-2.5 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-          >
-            {t('cancel')}
-          </button>
-          <button
-            type="button"
-            data-testid="pregnancy-lost-save"
-            disabled={saving || !reason || !lostDate}
-            onClick={() => void save()}
-            className="flex-1 rounded-xl bg-red-600 py-2.5 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {t('markPregnancyLost')}
-          </button>
-        </div>
+        <ModalFooter>
+          <div className="flex gap-3 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-xl border border-neutral-300 py-2.5 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+            >
+              {t('cancel')}
+            </button>
+            <button
+              type="button"
+              data-testid="pregnancy-lost-save"
+              disabled={saving || !reason || !lostDate}
+              onClick={() => void save()}
+              className="flex-1 rounded-xl bg-red-600 py-2.5 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {t('markPregnancyLost')}
+            </button>
+          </div>
+        </ModalFooter>
       </div>
     </Modal>
   )

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
@@ -158,9 +158,11 @@ export function SowTaskEditModal({ task, sows, caretakers, onClose, onUpdated }:
 
         <AutoTaskName autoName={autoName} value={title} onChange={setTitle} />
 
-        <Button type="submit" fullWidth size="lg" loading={saving}>
-          {t('saveChanges')}
-        </Button>
+        <ModalFooter>
+          <Button type="submit" fullWidth size="lg" loading={saving}>
+            {t('saveChanges')}
+          </Button>
+        </ModalFooter>
       </form>
     </Modal>
   )

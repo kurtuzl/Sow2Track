@@ -10,7 +10,6 @@ import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-li
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
 import { CreateCaretakerTaskModal } from '../caretakers/CreateCaretakerTaskModal'
-import { CreateTaskModal } from './CreateTaskModal'
 import { AssessmentHistoryModal } from '../sowCondition/AssessmentHistoryModal'
 import { formatDateTime } from '../../lib/dates'
 import * as tasksApi from '../../lib/api/tasks'
@@ -109,30 +108,24 @@ beforeEach(() => {
 })
 afterEach(() => cleanup())
 
-describe('Owner creates a Health Assessment task (Caretaker card → Create Task)', () => {
+describe('Owner assigns a Health Assessment (Health page card → Assign)', () => {
   function open() {
-    withLang(<CreateCaretakerTaskModal caretaker={MARIA} sows={[AYUN, BELLA]} onClose={vi.fn()} onCreated={vi.fn()} />)
+    withLang(
+      <CreateCaretakerTaskModal
+        caretaker={MARIA}
+        sows={[AYUN, BELLA]}
+        preset={{ healthSow: AYUN }}
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+      />,
+    )
   }
 
-  it('the opt-in only appears for the Health Monitoring category', () => {
+  it('the sow is set and no category is asked; sends one health_assessment task with a default title', async () => {
     open()
-    expect(screen.queryByText('Health Risk Assessment task')).toBeNull()
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
-    expect(screen.getByText('Health Risk Assessment task')).toBeTruthy()
-  })
-
-  it('is on by default for Health Monitoring', () => {
-    open()
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
-    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true)
-  })
-
-  it('creates it with action=health_assessment, the sow, the caretaker, and a default title', async () => {
-    open()
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
-    fireEvent.change(screen.getByLabelText(/Which sow/), { target: { value: 's1' } })
+    expect(screen.queryByLabelText('Category')).toBeNull()
+    expect((screen.getByLabelText(/Which sow/) as HTMLSelectElement).value).toBe('s1')
     fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
-
     await waitFor(() => expect(create()).toHaveBeenCalledTimes(1))
     expect(create()).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -144,58 +137,19 @@ describe('Owner creates a Health Assessment task (Caretaker card → Create Task
       }),
     )
   })
-
-  it("offers only this caretaker's sows, and the sow is required", async () => {
-    open()
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
-    const select = screen.getByLabelText(/Which sow/) as HTMLSelectElement
-    const values = [...select.options].map((o) => o.value)
-    expect(values).toContain('s1')
-    expect(values).not.toContain('s2') // BELLA is another caretaker's
-    fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
-    expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(create()).not.toHaveBeenCalled()
-  })
-
-  it('an ordinary Health Monitoring task is unchanged (no action sent)', async () => {
-    open()
-    fireEvent.change(screen.getByLabelText(/What to do/), { target: { value: 'Check temperature' } })
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
-    fireEvent.click(screen.getByRole('checkbox')) // turn the (default) switch off
-    fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
-    await waitFor(() => expect(create()).toHaveBeenCalledTimes(1))
-    expect(create().mock.calls[0][0]).not.toHaveProperty('action')
-  })
 })
 
-describe('Owner creates a Health Assessment task (Tasks page → Create Task)', () => {
-  it('needs an assignee; then sends one health_assessment task for the selected sow', async () => {
-    withLang(<CreateTaskModal sows={[AYUN, BELLA]} caretakers={[MARIA]} onClose={vi.fn()} onCreated={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('Select the sow to assess.')
-
-    fireEvent.click(screen.getByTestId('who-c1'))
-    // pick AYUN in the related-sows multi-select
-    fireEvent.click(screen.getByText(/Select sows/i))
-    fireEvent.click(screen.getByText('AYUN'))
-    fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
-
-    await waitFor(() => expect(create()).toHaveBeenCalledTimes(1))
-    expect(create()).toHaveBeenCalledWith(
-      expect.objectContaining({ sowId: 's1', assignedTo: 'c1', action: 'health_assessment', title: 'Health Assessment - AYUN' }),
-    )
-  })
-
-  it('the Owner may keep it (Me) — even for a caretaker sow; the sow is required', async () => {
-    withLang(<CreateTaskModal sows={[AYUN, BELLA]} caretakers={[MARIA]} onClose={vi.fn()} onCreated={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'health-monitoring' } })
-    expect(screen.getByTestId('who-me').getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(screen.getByText(/Select sows/i))
-    fireEvent.click(screen.getByText('AYUN'))
+describe('Caretaker card → Create Task makes a plain task', () => {
+  it('no category; a guide points to the pages where the other kinds are made', async () => {
+    withLang(<CreateCaretakerTaskModal caretaker={MARIA} sows={[AYUN, BELLA]} onClose={vi.fn()} onCreated={vi.fn()} />)
+    expect(screen.queryByLabelText('Category')).toBeNull()
+    expect(screen.getByTestId('task-kinds-guide')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(/What to do/), { target: { value: 'Clean pen 3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
     await waitFor(() => expect(create()).toHaveBeenCalledTimes(1))
-    expect(create()).toHaveBeenCalledWith(expect.objectContaining({ sowId: 's1', assignedTo: null, action: 'health_assessment' }))
+    const sent = create().mock.calls[0][0]
+    expect(sent).toEqual(expect.objectContaining({ title: 'Clean pen 3', category: 'general', assignedTo: 'c1' }))
+    expect(sent).not.toHaveProperty('action')
   })
 })
 

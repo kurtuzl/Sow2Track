@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { sowApi } from '../../lib/api/sows'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -134,15 +134,17 @@ export function AssignSowsModal({ caretaker, sows, caretakers, onClose, onAssign
           </div>
         )}
 
-        <Button
-          type="button"
-          fullWidth
-          size="lg"
-          loading={submitting}
-          onClick={() => void handleSave()}
-        >
-          {t('saveAssignedSows')}
-        </Button>
+        <ModalFooter>
+          <Button
+            type="button"
+            fullWidth
+            size="lg"
+            loading={submitting}
+            onClick={() => void handleSave()}
+          >
+            {t('saveAssignedSows')}
+          </Button>
+        </ModalFooter>
       </div>
     </Modal>
   )

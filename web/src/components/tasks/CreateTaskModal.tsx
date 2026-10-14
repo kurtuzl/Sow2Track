@@ -6,7 +6,6 @@ import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
-import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { getTodayString } from '../../lib/dates'
 import { canBeAssessed, taskSowIneligibility } from '../../lib/taskSowEligibility'
@@ -32,6 +31,8 @@ import type { Breeding } from '../../lib/types'
 import { getMyProfile } from '../../lib/api/users'
 import { formatReadableDate } from '../../lib/dates'
 import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
+import { FieldNote, StillNeeded } from '../ui/FormNotes'
+import { TaskKindsGuide } from './TaskKindsGuide'
 
 interface CreateTaskModalProps {
   sows: Sow[]
@@ -57,7 +58,8 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
   const [description, setDescription] = useState('')
   const [dueDate, setDueDate] = useState(getTodayString())
   const [dueTime, setDueTime] = useState('09:00')
-  const [category, setCategory] = useState<TaskCategory>('general')
+  // Plain tasks only (other kinds are made on their own pages).
+  const category = 'general' as TaskCategory
   const [assignedTo, setAssignedTo] = useState('')
   const [selectedSowIds, setSelectedSowIds] = useState<string[]>([])
   const [sowSearch, setSowSearch] = useState('')
@@ -228,8 +230,23 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
   const selectAll = () => setSelectedSowIds(filteredSows.filter((s) => isSelectable(s)).map((s) => s.id))
   const clearAll = () => setSelectedSowIds([])
 
+  // Early warnings (before Create): what's still needed, a picked sow that
+  // can't get this task (e.g. after changing the caretaker), a past date.
+  const liveSowError =
+    healthAssessment && selectedSowIds.length > 0
+      ? healthAssessmentTaskError(activeSows, selectedSowIds, assignedTo || null)
+      : null
+  const pastDue = Boolean(effectiveDueDate && effectiveDueDate < today)
+  const stillNeeded = [
+    ...(!title.trim() && !healthAssessment && !heatCheck ? [t('taskTitleLabel')] : []),
+    ...((healthAssessment || heatCheck) && selectedSowIds.length === 0 ? [t('sow')] : []),
+    ...(!effectiveDueDate ? [t('dueDate')] : []),
+  ]
+  const createBlocked = stillNeeded.length > 0 || Boolean(liveSowError) || pastDue
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    if (createBlocked) return
     const nextErrors: { title?: string; dueDate?: string; sow?: string } = {}
     // A Health Assessment task may leave the title blank — each task then
     // defaults to "Health Assessment - <its sow's tag>".
@@ -317,34 +334,9 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
        *  scrolling past a long field list (e.g. several selected sows). */}
       <form onSubmit={handleSubmit} noValidate>
         <div className="space-y-5 p-6">
-          <div>
-            <label
-              htmlFor="task-category"
-              className="mb-1.5 block text-sm font-medium text-neutral-700"
-            >
-              {t('categoryLabel')}
-            </label>
-            <select
-              id="task-category"
-              value={category}
-              onChange={(e) => {
-                const next = e.target.value as TaskCategory
-                setCategory(next)
-                pruneSelection(
-                  isHealthAssessment && next === HEALTH_MONITORING_CATEGORY,
-                  assignedTo,
-                  next === HEAT_CHECK_CATEGORY,
-                )
-              }}
-              className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              {TASK_CATEGORY_OPTIONS.filter((option) => option.value !== 'vaccination').map((option) => (
-                <option key={option.value} value={option.value}>
-                  {t(option.labelKey)}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Plain tasks only — vaccine, health, heat-check and farrowing
+              work is assigned on its own page (the guide links there). */}
+          <TaskKindsGuide />
 
           <HealthAssessmentTaskToggle
             category={category}
@@ -620,7 +612,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
                 setDueTouched(true)
                 setErrors((p) => ({ ...p, dueDate: undefined }))
               }}
-              minDate={heatCheck ? today : undefined}
+              minDate={today}
               highlightRange={firstWindow ? { from: firstWindow.from, to: firstWindow.to } : undefined}
             />
             <div>
@@ -702,7 +694,22 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
          *  treatment, so Save/Create stays reachable without scrolling
          *  even when the field list above grows tall. */}
         <div className="sticky bottom-0 z-10 border-t border-neutral-200 bg-white px-6 py-4">
-          <Button type="submit" fullWidth size="lg" loading={submitting}>
+          {liveSowError && (
+            <div className="mb-2">
+              <FieldNote tone="error" testId="task-sow-error">
+                {t(liveSowError.key, { sow: liveSowError.sow ?? '' })}
+              </FieldNote>
+            </div>
+          )}
+          {pastDue && (
+            <div className="mb-2">
+              <FieldNote tone="error" testId="task-past-due">
+                {t('dueDateFromToday')}
+              </FieldNote>
+            </div>
+          )}
+          <StillNeeded items={stillNeeded} />
+          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={createBlocked}>
             {selectedSowIds.length > 1
               ? t('createTasksCount', { n: selectedSowIds.length })
               : t('createTask')}

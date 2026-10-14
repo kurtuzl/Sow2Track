@@ -642,6 +642,8 @@ void main() {
         expect(find.text(_en('vaxDoneAfterFarrowingLabel')), findsOneWidget);
 
         await tester.enterText(find.byType(TextField).first, 'Iron Shot');
+
+        await tester.pump();
         final save = find.text(_en('save')).last;
         await tester.ensureVisible(save);
         await tester.tap(save);
@@ -677,6 +679,8 @@ void main() {
       expect(find.byKey(const Key('vaxDateAfterFarrowing')), findsOneWidget);
 
       await tester.enterText(find.byType(TextField).first, 'Iron Injection');
+
+      await tester.pump();
       final save = find.text(_en('save')).last;
       await tester.ensureVisible(save);
       await tester.tap(save);
@@ -686,6 +690,37 @@ void main() {
       expect(api.created.single.type, VaccinationRecord.typePiglet);
       expect(api.created.single.breedingId, 'b1');
       expect(api.created.single.scheduledDate, isNull);
+    });
+
+    testWidgets('adding in a slot offers the recommendations for that slot; tapping one fills the name', (
+      tester,
+    ) async {
+      final api = _FakeVaxApi();
+      await tester.pumpWidget(
+        _host(
+          auth: fakeAuthController(),
+          vax: VaccinationController(api: api),
+          breedings: ValueNotifier([
+            _breeding(expectedFarrowingDate: vaxAddDays(todayString(), 40)),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await pick(tester, 'piglets');
+      final add = inSection('piglets', addChip).first; // the Birth slot
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('slotRecommendations')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('slotRec-Teeth Cutting')));
+      await tester.pumpAndSettle();
+      final save = find.text(_en('save')).last;
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(api.created.single.name, 'Teeth Cutting');
+      expect(api.created.single.category, VaccinationRecord.categoryPractice);
     });
 
     testWidgets('Farrowing Day waits for the actual day: "When she farrows · Expected …", '

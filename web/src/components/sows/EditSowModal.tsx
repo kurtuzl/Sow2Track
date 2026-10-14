@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextArea } from '../ui/TextArea'
 import { TextField } from '../ui/TextField'
@@ -234,27 +234,29 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
           placeholder={t('notesPlaceholder')}
         />
 
-        <StillNeeded
-          items={[
-            ...(tagId.trim() ? [] : [t('sow') + ' ID']),
-            ...(breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
-            ...(hasPreviousGestation && !previousGestationDaysText.trim() ? [t('previousGestationDays')] : []),
-          ]}
-        />
-        <Button
-          type="submit"
-          loading={submitting}
-          fullWidth
-          size="lg"
-          disabled={
-            !tagId.trim() ||
-            takenIds.has(tagId.trim().toLowerCase()) ||
-            (breed === OTHER_BREED && !otherBreedText.trim()) ||
-            (hasPreviousGestation && (!previousGestationDaysText.trim() || previousGestationBad))
-          }
-        >
-          {t('updateSow')}
-        </Button>
+        <ModalFooter>
+          <StillNeeded
+            items={[
+              ...(tagId.trim() ? [] : [t('sow') + ' ID']),
+              ...(breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
+              ...(hasPreviousGestation && !previousGestationDaysText.trim() ? [t('previousGestationDays')] : []),
+            ]}
+          />
+          <Button
+            type="submit"
+            loading={submitting}
+            fullWidth
+            size="lg"
+            disabled={
+              !tagId.trim() ||
+              takenIds.has(tagId.trim().toLowerCase()) ||
+              (breed === OTHER_BREED && !otherBreedText.trim()) ||
+              (hasPreviousGestation && (!previousGestationDaysText.trim() || previousGestationBad))
+            }
+          >
+            {t('updateSow')}
+          </Button>
+        </ModalFooter>
       </form>
     </Modal>
   )

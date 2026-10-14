@@ -356,6 +356,7 @@ void main() {
 
       expect(find.text('Add Record'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, 'Parvo booster');
+      await tester.pump();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 

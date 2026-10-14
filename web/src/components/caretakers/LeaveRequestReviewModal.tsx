@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { AlertCircle, Check, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker } from '../../lib/types'
@@ -211,22 +211,24 @@ export function LeaveRequestReviewModal({
           </p>
         </div>
 
-        <div className="flex gap-3">
-          <button
-            type="button"
-            onClick={() => setStep('confirm_decline')}
-            className="flex-1 rounded-2xl border border-neutral-300 py-3.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-          >
-            {t('declineButton')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStep('confirm_approve')}
-            className="flex-1 rounded-2xl bg-emerald-600 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-          >
-            {t('approveButton')}
-          </button>
-        </div>
+        <ModalFooter>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => setStep('confirm_decline')}
+              className="flex-1 rounded-2xl border border-neutral-300 py-3.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+            >
+              {t('declineButton')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep('confirm_approve')}
+              className="flex-1 rounded-2xl bg-emerald-600 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+            >
+              {t('approveButton')}
+            </button>
+          </div>
+        </ModalFooter>
       </div>
     </Modal>
   )

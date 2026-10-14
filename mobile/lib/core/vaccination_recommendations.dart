@@ -26,6 +26,14 @@ const _practice = VaccinationRecord.categoryPractice;
 const _sow = VaccinationRecord.typeSow;
 const _piglet = VaccinationRecord.typePiglet;
 
+/// The recommendations for one timeline slot (e.g. "1 week after") —
+/// offered as one-tap choices when adding a record there. The farrowing pen
+/// move is left out: the system plans it on its own. Same as Web.
+List<RecommendedVaxItem> slotRecommendations(String type, String timingKey) => [
+      for (final i in type == VaccinationRecord.typePiglet ? recommendedPigletSchedule : recommendedSowSchedule)
+        if (i.timingKey == timingKey && i.name != 'Transfer to Farrowing Pen') i,
+    ];
+
 const List<RecommendedVaxItem> recommendedSowSchedule = [
   RecommendedVaxItem(timingKey: '4w-bf', name: 'E. coli Vaccine', category: _vaccine, type: _sow),
   RecommendedVaxItem(timingKey: '3w-bf', name: 'Mycoplasma Vaccine', category: _vaccine, type: _sow),

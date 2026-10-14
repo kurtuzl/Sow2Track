@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { TextArea } from '../ui/TextArea'
@@ -9,12 +9,13 @@ import { PlanDueDate, VaxPlanTaskChip } from './VaxPlanTaskPicker'
 import { isVaccinationRecordTask } from '../../lib/vaccinationRecordTasks'
 import { useSowStages } from '../../hooks/useSowStages'
 import { sowStageLabelKey } from '../../lib/sowStageLabels'
-import { TASK_CATEGORY_OPTIONS } from '../../lib/taskCategories'
 import { taskApi } from '../../lib/api/tasks'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 import { SowTaskEditModal } from './SowTaskEditModal'
 import { WhoPicker } from './WhoPicker'
+import { FieldNote, StillNeeded } from '../ui/FormNotes'
+import { getTodayString } from '../../lib/dates'
 
 interface EditTaskModalProps {
   task: Task
@@ -68,7 +69,8 @@ function GeneralEditTaskModal({
   const [description, setDescription] = useState(task.description)
   const [dueDate, setDueDate] = useState(task.dueDate)
   const [dueTime, setDueTime] = useState(task.dueTime || '09:00')
-  const [category, setCategory] = useState<TaskCategory>(task.category)
+  // A task keeps its kind.
+  const category: TaskCategory = task.category
   const [sowId, setSowId] = useState(task.sowId ?? '')
   const [assignedTo, setAssignedTo] = useState(task.assignedTo ?? '')
 
@@ -87,6 +89,12 @@ function GeneralEditTaskModal({
   // category and due date come from the plan (the server enforces it).
   const forPlan = isVaccinationRecordTask(task)
   const stageOf = useSowStages()
+
+  // Early warnings (before Update). A changed date can't be in the past; an
+  // overdue task keeps its date when only other fields change.
+  const todayStr = getTodayString()
+  const pastDue = Boolean(dueDate && dueDate !== task.dueDate && dueDate < todayStr)
+  const stillNeeded = [...(title.trim() ? [] : [t('taskTitleLabel')]), ...(dueDate ? [] : [t('dueDate')])]
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -129,31 +137,8 @@ function GeneralEditTaskModal({
             <p className="text-xs text-neutral-500">{t('vaxTaskEditLocked')}</p>
           </div>
         )}
-        <div>
-          <label
-            htmlFor="edit-task-category"
-            className="mb-1.5 block text-sm font-medium text-neutral-700"
-          >
-            {t('categoryLabel')}
-          </label>
-          <select
-            id="edit-task-category"
-            value={category}
-            disabled={forPlan}
-            onChange={(e) => setCategory(e.target.value as TaskCategory)}
-            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            {TASK_CATEGORY_OPTIONS.filter(
-              (option) =>
-                (forPlan || option.value !== 'vaccination') &&
-                (option.value !== 'heat-check' || task.category === 'heat-check'),
-            ).map((option) => (
-              <option key={option.value} value={option.value}>
-                {t(option.labelKey)}
-              </option>
-            ))}
-          </select>
-        </div>
+        {/* A task keeps its kind — no category picker (plain tasks are
+            plain; the others belong to their own pages). */}
 
         <TextField
           label={
@@ -241,9 +226,17 @@ function GeneralEditTaskModal({
           placeholder={t('taskDescriptionPlaceholder')}
         />
 
-        <Button type="submit" fullWidth size="lg" loading={submitting}>
-          {t('updateTask')}
-        </Button>
+        {pastDue && (
+          <FieldNote tone="error" testId="task-past-due">
+            {t('dueDateFromToday')}
+          </FieldNote>
+        )}
+        <ModalFooter>
+          <StillNeeded items={stillNeeded} />
+          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={stillNeeded.length > 0 || pastDue}>
+            {t('updateTask')}
+          </Button>
+        </ModalFooter>
       </form>
     </Modal>
   )

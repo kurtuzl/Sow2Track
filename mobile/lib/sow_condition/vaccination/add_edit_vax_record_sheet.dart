@@ -13,6 +13,9 @@ import '../../shared/widgets/snack.dart';
 import '../../state/auth_controller.dart';
 import '../../state/vaccination_controller.dart';
 import 'vax_record_card.dart';
+import '../../shared/widgets/form_notes.dart';
+import '../../core/vaccination_recommendations.dart';
+import 'farrowing_day_plan.dart';
 
 /// Opens the "Add Record" sheet — Mobile port of Web's
 /// `AddEditVaxRecordModal` in create mode. [timingKey] set = opened from a
@@ -224,6 +227,24 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
   VaccinationRecord? get _existing => widget.record;
   bool get _isEdit => _existing != null;
   bool get _isSlot => !_isEdit && (widget.timingKey ?? '').isNotEmpty;
+
+  /// One-tap recommendations for the slot that was tapped ("+ Add").
+  List<RecommendedVaxItem> get _slotRecs => _isSlot
+      ? slotRecommendations(widget.type ?? VaccinationRecord.typeSow, widget.timingKey!)
+      : const [];
+
+  /// Names already planned in this slot (lower-cased) — their chips say so.
+  Set<String> _plannedInSlot(BuildContext context) {
+    final vax = readVaxController<VaccinationController>(context);
+    if (vax == null) return const {};
+    return {
+      for (final r in vax.records)
+        if (r.breedingId == widget.breedingId &&
+            r.type == (widget.type ?? VaccinationRecord.typeSow) &&
+            r.timingKey == widget.timingKey)
+          r.name.trim().toLowerCase(),
+    };
+  }
   bool get _isLinkedEdit => _isEdit && (_existing!.timingKey ?? '').isNotEmpty;
   bool get _isLinked => _isSlot || _isLinkedEdit;
 
@@ -242,6 +263,10 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
     super.initState();
     final r = _existing;
     _name = TextEditingController(text: r?.name ?? widget.initialName ?? '');
+    // "Still needed: Name" follows what's typed.
+    _name.addListener(() {
+      if (mounted) setState(() {});
+    });
     _notes = TextEditingController(text: r?.notes ?? '');
     _completionNotes = TextEditingController(text: r?.completionNotes ?? '');
     _category =
@@ -525,6 +550,39 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
           if (_nameError != null) setState(() => _nameError = null);
         },
       ),
+      // This slot's recommendations — tap to fill the name and category.
+      if (_isSlot && !widget.recordGiven && _slotRecs.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        Text(
+          context.t('recommendedForSlot'),
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral500),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          key: const Key('slotRecommendations'),
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final item in _slotRecs)
+              Builder(builder: (context) {
+                final planned = _plannedInSlot(context).contains(item.name.toLowerCase());
+                final chosen = _name.text.trim().toLowerCase() == item.name.toLowerCase();
+                return ChoiceChip(
+                  key: Key('slotRec-${item.name}'),
+                  label: Text(planned ? '${item.name} · ${context.t('alreadyPlannedChip')}' : item.name),
+                  selected: chosen,
+                  onSelected: planned || _saving
+                      ? null
+                      : (_) => setState(() {
+                            _name.text = item.name;
+                            _nameError = null;
+                            _category = item.category;
+                          }),
+                );
+              }),
+          ],
+        ),
+      ],
       const SizedBox(height: 14),
       _Label(context.t('categoryLabel')),
       const SizedBox(height: 6),
@@ -841,10 +899,17 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
           child: SafeArea(
             top: false,
-            child: PrimaryButton(
-              label: context.t('save'),
-              loading: _saving,
-              onPressed: _submit,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                StillNeeded(items: [if (_name.text.trim().isEmpty) context.t('recordNameLabel')]),
+                PrimaryButton(
+                  label: context.t('save'),
+                  loading: _saving,
+                  onPressed: _name.text.trim().isEmpty ? null : _submit,
+                ),
+              ],
             ),
           ),
         ),

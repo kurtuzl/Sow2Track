@@ -284,3 +284,35 @@ describe('Health — every stage', () => {
     expect(screen.queryByText(translations.en.optVulvaBleeding)).toBeNull()
   })
 })
+
+describe('Health — "Assign" on a sow card (when the Owner is away)', () => {
+  const pregnant = (id: string, tag: string, assignedTo: string | null) => ({
+    sow: { id, tagId: tag, breed: 'Landrace', weight: '', status: 'In Gestation', notes: '', archived: false, assignedTo, createdAt: '' },
+    breeding: {
+      id: `b-${id}`, sowId: id, sowNumber: tag, breed: 'Landrace', breedingDate: '2026-08-01', gestationDays: 114,
+      expectedFarrowingDate: '2026-11-23', pregnancyStatus: 'confirmed', completed: false, breedingAttempts: [], boarId: '', notes: '',
+    },
+  })
+
+  it("hands the check to her caretaker; a sow without one says so and can't be assigned", async () => {
+    const a = pregnant('s1', 'AYUN', 'c1')
+    const b = pregnant('s2', 'BELLA', null)
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([a.sow, b.sow] as never)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([a.breeding, b.breeding] as never)
+    vi.mocked(caretakersApi.caretakerApi.list).mockResolvedValue([{ id: 'c1', name: 'Kurtaker', status: 'active' }] as never)
+    vi.mocked(tasksApi.taskApi.listCaretakerManagement).mockResolvedValue([]) // no check waiting yet
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([])
+    renderPage()
+
+    const assignB = (await screen.findByTestId('assign-health-s2')) as HTMLButtonElement
+    expect(assignB.disabled).toBe(true)
+    expect(screen.getByTestId('assign-health-note-s2').textContent).toBe(translations.en.healthAssignNoCaretaker)
+
+    const assignA = screen.getByTestId('assign-health-s1') as HTMLButtonElement
+    expect(assignA.disabled).toBe(false)
+    fireEvent.click(assignA)
+    // Opens the caretaker task window for her health check — no category to pick.
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(screen.queryByLabelText(translations.en.categoryLabel)).toBeNull()
+  })
+})

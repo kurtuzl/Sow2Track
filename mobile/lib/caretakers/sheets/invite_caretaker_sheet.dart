@@ -65,8 +65,17 @@ class _InviteCaretakerFormState extends State<_InviteCaretakerForm> {
 
   @override
   Widget build(BuildContext context) {
+    // Early warnings while typing: a full email, not already on the team.
+    final typed = _email.text.trim();
+    final taken = context
+        .watch<CaretakerController>()
+        .caretakers
+        .any((c) => c.email.trim().toLowerCase() == typed.toLowerCase());
+    final badEmail = typed.isNotEmpty && !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(typed);
     return Form(
       key: _formKey,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      onChanged: () => setState(() => _inlineError = null),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -91,6 +100,10 @@ class _InviteCaretakerFormState extends State<_InviteCaretakerForm> {
             validator: (v) {
               if (_inlineError != null) return _inlineError;
               final value = (v ?? '').trim();
+              if (value.isNotEmpty &&
+                  context.read<CaretakerController>().caretakers.any((c) => c.email.trim().toLowerCase() == value.toLowerCase())) {
+                return context.t('emailAlreadyInvited', {'email': value});
+              }
               if (value.isEmpty) return context.t('emailRequired');
               if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value)) {
                 return context.t('enterValidEmail');
@@ -102,7 +115,7 @@ class _InviteCaretakerFormState extends State<_InviteCaretakerForm> {
           PrimaryButton(
             label: context.t('inviteCaretaker'),
             loading: _saving,
-            onPressed: _submit,
+            onPressed: typed.isEmpty || badEmail || taken ? null : _submit,
           ),
         ],
       ),

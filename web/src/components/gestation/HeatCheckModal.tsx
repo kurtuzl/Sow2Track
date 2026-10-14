@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { DateField } from '../ui/DateField'
 import { TextArea } from '../ui/TextArea'
 import { Button } from '../ui/Button'
@@ -123,21 +123,23 @@ export function HeatCheckModal({ open, onClose, sowNumber, breedingDate, saving,
           </p>
         )}
 
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            className="flex-1"
-            disabled={!input || Boolean(error) || saving}
-            loading={saving}
-            onClick={() => input && onSave(input)}
-            data-testid="save-heat-check"
-          >
-            {t('saveHeatCheck')}
-          </Button>
-          <Button type="button" variant="ghost" className="flex-1" onClick={onClose}>
-            {t('cancel')}
-          </Button>
-        </div>
+        <ModalFooter>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              className="flex-1"
+              disabled={!input || Boolean(error) || saving}
+              loading={saving}
+              onClick={() => input && onSave(input)}
+              data-testid="save-heat-check"
+            >
+              {t('saveHeatCheck')}
+            </Button>
+            <Button type="button" variant="ghost" className="flex-1" onClick={onClose}>
+              {t('cancel')}
+            </Button>
+          </div>
+        </ModalFooter>
       </div>
     </Modal>
   )

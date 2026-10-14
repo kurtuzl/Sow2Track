@@ -4,7 +4,6 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
-import { CreateTaskModal } from './CreateTaskModal'
 import { AssignHeatCheckModal } from '../gestation/AssignHeatCheckModal'
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
@@ -83,95 +82,6 @@ describe('heatCheckSowIneligibility', () => {
     expect(heatCheckSowIneligibility(BELLA, 'c9', 'awaiting')).toBe('sowNotThisCaretaker')
     expect(heatCheckSowIneligibility(CORA, null, 'none')).toBe('heatSowNotWaiting')
     expect(heatCheckSowIneligibility(BELLA, null, 'gestation')).toBe('heatSowNotWaiting')
-  })
-})
-
-describe('Create Task — Heat Check category', () => {
-  const renderCreate = () =>
-    render(
-      <LanguageContext.Provider value={lang}>
-        <CreateTaskModal sows={[BELLA, CORA]} caretakers={[MARIA]} onClose={vi.fn()} onCreated={vi.fn()} />
-      </LanguageContext.Provider>,
-    )
-  const chooseHeatCheck = () => fireEvent.change(screen.getByLabelText(en.categoryLabel), { target: { value: 'heat-check' } })
-
-  it('sow first (only sows waiting), then "Who will do it?" (her caretaker by default); no title or Assign To needed', async () => {
-    renderCreate()
-    chooseHeatCheck()
-    expect(screen.getByTestId('heat-check-task-help').textContent).toBe(en.heatCheckTaskHelp)
-    expect(screen.queryByLabelText(/Assign To/i)).toBeNull()
-    expect(await screen.findByTestId('heat-sow-s1')).toBeTruthy()
-    expect(screen.queryByTestId('heat-sow-s2')).toBeNull() // CORA isn't waiting
-    fireEvent.click(screen.getByTestId('heat-sow-s1'))
-    expect(screen.getByTestId('heat-who-caretaker').textContent).toBe('Maria Santos (her caretaker)')
-    // Bred 15 days ago: due on Day 18, her window start.
-    expect(screen.getByTestId('heat-window-hint').textContent).toMatch(/^1st heat check window: /)
-    expect(screen.queryByTestId('heat-due-from-window')).toBeNull() // shown once, under the sow
-    // No title box on top: an automatic Task name at the bottom; the Heat Check Time (6:00 AM).
-    expect(screen.queryByLabelText(/Task Title/)).toBeNull()
-    expect(screen.getByTestId('auto-task-name').textContent).toContain('Task name: Heat check - BELLA')
-    // Who does it is told when they'll be reminded, in plain words.
-    expect(screen.getByTestId('heat-task-reminder-hint').textContent).toMatch(/Maria Santos gets a reminder before 6:00 AM/)
-    expect((screen.getByLabelText(en.timeLabel) as HTMLInputElement).value).toBe('06:00')
-    fireEvent.click(screen.getByRole('button', { name: en.createTask }))
-    await waitFor(() =>
-      expect(tasksApi.taskApi.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: 'Heat check - BELLA', category: 'heat-check', action: 'heat_check', sowId: 's1',
-          assignedTo: 'c1', dueDate: shift(TODAY, 3), dueTime: '06:00',
-        }),
-      ),
-    )
-  })
-
-  it('"When?" appears only once a sow is picked; a date outside her window is flagged', async () => {
-    renderCreate()
-    chooseHeatCheck()
-    expect(screen.queryByLabelText(/Due Date/i)).toBeNull()
-    expect(screen.queryByTestId('heat-who-caretaker')).toBeNull()
-    fireEvent.click(await screen.findByTestId('heat-sow-s1'))
-    expect(screen.queryByTestId('heat-outside-window')).toBeNull()
-    const [month, day, year] = [shift(TODAY, 30).slice(5, 7), shift(TODAY, 30).slice(8, 10), shift(TODAY, 30).slice(0, 4)]
-    fireEvent.change(screen.getByLabelText(/Due Date/i), { target: { value: `${month}/${day}/${year}` } })
-    expect(screen.getByTestId('heat-outside-window').textContent).toMatch(/^Outside her check window/)
-  })
-
-  it('a sow without a caretaker says it goes to you', async () => {
-    render(
-      <LanguageContext.Provider value={lang}>
-        <CreateTaskModal sows={[{ ...BELLA, assignedTo: null }]} caretakers={[MARIA]} onClose={vi.fn()} onCreated={vi.fn()} />
-      </LanguageContext.Provider>,
-    )
-    chooseHeatCheck()
-    expect((await screen.findByTestId('heat-sow-s1')).textContent).toContain(en.heatNoCaretakerYou)
-  })
-
-  it('Me (Owner): an unassigned task', async () => {
-    renderCreate()
-    chooseHeatCheck()
-    fireEvent.click(await screen.findByTestId('heat-sow-s1'))
-    fireEvent.click(screen.getByTestId('heat-who-me'))
-    fireEvent.click(screen.getByRole('button', { name: en.createTask }))
-    await waitFor(() => expect(tasksApi.taskApi.create).toHaveBeenCalledWith(expect.objectContaining({ assignedTo: null })))
-  })
-
-  it('a sow that already has a Heat Check task can\'t be picked', async () => {
-    vi.mocked(checksApi.pregnancyCheckApi.overview).mockResolvedValue({
-      checks: [],
-      openTasks: [{ taskId: 't9', sowId: 's1', assignedTo: 'c1', assigneeName: 'Maria Santos', dueDate: shift(TODAY, 3) }],
-    })
-    renderCreate()
-    chooseHeatCheck()
-    await waitFor(() => expect((screen.getByTestId('heat-sow-s1') as HTMLButtonElement).disabled).toBe(true))
-    expect(screen.getByTestId('heat-sow-s1').textContent).toMatch(/Already has a task · Maria Santos · due /)
-  })
-
-  it('needs a sow', async () => {
-    renderCreate()
-    chooseHeatCheck()
-    fireEvent.click(screen.getByRole('button', { name: en.createTask }))
-    expect(await screen.findByText(en.heatCheckTaskNeedsSow)).toBeTruthy()
-    expect(tasksApi.taskApi.create).not.toHaveBeenCalled()
   })
 })
 

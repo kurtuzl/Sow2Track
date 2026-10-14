@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Modal } from '../ui/Modal'
+import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
@@ -84,9 +84,11 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
           error={passwordError ?? undefined}
         />
 
-        <Button type="submit" fullWidth size="lg" loading={changingPassword}>
-          {t('changePassword')}
-        </Button>
+        <ModalFooter>
+          <Button type="submit" fullWidth size="lg" loading={changingPassword}>
+            {t('changePassword')}
+          </Button>
+        </ModalFooter>
       </form>
     </Modal>
   )

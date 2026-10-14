@@ -4,10 +4,12 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../core/gestation.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
+import '../../shared/widgets/form_notes.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
@@ -46,6 +48,37 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
   // whatever value it already has (almost always the 114-day standard);
   // editing never changes it.
   int get _gestationDays => widget.breeding.gestationDays;
+
+  /// Her last farrowing on another cycle (an active breeding only), or null.
+  String? _otherLastFarrowing(BuildContext context) {
+    if (widget.breeding.completed) return null;
+    final others = context.read<BreedingController>().breedings.where((b) => b.id != widget.breeding.id).toList();
+    return lastFarrowingOf(others, widget.breeding.sowId);
+  }
+
+  String? _canBreedFrom(BuildContext context) {
+    final last = _otherLastFarrowing(context);
+    if (last == null) return null;
+    final d = parseDate(last)!;
+    return dateString(DateTime(d.year, d.month, d.day + 1));
+  }
+
+  /// A changed date on or before her last farrowing — said under the date,
+  /// and Update waits (an unchanged date is left alone).
+  bool _dateTooEarly(BuildContext context) {
+    final from = _canBreedFrom(context);
+    return from != null &&
+        _breedingDate != widget.breeding.breedingDate &&
+        _breedingDate.compareTo(from) < 0;
+  }
+
+  String? _minDate(BuildContext context) {
+    final from = _canBreedFrom(context);
+    final prev = _previousAttemptDate;
+    if (from == null) return prev;
+    if (prev == null) return from;
+    return from.compareTo(prev) > 0 ? from : prev;
+  }
 
   // Picker range (same rules as the server): on/after the previous
   // unsuccessful attempt, never in the future (Philippine time), and never
@@ -147,10 +180,23 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
             label: context.t('breedingDate'),
             value: _breedingDate,
             enabled: !_saving,
-            minDate: _previousAttemptDate,
+            minDate: _minDate(context),
             maxDate: _latestBreedingDate,
             onChanged: (v) => setState(() => _breedingDate = v),
           ),
+          // Why the date can't go earlier — said up front (red if it does).
+          if (_canBreedFrom(context) != null) ...[
+            const SizedBox(height: 8),
+            FieldNote(
+              key: const Key('editBreedingDateNote'),
+              tone: _dateTooEarly(context) ? NoteTone.error : NoteTone.info,
+              text: context.t('canBreedFrom', {
+                'sow': widget.breeding.sowNumber,
+                'date': context.fmtDate(_otherLastFarrowing(context)),
+                'from': context.fmtDate(_canBreedFrom(context)),
+              }),
+            ),
+          ],
           const SizedBox(height: 16),
           _Label(context.t('gestationDaysLabel')),
           const SizedBox(height: 6),
@@ -221,7 +267,7 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
           PrimaryButton(
             label: context.t('updateBreeding'),
             loading: _saving,
-            onPressed: options.isEmpty ? null : _submit,
+            onPressed: options.isEmpty || _dateTooEarly(context) ? null : _submit,
           ),
         ],
       ),

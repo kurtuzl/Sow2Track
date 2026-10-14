@@ -20,6 +20,8 @@ import 'widgets/health_page_header.dart';
 import '../models/task.dart';
 import '../state/task_controller.dart';
 import '../state/caretaker_controller.dart';
+import '../caretakers/sheets/create_task_for_caretaker_sheet.dart';
+import '../models/caretaker.dart';
 
 /// Sow Condition ("Health") — Figma Make `pages/SowCondition.tsx`, with the
 /// same two tabs as Web's `SowConditionPage`: Health Risk Assessment (daily
@@ -181,6 +183,24 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
     );
   }
 
+  /// Her active caretaker, or null.
+  Caretaker? _assignCaretaker(ConditionRow row) {
+    final c = context.watch<CaretakerController?>()?.byId(row.sow?.assignedTo);
+    return c != null && c.status == CaretakerStatus.active ? c : null;
+  }
+
+  /// "Assign" on her card: a Health Assessment task for her caretaker — none
+  /// when she has no caretaker or a check is already waiting.
+  VoidCallback? _assignAction(ConditionRow row) {
+    final caretaker = _assignCaretaker(row);
+    final sow = row.sow;
+    if (caretaker == null || sow == null || _pendingTaskFor(row.sowId) != null) return null;
+    return () async {
+      await openCreateTaskForCaretakerSheet(context, caretaker, healthSow: sow);
+      if (mounted) context.read<TaskController?>()?.loadCaretakerManagement(silent: true);
+    };
+  }
+
   String? _pendingTaskText(String sowId) {
     // Watched so the line clears once the task is done.
     context.watch<TaskController?>();
@@ -339,6 +359,8 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
               onHistory: () => _openHistory(rows[i]),
               onAssess: () => _openAssess(rows[i]),
               pendingTaskText: _pendingTaskText(rows[i].sowId),
+              onAssign: _assignAction(rows[i]),
+              assignNote: _assignCaretaker(rows[i]) == null ? context.t('healthAssignNoCaretaker') : null,
             ),
           ],
         ],

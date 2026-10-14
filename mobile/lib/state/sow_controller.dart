@@ -211,6 +211,15 @@ class SowController extends ChangeNotifier {
     await load(silent: true);
   }
 
+  /// She and all her records (the Owner typed the code).
+  Future<void> deleteSowWithRecords(String id) async {
+    await sowApi.deleteWithRecords(id);
+    await load(silent: true);
+  }
+
+  /// What deleting her with all her records would erase.
+  Future<SowDeleteImpact> deleteImpact(String id) => sowApi.deleteImpact(id);
+
   /// Assigns [id] to [caretakerId], or clears the assignment when
   /// [caretakerId] is null. Mirrors `TaskController.assignTask`.
   Future<Sow> assignSow(String id, String? caretakerId) async {

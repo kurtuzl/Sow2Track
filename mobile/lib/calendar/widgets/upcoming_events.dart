@@ -252,6 +252,27 @@ class _EventCard extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (event.heatOpenUntil != null && !completed) ...[
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Container(
+                                key: const Key('calendarHeatStillTime'),
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppColors.amber100,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  context.t('heatStillTimeUntil', {
+                                    'date': context.fmtDate(event.heatOpenUntil).replaceFirst(RegExp(r',? \d{4}$'), ''),
+                                  }),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.amber700),
+                                ),
+                              ),
+                            ),
+                          ],
                           if (overdue) ...[
                             const SizedBox(width: 6),
                             Container(
@@ -262,7 +283,15 @@ class _EventCard extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(999),
                               ),
                               child: Text(
-                                context.t(event.heat != null ? 'heatRowMissed' : 'overdue').toUpperCase(),
+                                context
+                                    .t(
+                                      event.heat != null
+                                          ? 'heatRowMissed'
+                                          : event.type == CalEventType.farrowing
+                                          ? 'farrowingPastDueBadge'
+                                          : 'overdue',
+                                    )
+                                    .toUpperCase(),
                                 style: const TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,

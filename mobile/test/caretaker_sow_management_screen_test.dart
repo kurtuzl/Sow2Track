@@ -111,6 +111,11 @@ Future<_FakeSowManagementApi> _pump(
   List<Sow> mine = const [],
   List<Breeding> breedings = const [],
 }) async {
+  // A phone-sized screen (≈392×873): the stat cards are a 2×2 grid, so the
+  // sow list starts below the default 800×600 test surface.
+  tester.view.physicalSize = const Size(1080, 2400);
+  tester.view.devicePixelRatio = 2.75;
+  addTearDown(tester.view.reset);
   final api = _FakeSowManagementApi(mine: mine, breedings: breedings);
   final myCaretakerController = MyCaretakerController(api: _FakeMyCaretakerApi());
   await myCaretakerController.load();
@@ -216,8 +221,76 @@ void main() {
       ],
     );
 
-    expect(find.textContaining('Day'), findsOneWidget);
-    expect(find.text('Expected Farrowing'), findsOneWidget);
+    // Same card as the Owner's: day + bar + her due date (here already
+    // past), her litters under her name, history as one small grey line.
+    expect(find.byKey(const Key('sowCardGestation')), findsOneWidget);
+    expect(find.textContaining('of 114'), findsOneWidget);
+    // Her due date (here already past) in the big line: "N days late".
+    expect(find.textContaining(RegExp(r'\d+ days late — not farrowed yet'), findRichText: true), findsOneWidget);
+    expect(find.text('Due Apr 25'), findsOneWidget);
+    expect(find.textContaining('No litters yet'), findsOneWidget);
+    expect(find.byKey(const Key('sowCardHistory')), findsOneWidget);
+    expect(find.textContaining('Total Farrowings', findRichText: true), findsNothing);
+  });
+
+  testWidgets('a failed (unsuccessful) breeding is not a pregnancy: Ready for breeding, no farrowing date', (tester) async {
+    await _pump(
+      tester,
+      mine: [_sow(id: 's1', tagId: 'AYUN', status: 'Open')],
+      breedings: [
+        Breeding.fromJson({
+          'id': 'b1',
+          'sowId': 's1',
+          'sowNumber': 'AYUN',
+          'breed': 'Landrace',
+          'breedingDate': vaxAddDays(todayString(), -7),
+          'gestationDays': 114,
+          'expectedFarrowingDate': vaxAddDays(todayString(), 107),
+          'boarId': 'boar-1',
+          'pregnancyStatus': 'unsuccessful',
+          'completed': false,
+          'ownerId': 'owner-1',
+          'farmId': 'farm-1',
+        }),
+      ],
+    );
+    await tester.tap(find.text('Open').last);
+    await tester.pumpAndSettle();
+    expect(find.text('AYUN'), findsOneWidget);
+    expect(find.byKey(const Key('sowCardReady')), findsOneWidget);
+    expect(find.textContaining('Expected Farrowing', findRichText: true), findsNothing);
+  });
+
+  testWidgets('waiting for her check: "Bred … · Waiting for pregnancy check", no farrowing date yet', (tester) async {
+    final bred = vaxAddDays(todayString(), -10);
+    await _pump(
+      tester,
+      mine: [_sow(id: 's1', tagId: 'WAITING', status: 'Open')],
+      breedings: [
+        Breeding.fromJson({
+          'id': 'b1',
+          'sowId': 's1',
+          'sowNumber': 'WAITING',
+          'breed': 'Landrace',
+          'breedingDate': bred,
+          'gestationDays': 114,
+          'expectedFarrowingDate': vaxAddDays(bred, 114),
+          'boarId': 'boar-1',
+          'pregnancyStatus': 'pending',
+          'completed': false,
+          'ownerId': 'owner-1',
+          'farmId': 'farm-1',
+        }),
+      ],
+    );
+    await tester.tap(find.byKey(const Key('caretakerSowTabAwaiting')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sowCardAwaiting')), findsOneWidget);
+    expect(find.textContaining('Day 10', findRichText: true), findsWidgets);
+    expect(find.textContaining(RegExp(r'^Bred [A-Z]')), findsOneWidget);
+    expect(find.byKey(const Key('sowCardHeatTimeline')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Check her for heat from .+ \(Day 18\)$')), findsOneWidget);
+    expect(find.textContaining('Expected Farrowing', findRichText: true), findsNothing);
   });
 
   testWidgets('summary counts (In Gestation / Open) only use the caretaker\'s own assigned sows', (tester) async {
@@ -306,6 +379,46 @@ void main() {
 
       expect(find.text('OPEN-SOW'), findsOneWidget);
       expect(find.text('GESTATING'), findsNothing);
+    });
+
+    testWidgets('a sow bred and waiting for her check is under Awaiting Check, not Open', (tester) async {
+      final bred = vaxAddDays(todayString(), -10);
+      await _pump(
+        tester,
+        mine: [
+          _sow(id: 's1', tagId: 'WAITING', status: 'Open'),
+          _sow(id: 's2', tagId: 'OPEN-SOW', status: 'Open'),
+        ],
+        breedings: [
+          Breeding.fromJson({
+            'id': 'b1',
+            'sowId': 's1',
+            'sowNumber': 'WAITING',
+            'breed': 'Yorkshire',
+            'breedingDate': bred,
+            'gestationDays': 114,
+            'expectedFarrowingDate': vaxAddDays(bred, 114),
+            'boarId': 'boar-1',
+            'pregnancyStatus': 'pending',
+            'completed': false,
+            'ownerId': 'owner-1',
+            'farmId': 'farm-1',
+          }),
+        ],
+      );
+
+      // Its own card at the top.
+      expect(find.byKey(const Key('sowStatAwaiting')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('caretakerSowTabAwaiting')));
+      await tester.pumpAndSettle();
+      expect(find.text('WAITING'), findsOneWidget);
+      expect(find.text('OPEN-SOW'), findsNothing);
+
+      await tester.tap(find.text('Open').last);
+      await tester.pumpAndSettle();
+      expect(find.text('OPEN-SOW'), findsOneWidget);
+      expect(find.text('WAITING'), findsNothing);
     });
 
     testWidgets('each tab shows its own empty message when no assigned sow matches', (tester) async {

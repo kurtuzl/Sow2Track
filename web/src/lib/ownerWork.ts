@@ -1,0 +1,131 @@
+import { heatWindowEntries, type HeatWindowEntry } from './heatCalendar'
+import { isHeatCheckTask } from './heatCheckTasks'
+import type { PregnancyCheck } from './pregnancyCheck'
+import type { Breeding, Sow, Task, VaccinationRecord } from './types'
+import {
+  completableFromOf,
+  isMissedBeforeFarrowing,
+  sowLifecycleOf,
+} from './vaccinationTimeline'
+
+/**
+ * The Owner's own care work that isn't a task: a planned vaccine /
+ * medication / practice nobody was given, and a heat check window nobody was
+ * given. Shown on the Owner's Tasks page next to their tasks, so everything
+ * they have to do is in one place. Built from the plans and windows the
+ * Calendar already uses — nothing is stored twice. Same as Mobile's
+ * `ownerWork`.
+ */
+export type WorkState = 'overdue' | 'due-today' | 'upcoming' | 'completed'
+
+export interface PlanWork {
+  kind: 'plan'
+  id: string
+  record: VaccinationRecord
+  sow: Sow
+  /** Its scheduled date. */
+  date: string
+  state: WorkState
+  /** Can be changed (her current cycle) — Mark done / Edit / Delete. */
+  writable: boolean
+  /** Mark done waits for this day (its timing window), else null. */
+  notBefore: string | null
+  /** For the Completed list (newest first). */
+  doneKey: string
+}
+
+export interface HeatWork {
+  kind: 'heat'
+  id: string
+  heat: HeatWindowEntry
+  breeding: Breeding
+  date: string
+  state: WorkState
+  doneKey: string
+}
+
+export type OwnerWork = PlanWork | HeatWork
+
+/** Same rule as the Calendar: only her current cycle's plan can be changed. */
+export function planWritable(record: VaccinationRecord, breedings: Breeding[], today: string): boolean {
+  const life = sowLifecycleOf(breedings.filter((b) => b.sowId === record.sowId), today)
+  return (
+    (life.status === 'lactating' || (life.status === 'gestation' && record.type === 'sow')) &&
+    life.breeding?.id === record.breedingId
+  )
+}
+
+/** The date its timing is counted from (her farrowing, else expected). */
+export function planRefDate(record: VaccinationRecord, breedings: Breeding[]): string | null {
+  const b = record.breedingId ? breedings.find((x) => x.id === record.breedingId) : null
+  return b ? (b.completed && b.farrowingDate ? b.farrowingDate : b.expectedFarrowingDate) : null
+}
+
+const dateState = (date: string, today: string): WorkState =>
+  date < today ? 'overdue' : date === today ? 'due-today' : 'upcoming'
+
+/** Planned vaccines / medications / practices that aren't anyone's task:
+ *  open ones of her current cycle, and done ones. */
+export function ownerPlanWork(
+  records: VaccinationRecord[],
+  sows: Sow[],
+  breedings: Breeding[],
+  today: string,
+): PlanWork[] {
+  const out: PlanWork[] = []
+  for (const record of records) {
+    // Given to someone as a task: the task is the item (mine are already
+    // on the page; a caretaker's is theirs).
+    if (record.task || !record.scheduledDate) continue
+    const sow = sows.find((s) => s.id === record.sowId)
+    if (!sow) continue
+    if (isMissedBeforeFarrowing(record, breedings.find((b) => b.id === record.breedingId))) continue
+    const writable = planWritable(record, breedings, today)
+    if (!record.completed && !writable) continue
+    const from = record.completed ? null : completableFromOf(record, planRefDate(record, breedings))
+    out.push({
+      kind: 'plan',
+      id: `plan-${record.id}`,
+      record,
+      sow,
+      date: record.scheduledDate,
+      state: record.completed ? 'completed' : dateState(record.scheduledDate, today),
+      writable,
+      notBefore: from && from > today ? from : null,
+      doneKey: record.completedDate ?? '',
+    })
+  }
+  return out
+}
+
+/** Heat check windows that aren't anyone's task (a sow with a Heat Check
+ *  task this cycle — mine or a caretaker's — shows that task instead). */
+export function ownerHeatWork(
+  breedings: Breeding[],
+  checks: PregnancyCheck[],
+  allTasks: Task[],
+  today: string,
+): HeatWork[] {
+  return heatWindowEntries(breedings, checks, new Set(), today).flatMap((heat): HeatWork[] => {
+    const breeding = breedings.find((b) => b.id === heat.breedingId)
+    if (!breeding) return []
+    const hasTask = allTasks.some(
+      (t) => isHeatCheckTask(t) && t.sowId === heat.sowId && t.dueDate >= breeding.breedingDate,
+    )
+    if (hasTask) return []
+    const state: WorkState =
+      heat.state === 'done'
+        ? 'completed'
+        : heat.state === 'missed'
+          ? 'overdue'
+          : heat.state === 'due'
+            ? 'due-today'
+            : 'upcoming'
+    return [{ kind: 'heat', id: heat.id, heat, breeding, date: heat.date, state, doneKey: heat.date }]
+  })
+}
+
+/** The Tasks page's category filter: plans are "Vaccination, Medication &
+ *  Practice", heat checks "Heat Check". */
+export const workCategoryOf = (w: OwnerWork): 'vaccination' | 'heat-check' =>
+  w.kind === 'plan' ? 'vaccination' : 'heat-check'

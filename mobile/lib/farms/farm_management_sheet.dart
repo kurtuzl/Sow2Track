@@ -1,9 +1,8 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
+import '../core/confirmation_code.dart';
 import '../core/errors.dart';
 import '../i18n/t.dart';
 import '../models/farm.dart';
@@ -12,27 +11,6 @@ import '../shared/widgets/snack.dart';
 import '../shared/widgets/form_notes.dart';
 import '../state/farm_controller.dart';
 
-// Excludes visually-ambiguous characters (0/O, 1/I) so the code is easy to
-// read back and retype correctly.
-const _codeLetters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-const _codeDigits = '23456789';
-
-/// A fresh, random mixed-alphanumeric code for each Delete Farm attempt — the
-/// Owner must type it back exactly to enable the Delete button. Guaranteed to
-/// contain at least one letter and one digit.
-String _generateConfirmationCode({int length = 6}) {
-  final rnd = Random();
-  final chars = <String>[
-    _codeLetters[rnd.nextInt(_codeLetters.length)],
-    _codeDigits[rnd.nextInt(_codeDigits.length)],
-  ];
-  const all = _codeLetters + _codeDigits;
-  while (chars.length < length) {
-    chars.add(all[rnd.nextInt(all.length)]);
-  }
-  chars.shuffle(rnd);
-  return chars.join();
-}
 
 /// Figma Make (mobile) `modals/FarmManagementModal.tsx` → real `/api/farms`.
 /// A bottom sheet with three views: the farm list, Add farm, and Edit farm.
@@ -706,7 +684,7 @@ class _FarmDeleteDialog extends StatefulWidget {
 }
 
 class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
-  late final String _code = _generateConfirmationCode();
+  late final String _code = generateConfirmationCode();
   final _controller = TextEditingController();
   String _input = '';
 

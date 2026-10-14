@@ -2,11 +2,14 @@ import { useState } from 'react'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { DateField } from '../ui/DateField'
 import { useLanguage } from '../../hooks/useLanguage'
-import { getTodayString } from '../../lib/dates'
+import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { LOST_REASON_KEYS } from '../../lib/gestation'
 import type { Breeding, LostReason } from '../../lib/types'
 
-const CHOICES: LostReason[] = ['returned-to-heat', 'aborted', 'other']
+// How a confirmed pregnancy is found to have failed (RRL [30]); "Other"
+// needs a short note.
+const CHOICES: LostReason[] = ['returned-to-heat', 'aborted', 'negative-scan', 'not-farrowed', 'other']
+const NOTE_MAX = 200
 
 /**
  * "Pregnancy lost?" on a confirmed card — she came back into heat or
@@ -20,17 +23,22 @@ export function PregnancyLostModal({
 }: {
   breeding: Breeding
   onClose: () => void
-  onSave: (input: { lostDate: string; reason: LostReason }) => Promise<boolean>
+  onSave: (input: { lostDate: string; reason: LostReason; note?: string }) => Promise<boolean>
 }) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const [lostDate, setLostDate] = useState(getTodayString())
   const [reason, setReason] = useState<LostReason | null>(null)
+  const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
+  // "Didn't farrow by her due date" — only from her due date.
+  const beforeDue = Boolean(lostDate) && lostDate < breeding.expectedFarrowingDate
+  const noteMissing = reason === 'other' && !note.trim()
+  const notFarrowedEarly = reason === 'not-farrowed' && beforeDue
 
   async function save() {
-    if (!reason || !lostDate) return
+    if (!reason || !lostDate || noteMissing || notFarrowedEarly) return
     setSaving(true)
-    const ok = await onSave({ lostDate, reason })
+    const ok = await onSave({ lostDate, reason, ...(reason === 'other' ? { note: note.trim() } : {}) })
     if (!ok) setSaving(false)
   }
 
@@ -49,25 +57,58 @@ export function PregnancyLostModal({
         <fieldset>
           <legend className="mb-1.5 block text-sm font-medium text-neutral-700">{t('pregnancyLostReason')}</legend>
           <div className="space-y-1.5">
-            {CHOICES.map((value) => (
-              <label
-                key={value}
-                className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-sm ${
-                  reason === value ? 'border-red-300 bg-red-50 text-red-800' : 'border-neutral-200 text-neutral-800 hover:bg-neutral-50'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="lost-reason"
-                  className="accent-red-600"
-                  checked={reason === value}
-                  onChange={() => setReason(value)}
-                />
-                {t(LOST_REASON_KEYS[value])}
-              </label>
-            ))}
+            {CHOICES.map((value) => {
+              const disabled = value === 'not-farrowed' && beforeDue
+              return (
+                <label
+                  key={value}
+                  data-testid={`lost-reason-${value}`}
+                  className={`flex items-start gap-3 rounded-xl border px-3 py-2.5 text-sm ${
+                    disabled
+                      ? 'cursor-not-allowed border-neutral-100 text-neutral-400'
+                      : reason === value
+                        ? 'cursor-pointer border-red-300 bg-red-50 text-red-800'
+                        : 'cursor-pointer border-neutral-200 text-neutral-800 hover:bg-neutral-50'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="lost-reason"
+                    className="mt-0.5 accent-red-600"
+                    checked={reason === value}
+                    disabled={disabled}
+                    onChange={() => setReason(value)}
+                  />
+                  <span>
+                    {t(LOST_REASON_KEYS[value])}
+                    {disabled && (
+                      <span className="block text-xs text-neutral-400">
+                        {t('lostNotFarrowedFrom', { date: formatDisplayDate(breeding.expectedFarrowingDate, language) })}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              )
+            })}
           </div>
         </fieldset>
+        {reason === 'other' && (
+          <div>
+            <label htmlFor="lost-note" className="mb-1.5 block text-sm font-medium text-neutral-700">
+              {t('lostOtherNoteLabel')} <span className="text-red-500">*</span>
+            </label>
+            <textarea
+              id="lost-note"
+              data-testid="lost-note"
+              rows={2}
+              maxLength={NOTE_MAX}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={t('lostOtherNotePlaceholder')}
+              className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-red-400"
+            />
+          </div>
+        )}
         <ModalFooter>
           <div className="flex gap-3 pt-1">
             <button
@@ -80,7 +121,7 @@ export function PregnancyLostModal({
             <button
               type="button"
               data-testid="pregnancy-lost-save"
-              disabled={saving || !reason || !lostDate}
+              disabled={saving || !reason || !lostDate || noteMissing || notFarrowedEarly}
               onClick={() => void save()}
               className="flex-1 rounded-xl bg-red-600 py-2.5 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
             >

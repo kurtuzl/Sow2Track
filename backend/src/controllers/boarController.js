@@ -215,6 +215,60 @@ const updateBoar = async (req, res) => {
 // (existence + ownership + delete in one atomic query).
 const deleteBoar = async (req, res) => {
   try {
+    // A boar used in a breeding (or a breeding attempt) is kept, so that
+    // breeding still shows its boar — archive him instead.
+    const { rows: used } = await pool.query(
+      `SELECT 1 FROM breedings
+        WHERE farm_id = $2
+          AND (boar_id = $1 OR breeding_attempts @> jsonb_build_array(jsonb_build_object('boarId', $1::text)))
+        LIMIT 1`,
+      [req.params.id, req.farmId]
+    );
+    if (used.length > 0 && req.query?.withRecords !== "true") {
+      return res.status(409).json({
+        success: false,
+        message:
+          "This boar was used in breedings, so he can't be deleted. Archive him instead — your farm history stays correct.",
+      });
+    }
+
+    if (used.length > 0) {
+      // The Owner saw the warning and typed the code: the breedings stay on
+      // the sows, and each breeding try keeps his number (as plain text).
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const { rows: boarRows } = await client.query(
+          `SELECT boar_number FROM boars WHERE id = $1 AND farm_id = $2 AND owner_id = $3`,
+          [req.params.id, req.farmId, req.user.uid]
+        );
+        if (boarRows.length === 0) {
+          await client.query("ROLLBACK");
+          return res.status(404).json({ success: false, message: "Boar not found." });
+        }
+        await client.query(
+          `UPDATE breedings
+              SET breeding_attempts = (
+                SELECT jsonb_agg(
+                         CASE WHEN a->>'boarId' = $1 THEN jsonb_set(a, '{boarId}', to_jsonb($2::text)) ELSE a END
+                         ORDER BY ord)
+                  FROM jsonb_array_elements(breeding_attempts) WITH ORDINALITY AS x(a, ord))
+            WHERE farm_id = $3
+              AND breeding_attempts @> jsonb_build_array(jsonb_build_object('boarId', $1::text))`,
+          [req.params.id, boarRows[0].boar_number, req.farmId]
+        );
+        // breedings.boar_id clears itself (ON DELETE SET NULL).
+        await client.query(`DELETE FROM boars WHERE id = $1`, [req.params.id]);
+        await client.query("COMMIT");
+      } catch (txError) {
+        await client.query("ROLLBACK");
+        throw txError;
+      } finally {
+        client.release();
+      }
+      return res.json({ success: true, message: "Boar deleted successfully." });
+    }
+
     const result = await pool.query(
       `DELETE FROM boars WHERE id = $1 AND farm_id = $2 AND owner_id = $3`,
       [req.params.id, req.farmId, req.user.uid]

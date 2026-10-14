@@ -57,8 +57,9 @@ class BreedingApi {
       _one(_client.post('/api/breedings/$id/unsuccessful'));
 
   /// A confirmed pregnancy lost before farrowing — kept as a failed breeding.
-  Future<Breeding> markLost(String id, {required String lostDate, required String reason}) =>
-      _one(_client.post('/api/breedings/$id/lost', body: {'lostDate': lostDate, 'reason': reason}));
+  /// [note]: "other" — what happened, in the Owner's words.
+  Future<Breeding> markLost(String id, {required String lostDate, required String reason, String? note}) =>
+      _one(_client.post('/api/breedings/$id/lost', body: {'lostDate': lostDate, 'reason': reason, 'note': ?note}));
 
   Future<Breeding> rebreed(
     String id, {
@@ -120,6 +121,10 @@ class BreedingApi {
       _one(_client.delete('/api/breedings/$id/farrow'));
 
   Future<void> delete(String id) => _client.delete('/api/breedings/$id');
+
+  /// "Delete this cycle" — the Owner typed the code; it goes with its
+  /// farrowing, heat checks, health checks and care.
+  Future<void> deleteWithRecords(String id) => _client.delete('/api/breedings/$id?withRecords=true');
 
   Future<Breeding> _one(Future<dynamic> request) async {
     final data = await request as Map<String, dynamic>;

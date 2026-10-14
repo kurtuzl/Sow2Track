@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/vaccination_timeline.dart';
 import 'widgets/health_stage_filter.dart';
 import '../core/app_colors.dart';
+import '../core/date_utils.dart';
 import '../i18n/t.dart';
 import '../models/breeding.dart';
 import '../models/health_assessment.dart';
@@ -20,7 +21,7 @@ import 'widgets/health_page_header.dart';
 import '../models/task.dart';
 import '../state/task_controller.dart';
 import '../state/caretaker_controller.dart';
-import '../caretakers/sheets/create_task_for_caretaker_sheet.dart';
+import 'sheets/plan_health_check_sheet.dart';
 import '../models/caretaker.dart';
 
 /// Sow Condition ("Health") — Figma Make `pages/SowCondition.tsx`, with the
@@ -189,31 +190,35 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
     return c != null && c.status == CaretakerStatus.active ? c : null;
   }
 
-  /// "Assign" on her card: a Health Assessment task for her caretaker — none
-  /// when she has no caretaker or a check is already waiting.
-  VoidCallback? _assignAction(ConditionRow row) {
-    final caretaker = _assignCaretaker(row);
+  /// "Next check · Plan check / Change" on her card: when, and who checks
+  /// her — her caretaker or Me (a Health Assessment task either way).
+  VoidCallback? _planAction(ConditionRow row) {
     final sow = row.sow;
-    if (caretaker == null || sow == null || _pendingTaskFor(row.sowId) != null) return null;
-    return () async {
-      await openCreateTaskForCaretakerSheet(context, caretaker, healthSow: sow);
-      if (mounted) context.read<TaskController?>()?.loadCaretakerManagement(silent: true);
-    };
+    final tasks = context.read<TaskController?>();
+    if (sow == null || tasks == null) return null;
+    final caretaker = _assignCaretaker(row);
+    return () => openPlanHealthCheckSheet(
+          context,
+          sow: sow,
+          caretaker: caretaker,
+          task: _pendingTaskFor(row.sowId),
+          riskLevel: row.latest?.riskLevel,
+          tasks: tasks,
+        );
   }
 
-  String? _pendingTaskText(String sowId) {
-    // Watched so the line clears once the task is done.
+  /// "Oct 23 · Kurtaker" — her open Health Assessment task — or null.
+  ({String text, bool late})? _nextCheck(String sowId) {
+    // Watched so the line updates once the task changes or is done.
     context.watch<TaskController?>();
     final task = _pendingTaskFor(sowId);
     if (task == null) return null;
-    return context.t('ownerPendingAssessmentTask', {
-      'title': task.title,
-      'name': task.assignedTo == null
-          ? context.t('youLabel')
-          : context.watch<CaretakerController?>()?.byId(task.assignedTo)?.name ??
-              context.t('caretakerRoleWord'),
-      'date': context.fmtDate(task.dueDate),
-    });
+    final who = task.assignedTo == null
+        ? context.t('youLabel')
+        : context.watch<CaretakerController?>()?.byId(task.assignedTo)?.name ?? context.t('caretakerRoleWord');
+    final today = todayString();
+    final when = task.dueDate == today ? context.t('planCheckToday') : context.fmtDate(task.dueDate);
+    return (text: '$when · $who', late: task.dueDate.compareTo(today) < 0);
   }
 
   @override
@@ -358,9 +363,8 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
                   openAssessmentViewSheet(context, a),
               onHistory: () => _openHistory(rows[i]),
               onAssess: () => _openAssess(rows[i]),
-              pendingTaskText: _pendingTaskText(rows[i].sowId),
-              onAssign: _assignAction(rows[i]),
-              assignNote: _assignCaretaker(rows[i]) == null ? context.t('healthAssignNoCaretaker') : null,
+              nextCheck: _nextCheck(rows[i].sowId),
+              onPlanCheck: _planAction(rows[i]),
             ),
           ],
         ],

@@ -64,6 +64,9 @@ const TYPE_STYLE: Record<AppNotification['type'], { Icon: typeof Bell; className
   heatCheckLastDay: { Icon: ClipboardCheck, className: 'bg-amber-50 text-amber-600' },
   pregnancyConfirmedByCaretaker: { Icon: CheckCircle2, className: 'bg-purple-50 text-purple-600' },
   breedingUnsuccessfulByCaretaker: { Icon: PiggyBank, className: 'bg-purple-50 text-purple-600' },
+  careDue: { Icon: Syringe, className: 'bg-pink-50 text-pink-600' },
+  careOverdue: { Icon: Syringe, className: 'bg-red-50 text-red-600' },
+  pregnancyDecisionDue: { Icon: ClipboardCheck, className: 'bg-amber-50 text-amber-600' },
 }
 
 // Resolves a notification's translated title/body. The sow number / task
@@ -97,6 +100,9 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     heatCheckLastDay: 'heatCheckLastDayLabel',
     pregnancyConfirmedByCaretaker: 'pregnancyConfirmedByCaretakerLabel',
     breedingUnsuccessfulByCaretaker: 'breedingUnsuccessfulByCaretakerLabel',
+    careDue: 'careDueLabel',
+    careOverdue: 'careOverdueLabel',
+    pregnancyDecisionDue: 'pregnancyDecisionDueLabel',
   }
   const title = t(titleKeys[type])
 
@@ -104,7 +110,9 @@ function useNotificationText(notification: AppNotification): { title: string; bo
   switch (type) {
     case 'farrowingReminder':
       body =
-        days <= 0
+        days < 0
+          ? t('notifFarrowingBodyLate', { sow: data.sowNumber || '', days: -days })
+          : days === 0
           ? t('notifFarrowingBodyToday', { sow: data.sowNumber || '' })
           : days === 1
             ? t('notifFarrowingBodyOne', { sow: data.sowNumber || '' })
@@ -220,6 +228,17 @@ function useNotificationText(notification: AppNotification): { title: string; bo
       )
       break
     }
+    case 'pregnancyDecisionDue':
+      body = t('notifPregnancyDecisionDueBody', { sow: data.sowNumber || '', day: data.day ?? 0 })
+      break
+    case 'careDue':
+    case 'careOverdue':
+      body = t(type === 'careDue' ? 'notifCareDueBody' : 'notifCareOverdueBody', {
+        care: data.name || '',
+        sow: data.sowNumber || '',
+        date: formatDate(data.dueDate),
+      })
+      break
     case 'careUpdatedByCaretaker': {
       const values = { name: data.caretakerName || '', care: data.name || '', sow: data.sowNumber || '', n: data.count ?? 1 }
       body =

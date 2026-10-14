@@ -50,15 +50,17 @@ test("runOwnerGeneration — runs all three generators per farm using that farm'
     { rows: [] }, // generateTaskNotifications: tasks
     { rows: [] }, // generateSowAttentionAlerts: health_assessments
     { rows: [] }, // generateHeatCheckReminders: breedings waiting for their check
+    { rows: [] }, // generateCareReminders: my own open plans
   ]);
 
   await runOwnerGeneration("2026-01-01", Date.now());
 
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 7);
   assert.match(calls[2].sql, /FROM breedings/);
   assert.match(calls[3].sql, /FROM tasks/);
   assert.match(calls[4].sql, /FROM health_assessments/);
   assert.match(calls[5].sql, /pregnancy_checks/);
+  assert.match(calls[6].sql, /FROM vaccination_records/);
 });
 
 test("runOwnerGeneration — an eligible farrowing reminder is upserted idempotently (farrowing reminders)", async () => {
@@ -70,6 +72,7 @@ test("runOwnerGeneration — an eligible farrowing reminder is upserted idempote
     { rows: [] }, // generateTaskNotifications: tasks
     { rows: [] }, // generateSowAttentionAlerts: health_assessments
     { rows: [] }, // generateHeatCheckReminders
+    { rows: [] }, // generateCareReminders: my own open plans
   ]);
 
   await runOwnerGeneration("2026-01-01", Date.now());
@@ -89,6 +92,7 @@ test("runOwnerGeneration — an overdue task produces a taskOverdue upsert (over
     {}, // upsert INSERT
     { rows: [] }, // generateSowAttentionAlerts: health_assessments
     { rows: [] }, // generateHeatCheckReminders
+    { rows: [] }, // generateCareReminders: my own open plans
   ]);
 
   await runOwnerGeneration("2026-01-01", Date.now());
@@ -107,6 +111,7 @@ test("runOwnerGeneration — a high/medium-risk health assessment produces a sow
     { rows: [{ id: "a1", sow_id: "s1", breeding_id: "b1", sow_number: "SOW-01", risk_level: "high" }] },
     {}, // upsert INSERT
     { rows: [] }, // generateHeatCheckReminders
+    { rows: [] }, // generateCareReminders: my own open plans
   ]);
 
   await runOwnerGeneration("2026-01-01", Date.now());
@@ -124,6 +129,7 @@ test("runOwnerGeneration — disabled taskReminders preference silences both rem
     { rows: [{ id: "t1", sow_id: null, title: "Feed sows", due_date: "2025-01-01", due_time: "09:00" }] },
     { rows: [] },
     { rows: [] }, // generateHeatCheckReminders
+    { rows: [] }, // generateCareReminders: my own open plans
   ]);
 
   await runOwnerGeneration("2026-01-01", Date.now());

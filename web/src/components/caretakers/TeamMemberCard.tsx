@@ -1,13 +1,15 @@
-import { useState } from 'react'
 import { ChevronRight, ClipboardList, PiggyBank, Plus, UserPlus, UserX } from 'lucide-react'
 import { useLanguage } from '../../hooks/useLanguage'
 import { CaretakerMetricsRow } from './CaretakerMetricsRow'
-import { AssignedSowMiniCard } from './AssignedSowMiniCard'
-import type { Caretaker, Sow } from '../../lib/types'
+import { AssignedSowsTabs } from './AssignedSowsTabs'
+import type { Breeding, Caretaker, Sow } from '../../lib/types'
 
 interface Props {
   caretaker: Caretaker
   assignedSows: Sow[]
+  /** The farm's breedings — for each sow's group (Awaiting Check, After
+   *  Farrowing…). */
+  breedings?: Breeding[]
   activeTaskCount: number
   overdueTaskCount: number
   completedTaskCount: number
@@ -34,6 +36,7 @@ interface Props {
 export function TeamMemberCard({
   caretaker,
   assignedSows,
+  breedings = [],
   activeTaskCount,
   overdueTaskCount,
   completedTaskCount,
@@ -49,13 +52,6 @@ export function TeamMemberCard({
   const { t } = useLanguage()
   const hasPendingLeave = caretaker.leaveRequest?.status === 'pending'
 
-  // Same In Gestation / Open split used by Sow Management → Sows, filtered
-  // client-side over this caretaker's own assigned sows (no new data, no
-  // backend call).
-  const [sowFilter, setSowFilter] = useState<'inGestation' | 'open'>('inGestation')
-  const sowsInGestation = assignedSows.filter((sow) => sow.status === 'In Gestation')
-  const openSows = assignedSows.filter((sow) => sow.status !== 'In Gestation')
-  const filteredAssignedSows = sowFilter === 'inGestation' ? sowsInGestation : openSows
 
   return (
     <div
@@ -144,60 +140,14 @@ export function TeamMemberCard({
           <p className="text-xs text-neutral-400">{t('noSowsAssignedYet')}</p>
         ) : (
           <>
-            {/* In Gestation / Open — same pill-switch visual language as
-                Sow Management → Sows, scaled down to fit this compact
-                section. */}
-            <div className="mb-2 inline-flex gap-0 rounded-lg bg-neutral-100 p-0.5">
-              <button
-                type="button"
-                onClick={() => setSowFilter('inGestation')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  sowFilter === 'inGestation'
-                    ? 'bg-white text-neutral-900 shadow-sm'
-                    : 'text-neutral-500 hover:text-neutral-700'
-                }`}
-              >
-                <span className="size-1.5 rounded-full bg-emerald-600" />
-                {t('inGestation')} ({sowsInGestation.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setSowFilter('open')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  sowFilter === 'open'
-                    ? 'bg-white text-neutral-900 shadow-sm'
-                    : 'text-neutral-500 hover:text-neutral-700'
-                }`}
-              >
-                <span className="size-1.5 rounded-full bg-blue-600" />
-                {t('openStatus')} ({openSows.length})
-              </button>
-            </div>
-
-            {/* Fixed viewport — a controlled-height window onto the list,
-                not a cap: In Gestation (1) and Open (8) render at the exact
-                same height, so the card itself never resizes when the
-                filter changes. `content-start` + `items-start` keep rows
-                pinned to the top instead of stretching to fill the
-                viewport when there's only one sow. */}
-            <div
-              className="h-[150px] overflow-y-auto pr-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-200 [&::-webkit-scrollbar-thumb:hover]:bg-neutral-300 [&::-webkit-scrollbar-track]:bg-transparent"
-              style={{ scrollbarWidth: 'thin', scrollbarColor: '#e5e5e5 transparent' }}
-            >
-              {filteredAssignedSows.length === 0 ? (
-                <div className="flex h-full items-center justify-center">
-                  <p className="text-xs text-neutral-400">
-                    {sowFilter === 'inGestation' ? t('noAssignedSowsInGestation') : t('noAssignedSowsOpen')}
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 content-start items-start gap-2">
-                  {filteredAssignedSows.map((sow) => (
-                    <AssignedSowMiniCard key={sow.id} sow={sow} />
-                  ))}
-                </div>
-              )}
-            </div>
+            {/* In Gestation / Awaiting Check / After Farrowing / Open — same
+                groups as Sows & Boars, scaled down to fit this section. */}
+            <AssignedSowsTabs
+              sows={assignedSows}
+              breedings={breedings}
+              viewportClassName="h-[150px]"
+              listClassName="grid grid-cols-2 content-start items-start gap-2"
+            />
           </>
         )}
       </div>

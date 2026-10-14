@@ -5,6 +5,7 @@ const {
   createSow,
   updateSow,
   deleteSow,
+  getSowDeleteImpact,
   getMySows,
   getFarmVisibleSows,
   getFarmVisibleSowById
@@ -35,6 +36,7 @@ router.get("/farm-visible/:id", verifyToken, requireRole(["Caretaker"]), getFarm
 router.use(verifyToken, requireRole(["Owner"]), resolveFarm);
 
 router.get("/", getSows);
+router.get("/:id/delete-impact", getSowDeleteImpact);
 router.get("/:id", getSowById);
 router.post("/", createSow);
 router.patch("/:id", updateSow);

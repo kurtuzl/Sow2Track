@@ -7,19 +7,29 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/date_utils.dart';
 import '../core/errors.dart';
+import '../core/owner_work.dart';
 import '../core/task_sow_eligibility.dart';
 import '../core/task_categories.dart';
 import '../i18n/t.dart';
+import '../models/breeding.dart';
+import '../models/caretaker.dart';
 import '../models/notification.dart';
 import '../models/task.dart';
+import '../models/vaccination_record.dart';
+import '../pregnancy_check/record_heat_check.dart';
+import '../sow_condition/vaccination/add_edit_vax_record_sheet.dart' show openEditVaxRecordSheet;
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
 import '../state/breeding_controller.dart';
 import '../state/caretaker_controller.dart';
+import '../state/pregnancy_check_controller.dart';
 import '../state/task_controller.dart';
+import '../state/vaccination_controller.dart';
 import 'sheets/create_task_sheet.dart';
 import 'sheets/edit_task_sheet.dart';
+import 'sheets/heat_work_edit_sheet.dart';
+import 'widgets/owner_work_card.dart';
 import 'widgets/task_card.dart';
 import 'widgets/task_category_dropdown.dart';
 import 'widgets/task_stat_cards.dart';
@@ -56,7 +66,14 @@ class TasksScreen extends StatefulWidget {
     super.key,
     this.initialOpenTaskId,
     this.openedFromNotification = false,
+    this.initialOpenPlanId,
+    this.openedFromCareNotification = false,
   });
+
+  /// Opened from a care reminder (bell): that plan of mine, highlighted — or
+  /// a message when it's already done / given to a caretaker.
+  final String? initialOpenPlanId;
+  final bool openedFromCareNotification;
 
   /// Set when opened from a task notification (see `core/router.dart`'s
   /// `/tasks` route, fed by `notification_center_sheet.dart`'s `extra`). The
@@ -84,6 +101,7 @@ class _TasksScreenState extends State<TasksScreen> {
   TaskCategory? _categoryFilter;
   final Set<String> _busy = {};
   bool _consumedInitialOpenTaskId = false;
+  bool _consumedInitialOpenPlanId = false;
 
   /// The task a notification tap is pointing at — briefly highlighted and
   /// scrolled into view, then cleared automatically. Never persisted,
@@ -100,7 +118,136 @@ class _TasksScreenState extends State<TasksScreen> {
       if (!c.initialised) c.load();
       final caretakers = context.read<CaretakerController>();
       if (!caretakers.initialised) caretakers.load();
+      // My own care work (plans and heat checks nobody was given).
+      final plans = context.read<VaccinationController?>();
+      if (plans != null && !plans.initialised) plans.load(silent: true);
+      final breedings = context.read<BreedingController?>();
+      if (breedings != null) {
+        if (!breedings.initialised) breedings.load();
+        // A caretaker's heat check task keeps her window off my list.
+        if (!c.caretakerManagementInitialised) c.loadCaretakerManagement(silent: true);
+      }
     });
+  }
+
+  /// My own care work that isn't a task: planned vaccines / medications /
+  /// practices and heat checks nobody was given (core/owner_work.dart).
+  List<OwnerWork> _work(TaskController c) {
+    final breedingC = context.watch<BreedingController?>();
+    final plans = context.watch<VaccinationController?>()?.records ?? const <VaccinationRecord>[];
+    final checks = watchPregnancyChecks<PregnancyCheckController>(context)?.checks ?? const [];
+    final breedings = breedingC != null && breedingC.initialised ? breedingC.breedings : const <Breeding>[];
+    final today = todayString();
+    return [
+      ...ownerPlanWork(plans, c.sows, breedings, today),
+      ...ownerHeatWork(breedings, checks, [...c.tasks, ...c.caretakerManagementTasks], today),
+    ];
+  }
+
+  void _maybeOpenPlan(List<OwnerWork> work) {
+    if (_consumedInitialOpenPlanId || !widget.openedFromCareNotification) return;
+    final plans = context.read<VaccinationController?>();
+    final breedings = context.read<BreedingController?>();
+    if (plans == null || !plans.initialised || breedings == null || !breedings.initialised) return;
+    _consumedInitialOpenPlanId = true;
+    final target = work.whereType<PlanWork>().where((w) => w.record.id == widget.initialOpenPlanId).firstOrNull;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (target == null || target.state == WorkState.completed) {
+        showSnack(context, context.tRead('careNoLongerOnList'), isError: true);
+        return;
+      }
+      setState(() {
+        _filter = target.state == WorkState.overdue ? _Filter.missing : _Filter.all;
+        _categoryFilter = null;
+        _highlightedTaskId = target.id;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final targetContext = _highlightedTaskKey.currentContext;
+        if (targetContext != null) {
+          Scrollable.ensureVisible(targetContext, duration: const Duration(milliseconds: 400), alignment: 0.3);
+        }
+      });
+      _highlightTimer?.cancel();
+      _highlightTimer = Timer(const Duration(milliseconds: 2500), () {
+        if (mounted) setState(() => _highlightedTaskId = null);
+      });
+    });
+  }
+
+  bool _workMatches(OwnerWork w) {
+    final byStatus = switch (_filter) {
+      _Filter.all => w.state != WorkState.completed,
+      _Filter.dueToday => w.state == WorkState.dueToday,
+      _Filter.missing => w.state == WorkState.overdue,
+      _Filter.upcoming => w.state == WorkState.upcoming,
+      _Filter.completed => w.state == WorkState.completed,
+    };
+    if (!byStatus) return false;
+    if (_categoryFilter == null) return true;
+    return _categoryFilter == (w is PlanWork ? TaskCategory.vaccination : TaskCategory.heatCheck);
+  }
+
+  Future<void> _togglePlan(VaccinationRecord record) async {
+    final plans = context.read<VaccinationController?>();
+    if (plans == null) return;
+    setState(() => _busy.add(record.id));
+    try {
+      if (record.completed) {
+        await plans.undo(record);
+      } else {
+        await plans.complete(record);
+      }
+      if (mounted) showSnack(context, context.tRead(record.completed ? 'recordUndone' : 'recordMarkedDone'));
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(record.id));
+    }
+  }
+
+  Future<void> _deletePlan(VaccinationRecord record) async {
+    final plans = context.read<VaccinationController?>();
+    if (plans == null) return;
+    final confirmed = await showConfirmDialog(
+      context,
+      icon: Icons.delete_rounded,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: context.tRead('deleteRecordConfirmTitle'),
+      message: context.tRead('deleteRecordConfirmMessage'),
+      confirmLabel: context.tRead('delete'),
+      confirmColor: AppColors.red600,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _busy.add(record.id));
+    try {
+      await plans.delete(record.id);
+      if (mounted) showSnack(context, context.tRead('recordDeleted'));
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(record.id));
+    }
+  }
+
+  /// Her active caretaker (for "Who will do it?"), or null.
+  Caretaker? _caretakerOf(String? id) {
+    final ct = context.read<CaretakerController>().byId(id);
+    return ct != null && ct.status == CaretakerStatus.active ? ct : null;
+  }
+
+  /// Record her heat check right here (her name is on the form).
+  void _recordHeat(TaskController c, Breeding breeding) {
+    final checks = context.read<PregnancyCheckController?>();
+    if (checks == null) return;
+    recordHeatCheckFor(
+      context,
+      breeding: breeding,
+      checks: checks,
+      // Recording completes her Heat Check task, if any.
+      onRecorded: () => c.load(silent: true),
+    );
   }
 
   @override
@@ -129,7 +276,19 @@ class _TasksScreenState extends State<TasksScreen> {
     return heatCheckTaskNotNeeded(task, b != null && b.initialised ? b.breedings : null);
   }
 
-  void _doHeatCheck() => context.go('/');
+  /// Record her check right here — for THIS sow (same as Web). Falls back to
+  /// Home's Awaiting list when her breeding isn't loaded.
+  void _doHeatCheck(Task task) {
+    final b = context.read<BreedingController?>();
+    final breeding = b?.breedings
+        .where((x) => x.sowId == task.sowId && !x.completed && x.pregnancyStatus == Breeding.statusPending)
+        .firstOrNull;
+    if (breeding == null || context.read<PregnancyCheckController?>() == null) {
+      context.go('/');
+      return;
+    }
+    _recordHeat(context.read<TaskController>(), breeding);
+  }
 
   void _doAssessment(Task task) =>
       context.push('/sow-condition', extra: HealthTaskLaunch(sowId: task.sowId!, taskId: task.id));
@@ -140,7 +299,7 @@ class _TasksScreenState extends State<TasksScreen> {
       return;
     }
     if (_needsHeatCheck(task)) {
-      _doHeatCheck();
+      _doHeatCheck(task);
       return;
     }
     setState(() => _busy.add(task.id));
@@ -284,6 +443,9 @@ class _TasksScreenState extends State<TasksScreen> {
     final c = context.watch<TaskController>();
     context.watch<CaretakerController>(); // rebuild when assignee names load
     _maybeApplyInitialOpenTaskId(c);
+    final work = _work(c);
+    int count(WorkState s) => work.where((w) => w.state == s).length;
+    _maybeOpenPlan(work);
 
     return AppScaffold(
       currentRoute: '/tasks',
@@ -294,16 +456,18 @@ class _TasksScreenState extends State<TasksScreen> {
           children: [
             _Header(
               controller: c,
+              extraActive: work.length - count(WorkState.completed),
+              extraCompleted: count(WorkState.completed),
               filter: _filter,
               onFilter: _setFilter,
               categoryFilter: _categoryFilter,
               onCategory: (v) => setState(() => _categoryFilter = v),
             ),
             TaskStatCards(
-              dueToday: c.activeTasks.where(isTaskDueToday).length,
-              overdue: c.missingTasks.length,
-              upcoming: c.activeTasks.where(isTaskUpcoming).length,
-              completed: c.completedTasks.length,
+              dueToday: c.activeTasks.where(isTaskDueToday).length + count(WorkState.dueToday),
+              overdue: c.missingTasks.length + count(WorkState.overdue),
+              upcoming: c.activeTasks.where(isTaskUpcoming).length + count(WorkState.upcoming),
+              completed: c.completedTasks.length + count(WorkState.completed),
               selected: _statFor(_filter),
               // Tapping the active card returns to All (Figma).
               onTap: (stat) {
@@ -311,7 +475,7 @@ class _TasksScreenState extends State<TasksScreen> {
                 _setFilter(_filter == f ? _Filter.all : f);
               },
             ),
-            _body(c),
+            _body(c, work),
           ],
         ),
       ),
@@ -320,7 +484,7 @@ class _TasksScreenState extends State<TasksScreen> {
 
   void _setFilter(_Filter f) => setState(() => _filter = f);
 
-  Widget _body(TaskController c) {
+  Widget _body(TaskController c, List<OwnerWork> allWork) {
     if (!c.initialised && c.status == TaskLoadStatus.loading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 64),
@@ -338,7 +502,26 @@ class _TasksScreenState extends State<TasksScreen> {
     }
 
     final tasks = _visible(c);
-    if (tasks.isEmpty) return _EmptyState(filter: _filter);
+    final work = [for (final w in allWork) if (_workMatches(w)) w];
+    if (tasks.isEmpty && work.isEmpty) return _EmptyState(filter: _filter);
+
+    // Tasks and my care work in one list: by date (Completed: newest first).
+    final completedView = _filter == _Filter.completed;
+    final items = <({String key, Task? task, OwnerWork? work})>[
+      for (final t in tasks)
+        (
+          key: completedView ? (t.completedAt ?? '') : '${t.dueDate}T${t.dueTime.isEmpty ? '00:00' : t.dueTime}',
+          task: t,
+          work: null,
+        ),
+      for (final w in work) (key: completedView ? w.doneKey : '${w.date}T00:00', task: null, work: w),
+    ];
+    // Stable: tasks keep their own order on equal keys.
+    final indexed = items.indexed.toList()
+      ..sort((a, b) {
+        final byKey = completedView ? b.$2.key.compareTo(a.$2.key) : a.$2.key.compareTo(b.$2.key);
+        return byKey != 0 ? byKey : a.$1.compareTo(b.$1);
+      });
 
     final caretakers = context.read<CaretakerController>();
 
@@ -393,7 +576,59 @@ class _TasksScreenState extends State<TasksScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final task in tasks) ...[
+          for (final (_, item) in indexed)
+            if (item.work case final w?) ...[
+              KeyedSubtree(
+                key: w.id == _highlightedTaskId ? _highlightedTaskKey : null,
+                child: AnimatedContainer(
+                  key: Key('workHighlight-${w.id}'),
+                  duration: const Duration(milliseconds: 700),
+                  curve: Curves.easeOut,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: w.id == _highlightedTaskId ? AppColors.emerald500 : Colors.transparent,
+                      width: 2,
+                    ),
+                  ),
+                  padding: const EdgeInsets.all(2),
+                  child: OwnerWorkCard(
+                work: w,
+                busy: w is PlanWork && _busy.contains(w.record.id),
+                onTogglePlan: () {
+                  if (w is PlanWork) _togglePlan(w.record);
+                },
+                onEditPlan: () {
+                  if (w is PlanWork) {
+                    openEditVaxRecordSheet(
+                      context,
+                      w.record,
+                      cycleAnchor: w.refDate,
+                      owner: (sowLabel: w.sow.tagId, caretaker: _caretakerOf(w.sow.assignedTo), tasks: c),
+                    );
+                  }
+                },
+                onEditHeat: () {
+                  if (w is HeatWork) {
+                    openHeatWorkEditSheet(
+                      context,
+                      work: w,
+                      caretaker: _caretakerOf(c.sowById(w.heat.sowId)?.assignedTo),
+                      tasks: c,
+                    );
+                  }
+                },
+                onDeletePlan: () {
+                  if (w is PlanWork) _deletePlan(w.record);
+                },
+                onRecordHeat: () {
+                  if (w is HeatWork) _recordHeat(c, w.breeding);
+                },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ] else if (item.task case final task?) ...[
             KeyedSubtree(
               key: task.id == _highlightedTaskId ? _highlightedTaskKey : null,
               child: AnimatedContainer(
@@ -420,7 +655,7 @@ class _TasksScreenState extends State<TasksScreen> {
                   onEdit: () => openEditTaskSheet(context, task),
                   onDelete: () => _delete(c, task),
                   onDoAssessment: _needsAssessment(task) ? () => _doAssessment(task) : null,
-                  onDoHeatCheck: _needsHeatCheck(task) ? _doHeatCheck : null,
+                  onDoHeatCheck: _needsHeatCheck(task) ? () => _doHeatCheck(task) : null,
                   notNeeded: _heatNotNeeded(task),
                 ),
               ),
@@ -436,6 +671,8 @@ class _TasksScreenState extends State<TasksScreen> {
 class _Header extends StatelessWidget {
   const _Header({
     required this.controller,
+    this.extraActive = 0,
+    this.extraCompleted = 0,
     required this.filter,
     required this.onFilter,
     required this.categoryFilter,
@@ -443,6 +680,10 @@ class _Header extends StatelessWidget {
   });
 
   final TaskController controller;
+
+  /// My care work items (plans / heat checks), counted with the tasks.
+  final int extraActive;
+  final int extraCompleted;
   final _Filter filter;
   final ValueChanged<_Filter> onFilter;
   final TaskCategory? categoryFilter;
@@ -453,8 +694,8 @@ class _Header extends StatelessWidget {
     final c = controller;
     final subtitle = c.initialised
         ? context.t('tasksSubtitle', {
-            'active': c.activeTasks.length,
-            'completed': c.completedTasks.length,
+            'active': c.activeTasks.length + extraActive,
+            'completed': c.completedTasks.length + extraCompleted,
           })
         : ' ';
 

@@ -12,14 +12,21 @@
 
 const { withLastAttempt } = require("./gestation");
 
-const LOST_REASONS = ["returned-to-heat", "aborted", "other"];
+// How a confirmed pregnancy is found to have failed (RRL [30]): she returns
+// to heat (estrus), aborts, a scan (ultrasound) shows she's not pregnant, or
+// she doesn't farrow by her due date — else "other", with a written note.
+const LOST_REASONS = ["returned-to-heat", "aborted", "negative-scan", "not-farrowed", "other"];
+/** "other" needs a short note of what happened (never just "Other"). */
+const LOST_NOTE_MAX = 200;
 /** Set by the system when the sow is archived (not a choice in the form). */
 const ARCHIVED_REASON = "sow-archived";
 
 /** Pure: the attempts with the latest one marked unsuccessful + the loss. */
-const attemptsWithLoss = (attempts, lostDate, lostReason) => {
+const attemptsWithLoss = (attempts, lostDate, lostReason, lostNote) => {
   const list = withLastAttempt(attempts, "unsuccessful");
-  if (list.length > 0) Object.assign(list[list.length - 1], { lostDate, lostReason });
+  if (list.length > 0) {
+    Object.assign(list[list.length - 1], { lostDate, lostReason }, lostNote ? { lostNote } : {});
+  }
   return list;
 };
 
@@ -28,14 +35,14 @@ const attemptsWithLoss = (attempts, lostDate, lostReason) => {
  * { uid, name, role }. Run inside a transaction. Returns the updated row
  * (`returning` columns).
  */
-const endPregnancy = async (exec, breeding, { lostDate, lostReason, decidedBy }, returning = "*") => {
+const endPregnancy = async (exec, breeding, { lostDate, lostReason, lostNote, decidedBy }, returning = "*") => {
   const { rows } = await exec.query(
     `UPDATE breedings SET pregnancy_status = 'unsuccessful', breeding_attempts = $1,
        farrowing_caretaker_id = NULL, pregnancy_decided_by_uid = $2, pregnancy_decided_by_name = $3,
        pregnancy_decided_by_role = $4, pregnancy_decided_at = now(), updated_at = now()
      WHERE id = $5 RETURNING ${returning}`,
     [
-      JSON.stringify(attemptsWithLoss(breeding.breeding_attempts, lostDate, lostReason)),
+      JSON.stringify(attemptsWithLoss(breeding.breeding_attempts, lostDate, lostReason, lostNote)),
       decidedBy.uid,
       decidedBy.name,
       decidedBy.role,
@@ -46,4 +53,4 @@ const endPregnancy = async (exec, breeding, { lostDate, lostReason, decidedBy },
   return rows[0];
 };
 
-module.exports = { LOST_REASONS, ARCHIVED_REASON, attemptsWithLoss, endPregnancy };
+module.exports = { LOST_REASONS, LOST_NOTE_MAX, ARCHIVED_REASON, attemptsWithLoss, endPregnancy };

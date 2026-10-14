@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { CalendarDays, PiggyBank, Repeat, Scale, type LucideIcon } from 'lucide-react'
+import { PiggyBank } from 'lucide-react'
 import type { Boar, Breeding } from '../../lib/types'
 import { formatDisplayDate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -30,63 +30,73 @@ export function BoarCard({ boar, breedings }: BoarCardProps) {
     return sum + (count || (br.boarId === boar.id ? 1 : 0))
   }, 0)
   const totalSowsBred = new Set(boarBreedings.map((b) => b.sowId)).size
+  // His most recent breeding (an attempt with him, else the breeding itself).
+  const lastBred = boarBreedings.reduce<string | null>((latest, br) => {
+    const dates = br.breedingAttempts.filter((a) => a.boarId === boar.id).map((a) => a.date)
+    if (dates.length === 0 && br.boarId === boar.id) dates.push(br.breedingDate)
+    for (const d of dates) if (d && (!latest || d > latest)) latest = d
+    return latest
+  }, null)
 
   return (
     <Link
       to={`/boars/${boar.id}`}
-      className="flex h-full flex-col rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
+      className="relative flex h-full flex-col overflow-hidden rounded-2xl border border-neutral-100 bg-white p-4 pt-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
     >
+      <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-slate-500" />
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="truncate text-lg font-semibold text-neutral-900">
-            {boar.boarNumber}
-          </h3>
-          <p className="truncate text-sm text-neutral-600">{boar.breed || '—'}</p>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-700">
+            <PiggyBank className="size-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="truncate text-lg font-semibold text-neutral-900">{boar.boarNumber}</h3>
+            <p className="truncate text-sm text-neutral-500">{boar.breed || '—'}</p>
+          </div>
         </div>
         <span className="flex-shrink-0 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
           {t('activeBoarBadge')}
         </span>
       </div>
 
-      <div className="my-3 border-t border-neutral-100" />
-
-      <div className="grid grid-cols-2 gap-x-3 gap-y-3 text-sm">
-        <InfoRow
-          icon={CalendarDays}
-          label={t('registrationDate')}
-          value={formatDisplayDate(boar.registrationDate, language)}
-        />
-        <InfoRow
-          icon={Scale}
-          label={t('weight')}
-          value={boar.weight ? `${boar.weight} kg` : t('notRecorded')}
-        />
-        <InfoRow
-          icon={Repeat}
-          label={t('totalBreedingAttempts')}
-          value={String(totalAttempts)}
-        />
-        <InfoRow icon={PiggyBank} label={t('totalSowsBred')} value={String(totalSowsBred)} />
+      {/* His work — one big number: how many sows he bred. */}
+      <div data-testid="boar-card-work" className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+        {totalSowsBred === 0 ? (
+          <p className="text-base font-semibold text-slate-600">{t('boarCardNotUsed')}</p>
+        ) : (
+          <>
+            <div className="flex items-end justify-between gap-3">
+              <p className="text-slate-800">
+                <span className="text-2xl font-bold">{totalSowsBred}</span>{' '}
+                <span className="text-sm font-medium">{t(totalSowsBred === 1 ? 'boarCardSowBred' : 'boarCardSowsBred')}</span>
+              </p>
+              <p className="flex-shrink-0 text-xs font-medium text-neutral-600">
+                {t(totalAttempts === 1 ? 'boarCardTimesOne' : 'boarCardTimesMany', { n: totalAttempts })}
+              </p>
+            </div>
+            {lastBred && (
+              <p className="mt-1 text-xs text-neutral-600">
+                {t('boarCardLastBred', { date: formatDisplayDate(lastBred, language) })}
+              </p>
+            )}
+          </>
+        )}
       </div>
 
       {boar.notes && (
-        <div className="mt-3 border-t border-neutral-100 pt-3 text-sm">
-          <span className="text-neutral-500">{t('notesInline')}</span>{' '}
-          <span className="text-neutral-700">{boar.notes}</span>
-        </div>
+        <p className="mt-3 border-t border-neutral-100 pt-3 text-sm text-neutral-700">
+          <span className="text-neutral-500">{t('notesInline')}</span> {boar.notes}
+        </p>
       )}
-    </Link>
-  )
-}
 
-function InfoRow({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
-  return (
-    <div className="flex items-start gap-2">
-      <Icon className="mt-0.5 size-4 flex-shrink-0 text-neutral-400" />
-      <div className="min-w-0">
-        <div className="text-xs text-neutral-500">{label}</div>
-        <div className="truncate font-medium text-neutral-900">{value}</div>
+      {/* One small grey line at the foot — empty facts left out. */}
+      <div className="mt-auto pt-3">
+        <p data-testid="boar-card-history" className="border-t border-neutral-100 pt-3 text-xs text-neutral-500">
+          {[boar.weight ? `${boar.weight} kg` : null, t('sowCardAdded', { date: formatDisplayDate(boar.registrationDate, language) })]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
       </div>
-    </div>
+    </Link>
   )
 }

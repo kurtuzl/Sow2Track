@@ -25,7 +25,7 @@ import { AssessmentTaskContext } from './AssessmentAuditInfo'
 import { ActionQuickPicks, SavedAsYouHint } from './ActionTaken'
 import { actionRecordedByText, assessmentDayText } from '../../lib/actionTaken'
 import { RISK_STYLES } from './riskStyles'
-import { ScheduleRecheck, type RecheckStatus } from './ScheduleRecheck'
+import { NextCheckNote, type NextCheckStatus } from './NextCheckNote'
 import { signsOf, suggestionFor } from '../../lib/assessmentRules'
 import { AssessmentPhotos } from './AssessmentPhotos'
 
@@ -45,7 +45,7 @@ const TREND_KEYS = { better: 'trendBetter', same: 'trendSame', worse: 'trendWors
 // result card (with how it
 // compares with her last check), Signs noticed, the app's Suggested next
 // step, then the Follow-up as a checklist — "What was done?" (Action Taken)
-// and "Check her again" (Schedule recheck) — notes, photos and the task it
+// and when she'll be checked next (planned from her card) — notes, photos and the task it
 // completed. Action Taken saves through `PATCH /api/health-assessments/:id`
 // and never touches the assessment's completion or its task.
 export function AssessmentDetails({ assessment, onChanged }: Props) {
@@ -62,9 +62,9 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
     byUid: assessment.actionTakenByUid ?? null,
     at: assessment.actionTakenAt ?? null,
   })
-  // "Check her again" — reported by ScheduleRecheck once it knows.
-  const [recheck, setRecheck] = useState<RecheckStatus>({ available: false, scheduled: false })
-  const onRecheckStatus = useCallback((status: RecheckStatus) => setRecheck(status), [])
+  // "Next check" — reported by NextCheckNote once it knows.
+  const [nextCheck, setNextCheck] = useState<NextCheckStatus>({ available: false, planned: false })
+  const onNextCheckStatus = useCallback((status: NextCheckStatus) => setNextCheck(status), [])
   const [actionDraft, setActionDraft] = useState(assessment.actionTaken)
   const [savingAction, setSavingAction] = useState(false)
   // Her cycle's Condition History (same endpoint Condition History uses):
@@ -204,11 +204,9 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
     </div>
   )
 
-  // Follow-up checklist: "What was done?" always; "Check her again" when a
-  // recheck applies to this assessment.
-  const followUpTotal = recheck.available ? 2 : 1
-  const followUpDone = (action.text ? 1 : 0) + (recheck.available && recheck.scheduled ? 1 : 0)
-  const followUpComplete = followUpDone === followUpTotal
+  // Follow-up: "What was done?" — her next check is planned from her card
+  // (shown below, read-only).
+  const followUpComplete = Boolean(action.text)
 
   const checkIcon = (done: boolean) =>
     done ? (
@@ -388,14 +386,6 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
                   <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
                     {t('followUpLabel')}
                   </div>
-                  {followUpTotal > 1 && (
-                    <div
-                      data-testid="follow-up-progress"
-                      className={`text-xs font-medium ${followUpComplete ? 'text-emerald-700' : 'text-amber-700'}`}
-                    >
-                      {t('followUpProgress', { done: followUpDone, total: followUpTotal })}
-                    </div>
-                  )}
                 </div>
 
                 {/* 1 · What was done? (Action Taken) */}
@@ -438,19 +428,14 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
                   </div>
                 </div>
 
-                {/* 2 · Check her again (Schedule recheck) — hidden when it
-                    doesn't apply (an older assessment, or past weaning). */}
+                {/* Next check — read-only; planned from her card. Hidden
+                    when it doesn't apply (an older assessment). */}
                 <div
-                  className={recheck.available ? 'space-y-2.5 border-t border-neutral-200 px-4 py-3.5' : 'hidden'}
-                  data-testid="follow-up-recheck"
+                  className={nextCheck.available ? 'space-y-2 border-t border-neutral-200 px-4 py-3.5' : 'hidden'}
+                  data-testid="follow-up-next-check"
                 >
-                  <div className="flex items-center gap-2 text-sm font-semibold text-neutral-800">
-                    {checkIcon(recheck.scheduled)}
-                    {t('followUpCheckAgain')}
-                  </div>
-                  <div className="pl-6">
-                    <ScheduleRecheck assessment={assessment} onStatus={onRecheckStatus} />
-                  </div>
+                  <div className="text-sm font-semibold text-neutral-800">{t('nextCheckLabel')}</div>
+                  <NextCheckNote assessment={assessment} onStatus={onNextCheckStatus} />
                 </div>
               </div>
             )}

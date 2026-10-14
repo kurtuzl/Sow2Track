@@ -97,12 +97,14 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
     pillForeground: AppColors.pink700,
     dot: AppColors.pink500,
   ),
+  // Indigo: calm and its own colour — red is kept for Missed / Overdue
+  // only. Same as Web.
   CalCategory.heatCheck: CalCategoryConfig(
     labelKey: 'categoryHeatCheck',
     icon: Icons.assignment_turned_in_outlined,
-    pillBackground: AppColors.red50,
-    pillForeground: AppColors.red700,
-    dot: AppColors.red600,
+    pillBackground: AppColors.indigo50,
+    pillForeground: AppColors.indigo700,
+    dot: AppColors.indigo500,
   ),
   CalCategory.general: CalCategoryConfig(
     labelKey: 'categoryGeneral',
@@ -143,7 +145,12 @@ class CalEvent {
     this.planCategory,
     this.heat,
     this.tentative = false,
+    this.heatOpenUntil,
   });
+
+  /// A late Heat Check task whose window is still open: its last day —
+  /// shown "Still time until …" in amber, not Overdue.
+  final String? heatOpenUntil;
 
   /// A heat check window ([CalEventType.heat]).
   final HeatWindowEntry? heat;
@@ -293,6 +300,15 @@ List<CalEvent> buildCalendarEvents({
       completed: t.completed,
       sowId: t.sowId,
       assignedTo: t.assignedTo,
+      heatOpenUntil: t.isHeatCheck && checks != null
+          ? heatTaskOpenUntil(
+              sowId: t.sowId,
+              completed: t.completed,
+              breedings: breedings,
+              checks: checks,
+              today: todayString(),
+            )
+          : null,
     ));
   }
 
@@ -314,7 +330,8 @@ List<CalEvent> buildCalendarEvents({
         date: h.date,
         sourceId: h.breedingId,
         sowId: h.sowId,
-        assignedTo: h.state == 'done' ? null : sowById(h.sowId)?.assignedTo,
+        // Nobody has this check yet (a Heat Check task would replace it).
+        assignedTo: null,
         completed: h.state == 'done',
         heat: h,
       ));
@@ -338,11 +355,33 @@ String heatEventLabel(BuildContext context, HeatWindowEntry h) {
 }
 
 /// Overdue on the calendar: a past-due open task / plan, or a missed heat
-/// check window.
+/// check window — not a late heat check task while her window is still open.
 bool calendarEventOverdue(CalEvent event) {
   final heat = event.heat;
   if (heat != null) return heat.state == 'missed';
+  // Confirmed pregnant, past her expected date, not farrowed yet.
+  if (event.type == CalEventType.farrowing) {
+    return !event.tentative && event.date.compareTo(todayString()) < 0;
+  }
+  if (event.heatOpenUntil != null) return false;
   return event.isToDo && !event.completed && event.date.compareTo(todayString()) < 0;
+}
+
+/// An open heat check window (upcoming / due) — shown as a line under each of
+/// its days and listed once, not as one item per day.
+bool isOpenHeatWindow(CalEvent event) {
+  final h = event.heat;
+  return h != null && (h.state == 'upcoming' || h.state == 'due');
+}
+
+/// Whether [event] belongs on [iso]'s day: an open heat window on any of its
+/// days, everything else on its own date.
+bool calendarEventOnDay(CalEvent event, String iso) {
+  final h = event.heat;
+  if (h != null && isOpenHeatWindow(event)) {
+    return iso.compareTo(h.from) >= 0 && iso.compareTo(h.to) <= 0;
+  }
+  return event.date == iso;
 }
 
 /// Whether [event] passes the active category filter (`null` = "All Events").

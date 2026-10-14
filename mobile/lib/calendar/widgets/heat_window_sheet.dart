@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/heat_calendar.dart';
 import '../../core/pregnancy_check.dart';
@@ -9,11 +7,14 @@ import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../pregnancy_check/assign_heat_check_sheet.dart';
+import '../../pregnancy_check/record_heat_check.dart';
+import '../../state/pregnancy_check_controller.dart';
 import '../calendar_event.dart';
+import 'cal_detail.dart';
 
 /// A heat check window on the calendar: which check, when, who checks her,
-/// and — while she's waiting — Record (on Home → Awaiting) / Assign. Same as
-/// Web's heat detail.
+/// and — while she's waiting — Record (for this sow, right here) / Assign.
+/// Same as Web's heat detail.
 Future<void> openHeatWindowSheet(
   BuildContext context, {
   required HeatWindowEntry heat,
@@ -23,18 +24,25 @@ Future<void> openHeatWindowSheet(
   required List<PregnancyCheck> checks,
   required bool canRecord,
   required bool canAssign,
+  // Records the check (Owner's or the caretaker's controller).
+  PregnancyCheckController? checkController,
+  Future<void> Function()? onRecorded,
 }) =>
     showAppBottomSheet<void>(
       context,
-      title: context.tRead('heatCalTitle'),
+      title: heat.sowNumber,
       child: _HeatWindowDetail(
         heat: heat,
         breeding: breeding,
         caretakerId: caretakerId,
         caretakerName: caretakerName,
         checks: checks,
-        canRecord: canRecord,
+        canRecord: canRecord && checkController != null,
         canAssign: canAssign,
+        checkController: checkController,
+        onRecorded: onRecorded,
+        // The calendar's own context: this sheet closes before the form opens.
+        hostContext: context,
       ),
     );
 
@@ -47,7 +55,14 @@ class _HeatWindowDetail extends StatelessWidget {
     required this.checks,
     required this.canRecord,
     required this.canAssign,
+    this.checkController,
+    this.onRecorded,
+    required this.hostContext,
   });
+
+  final PregnancyCheckController? checkController;
+  final Future<void> Function()? onRecorded;
+  final BuildContext hostContext;
 
   final HeatWindowEntry heat;
   final Breeding? breeding;
@@ -67,84 +82,76 @@ class _HeatWindowDetail extends StatelessWidget {
         if (c.breedingId == heat.breedingId && c.day == heat.doneDay) recorded = c;
       }
     }
-    const body = TextStyle(fontSize: 14, color: AppColors.neutral600);
     final b = breeding;
-    return Column(
+    final cfg = calCategoryConfig(CalCategory.heatCheck);
+    String short(String d) => context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+    final round = context.t(heat.round == 1 ? 'heatRowFirst' : 'heatRowSecond');
+    // You check her unless you give it to her caretaker (none: nothing to give).
+    final showAssign = waiting && b != null && canAssign && caretakerId != null;
+    final showRecord = waiting && b != null && canRecord && heat.state != 'upcoming';
+    return CalDetail(
       key: const Key('calHeatDetail'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(heat.sowNumber,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.neutral900)),
-        const SizedBox(height: 4),
-        Text(heatEventLabel(context, heat),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.neutral800)),
-        if (!done) ...[
-          const SizedBox(height: 6),
-          Text(
-            context.t(heat.state == 'missed'
-                ? 'heatRowMissed'
-                : heat.state == 'due'
-                    ? 'heatRowDue'
-                    : 'heatRowUpcoming'),
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: heat.state == 'missed'
-                  ? AppColors.red600
-                  : heat.state == 'due'
-                      ? AppColors.blue700
-                      : AppColors.neutral500,
-            ),
+      icon: cfg.icon,
+      foreground: cfg.pillForeground,
+      background: cfg.pillBackground,
+      what: '${context.t(cfg.labelKey)} · $round',
+      when: done ? context.fmtDate(heat.date) : '${short(heat.from)} – ${short(heat.to)}',
+      status: done
+          ? CalStatusChip(tone: CalTone.done, icon: Icons.check_circle_rounded, label: context.t('filterCompleted'))
+          : heat.state == 'missed'
+          ? CalStatusChip(tone: CalTone.overdue, icon: Icons.error_rounded, label: context.t('heatRowMissed'))
+          : heat.state == 'due'
+          ? CalStatusChip(tone: CalTone.info, icon: Icons.schedule_rounded, label: context.t('heatRowDue'))
+          : CalStatusChip(tone: CalTone.planned, icon: Icons.schedule_rounded, label: context.t('heatRowUpcoming')),
+      rows: [
+        CalRow.text(label: context.t('calRowCheck'), value: heatEventLabel(context, heat)),
+        if (!done && b != null)
+          CalRow.text(
+            label: context.t('calRowToday'),
+            value: context.t('heatCheckDayLine', {'day': checkDayOf(b.breedingDate, todayString())}),
           ),
-          if (b != null) Text(context.t('heatCalToday', {'day': checkDayOf(b.breedingDate, todayString())}), style: body),
-          Text(context.t('heatCalWho', {'name': caretakerName ?? context.t('heatTaskYou')}), style: body),
-        ],
+        // Nobody has this check yet (a Heat Check task would replace it).
+        // Nobody given it: the Owner checks her ("You" to the Owner).
+        if (!done)
+          CalRow.text(
+            label: context.t('calRowWho'),
+            value: context.t(canAssign ? 'heatWhoNobody' : 'heatWhoOwner'),
+          ),
         if (recorded != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(context.t('heatCalDoneBy', {'name': recorded.checkedByName.isEmpty ? '—' : recorded.checkedByName}),
-                style: body),
+          CalRow.text(
+            label: context.t('calRowRecordedBy'),
+            value: recorded.checkedByName.isEmpty ? '—' : recorded.checkedByName,
           ),
-        if (waiting && b != null && (canAssign || (canRecord && heat.state != 'upcoming'))) ...[
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              if (canAssign)
-                Expanded(
-                  child: OutlinedButton(
-                    key: const Key('calHeatAssign'),
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      openAssignHeatCheckSheet(context, breeding: b, sowCaretakerId: caretakerId, checks: checks);
-                    },
-                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                    child: Text(context.t('assignHeatCheck')),
-                  ),
-                ),
-              if (canAssign && canRecord && heat.state != 'upcoming') const SizedBox(width: 12),
-              if (canRecord && heat.state != 'upcoming')
-                Expanded(
-                  child: ElevatedButton.icon(
-                    key: const Key('calHeatRecord'),
-                    // Recorded on Home → Awaiting Confirmation.
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      context.go('/');
-                    },
-                    icon: const Icon(Icons.fact_check_rounded, size: 16),
-                    label: Text(context.t('recordHeatCheck')),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.emerald600,
-                      foregroundColor: AppColors.white,
-                      elevation: 0,
-                      minimumSize: const Size.fromHeight(48),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
       ],
+      actions: [
+        if (showAssign)
+          OutlinedButton.icon(
+            key: const Key('calHeatAssign'),
+            onPressed: () {
+              Navigator.of(context).pop();
+              openAssignHeatCheckSheet(context, breeding: b, sowCaretakerId: caretakerId, checks: checks);
+            },
+            icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+            label: Text(context.t('assignHeatCheck')),
+            style: calSecondaryStyle(),
+          ),
+        if (showRecord)
+          ElevatedButton.icon(
+            key: const Key('calHeatRecord'),
+            // For THIS sow, right here (her name is on the form).
+            onPressed: () {
+              final controller = checkController!;
+              Navigator.of(context).pop();
+              recordHeatCheckFor(hostContext, breeding: b, checks: controller, onRecorded: onRecorded);
+            },
+            icon: const Icon(Icons.fact_check_rounded, size: 16),
+            label: Text(context.t('recordHeatCheck')),
+            style: calPrimaryStyle(),
+          ),
+      ],
+      footerNote: waiting && canRecord && heat.state == 'upcoming'
+          ? context.t('heatCalRecordFrom', {'date': short(heat.from)})
+          : null,
     );
   }
 }

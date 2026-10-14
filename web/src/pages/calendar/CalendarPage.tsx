@@ -14,9 +14,7 @@ import {
   PiggyBank,
   RotateCcw,
   Stethoscope,
-  Syringe,
   Trash2,
-  UserCheck,
   UserPlus,
   X,
 } from 'lucide-react'
@@ -35,7 +33,6 @@ import { formatDate, formatReadableDate, formatTimeString12h, getManilaNow, toIS
 import {
   CALENDAR_FILTER_TABS,
   calendarCategoryOf,
-  CALENDAR_LEGEND,
   categoryConfig,
   tabClasses,
   taskStatus,
@@ -62,10 +59,13 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, Caretaker, Sow, Task, VaccinationRecord } from '../../lib/types'
 import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
 import { isHeatCheckTask } from '../../lib/heatCheckTasks'
-import { heatWindowEntries, type HeatWindowEntry } from '../../lib/heatCalendar'
-import { dayOf as checkDayOf, type PregnancyCheck } from '../../lib/pregnancyCheck'
+import { heatTaskOpenUntil, heatWindowEntries, type HeatWindowEntry } from '../../lib/heatCalendar'
+import { dayOf as checkDayOf, type PregnancyCheck, type PregnancyCheckInput } from '../../lib/pregnancyCheck'
 import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
 import { AssignHeatCheckModal } from '../../components/gestation/AssignHeatCheckModal'
+import { HeatCheckModal } from '../../components/gestation/HeatCheckModal'
+import { CalendarDetail, DetailList, DetailRow, StatusChip } from '../../components/calendar/CalendarDetail'
+import { calBtn } from '../../lib/calendarButtons'
 
 const MONTH_PICKER_LABELS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -102,6 +102,9 @@ interface CalEvent {
   heat?: HeatWindowEntry
   /** Expected farrowing of a breeding not yet confirmed (shown faded). */
   tentative?: boolean
+  /** A late Heat Check task whose window is still open: its last day (a
+   *  short readable date) — shown "Still time until …" in amber, not Overdue. */
+  heatOpenUntil?: string | null
 }
 
 /** Expected farrowing shows for a breeding that hasn't farrowed — never for
@@ -160,6 +163,10 @@ export function CalendarPage() {
   const [editingVaxRecordId, setEditingVaxRecordId] = useState<string | null>(null)
   const [deletingVaxId, setDeletingVaxId] = useState<string | null>(null)
   const [busyVaxId, setBusyVaxId] = useState<string | null>(null)
+  // "Record heat check" from the calendar: for THIS sow, right here (not
+  // the whole Awaiting list).
+  const [recordingHeatFor, setRecordingHeatFor] = useState<Breeding | null>(null)
+  const [savingHeat, setSavingHeat] = useState(false)
   const [busy, setBusy] = useState(false)
   const filterRef = useRef<HTMLDivElement>(null)
   const monthPickerRef = useRef<HTMLDivElement>(null)
@@ -200,6 +207,26 @@ export function CalendarPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  async function handleRecordHeat(input: PregnancyCheckInput) {
+    if (!recordingHeatFor) return
+    setSavingHeat(true)
+    try {
+      await pregnancyCheckApi.record(recordingHeatFor.id, input)
+      toast.success(t('heatCheckSaved'))
+      setRecordingHeatFor(null)
+      // Her check shows done, and her Heat Check task (if any) is done too.
+      void loadData()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))
+    } finally {
+      setSavingHeat(false)
+    }
+  }
+
+  /** Her breeding waiting for its pregnancy check (for a heat check task). */
+  const pendingBreedingOf = (sowId: string | null | undefined) =>
+    breedings.find((b) => b.sowId === sowId && !b.completed && b.pregnancyStatus === 'pending') ?? null
 
   useEffect(() => {
     if (!showSidebarFilter) return
@@ -301,9 +328,15 @@ export function CalendarPage() {
         assignedToName: assignee?.name ?? null,
         time: task.dueTime || null,
         completed: task.completed,
+        heatOpenUntil: (() => {
+          const until = isHeatCheckTask(task)
+            ? heatTaskOpenUntil(task, breedings, pregnancyChecks, toISODate(getManilaNow()))
+            : null
+          return until ? formatReadableDate(until, language).replace(/,? \d{4}$/, '') : null
+        })(),
       }
     },
-    [sows, caretakers, t],
+    [sows, caretakers, t, breedings, pregnancyChecks, language],
   )
 
   // Only an actual saved vaccination_records row ever reaches this — a
@@ -356,8 +389,6 @@ export function CalendarPage() {
     return heatWindowEntries(breedings, pregnancyChecks, withTask, today).map((h) => {
       const round = t(h.round === 1 ? 'heatRowFirst' : 'heatRowSecond')
       const range = { round, from: short(h.from), to: short(h.to) }
-      const sow = sows.find((x) => x.id === h.sowId)
-      const caretaker = caretakers.find((c) => c.id === sow?.assignedTo && c.status === 'active')
       return {
         id: h.id,
         type: 'heat' as const,
@@ -370,12 +401,13 @@ export function CalendarPage() {
         category: 'heat-check',
         sourceId: h.breedingId,
         sowId: h.sowId,
-        assignedToName: h.state === 'done' ? null : (caretaker?.name ?? null),
+        // Nobody has this check yet (a Heat Check task would replace it).
+        assignedToName: null,
         completed: h.state === 'done',
         heat: h,
       }
     })
-  }, [breedings, pregnancyChecks, tasks, sows, caretakers, language, t])
+  }, [breedings, pregnancyChecks, tasks, language, t])
 
   // "expected-farrowing" shows only breeding events; any task-category (or
   // vaccination-category) tab shows only matching events; "all" shows
@@ -412,7 +444,8 @@ export function CalendarPage() {
         if (event && event.date === dateStr) events.push(event)
       })
       heatEvents.forEach((e) => {
-        if (e.date === dateStr) events.push(e)
+        const open = e.heat && (e.heat.state === 'upcoming' || e.heat.state === 'due')
+        if (open ? dateStr >= e.heat!.from && dateStr <= e.heat!.to : e.date === dateStr) events.push(e)
       })
       // Completed items sink to the bottom, below anything still open —
       // a stable sort, so same-status events keep their original order.
@@ -446,6 +479,25 @@ export function CalendarPage() {
     return events.filter(matchesFilter).sort((a, b) => a.date.localeCompare(b.date))
   }, [breedings, calendarTasks, vaccinationRecords, heatEvents, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter])
 
+  // Open heat check windows as bars over their days — per week row of the
+  // grid, in a fixed order so each bar keeps its line across the week.
+  const weekBars = useMemo(() => {
+    const open = heatEvents.filter(
+      (e) => e.heat && (e.heat.state === 'upcoming' || e.heat.state === 'due') && matchesFilter(e),
+    )
+    const rows: CalEvent[][] = []
+    for (let r = 0; r * 7 < cells.length; r++) {
+      const start = toISODate(cells[r * 7].date)
+      const end = toISODate(cells[Math.min(r * 7 + 6, cells.length - 1)].date)
+      rows.push(
+        open
+          .filter((e) => e.heat!.from <= end && e.heat!.to >= start)
+          .sort((a, b) => a.heat!.from.localeCompare(b.heat!.from) || a.primary.localeCompare(b.primary)),
+      )
+    }
+    return rows
+  }, [heatEvents, cells, matchesFilter])
+
   const groupedSidebar = useMemo(() => {
     const groups: Record<string, CalEvent[]> = {}
     allEvents.forEach((e) => {
@@ -474,10 +526,6 @@ export function CalendarPage() {
       : null
   const selHeat = selectedEvent?.type === 'heat' ? (selectedEvent.heat ?? null) : null
   const selHeatBreeding = selHeat ? (breedings.find((b) => b.id === selHeat.breedingId) ?? null) : null
-  const selHeatSow = selHeat ? (sows.find((s) => s.id === selHeat.sowId) ?? null) : null
-  const selHeatCaretaker = selHeatSow
-    ? (caretakers.find((c) => c.id === selHeatSow.assignedTo && c.status === 'active') ?? null)
-    : null
   const selHeatCheck = selHeat?.state === 'done'
     ? (pregnancyChecks
         .filter((c) => c.breedingId === selHeat.breedingId && c.day === selHeat.doneDay)
@@ -689,14 +737,6 @@ export function CalendarPage() {
           <h1 className="text-2xl font-bold text-neutral-900">{t('calendarPageTitle')}</h1>
           <p className="mt-0.5 text-sm text-neutral-500">{t('calendarSubtitle')}</p>
         </div>
-        <div className="mt-1 grid flex-shrink-0 grid-cols-3 gap-x-6 gap-y-1.5">
-          {CALENDAR_LEGEND.map((l) => (
-            <div key={l.labelKey} className="flex items-center gap-2">
-              <div className={`size-2.5 flex-shrink-0 rounded-full ${l.dotClass}`} />
-              <span className="text-xs text-neutral-600">{t(l.labelKey)}</span>
-            </div>
-          ))}
-        </div>
       </div>
 
       <div className="px-8 pb-8">
@@ -822,44 +862,75 @@ export function CalendarPage() {
                   </div>
                 </div>
 
-                {caretakers.some((c) => c.status === 'active') && (
-                  <div
-                    role="radiogroup"
-                    aria-label={t('assignTo')}
-                    data-testid="cal-who-filter"
-                    className="mb-3 inline-flex rounded-xl border border-neutral-200 bg-neutral-50 p-1"
-                  >
-                    {(['all', 'mine', 'caretakers'] as const).map((key) => (
-                      <button
-                        key={key}
-                        type="button"
-                        role="radio"
-                        aria-checked={whoFilter === key}
-                        onClick={() => setWhoFilter(key)}
-                        className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                          whoFilter === key ? 'bg-white text-emerald-700 shadow-sm' : 'text-neutral-500 hover:text-neutral-700'
-                        }`}
+                {/* Filters — one tidy panel: who (a segmented switch), then the
+                    kind of work (calm chips with a colour dot; the chosen one
+                    fills with its colour). */}
+                <div
+                  data-testid="cal-filters"
+                  className="mb-4 space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50/70 p-3"
+                >
+                  {caretakers.some((c) => c.status === 'active') && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      <span className="w-24 flex-shrink-0 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                        {t('calShowWorkFor').replace(/:\s*$/, '')}
+                      </span>
+                      <div
+                        role="radiogroup"
+                        aria-label={t('calShowWorkFor')}
+                        data-testid="cal-who-filter"
+                        className="inline-flex rounded-lg border border-neutral-200 bg-white p-0.5"
                       >
-                        {t(key === 'all' ? 'calWhoAll' : key === 'mine' ? 'calWhoMine' : 'calWhoCaretakers')}
-                      </button>
-                    ))}
+                        {(['all', 'mine', 'caretakers'] as const).map((key) => (
+                          <button
+                            key={key}
+                            type="button"
+                            role="radio"
+                            aria-checked={whoFilter === key}
+                            onClick={() => setWhoFilter(key)}
+                            className={`whitespace-nowrap rounded-md px-3.5 py-1 text-xs font-semibold transition-colors ${
+                              whoFilter === key
+                                ? 'bg-emerald-600 text-white shadow-sm'
+                                : 'text-neutral-600 hover:bg-neutral-100'
+                            }`}
+                          >
+                            {t(key === 'all' ? 'calWhoAll' : key === 'mine' ? 'calWhoMine' : 'calWhoCaretakers')}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex items-start gap-x-3">
+                    <span className="mt-1.5 w-24 flex-shrink-0 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                      {t('calFilterKind')}
+                    </span>
+                    <div data-testid="cal-kind-filter" className="flex flex-wrap items-center gap-1.5">
+                      {CALENDAR_FILTER_TABS.map((tab) => {
+                        const active = activeFilter === tab.key
+                        const dot = tab.key === 'all' ? null : categoryConfig(tab.key).dotClass
+                        return (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setActiveFilter(tab.key)}
+                            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                              active
+                                ? tabClasses(tab.key, true)
+                                : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100'
+                            }`}
+                          >
+                            {dot && (
+                              <span
+                                aria-hidden="true"
+                                className={`size-2 rounded-full ${active ? 'bg-white' : dot}`}
+                              />
+                            )}
+                            {t(tab.labelKey)}
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
-                )}
-
-                <div className="mb-4 flex flex-wrap items-center gap-2">
-                  {CALENDAR_FILTER_TABS.map((tab) => (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setActiveFilter(tab.key)}
-                      className={`whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${tabClasses(
-                        tab.key,
-                        activeFilter === tab.key,
-                      )}`}
-                    >
-                      {t(tab.labelKey)}
-                    </button>
-                  ))}
                 </div>
 
                 <div className="mb-0.5 grid grid-cols-7 border-b border-neutral-100">
@@ -887,8 +958,11 @@ export function CalendarPage() {
                   {cells.map((cell, i) => {
                     const dateStr = toISODate(cell.date)
                     const dayEvents = getEventsForDate(dateStr)
-                    const events = dayEvents.filter((ev) => !ev.completed)
-                    const doneCount = dayEvents.length - events.length
+                    // Open heat check windows are drawn as bars (below).
+                    const events = dayEvents.filter(
+                      (ev) => !ev.completed && !(ev.type === 'heat' && ev.heat && ev.heat.state !== 'missed'),
+                    )
+                    const doneCount = dayEvents.filter((ev) => ev.completed).length
                     const isToday = dateStr === todayStr
                     const rightBorder = (i + 1) % 7 !== 0
                     const rowIndex = Math.floor(i / 7)
@@ -924,6 +998,44 @@ export function CalendarPage() {
                             {cell.date.getDate()}
                           </span>
                         </div>
+
+                        {weekBars[rowIndex]?.length > 0 && (
+                          <div className="-mx-2 mb-1 space-y-0.5">
+                            {weekBars[rowIndex].map((bar) => {
+                              const h = bar.heat!
+                              if (dateStr < h.from || dateStr > h.to) {
+                                return <div key={bar.id} className="h-5" />
+                              }
+                              const starts = dateStr === h.from || i % 7 === 0
+                              const ends = dateStr === h.to || i % 7 === 6
+                              return (
+                                <div key={bar.id} className={`flex ${starts ? 'pl-2' : ''} ${ends ? 'pr-2' : ''}`}>
+                                  <button
+                                    type="button"
+                                    data-testid={`heat-bar-${h.breedingId}-${h.round}-${dateStr}`}
+                                    title={`${bar.primary} · ${bar.secondary}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      setSelectedEvent(bar)
+                                    }}
+                                    className={`flex h-5 min-w-0 flex-1 items-center gap-1 px-1.5 text-left text-[10px] font-semibold transition-opacity hover:opacity-80 ${
+                                      h.state === 'due' ? 'bg-indigo-100 text-indigo-800' : 'bg-indigo-50 text-indigo-700'
+                                    } ${starts ? 'rounded-l-md' : ''} ${ends ? 'rounded-r-md' : ''}`}
+                                  >
+                                    {starts && (
+                                      <span className="truncate">
+                                        {bar.primary} · {t(h.round === 1 ? 'heatRowFirst' : 'heatRowSecond')}
+                                      </span>
+                                    )}
+                                    {dateStr === h.to && !starts && (
+                                      <span className="ml-auto truncate opacity-80">{t('heatBarLastDay')}</span>
+                                    )}
+                                  </button>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
 
                         <div className="space-y-0.5">
                           {events.slice(0, 3).map((event) => {
@@ -1169,6 +1281,17 @@ export function CalendarPage() {
         )}
       </div>
 
+      {recordingHeatFor && (
+        <HeatCheckModal
+          open
+          onClose={() => setRecordingHeatFor(null)}
+          sowNumber={recordingHeatFor.sowNumber}
+          breedingDate={recordingHeatFor.breedingDate}
+          saving={savingHeat}
+          onSave={(input) => void handleRecordHeat(input)}
+        />
+      )}
+
       {assigningHeat && (
         <AssignHeatCheckModal
           breeding={assigningHeat}
@@ -1180,785 +1303,564 @@ export function CalendarPage() {
         />
       )}
 
-      {selectedEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-2xl">
-            {(() => {
-              const cfg = categoryConfig(selectedEvent.category)
-              const Icon = cfg.Icon
-              const selTaskStatus = selTask ? taskStatus(selTask) : null
-              const taskOverdue = selTaskStatus === 'overdue'
-              return (
+      {selectedEvent && (() => {
+        const cfg = categoryConfig(selectedEvent.category)
+        const close = () => setSelectedEvent(null)
+        const closeBtn = (
+          <button type="button" onClick={close} className={calBtn.secondary}>
+            {t('close')}
+          </button>
+        )
+        const shell = {
+          icon: cfg.Icon,
+          iconClass: cfg.textClass,
+          iconBg: cfg.bgClass,
+          subtitleClass: cfg.textClass,
+          onClose: close,
+        }
+
+        // ── Heat check window ─────────────────────────────────────────────
+        if (selectedEvent.type === 'heat' && selHeat) {
+          const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
+          const open = selHeat.state !== 'done' && selHeatBreeding?.pregnancyStatus === 'pending'
+          return (
+            <CalendarDetail
+              {...shell}
+              title={selHeat.sowNumber}
+              subtitle={`${t(cfg.labelKey)} · ${t(selHeat.round === 1 ? 'heatRowFirst' : 'heatRowSecond')}`}
+              when={selHeat.state === 'done' ? formatDate(selectedEvent.date) : `${short(selHeat.from)} – ${short(selHeat.to)}`}
+              status={
+                selHeat.state === 'done' ? (
+                  <StatusChip tone="done" icon={CheckCircle2}>{t('filterCompleted')}</StatusChip>
+                ) : selHeat.state === 'missed' ? (
+                  <StatusChip tone="overdue" icon={AlertCircle}>{t('heatRowMissed')}</StatusChip>
+                ) : selHeat.state === 'due' ? (
+                  <StatusChip tone="info" icon={Clock}>{t('heatRowDue')}</StatusChip>
+                ) : (
+                  <StatusChip tone="planned" icon={Clock}>{t('heatRowUpcoming')}</StatusChip>
+                )
+              }
+              footer={
                 <>
-                  <div className="flex items-center justify-between border-b border-neutral-100 px-6 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className={`flex size-10 items-center justify-center rounded-xl ${cfg.bgClass}`}>
-                        <Icon className={`size-5 ${cfg.textClass}`} />
-                      </div>
-                      <div>
-                        <h3 className="text-base font-semibold text-neutral-900">
-                          {selectedEvent.type === 'farrowing'
-                            ? selectedEvent.tentative
-                              ? t('expectedFarrowingIfPregnant')
-                              : t('expectedFarrowingTitle')
-                            : selectedEvent.type === 'heat'
-                              ? t('heatCalTitle')
-                            : selectedEvent.type === 'vaccination'
-                              ? selVaxRecord?.name ?? t(cfg.labelKey)
-                              : t('taskDetailsTitle')}
-                        </h3>
-                        <p className={`text-xs font-medium ${cfg.textClass}`}>
-                          {selectedEvent.type === 'farrowing' ? t('navHome') : t(cfg.labelKey)}
-                        </p>
-                      </div>
-                    </div>
+                  {closeBtn}
+                  {/* You check her unless you give it to her caretaker. */}
+                  {open &&
+                    caretakers.some(
+                      (c) =>
+                        c.status === 'active' &&
+                        c.id === sows.find((x) => x.id === selHeatBreeding?.sowId)?.assignedTo,
+                    ) && (
                     <button
                       type="button"
-                      onClick={() => setSelectedEvent(null)}
-                      className="rounded-full p-2 transition-colors hover:bg-neutral-100"
+                      data-testid="cal-heat-assign"
+                      onClick={() => {
+                        setAssigningHeat(selHeatBreeding)
+                        close()
+                      }}
+                      className={calBtn.secondary}
                     >
-                      <X className="size-5 text-neutral-500" />
+                      <UserPlus className="size-4" /> {t('assignHeatCheck')}
                     </button>
-                  </div>
-
-                  <div className="space-y-3 px-6 py-5">
-                    {selectedEvent.type === 'heat' && selHeat && (
-                      <div data-testid="cal-heat-detail" className="space-y-2 rounded-xl border border-neutral-100 bg-neutral-50 p-4">
-                        <p className="text-lg font-bold text-neutral-900">{selHeat.sowNumber}</p>
-                        <p className="text-sm font-medium text-neutral-800">{selectedEvent.secondary}</p>
-                        {selHeat.state !== 'done' && (
-                          <p className={`text-sm font-semibold ${selHeat.state === 'missed' ? 'text-red-600' : selHeat.state === 'due' ? 'text-blue-700' : 'text-neutral-500'}`}>
-                            {t(selHeat.state === 'missed' ? 'heatRowMissed' : selHeat.state === 'due' ? 'heatRowDue' : 'heatRowUpcoming')}
-                          </p>
-                        )}
-                        {selHeatBreeding && selHeat.state !== 'done' && (
-                          <p className="text-sm text-neutral-600">
-                            {t('heatCalToday', { day: checkDayOf(selHeatBreeding.breedingDate, todayStr) })}
-                          </p>
-                        )}
-                        {selHeat.state !== 'done' && (
-                          <p className="text-sm text-neutral-600">
-                            {t('heatCalWho', { name: selHeatCaretaker?.name ?? t('heatTaskYou') })}
-                          </p>
-                        )}
-                        {selHeatCheck && (
-                          <p className="text-sm text-neutral-600">{t('heatCalDoneBy', { name: selHeatCheck.checkedByName || '—' })}</p>
-                        )}
-                      </div>
-                    )}
-
-                    {selectedEvent.type === 'farrowing' && selBreeding && selectedEvent.tentative && (
-                      <p data-testid="cal-farrowing-tentative" className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
-                        {t('expectedFarrowingIfPregnantNote')}
-                      </p>
-                    )}
-
-                    {selectedEvent.type === 'farrowing' && selBreeding && (
-                      <>
-                        <div className="flex items-center gap-4 rounded-xl border border-emerald-100 bg-emerald-50 p-4">
-                          <div className="flex size-12 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100">
-                            <PiggyBank className="size-6 text-emerald-600" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-lg font-bold text-neutral-900">{selBreeding.sowNumber}</p>
-                            <p className="text-sm text-neutral-600">{selBreeding.breed}</p>
-                            {selBreedingSow && (
-                              <p className="mt-0.5 text-xs text-neutral-400">{selBreedingSow.status}</p>
-                            )}
-                          </div>
-                          {selBreeding.pregnancyStatus && (
-                            <span
-                              className={`flex-shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                                selBreeding.pregnancyStatus === 'confirmed'
-                                  ? 'bg-emerald-100 text-emerald-700'
-                                  : selBreeding.pregnancyStatus === 'unsuccessful'
-                                    ? 'bg-red-100 text-red-700'
-                                    : 'bg-amber-100 text-amber-700'
-                              }`}
-                            >
-                              {selBreeding.pregnancyStatus === 'confirmed'
-                                ? t('confirmedStatus')
-                                : selBreeding.pregnancyStatus === 'unsuccessful'
-                                  ? t('unsuccessful')
-                                  : t('pendingStatus')}
-                            </span>
-                          )}
-                        </div>
-                        {farrowingDayPlanOf(vaccinationRecords, selBreeding.id).length > 0 && (
-                          <div
-                            data-testid="calendar-farrowing-day-plan"
-                            className="flex items-start gap-2.5 rounded-xl border border-pink-100 bg-pink-50 p-3.5"
-                          >
-                            <Syringe className="mt-0.5 size-4 flex-shrink-0 text-pink-500" />
-                            <div className="min-w-0">
-                              <p className="text-xs font-medium text-pink-900">{t('farrowingDayPlanTitle')}</p>
-                              {farrowingDayPlanOf(vaccinationRecords, selBreeding.id).map((r) => (
-                                <p key={r.id} className="text-sm text-pink-800">
-                                  {r.name} · {t('vaxOnFarrowingDay')}
-                                </p>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">{t('expectedFarrowingTitle')}</p>
-                            <p className="text-sm font-semibold text-neutral-900">
-                              {formatDate(selBreeding.expectedFarrowingDate)}
-                            </p>
-                          </div>
-                          <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">{t('gestationDayLabel')}</p>
-                            <p className="text-sm font-semibold text-neutral-900">
-                              {t('dayXofY', {
-                                day: gestationDay(selBreeding.breedingDate),
-                                total: selBreeding.gestationDays ?? 114,
-                              })}
-                            </p>
-                          </div>
-                          <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
-                            <div className="mb-2 flex items-center justify-between text-xs text-neutral-500">
-                              <span>{t('gestationProgress')}</span>
-                              <span className="font-semibold text-emerald-600">
-                                {gestationProgress(
-                                  gestationDay(selBreeding.breedingDate),
-                                  selBreeding.gestationDays,
-                                )}
-                                %
-                              </span>
-                            </div>
-                            <div className="h-2.5 w-full overflow-hidden rounded-full bg-neutral-200">
-                              <div
-                                className="h-full rounded-full bg-emerald-500 transition-all"
-                                style={{
-                                  width: `${gestationProgress(
-                                    gestationDay(selBreeding.breedingDate),
-                                    selBreeding.gestationDays,
-                                  )}%`,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-
-                        {selBreeding.notes && (
-                          <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">{t('notes')}</p>
-                            <p className="text-sm italic text-neutral-700">&quot;{selBreeding.notes}&quot;</p>
-                          </div>
-                        )}
-
-                        {selBreedingSow && (
-                          <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1.5 text-xs text-neutral-500">{t('sowConditionLabel')}</p>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-medium text-neutral-700">
-                                {selBreedingSow.breed || '—'}
-                              </span>
-                              <span className="text-neutral-300">·</span>
-                              <span className="text-xs font-medium text-neutral-700">
-                                {selBreedingSow.weight || '—'} kg
-                              </span>
-                              <span className="text-neutral-300">·</span>
-                              <SowStageChip
-                                stage={sowStageOf(
-                                  breedings.filter((b) => b.sowId === selBreedingSow.id),
-                                  todayStr,
-                                )}
-                              />
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-
-                    {selectedEvent.type === 'task' && selTask && (() => {
-                      // Information hierarchy: the title (+ its status) is the
-                      // focus; then the task's own facts; then its description;
-                      // then the people — who created, who owns, who completed
-                      // it, each from its own field and never inferred from
-                      // one another; then the completion notes. Nothing is
-                      // rendered for a field the task doesn't have.
-                      const description = selTask.description.trim()
-                      const completionNotes = (selTask.completionNotes ?? '').trim()
-                      const people: Array<{
-                        key: string
-                        heading: TranslationKey
-                        name: string
-                        caretaker: boolean
-                        Icon: typeof UserPlus
-                        iconClass: string
-                      }> = []
-                      if (selTask.createdByRole === 'caretaker') {
-                        people.push({
-                          key: 'created',
-                          heading: 'createdByHeading',
-                          name: selTask.createdByName ?? t('caretakerRoleWord'),
-                          caretaker: true,
-                          Icon: UserPlus,
-                          iconClass: 'text-blue-600',
-                        })
-                      }
-                      // Skipped when it's the same Caretaker who created it.
-                      if (selShowAssignedTo && selAssignedCaretakerName) {
-                        people.push({
-                          key: 'assigned',
-                          heading: 'assignedToHeading',
-                          name: selAssignedCaretakerName,
-                          caretaker: true,
-                          Icon: UserCheck,
-                          iconClass: 'text-purple-600',
-                        })
-                      }
-                      if (selTask.completed && selTask.completedByRole) {
-                        people.push({
-                          key: 'completed',
-                          heading: 'completedByHeading',
-                          name:
-                            selTask.completedByRole === 'owner'
-                              ? t('youLabel')
-                              : (selTask.completedByName ?? t('caretakerRoleWord')),
-                          caretaker: selTask.completedByRole === 'caretaker',
-                          Icon: CheckCircle2,
-                          iconClass: 'text-emerald-600',
-                        })
-                      }
-                      const statusTone =
-                        selTaskStatus === 'completed'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : selTaskStatus === 'overdue'
-                            ? 'bg-red-50 text-red-700'
-                            : 'bg-blue-50 text-blue-700'
-                      return (
-                        <>
-                          {/* 1. Title — the main focus — with its status. */}
-                          <div className={`rounded-xl p-4 ${cfg.bgClass}`}>
-                            <p className="text-base font-bold text-neutral-900">{selTask.title}</p>
-                            <span
-                              aria-label={t('statusLabel')}
-                              className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${statusTone}`}
-                            >
-                              {selTaskStatus === 'completed' ? (
-                                <CheckCircle2 className="size-3.5 flex-shrink-0" />
-                              ) : selTaskStatus === 'overdue' ? (
-                                <AlertCircle className="size-3.5 flex-shrink-0" />
-                              ) : (
-                                <Clock className="size-3.5 flex-shrink-0" />
-                              )}
-                              {selTaskStatus === 'completed'
-                                ? t('filterCompleted')
-                                : selTaskStatus === 'overdue'
-                                  ? t('overdueLabel')
-                                  : t('taskStatusUpcoming')}
-                            </span>
-                          </div>
-
-                          {/* 2. Task facts. */}
-                          <div className="grid grid-cols-2 gap-3">
-                            <div className="rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">{t('dueDate')}</p>
-                              <p
-                                className={`text-sm font-semibold ${taskOverdue ? 'text-red-600' : 'text-neutral-900'}`}
-                              >
-                                {formatDate(selTask.dueDate)}
-                                {selTask.dueTime ? ` · ${formatTimeString12h(selTask.dueTime)}` : ''}
-                              </p>
-                            </div>
-                            <div className="rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">{t('categoryLabel')}</p>
-                              <p className={`text-sm font-semibold capitalize ${cfg.textClass}`}>
-                                {t(cfg.labelKey)}
-                              </p>
-                            </div>
-                            {selSow && (
-                              <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
-                                <p className="mb-1 text-xs text-neutral-500">{t('relatedSow')}</p>
-                                <p className="text-sm font-semibold text-neutral-900">
-                                  {selSow.tagId} · {selSow.breed}
-                                </p>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* 3. Description. */}
-                          {description && (
-                            <div className="rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">{t('descriptionLabel')}</p>
-                              <p className="whitespace-pre-line text-sm text-neutral-700">{description}</p>
-                            </div>
-                          )}
-
-                          {/* 4. People — Created By → Assigned To → Completed By. */}
-                          {people.length > 0 && (
-                            <div className="grid grid-cols-2 gap-3">
-                              {people.map((person, i) => (
-                                <div
-                                  key={person.key}
-                                  className={`rounded-xl border border-neutral-100 bg-white p-3.5 ${
-                                    people.length % 2 === 1 && i === people.length - 1 ? 'col-span-2' : ''
-                                  }`}
-                                >
-                                  <p className="mb-1 flex items-center gap-1.5 text-xs text-neutral-500">
-                                    <person.Icon className={`size-3.5 flex-shrink-0 ${person.iconClass}`} />
-                                    {t(person.heading)}
-                                  </p>
-                                  <p className="text-sm font-semibold text-neutral-900">{person.name}</p>
-                                  {person.caretaker && (
-                                    <p className="text-xs text-neutral-500">{t('caretakerRoleWord')}</p>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* 5. Completion notes — what the completer wrote. */}
-                          {selTask.completed && completionNotes && (
-                            <div className="rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">{t('completionNotesLabel')}</p>
-                              <p className="whitespace-pre-line text-sm text-neutral-700">{completionNotes}</p>
-                            </div>
-                          )}
-                        </>
-                      )
-                    })()}
-
-                    {selectedEvent.type === 'vaccination' && selVaxRecord && (
-                      <>
-                        <div className={`rounded-xl p-4 ${cfg.bgClass}`}>
-                          <p className="text-base font-bold text-neutral-900">{selVaxRecord.name}</p>
-                          {selVaxRecord.task && (
-                            <p data-testid="cal-vax-assigned" className="mt-1 text-xs font-medium text-teal-700">
-                              {t('vaxRecordAssignedTo', {
-                                name: selVaxRecord.task.assigneeName ?? t('caretakerRoleWord'),
-                                date: formatDate(selVaxRecord.task.dueDate),
-                              })}
-                            </p>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">{t('relatedSow')}</p>
-                            <p className="text-sm font-semibold text-neutral-900">
-                              {selVaxSow
-                                ? selVaxRecord.type === 'piglet'
-                                  ? `${selVaxSow.tagId} · ${t('vaxPigletViewLabel')}`
-                                  : `${selVaxSow.tagId} · ${selVaxSow.breed}`
-                                : '—'}
-                            </p>
-                          </div>
-
-                          {/* Gestation context — same calculation and
-                              wording as VaccinationTab's own Gestation
-                              Summary panel, including its history branch
-                              (an already-farrowed cycle shows actual
-                              farrowing/gestation instead of a meaningless
-                              today-relative day count). Omitted entirely
-                              when the record has no breedingId to resolve
-                              (a no-cycle sow record). */}
-                          {selVaxBreeding && selVaxRecord.type === 'sow' && selVaxGestation && (
-                            selVaxBreeding.completed ? (
-                              <>
-                                <div className="rounded-xl bg-neutral-50 p-3.5">
-                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxActualFarrowingLabel')}</p>
-                                  <p className="text-sm font-semibold text-neutral-900">
-                                    {formatDate(selVaxBreeding.farrowingDate)}
-                                  </p>
-                                </div>
-                                <div className="rounded-xl bg-neutral-50 p-3.5">
-                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxActualGestationLabel')}</p>
-                                  <p className="text-sm font-semibold text-neutral-900">
-                                    {selVaxBreeding.farrowingDate
-                                      ? t('vaxDaysCountLabel', {
-                                          n: daysBetween(selVaxBreeding.breedingDate, selVaxBreeding.farrowingDate),
-                                        })
-                                      : '—'}
-                                  </p>
-                                </div>
-                              </>
-                            ) : (
-                              <>
-                                <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
-                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxGestationLabel')}</p>
-                                  <p className="text-sm font-semibold text-emerald-700">
-                                    {t('vaxGestationValueLabel', {
-                                      day: selVaxGestation.gestationDay,
-                                      total: selVaxGestation.gestationLength,
-                                      week: selVaxGestation.gestationWeek,
-                                    })}
-                                  </p>
-                                </div>
-                                <div className="rounded-xl bg-neutral-50 p-3.5">
-                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxDaysToFarrowingLabel')}</p>
-                                  <p className="text-sm font-semibold text-neutral-900">
-                                    {selVaxGestation.daysToFarrowing === null
-                                      ? '—'
-                                      : selVaxGestation.daysToFarrowing > 0
-                                        ? t('vaxDaysCountLabel', { n: selVaxGestation.daysToFarrowing })
-                                        : selVaxGestation.daysToFarrowing === 0
-                                          ? t('vaxTodayExclaim')
-                                          : t('vaxDaysOverdueLabel', { n: -selVaxGestation.daysToFarrowing })}
-                                  </p>
-                                </div>
-                                <div className="rounded-xl bg-neutral-50 p-3.5">
-                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxPhaseLabel')}</p>
-                                  <p className="text-sm font-semibold text-neutral-900">
-                                    {selVaxGestation.phase === 'before'
-                                      ? t('beforeFarrowingPhase')
-                                      : selVaxGestation.phase === 'farrowing'
-                                        ? t('farrowingPhase')
-                                        : selVaxGestation.phase === 'overdue'
-                                          ? t('overdueLabel')
-                                          : '—'}
-                                  </p>
-                                </div>
-                                <div className="rounded-xl bg-neutral-50 p-3.5">
-                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxExpFarrowingLabel')}</p>
-                                  <p className="text-sm font-semibold text-neutral-900">
-                                    {formatDate(selVaxBreeding.expectedFarrowingDate)}
-                                  </p>
-                                </div>
-                              </>
-                            )
-                          )}
-
-                          {/* Piglet age context — same calculation as
-                              VaccinationTab's own Litter Info panel. A
-                              piglet record's breeding is always completed
-                              by definition (the litter already farrowed),
-                              so there's no active/historical branch here. */}
-                          {selVaxBreeding && selVaxRecord.type === 'piglet' && selVaxPigletAge && (
-                            <>
-                              <div className="rounded-xl bg-neutral-50 p-3.5">
-                                <p className="mb-1 text-xs text-neutral-500">{t('vaxPigletAgeLabel')}</p>
-                                <p className="text-sm font-semibold text-pink-700">
-                                  {t('vaxPigletAgeValueLabel', {
-                                    day: selVaxPigletAge.ageInDays,
-                                    week: selVaxPigletAge.ageInWeeks,
-                                  })}
-                                </p>
-                              </div>
-                              <div className="rounded-xl bg-neutral-50 p-3.5">
-                                <p className="mb-1 text-xs text-neutral-500">{t('vaxFarrowingDateLabel')}</p>
-                                <p className="text-sm font-semibold text-neutral-900">
-                                  {formatDate(selVaxBreeding.farrowingDate)}
-                                </p>
-                              </div>
-                            </>
-                          )}
-
-                          {/* Timing — the slot this record was created from
-                              (SOW_COLS/PIGLET_COLS label), via the existing
-                              timingLabelOf helper — never a second/hardcoded
-                              label set. Omitted for a true custom record
-                              (no timingKey at all). */}
-                          {selVaxTimingLabel && (
-                            <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">{t('vaxTimingLabel')}</p>
-                              <p className="text-sm font-semibold text-neutral-900">{selVaxTimingLabel}</p>
-                            </div>
-                          )}
-
-                          <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">{t('scheduledDateLabel')}</p>
-                            <p className="text-sm font-semibold text-neutral-900">
-                              {formatDate(selVaxRecord.scheduledDate)}
-                            </p>
-                          </div>
-                          <div className="rounded-xl bg-neutral-50 p-3.5">
-                            <p className="mb-1 text-xs text-neutral-500">{t('statusLabel')}</p>
-                            {/* The one shared status (same words as the Vaccination card). */}
-                            {(() => {
-                              const status = vaxRecordStatus(selVaxRecord, {
-                                today: todayStr,
-                                completableFrom: selVaxCompletableFrom,
-                              })
-                              const tone =
-                                status.kind === 'done'
-                                  ? 'text-emerald-600'
-                                  : status.kind === 'overdue'
-                                    ? 'text-red-600'
-                                    : status.kind === 'today' || status.kind === 'dueSoon'
-                                      ? 'text-amber-700'
-                                      : 'text-neutral-600'
-                              return (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <div
-                                    data-testid="calendar-vax-status"
-                                    className={`flex items-center gap-1.5 text-sm font-semibold ${tone}`}
-                                  >
-                                    {status.kind === 'done' ? (
-                                      <CheckCircle2 className="size-4 flex-shrink-0" />
-                                    ) : (
-                                      <Clock className="size-4 flex-shrink-0" />
-                                    )}
-                                    {vaxStatusLabel(status, t)}
-                                  </div>
-                                  {status.canDoEarly && (
-                                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                                      {t('vaxCanDoEarly')}
-                                    </span>
-                                  )}
-                                </div>
-                              )
-                            })()}
-                          </div>
-                          {selVaxRecord.completed && (
-                            <>
-                              <div className="rounded-xl bg-neutral-50 p-3.5">
-                                <p className="mb-1 text-xs text-neutral-500">{t('vaxCompletedDateLabel')}</p>
-                                <p className="text-sm font-semibold text-neutral-900">
-                                  {formatDate(selVaxRecord.completedDate)}
-                                </p>
-                              </div>
-                              {selVaxRecord.completedBy && (
-                                <div className="rounded-xl bg-neutral-50 p-3.5">
-                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxCompletedByLabel')}</p>
-                                  <p className="text-sm font-semibold text-neutral-900">{selVaxRecord.completedBy}</p>
-                                </div>
-                              )}
-                              {selVaxRecord.completionNotes && (
-                                <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
-                                  <p className="mb-1 text-xs text-neutral-500">{t('vaxCompletionNotesLabel')}</p>
-                                  <p className="text-sm text-neutral-700">{selVaxRecord.completionNotes}</p>
-                                </div>
-                              )}
-                            </>
-                          )}
-                          {selVaxRecord.notes && (
-                            <div className="col-span-2 rounded-xl bg-neutral-50 p-3.5">
-                              <p className="mb-1 text-xs text-neutral-500">{t('notes')}</p>
-                              <p className="text-sm text-neutral-700">{selVaxRecord.notes}</p>
-                            </div>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  {selectedEvent.type === 'heat' && selHeat ? (
-                    <div className="flex flex-wrap justify-end gap-3 px-6 pb-5">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEvent(null)}
-                        className="rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-                      >
-                        {t('close')}
-                      </button>
-                      {selHeat.state !== 'done' && selHeatBreeding?.pregnancyStatus === 'pending' && (
-                        <>
-                          <button
-                            type="button"
-                            data-testid="cal-heat-assign"
-                            onClick={() => {
-                              setAssigningHeat(selHeatBreeding)
-                              setSelectedEvent(null)
-                            }}
-                            className="rounded-xl border border-emerald-200 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
-                          >
-                            {t('assignHeatCheck')}
-                          </button>
-                          {selHeat.state !== 'upcoming' && (
-                            <button
-                              type="button"
-                              data-testid="cal-heat-record"
-                              onClick={() => navigate('/gestation', { state: { view: 'awaiting' } })}
-                              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-                            >
-                              <ClipboardCheck className="size-4" /> {t('recordHeatCheck')}
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  ) : selectedEvent.type === 'farrowing' && selBreeding ? (
-                    <div className="space-y-2 px-6 pb-5">
-                      {/* Farrowing is recorded once she's confirmed pregnant;
-                       *  until then her check is on Sow in Gestation. Deleting
-                       *  a breeding stays there too. */}
-                      {selBreeding.pregnancyStatus === 'confirmed' ? (
-                        <button
-                          type="button"
-                          data-testid="cal-farrowed"
-                          onClick={() => {
-                            setFarrowingFor(selBreeding)
-                            setSelectedEvent(null)
-                          }}
-                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-                        >
-                          <PiggyBank className="size-4" />
-                          {t('farrowed')}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          data-testid="cal-open-awaiting"
-                          onClick={() => navigate('/gestation', { state: { view: 'awaiting' } })}
-                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-                        >
-                          <ClipboardCheck className="size-4" />
-                          {t('recordHeatCheck')}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEvent(null)}
-                        className="w-full rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-                      >
-                        {t('close')}
-                      </button>
-                    </div>
-                  ) : selectedEvent.type === 'task' && selTask ? (
-                    <div className="flex gap-3 px-6 pb-5">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEvent(null)}
-                        className="flex-1 rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-                      >
-                        {t('close')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingCalTaskId(selTask.id)
-                          setSelectedEvent(null)
-                        }}
-                        className="flex items-center gap-1.5 rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-                      >
-                        <Edit className="size-4" /> {t('edit')}
-                      </button>
-                      {!selTask.completed && selNeedsAssessment && (
-                        // Completed only by doing the sow's assessment.
-                        <button
-                          type="button"
-                          data-testid="cal-do-assessment"
-                          onClick={() =>
-                            navigate('/sow-condition', {
-                              state: { sowId: selTask.sowId, assessTaskId: selTask.id },
-                            })
-                          }
-                          className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-                        >
-                          <Stethoscope className="size-4" /> {t('doAssessmentButton')}
-                        </button>
-                      )}
-                      {!selTask.completed && selHeatCheckOpen && (
-                        <button
-                          type="button"
-                          data-testid="cal-do-heat-check"
-                          onClick={() => navigate('/gestation', { state: { view: 'awaiting' } })}
-                          className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-                        >
-                          <ClipboardCheck className="size-4" /> {t('doHeatCheckButton')}
-                        </button>
-                      )}
-                      {!selTask.completed && !selNeedsAssessment && !selHeatCheckOpen && (
-                        <button
-                          type="button"
-                          onClick={handleMarkTaskDone}
-                          disabled={busy}
-                          className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <CheckCircle2 className="size-4" /> {t('markDone')}
-                        </button>
-                      )}
-                      {selTask.completed && selTask.completedByRole === 'owner' && (
-                        <button
-                          type="button"
-                          onClick={handleUndoTaskCompletion}
-                          disabled={busy}
-                          className="flex items-center gap-1.5 rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <RotateCcw className="size-4" /> {t('reopenTaskButton')}
-                        </button>
-                      )}
-                    </div>
-                  ) : selectedEvent.type === 'vaccination' && selVaxRecord && !selVaxWritable ? (
-                    <div className="space-y-3 px-6 pb-5">
-                      <p
-                        data-testid="vax-calendar-view-only"
-                        className="rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs text-blue-800"
-                      >
-                        {t('vaxViewOnlyNote')}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEvent(null)}
-                        className="w-full rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-                      >
-                        {t('close')}
-                      </button>
-                    </div>
-                  ) : selectedEvent.type === 'vaccination' && selVaxRecord ? (
-                    <div className="grid grid-cols-2 gap-2 px-6 pb-5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingVaxRecordId(selVaxRecord.id)
-                          setSelectedEvent(null)
-                        }}
-                        className="flex items-center justify-center gap-1.5 rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-                      >
-                        <Edit className="size-4" /> {t('edit')}
-                      </button>
-                      {selVaxRecord.completed ? (
-                        <button
-                          type="button"
-                          onClick={handleUndoVaxRecord}
-                          disabled={busyVaxId === selVaxRecord.id}
-                          className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 py-2.5 text-sm font-semibold text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <RotateCcw className="size-4" /> {t('undoCompletion')}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={handleCompleteVaxRecord}
-                          disabled={busyVaxId === selVaxRecord.id || selVaxNotYetCompletable}
-                          className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
-                        >
-                          <CheckCircle2 className="size-4" />{' '}
-                          {selVaxNotYetCompletable && selVaxCompletableFrom
-                            ? t('vaxCompletableFromLabel', { date: formatDate(selVaxCompletableFrom) })
-                            : t('markDone')}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setDeletingVaxId(selVaxRecord.id)}
-                        className="flex items-center justify-center gap-1.5 rounded-xl border border-red-200 py-2.5 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50"
-                      >
-                        <Trash2 className="size-4" /> {t('delete')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEvent(null)}
-                        className="flex items-center justify-center rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-                      >
-                        {t('close')}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="px-6 pb-5">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEvent(null)}
-                        className="w-full rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-                      >
-                        {t('close')}
-                      </button>
-                    </div>
+                  )}
+                  {open && selHeat.state !== 'upcoming' && (
+                    <button
+                      type="button"
+                      data-testid="cal-heat-record"
+                      onClick={() => {
+                        setRecordingHeatFor(selHeatBreeding)
+                        close()
+                      }}
+                      className={calBtn.primary}
+                    >
+                      <ClipboardCheck className="size-4" /> {t('recordHeatCheck')}
+                    </button>
                   )}
                 </>
-              )
-            })()}
-          </div>
-        </div>
-      )}
+              }
+              footerNote={open && selHeat.state === 'upcoming' ? t('heatCalRecordFrom', { date: short(selHeat.from) }) : undefined}
+            >
+              <DetailList testId="cal-heat-detail">
+                <DetailRow label={t('calRowCheck')}>{selectedEvent.secondary}</DetailRow>
+                {selHeatBreeding && selHeat.state !== 'done' && (
+                  <DetailRow label={t('calRowToday')}>
+                    {t('heatCheckDayLine', { day: checkDayOf(selHeatBreeding.breedingDate, todayStr) })}
+                  </DetailRow>
+                )}
+                {selHeat.state !== 'done' && <DetailRow label={t('calRowWho')}>{t('heatWhoNobody')}</DetailRow>}
+                {selHeatCheck && (
+                  <DetailRow label={t('calRowRecordedBy')}>{selHeatCheck.checkedByName || '—'}</DetailRow>
+                )}
+              </DetailList>
+            </CalendarDetail>
+          )
+        }
+
+        // ── Expected farrowing ────────────────────────────────────────────
+        if (selectedEvent.type === 'farrowing' && selBreeding) {
+          const day = gestationDay(selBreeding.breedingDate)
+          const progress = gestationProgress(day, selBreeding.gestationDays)
+          const pastDue = !selectedEvent.tentative && selBreeding.expectedFarrowingDate < todayStr
+          const plan = farrowingDayPlanOf(vaccinationRecords, selBreeding.id)
+          return (
+            <CalendarDetail
+              {...shell}
+              title={selBreeding.sowNumber}
+              subtitle={selectedEvent.tentative ? t('expectedFarrowingIfPregnant') : t('expectedFarrowingTitle')}
+              when={formatDate(selBreeding.expectedFarrowingDate)}
+              status={
+                pastDue ? (
+                  <StatusChip tone="overdue" icon={AlertCircle}>{t('farrowingPastDueBadge')}</StatusChip>
+                ) : selBreeding.pregnancyStatus === 'confirmed' ? (
+                  <StatusChip tone="done">{t('confirmedStatus')}</StatusChip>
+                ) : selBreeding.pregnancyStatus === 'unsuccessful' ? (
+                  <StatusChip tone="overdue">{t('unsuccessful')}</StatusChip>
+                ) : (
+                  <StatusChip tone="soon">{t('pendingStatus')}</StatusChip>
+                )
+              }
+              footer={
+                <>
+                  {closeBtn}
+                  {selBreeding.pregnancyStatus === 'confirmed' ? (
+                    <button
+                      type="button"
+                      data-testid="cal-farrowed"
+                      onClick={() => {
+                        setFarrowingFor(selBreeding)
+                        close()
+                      }}
+                      className={calBtn.primary}
+                    >
+                      <PiggyBank className="size-4" /> {t('farrowed')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="cal-open-awaiting"
+                      onClick={() => {
+                        setRecordingHeatFor(selBreeding)
+                        close()
+                      }}
+                      className={calBtn.primary}
+                    >
+                      <ClipboardCheck className="size-4" /> {t('recordHeatCheck')}
+                    </button>
+                  )}
+                </>
+              }
+            >
+              {selectedEvent.tentative && (
+                <p data-testid="cal-farrowing-tentative" className="rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+                  {t('expectedFarrowingIfPregnantNote')}
+                </p>
+              )}
+              <DetailList>
+                <DetailRow label={t('relatedSow')}>
+                  {[selBreeding.sowNumber, selBreeding.breed, selBreedingSow?.weight ? `${selBreedingSow.weight} kg` : null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </DetailRow>
+                <DetailRow label={t('gestationDayLabel')}>
+                  <span>
+                    {t('dayXofY', { day, total: selBreeding.gestationDays ?? 114 })} · {progress}%
+                  </span>
+                  <span className="mt-1.5 block h-2 w-full overflow-hidden rounded-full bg-neutral-200">
+                    <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${progress}%` }} />
+                  </span>
+                </DetailRow>
+                {selBreedingSow && (
+                  <DetailRow label={t('sowConditionLabel')}>
+                    <SowStageChip
+                      stage={sowStageOf(
+                        breedings.filter((b) => b.sowId === selBreedingSow.id),
+                        todayStr,
+                      )}
+                    />
+                  </DetailRow>
+                )}
+                {plan.length > 0 && (
+                  <DetailRow label={t('farrowingDayPlanTitle')} testId="calendar-farrowing-day-plan" valueClass="font-semibold text-pink-800">
+                    {plan.map((r) => (
+                      <span key={r.id} className="block">
+                        {r.name} · {t('vaxOnFarrowingDay')}
+                      </span>
+                    ))}
+                  </DetailRow>
+                )}
+                {selBreeding.notes && (
+                  <DetailRow label={t('notes')} valueClass="text-neutral-700">
+                    {selBreeding.notes}
+                  </DetailRow>
+                )}
+              </DetailList>
+            </CalendarDetail>
+          )
+        }
+
+        // ── Task ──────────────────────────────────────────────────────────
+        if (selectedEvent.type === 'task' && selTask) {
+          const rawTaskStatus = taskStatus(selTask)
+          // A late heat check task with her window still open isn't overdue yet.
+          const selHeatOpenUntil =
+            rawTaskStatus === 'overdue' && isHeatCheckTask(selTask)
+              ? heatTaskOpenUntil(selTask, breedings, pregnancyChecks, toISODate(getManilaNow()))
+              : null
+          const selTaskStatus = selHeatOpenUntil ? 'upcoming' : rawTaskStatus
+          const description = selTask.description.trim()
+          const completionNotes = (selTask.completionNotes ?? '').trim()
+          const person = (name: string, caretaker: boolean) => (
+            <>
+              <span>{name}</span>
+              {caretaker && <span className="font-normal text-neutral-500"> · {t('caretakerRoleWord')}</span>}
+            </>
+          )
+          return (
+            <CalendarDetail
+              {...shell}
+              title={selSow ? selSow.tagId : selTask.title}
+              subtitle={
+                selSow ? (
+                  <>
+                    <span>{t(cfg.labelKey)}</span> · <span>{selTask.title}</span>
+                  </>
+                ) : (
+                  t(cfg.labelKey)
+                )
+              }
+              when={`${formatDate(selTask.dueDate)}${selTask.dueTime ? ` · ${formatTimeString12h(selTask.dueTime)}` : ''}`}
+              status={
+                <StatusChip
+                  label={t('statusLabel')}
+                  tone={
+                    selTaskStatus === 'completed'
+                      ? 'done'
+                      : selTaskStatus === 'overdue'
+                        ? 'overdue'
+                        : selHeatOpenUntil
+                          ? 'soon'
+                          : 'planned'
+                  }
+                  icon={selTaskStatus === 'completed' ? CheckCircle2 : selTaskStatus === 'overdue' ? AlertCircle : Clock}
+                >
+                  {selTaskStatus === 'completed'
+                    ? t('filterCompleted')
+                    : selTaskStatus === 'overdue'
+                      ? t('overdueLabel')
+                      : selHeatOpenUntil
+                        ? t('heatStillTimeUntil', {
+                            date: formatReadableDate(selHeatOpenUntil, language).replace(/,? \d{4}$/, ''),
+                          })
+                        : t('taskStatusUpcoming')}
+                </StatusChip>
+              }
+              footer={
+                <>
+                  {closeBtn}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingCalTaskId(selTask.id)
+                      close()
+                    }}
+                    className={calBtn.secondary}
+                  >
+                    <Edit className="size-4" /> {t('edit')}
+                  </button>
+                  {!selTask.completed && selNeedsAssessment && (
+                    // Completed only by doing the sow's assessment.
+                    <button
+                      type="button"
+                      data-testid="cal-do-assessment"
+                      onClick={() =>
+                        navigate('/sow-condition', {
+                          state: { sowId: selTask.sowId, assessTaskId: selTask.id },
+                        })
+                      }
+                      className={calBtn.primary}
+                    >
+                      <Stethoscope className="size-4" /> {t('doAssessmentButton')}
+                    </button>
+                  )}
+                  {!selTask.completed && selHeatCheckOpen && (
+                    <button
+                      type="button"
+                      data-testid="cal-do-heat-check"
+                      onClick={() => {
+                        setRecordingHeatFor(pendingBreedingOf(selTask.sowId))
+                        close()
+                      }}
+                      className={calBtn.primary}
+                    >
+                      <ClipboardCheck className="size-4" /> {t('doHeatCheckButton')}
+                    </button>
+                  )}
+                  {!selTask.completed && !selNeedsAssessment && !selHeatCheckOpen && (
+                    <button type="button" onClick={handleMarkTaskDone} disabled={busy} className={calBtn.primary}>
+                      <CheckCircle2 className="size-4" /> {t('markDone')}
+                    </button>
+                  )}
+                  {selTask.completed && selTask.completedByRole === 'owner' && (
+                    <button type="button" onClick={handleUndoTaskCompletion} disabled={busy} className={calBtn.undo}>
+                      <RotateCcw className="size-4" /> {t('reopenTaskButton')}
+                    </button>
+                  )}
+                </>
+              }
+            >
+              <DetailList>
+                {selSow && (
+                  <DetailRow label={t('relatedSow')}>
+                    {selSow.tagId} · {selSow.breed}
+                  </DetailRow>
+                )}
+                {description && (
+                  <DetailRow label={t('descriptionLabel')} valueClass="whitespace-pre-line text-neutral-700">
+                    {description}
+                  </DetailRow>
+                )}
+                {/* People — Created By → Assigned To → Completed By. */}
+                {selTask.createdByRole === 'caretaker' && (
+                  <DetailRow label={t('createdByHeading')}>
+                    {person(selTask.createdByName ?? t('caretakerRoleWord'), true)}
+                  </DetailRow>
+                )}
+                {selShowAssignedTo && selAssignedCaretakerName && (
+                  <DetailRow label={t('assignedToHeading')}>{person(selAssignedCaretakerName, true)}</DetailRow>
+                )}
+                {selTask.completed && selTask.completedByRole && (
+                  <DetailRow label={t('completedByHeading')}>
+                    {selTask.completedByRole === 'owner'
+                      ? t('youLabel')
+                      : person(selTask.completedByName ?? t('caretakerRoleWord'), true)}
+                  </DetailRow>
+                )}
+                {selTask.completed && completionNotes && (
+                  <DetailRow label={t('completionNotesLabel')} valueClass="whitespace-pre-line text-neutral-700">
+                    {completionNotes}
+                  </DetailRow>
+                )}
+              </DetailList>
+            </CalendarDetail>
+          )
+        }
+
+        // ── Vaccine / medication / practice ───────────────────────────────
+        if (selectedEvent.type === 'vaccination' && selVaxRecord) {
+          const status = vaxRecordStatus(selVaxRecord, { today: todayStr, completableFrom: selVaxCompletableFrom })
+          const daysToFarrowing = (n: number | null) =>
+            n === null
+              ? '—'
+              : n > 0
+                ? t('vaxDaysCountLabel', { n })
+                : n === 0
+                  ? t('vaxTodayExclaim')
+                  : t('vaxDaysOverdueLabel', { n: -n })
+          const phase = (p: string) =>
+            p === 'before'
+              ? t('beforeFarrowingPhase')
+              : p === 'farrowing'
+                ? t('farrowingPhase')
+                : p === 'overdue'
+                  ? t('overdueLabel')
+                  : '—'
+          return (
+            <CalendarDetail
+              {...shell}
+              title={selVaxSow ? selVaxSow.tagId : selVaxRecord.name}
+              subtitle={
+                <>
+                  <span>{t(cfg.labelKey)}</span> · <span>{selVaxRecord.name}</span>
+                </>
+              }
+              when={formatDate(selVaxRecord.scheduledDate)}
+              status={
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <StatusChip
+                    testId="calendar-vax-status"
+                    tone={
+                      status.kind === 'done'
+                        ? 'done'
+                        : status.kind === 'overdue'
+                          ? 'overdue'
+                          : status.kind === 'today' || status.kind === 'dueSoon'
+                            ? 'soon'
+                            : 'planned'
+                    }
+                    icon={status.kind === 'done' ? CheckCircle2 : Clock}
+                  >
+                    {vaxStatusLabel(status, t)}
+                  </StatusChip>
+                  {status.canDoEarly && (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                      {t('vaxCanDoEarly')}
+                    </span>
+                  )}
+                </span>
+              }
+              footerLeft={
+                selVaxWritable ? (
+                  <button type="button" onClick={() => setDeletingVaxId(selVaxRecord.id)} className={calBtn.danger}>
+                    <Trash2 className="size-4" /> {t('delete')}
+                  </button>
+                ) : undefined
+              }
+              footer={
+                <>
+                  {closeBtn}
+                  {selVaxWritable && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingVaxRecordId(selVaxRecord.id)
+                        close()
+                      }}
+                      className={calBtn.secondary}
+                    >
+                      <Edit className="size-4" /> {t('edit')}
+                    </button>
+                  )}
+                  {selVaxWritable &&
+                    (selVaxRecord.completed ? (
+                      <button
+                        type="button"
+                        onClick={handleUndoVaxRecord}
+                        disabled={busyVaxId === selVaxRecord.id}
+                        className={calBtn.undo}
+                      >
+                        <RotateCcw className="size-4" /> {t('undoCompletion')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleCompleteVaxRecord}
+                        disabled={busyVaxId === selVaxRecord.id || selVaxNotYetCompletable}
+                        className={calBtn.primary}
+                      >
+                        <CheckCircle2 className="size-4" /> {t('markDone')}
+                      </button>
+                    ))}
+                </>
+              }
+              footerNote={
+                selVaxWritable && !selVaxRecord.completed && selVaxNotYetCompletable && selVaxCompletableFrom ? (
+                  <span data-testid="cal-vax-completable-from">
+                    {t('vaxCompletableFromLabel', { date: formatDate(selVaxCompletableFrom) })}
+                  </span>
+                ) : undefined
+              }
+            >
+              {!selVaxWritable && (
+                <p
+                  data-testid="vax-calendar-view-only"
+                  className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-sm text-blue-800"
+                >
+                  {t('vaxViewOnlyNote')}
+                </p>
+              )}
+              <DetailList>
+                <DetailRow label={t('relatedSow')}>
+                  {selVaxSow
+                    ? selVaxRecord.type === 'piglet'
+                      ? `${selVaxSow.tagId} · ${t('vaxPigletViewLabel')}`
+                      : `${selVaxSow.tagId} · ${selVaxSow.breed}`
+                    : '—'}
+                </DetailRow>
+                {selVaxRecord.task && (
+                  <DetailRow label={t('calRowWho')} testId="cal-vax-assigned">
+                    {t('vaxRecordAssignedTo', {
+                      name: selVaxRecord.task.assigneeName ?? t('caretakerRoleWord'),
+                      date: formatDate(selVaxRecord.task.dueDate),
+                    })}
+                  </DetailRow>
+                )}
+
+                {/* Where she is: an ongoing pregnancy (day + phase, and her
+                    expected farrowing), or a past cycle (actual farrowing). */}
+                {selVaxBreeding && selVaxRecord.type === 'sow' && selVaxGestation && (
+                  selVaxBreeding.completed ? (
+                    <>
+                      <DetailRow label={t('vaxActualFarrowingLabel')}>{formatDate(selVaxBreeding.farrowingDate)}</DetailRow>
+                      <DetailRow label={t('vaxActualGestationLabel')}>
+                        {selVaxBreeding.farrowingDate
+                          ? t('vaxDaysCountLabel', {
+                              n: daysBetween(selVaxBreeding.breedingDate, selVaxBreeding.farrowingDate),
+                            })
+                          : '—'}
+                      </DetailRow>
+                    </>
+                  ) : (
+                    <>
+                      <DetailRow label={t('vaxGestationLabel')} testId="cal-vax-stage">
+                        <span className="text-emerald-700">
+                          {t('vaxGestationValueLabel', {
+                            day: selVaxGestation.gestationDay,
+                            total: selVaxGestation.gestationLength,
+                            week: selVaxGestation.gestationWeek,
+                          })}
+                        </span>
+                        {' · '}
+                        <span>{phase(selVaxGestation.phase)}</span>
+                      </DetailRow>
+                      <DetailRow label={t('vaxExpFarrowingLabel')} testId="cal-vax-farrowing">
+                        <span>{formatDate(selVaxBreeding.expectedFarrowingDate)}</span>
+                        {' · '}
+                        <span className="font-normal text-neutral-600">{daysToFarrowing(selVaxGestation.daysToFarrowing)}</span>
+                      </DetailRow>
+                    </>
+                  )
+                )}
+
+                {selVaxBreeding && selVaxRecord.type === 'piglet' && selVaxPigletAge && (
+                  <>
+                    <DetailRow label={t('vaxPigletAgeLabel')} valueClass="font-semibold text-pink-700">
+                      {t('vaxPigletAgeValueLabel', { day: selVaxPigletAge.ageInDays, week: selVaxPigletAge.ageInWeeks })}
+                    </DetailRow>
+                    <DetailRow label={t('vaxFarrowingDateLabel')}>{formatDate(selVaxBreeding.farrowingDate)}</DetailRow>
+                  </>
+                )}
+
+                {selVaxTimingLabel && <DetailRow label={t('vaxTimingLabel')}>{selVaxTimingLabel}</DetailRow>}
+
+                {selVaxRecord.completed && (
+                  <>
+                    <DetailRow label={t('vaxCompletedDateLabel')}>{formatDate(selVaxRecord.completedDate)}</DetailRow>
+                    {selVaxRecord.completedBy && (
+                      <DetailRow label={t('vaxCompletedByLabel')}>{selVaxRecord.completedBy}</DetailRow>
+                    )}
+                    {selVaxRecord.completionNotes && (
+                      <DetailRow label={t('vaxCompletionNotesLabel')} valueClass="text-neutral-700">
+                        {selVaxRecord.completionNotes}
+                      </DetailRow>
+                    )}
+                  </>
+                )}
+                {selVaxRecord.notes && (
+                  <DetailRow label={t('notes')} valueClass="text-neutral-700">
+                    {selVaxRecord.notes}
+                  </DetailRow>
+                )}
+              </DetailList>
+            </CalendarDetail>
+          )
+        }
+
+        return (
+          <CalendarDetail
+            {...shell}
+            title={selectedEvent.primary}
+            subtitle={t(cfg.labelKey)}
+            when={formatDate(selectedEvent.date)}
+            footer={closeBtn}
+          />
+        )
+      })()}
 
       {editingCalTask && (
         <EditTaskModal
           task={editingCalTask}
           sows={sows}
+          // So "who" can be her caretaker, not only you.
+          caretakers={caretakers}
           onClose={() => setEditingCalTaskId(null)}
           onUpdated={handleTaskUpdated}
         />
@@ -2042,17 +1944,23 @@ function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
   // for tasks — the shared taskStatus() keeps this in lockstep with the Tasks
   // page and the task-details modal below.
   const status =
-    event.type === 'task'
-      ? taskStatus({ completed: event.completed ?? false, dueDate: event.date })
+    event.type === 'task' || event.type === 'vaccination'
+      ? // A late vaccine / care plan is overdue like a late task.
+        taskStatus({ completed: event.completed ?? false, dueDate: event.date })
       : event.type === 'heat'
         ? event.completed
           ? 'completed'
           : event.heat?.state === 'missed'
             ? 'overdue'
             : null
-        : null
+        : // Confirmed pregnant, past her expected date, not farrowed yet.
+          event.type === 'farrowing' && !event.tentative && event.date < toISODate(getManilaNow())
+          ? 'overdue'
+          : null
   const completed = status === 'completed'
-  const overdue = status === 'overdue'
+  // A late heat check task with her window still open isn't overdue yet.
+  const stillTime = status === 'overdue' && event.type === 'task' && Boolean(event.heatOpenUntil)
+  const overdue = status === 'overdue' && !stillTime
   const Icon = completed ? CheckCircle2 : cfg.Icon
 
   return (
@@ -2085,7 +1993,21 @@ function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
           </p>
           {overdue && (
             <span className="flex-shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-600">
-              {t(event.type === 'heat' ? 'heatRowMissed' : 'overdueBadge')}
+              {t(
+                event.type === 'heat'
+                  ? 'heatRowMissed'
+                  : event.type === 'farrowing'
+                    ? 'farrowingPastDueBadge'
+                    : 'overdueBadge',
+              )}
+            </span>
+          )}
+          {stillTime && (
+            <span
+              data-testid="cal-heat-still-time"
+              className="flex-shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700"
+            >
+              {t('heatStillTimeUntil', { date: event.heatOpenUntil ?? '' })}
             </span>
           )}
         </div>

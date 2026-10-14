@@ -21,9 +21,12 @@ import { sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
 import { daysUntilFarrowing } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding, Caretaker, LostReason, PreviousPlan, PreviousPlanItem, Sow, VaccinationRecord } from '../../lib/types'
+import type { Boar, Breeding, Caretaker, LostReason, PreviousPlan, PreviousPlanItem, Sow, Task, VaccinationRecord } from '../../lib/types'
 import { FarrowingHandlerLine } from '../../components/gestation/FarrowingHandlerLine'
+import { CaretakerBadge } from '../../components/gestation/CaretakerBadge'
 import { caretakerApi } from '../../lib/api/caretakers'
+import { taskApi } from '../../lib/api/tasks'
+import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { FieldNote } from '../../components/ui/FormNotes'
 
 export function GestationPage() {
@@ -55,6 +58,8 @@ export function GestationPage() {
   const [heatRemindersOn, setHeatRemindersOn] = useState<boolean | undefined>(undefined)
   const [heatReminderHour, setHeatReminderHour] = useState<number | undefined>(undefined)
   const [assigningCheck, setAssigningCheck] = useState<Breeding | null>(null)
+  // "Change" on a card's heat check task: its Edit window (who / when).
+  const [changingTask, setChangingTask] = useState<Task | null>(null)
   const [awaitingFilter, setAwaitingFilter] = useState<'needs-rebreeding' | 'awaiting-check' | null>(null)
   const [editing, setEditing] = useState<Breeding | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -69,7 +74,7 @@ export function GestationPage() {
   // "Pregnancy lost?" — the confirmed breeding being marked lost.
   const [losing, setLosing] = useState<Breeding | null>(null)
 
-  async function handleLost(input: { lostDate: string; reason: LostReason }): Promise<boolean> {
+  async function handleLost(input: { lostDate: string; reason: LostReason; note?: string }): Promise<boolean> {
     if (!losing) return false
     try {
       const updated = await breedingApi.markLost(losing.id, input)
@@ -175,6 +180,18 @@ export function GestationPage() {
       .catch(() => setPregnancyChecks([]))
   }, [])
 
+  async function openChangeHeatTask(taskId: string) {
+    try {
+      // Yours, or a caretaker's (the Owner's list leaves caretaker tasks out).
+      const [mine, caretakers] = await Promise.all([taskApi.list(), taskApi.listCaretakerManagement()])
+      const task = [...mine, ...caretakers].find((x) => x.id === taskId)
+      if (task) setChangingTask(task)
+      else loadPregnancyChecks() // done or removed meanwhile
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('genericError'))
+    }
+  }
+
   async function handleRecordCheck(breedingId: string, input: PregnancyCheckInput): Promise<boolean> {
     try {
       const saved = await pregnancyCheckApi.record(breedingId, input)
@@ -240,6 +257,17 @@ export function GestationPage() {
           loadPregnancyChecks()
         }}
       />
+    )
+  }
+  // Awaiting cards: who looks after her (same badge as the Gestation cards).
+  const caretakerBadgeFor = (breeding: Breeding) => {
+    const sow = sows.find((x) => x.id === breeding.sowId)
+    if (!sow || (!sow.assignedTo && !caretakers.some((c) => c.status === 'active'))) return null
+    const name = caretakers.find((c) => c.id === sow.assignedTo)?.name ?? null
+    return (
+      <div className="mt-2">
+        <CaretakerBadge name={name} />
+      </div>
     )
   }
   // An archived sow (died, sold) isn't worked on: her breedings stay out
@@ -418,21 +446,22 @@ export function GestationPage() {
             {t('newBreeding')}
           </Button>
         </div>
+      </div>
 
-        <div className="mt-6 grid grid-cols-3 gap-4">
-          <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
-            <div className="text-2xl font-bold text-emerald-700">
-              {counts.inGestation}
-            </div>
-            <div className="mt-1 text-sm text-emerald-600">{t('inGestation')}</div>
+      {/* Stat cards — same look as the Tasks page's. */}
+      <div className="px-8 pb-1 pt-5">
+        <div data-testid="gestation-stats" className="grid grid-cols-3 gap-4">
+          <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50 p-3">
+            <div className="text-2xl font-bold text-emerald-700">{counts.inGestation}</div>
+            <div className="mt-1 text-xs font-medium text-emerald-700 opacity-80">{t('inGestation')}</div>
           </div>
-          <div className="rounded-2xl border border-amber-100 bg-amber-50 p-4">
+          <div className="rounded-xl border-2 border-amber-200 bg-amber-50 p-3">
             <div className="text-2xl font-bold text-amber-700">{counts.near}</div>
-            <div className="mt-1 text-sm text-amber-600">{t('nearFarrowing')}</div>
+            <div className="mt-1 text-xs font-medium text-amber-700 opacity-80">{t('nearFarrowing')}</div>
           </div>
-          <div className="rounded-2xl border border-red-100 bg-red-50 p-4">
+          <div className="rounded-xl border-2 border-red-200 bg-red-50 p-3">
             <div className="text-2xl font-bold text-red-700">{counts.overdue}</div>
-            <div className="mt-1 text-sm text-red-600">{t('overdue')}</div>
+            <div className="mt-1 text-xs font-medium text-red-700 opacity-80">{t('overdue')}</div>
           </div>
         </div>
       </div>
@@ -568,7 +597,17 @@ export function GestationPage() {
                             remindersOn={heatRemindersOn}
                             reminderHour={heatReminderHour}
                             onAssignCheck={() => setAssigningCheck(breeding)}
+                            hasCaretaker={caretakers.some(
+                              (c) =>
+                                c.status === 'active' &&
+                                c.id === sows.find((x) => x.id === breeding.sowId)?.assignedTo,
+                            )}
+                            caretakerSlot={caretakerBadgeFor(breeding)}
                             openHeatTask={openHeatTasks.find((o) => o.sowId === breeding.sowId) ?? null}
+                            onChangeHeatTask={() => {
+                              const open = openHeatTasks.find((o) => o.sowId === breeding.sowId)
+                              if (open) void openChangeHeatTask(open.taskId)
+                            }}
                             onRecordCheck={(input) => handleRecordCheck(breeding.id, input)}
                             onDeleteCheck={(id) => void handleDeleteCheck(id)}
                           />
@@ -746,6 +785,19 @@ export function GestationPage() {
           onClose={() => setAssigningCheck(null)}
           onCreated={loadPregnancyChecks}
           heatHour={heatReminderHour}
+        />
+      )}
+
+      {changingTask && (
+        <EditTaskModal
+          task={changingTask}
+          sows={sows}
+          caretakers={caretakers}
+          onClose={() => setChangingTask(null)}
+          onUpdated={() => {
+            setChangingTask(null)
+            loadPregnancyChecks()
+          }}
         />
       )}
     </div>

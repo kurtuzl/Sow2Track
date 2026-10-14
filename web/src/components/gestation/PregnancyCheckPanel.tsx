@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, BellOff, ClipboardCheck, Trash2, UserPlus } from 'lucide-react'
+import { Bell, BellOff, ClipboardCheck, Trash2, User, UserPlus } from 'lucide-react'
 import { HeatCheckModal } from './HeatCheckModal'
 import { useLanguage } from '../../hooks/useLanguage'
 import { formatReadableDate, formatTimeString12h, getTodayString } from '../../lib/dates'
@@ -35,10 +35,16 @@ interface PregnancyCheckPanelProps {
   onDelete: (id: string) => void
   /** The Owner's "Heat check reminders" setting (undefined = on, the default). */
   remindersOn?: boolean
-  /** "Assign heat check" — a Heat Check task for the caretaker or yourself. */
+  /** "Give to caretaker" — a Heat Check task for her caretaker. Nobody
+   *  chosen = the Owner checks her (it's on their Tasks page). */
   onAssign?: () => void
+  /** She has an active caretaker — else no "Give to caretaker" button. */
+  hasCaretaker?: boolean
   /** Her open Heat Check task (one per sow) — shown instead of Assign. */
   openTask?: OpenHeatTask | null
+  /** "Change" on her open task's line — reassign it (caretaker / yourself)
+   *  or move its date, without making a second task. */
+  onChangeTask?: () => void
   /** The hour heat check reminders go out (Settings; default 6 AM). */
   reminderHour?: number
 }
@@ -53,7 +59,9 @@ export function PregnancyCheckPanel({
   onDelete,
   remindersOn,
   onAssign,
+  hasCaretaker = true,
   openTask,
+  onChangeTask,
   reminderHour,
 }: PregnancyCheckPanelProps) {
   const { t, language } = useLanguage()
@@ -80,6 +88,7 @@ export function PregnancyCheckPanel({
           : null
       })()
   const decided = status.suggestion !== null
+  const givenToCaretaker = Boolean(openTask?.assignedTo)
 
   async function save(input: PregnancyCheckInput) {
     setSaving(true)
@@ -182,28 +191,84 @@ export function PregnancyCheckPanel({
           <ClipboardCheck className="size-4" />
           {t('recordHeatCheck')}
         </button>
-        {onAssign && !decided && !openTask && (
-          <button
-            type="button"
-            onClick={onAssign}
-            data-testid="assign-heat-check"
-            title={t('assignHeatCheck')}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-neutral-200 px-3 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
-          >
-            <UserPlus className="size-4" />
-            {t('assignShort')}
-          </button>
-        )}
       </div>
-      {openTask && !decided && (
-        <p data-testid="heat-open-task" className="mt-1.5 text-[11px] font-medium text-neutral-600">
-          {t('heatTaskLine', {
-            name: openTask.assignedTo ? openTask.assigneeName || '—' : t('heatTaskYou'),
-            date: short(openTask.dueDate),
-          })}
-        </p>
+      {onAssign && !decided ? (
+        // Owner: who checks her — you, unless you give it to her caretaker.
+        // White = yours; green = given to her caretaker.
+        <div
+          data-testid="heat-who"
+          data-given={givenToCaretaker ? 'caretaker' : 'me'}
+          className={`mt-2 rounded-xl border px-3 py-2 ${
+            givenToCaretaker ? 'border-emerald-300 bg-emerald-50' : 'border-neutral-200 bg-white'
+          }`}
+        >
+          <p className={`text-xs font-semibold ${givenToCaretaker ? 'text-emerald-800' : 'text-neutral-600'}`}>
+            {t('heatWhoTitle')}
+          </p>
+          <div className="mt-1 flex items-center gap-2">
+            {givenToCaretaker && <User aria-hidden="true" className="size-4 flex-shrink-0 text-emerald-700" />}
+            <p
+              data-testid="heat-open-task"
+              className={`min-w-0 flex-1 text-sm font-semibold ${givenToCaretaker ? 'text-emerald-800' : 'text-neutral-900'}`}
+            >
+              {openTask
+                ? t('heatWhoLine', {
+                    name: openTask.assignedTo ? openTask.assigneeName || '—' : t('heatTaskYou'),
+                    date: short(openTask.dueDate),
+                  })
+                : t('heatWhoNobody')}
+              {!openTask && !hasCaretaker && (
+                <span data-testid="heat-no-caretaker" className="font-normal text-neutral-500">
+                  {' · '}
+                  {t('heatNoCaretakerNote')}
+                </span>
+              )}
+            </p>
+            {openTask ? (
+              onChangeTask && (
+                <button
+                  type="button"
+                  data-testid="change-heat-task"
+                  onClick={onChangeTask}
+                  className="flex-shrink-0 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:opacity-60"
+                >
+                  {t('changeLink')}
+                </button>
+              )
+            ) : (
+              hasCaretaker && (
+              <button
+                type="button"
+                onClick={onAssign}
+                data-testid="assign-heat-check"
+                className="flex flex-shrink-0 items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+              >
+                <UserPlus className="size-3.5" />
+                {t('heatWhoChoose')}
+              </button>
+              )
+            )}
+          </div>
+          {/* Always one note line — so every card's box is the same height. */}
+          <p
+            data-testid="heat-who-note"
+            className={`mt-0.5 text-[11px] ${givenToCaretaker ? 'text-emerald-700' : 'text-neutral-500'}`}
+          >
+            {givenToCaretaker ? t('heatGivenNote', { name: openTask?.assigneeName || '—' }) : t('heatMineNote')}
+          </p>
+        </div>
+      ) : (
+        openTask &&
+        !decided && (
+          <p data-testid="heat-open-task" className="mt-1.5 text-[11px] font-medium text-neutral-600">
+            {t('heatTaskLine', {
+              name: openTask.assignedTo ? openTask.assigneeName || '—' : t('heatTaskYou'),
+              date: short(openTask.dueDate),
+            })}
+          </p>
+        )
       )}
-      {block && (
+      {block && block.key !== 'recordAvailableFrom' && (
         <p data-testid="record-heat-check-reason" className="mt-1 text-center text-[11px] text-neutral-500">
           {t(block.key, { date: block.date ? short(block.date) : '' })}
         </p>

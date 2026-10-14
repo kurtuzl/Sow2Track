@@ -71,9 +71,11 @@ GoRouter createRouter(AuthController auth) {
           return TasksScreen(
             // A fresh screen per notification tap, so tapping one while
             // already on Tasks still focuses its task.
-            key: extra is TaskNotificationLaunch ? ObjectKey(extra) : null,
+            key: extra is TaskNotificationLaunch || extra is CareNotificationLaunch ? ObjectKey(extra) : null,
             initialOpenTaskId: extra is TaskNotificationLaunch ? extra.taskId : null,
             openedFromNotification: extra is TaskNotificationLaunch,
+            initialOpenPlanId: extra is CareNotificationLaunch ? extra.planId : null,
+            openedFromCareNotification: extra is CareNotificationLaunch,
           );
         },
       ),

@@ -1,5 +1,5 @@
 import type { TranslationKey } from './i18n/translations'
-import { addDays, attemptChecks, checkRowsOf, type PregnancyCheck } from './pregnancyCheck'
+import { addDays, attemptChecks, checkRowsOf, nextCheckWindow, type PregnancyCheck } from './pregnancyCheck'
 
 /** One heat check window on the calendar. */
 export interface HeatWindowEntry {
@@ -32,7 +32,8 @@ interface BreedingLike {
 
 /** The calendar's heat check windows (Day 18–24, Day 38–45) — the same rules
  *  as the Gestation card, so the two always agree:
- *  - a bred sow waiting for her check: each window (upcoming / due / missed);
+ *  - a bred sow waiting for her check: each window once (upcoming / due —
+ *    the calendar draws it as a bar over its days — or missed, on its last);
  *  - a recorded check: shown done on its day (also after the decision);
  *  - a sow with an open Heat Check task: the task is shown instead of her
  *    open window — one item per job.
@@ -71,4 +72,21 @@ export function heatWindowEntries(
     }
   }
   return out
+}
+
+/** A late Heat Check task whose check window is still open: the window's
+ *  last day ("still time until …"), else null (then it's truly overdue). */
+export function heatTaskOpenUntil(
+  task: { sowId?: string | null; completed: boolean },
+  breedings: BreedingLike[],
+  checks: PregnancyCheck[],
+  today: string,
+): string | null {
+  if (task.completed || !task.sowId) return null
+  const b = breedings.find(
+    (x) => x.sowId === task.sowId && !x.completed && (x.pregnancyStatus ?? 'pending') === 'pending',
+  )
+  if (!b) return null
+  const w = nextCheckWindow(b.breedingDate, attemptChecks(checks, b.id, b.breedingDate), today)
+  return today >= w.from && today <= w.to ? w.to : null
 }

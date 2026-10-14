@@ -7,11 +7,13 @@ import { TextField } from '../../ui/TextField'
 import { TextArea } from '../../ui/TextArea'
 import { DateField } from '../../ui/DateField'
 import { vaccinationRecordApi } from '../../../lib/api/vaccinationRecords'
+import { taskApi } from '../../../lib/api/tasks'
+import { VACCINATION_RECORD_ACTION } from '../../../lib/vaccinationRecordTasks'
 import { getTodayString, formatDate, formatShortDate } from '../../../lib/dates'
 import { useAuth } from '../../../hooks/useAuth'
 import { useLanguage } from '../../../hooks/useLanguage'
 import { completableFromOf, timingLabelOf, slotDateRangeOf, SOW_COLS, PIGLET_COLS } from '../../../lib/vaccinationTimeline'
-import type { VaccinationCategory, VaccinationRecord, VaccinationRecordType } from '../../../lib/types'
+import type { Caretaker, VaccinationCategory, VaccinationRecord, VaccinationRecordType } from '../../../lib/types'
 import { CATEGORY_ORDER, CATEGORY_STYLES } from './categoryStyles'
 import { StillNeeded } from '../../ui/FormNotes'
 import { slotRecommendations } from '../../../lib/vaccinationRecommendations'
@@ -64,6 +66,9 @@ interface EditModeProps {
   /** An After Farrowing record during gestation: no date (set from the
    *  actual farrowing day), and it can't be recorded as done yet. */
   awaitingFarrowing?: boolean
+  /** Opened from my Tasks page: the sow (fixed) and "Who will do it?" — her
+   *  caretaker gets a task for this plan (it then leaves my list). */
+  owner?: { sowLabel: string; caretaker: Caretaker | null }
 }
 
 type Props = (CreateModeProps | EditModeProps) & {
@@ -84,6 +89,9 @@ export function AddEditVaxRecordModal(props: Props) {
   const { user } = useAuth()
   const isEdit = props.mode === 'edit'
   const existing = isEdit ? props.record : null
+  const owner = props.mode === 'edit' ? (props.owner ?? null) : null
+  // "Who will do it?" (Tasks page) — yours unless you give it to her caretaker.
+  const [who, setWho] = useState<'me' | 'caretaker'>('me')
   // A real timeline slot (a true custom record passes no timingKey at
   // all) — its date is fixed by the column that was clicked, mirroring the
   // Figma prototype's AddTimelineModal exactly.
@@ -237,6 +245,20 @@ export function AddEditVaxRecordModal(props: Props) {
               }
             : { scheduledDate: scheduledDate || null }),
         })
+        // Given to her caretaker: a task for this plan, due on its date.
+        if (owner && who === 'caretaker' && owner.caretaker && !record.completed) {
+          await taskApi.create({
+            title: record.name,
+            description: '',
+            category: 'vaccination',
+            sowId: record.sowId,
+            dueDate: record.scheduledDate ?? getTodayString(),
+            dueTime: '09:00',
+            assignedTo: owner.caretaker.id,
+            action: VACCINATION_RECORD_ACTION,
+            vaccinationRecordId: record.id,
+          })
+        }
         toast.success(t('recordUpdatedSuccess'))
         props.onSaved(record)
       }
@@ -270,10 +292,61 @@ export function AddEditVaxRecordModal(props: Props) {
     <Modal
       open
       onClose={props.onClose}
-      title={t(isEdit ? 'editVaxRecordTitle' : recordGiven ? 'careRecordGivenTitle' : 'addVaxRecordTitle')}
+      title={
+        owner && existing
+          ? t('editItemTitle', { name: existing.name })
+          : t(isEdit ? 'editVaxRecordTitle' : recordGiven ? 'careRecordGivenTitle' : 'addVaxRecordTitle')
+      }
       description={slotDescription}
     >
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
+        {/* From my Tasks page: the sow (fixed), then who will do it — the
+            same start as Edit Health Assessment Task. */}
+        {owner && existing && (
+          <>
+            <div>
+              <p className="mb-1 text-sm font-medium text-neutral-700">{t('taskSowLabel')}</p>
+              <p data-testid="plan-edit-sow" className="text-sm font-semibold text-neutral-900">
+                {owner.sowLabel}
+              </p>
+            </div>
+            {!existing.completed && (
+              <div data-testid="plan-edit-who">
+                <p className="mb-2 text-sm font-medium text-neutral-700">{t('heatWhoLabel')}</p>
+                <div className="flex flex-wrap gap-2">
+                  {(owner.caretaker
+                    ? ([
+                        ['caretaker', t('heatWhoHer', { name: owner.caretaker.name })],
+                        ['me', t('taskWhoMe')],
+                      ] as const)
+                    : ([['me', t('taskWhoMe')]] as const)
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setWho(value)}
+                      aria-pressed={who === value}
+                      data-testid={`plan-edit-who-${value}`}
+                      className={`flex items-center gap-2 rounded-xl border-2 px-3.5 py-2.5 text-left text-sm font-medium ${
+                        who === value
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                          : 'border-neutral-200 text-neutral-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {!owner.caretaker && <p className="mt-1.5 text-xs text-neutral-500">{t('heatNoCaretakerNote')}</p>}
+                {who === 'caretaker' && owner.caretaker && (
+                  <p className="mt-1.5 text-xs text-emerald-700">
+                    {t('planGiveNote', { name: owner.caretaker.name })}
+                  </p>
+                )}
+              </div>
+            )}
+          </>
+        )}
         {/* 1. Name */}
         <TextField
           label={

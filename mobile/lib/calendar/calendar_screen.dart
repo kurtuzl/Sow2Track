@@ -28,6 +28,7 @@ import 'widgets/upcoming_events.dart';
 import 'package:go_router/go_router.dart';
 import '../models/notification.dart';
 import '../state/pregnancy_check_controller.dart';
+import '../pregnancy_check/record_heat_check.dart';
 import 'widgets/heat_window_sheet.dart';
 import '../home/widgets/awaiting_confirmation_card.dart';
 
@@ -183,7 +184,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         ? categoryFiltered
         : [
             for (final e in categoryFiltered)
-              if (e.date == dateString(selectedDate)) e,
+              if (calendarEventOnDay(e, dateString(selectedDate))) e,
           ];
 
     final now = nowInManila();
@@ -198,9 +199,15 @@ class _CalendarScreenState extends State<CalendarScreen> {
       final iso = dateString(DateTime(_current.year, _current.month, day));
       final cats = <CalCategory>[];
       for (final e in allEvents) {
-        if (e.date == iso && !e.completed && !cats.contains(e.category)) cats.add(e.category);
+        if (e.date == iso && !e.completed && !isOpenHeatWindow(e) && !cats.contains(e.category)) cats.add(e.category);
       }
       return [for (final c in cats.take(2)) calCategoryConfig(c).dot];
+    }
+
+    // Open heat check windows: a line under each of their days.
+    bool heatForDay(int day) {
+      final iso = dateString(DateTime(_current.year, _current.month, day));
+      return categoryFiltered.any((e) => isOpenHeatWindow(e) && calendarEventOnDay(e, iso));
     }
 
     bool doneForDay(int day) {
@@ -240,6 +247,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               selectedDay: _selectedDay,
               dotsForDay: dotsForDay,
               doneForDay: doneForDay,
+              heatForDay: heatForDay,
               onToday: _goToToday,
               onPrev: () => _navigateMonth(-1),
               onNext: () => _navigateMonth(1),
@@ -258,8 +266,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 children: [
                   if (caretakerC.caretakers.any((c) => c.status == CaretakerStatus.active)) ...[
                     _WhoFilter(value: _who, onChanged: (v) => setState(() => _who = v)),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                   ],
+                  _FilterLabel(context.t('calFilterKind')),
+                  const SizedBox(height: 6),
                   CalendarFilterChips(
                     value: _filter,
                     options: _filterOptions(context),
@@ -314,6 +324,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
         checks: context.read<PregnancyCheckController?>()?.checks ?? const [],
         canRecord: true,
         canAssign: true,
+        checkController: context.read<PregnancyCheckController?>(),
+        // Her Heat Check task (if any) is done now.
+        onRecorded: () => taskC.loadCaretakerManagement(silent: true),
       );
       return;
     }
@@ -367,6 +380,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final needsHeatCheck = taskNeedsHeatCheck(t, breedingC.initialised ? breedingC.breedings : null);
     openTaskDetailSheet(
       context,
+      heatOpenUntil: event.heatOpenUntil,
       needsAssessment: needsAssessment,
       needsHeatCheck: needsHeatCheck,
       task: t,
@@ -392,10 +406,23 @@ class _CalendarScreenState extends State<CalendarScreen> {
               );
             }
           : needsHeatCheck
-          // Recorded on Home → Awaiting Confirmation.
+          // Recorded for THIS sow, right here.
           ? () {
+              final breeding = breedingC.breedings
+                  .where((b) => b.sowId == t.sowId && !b.completed && b.pregnancyStatus == Breeding.statusPending)
+                  .firstOrNull;
+              final checks = context.read<PregnancyCheckController?>();
               Navigator.of(context).pop();
-              context.go('/');
+              if (breeding == null || checks == null) return;
+              recordHeatCheckFor(
+                context,
+                breeding: breeding,
+                checks: checks,
+                onRecorded: () async {
+                  await taskC.load(silent: true);
+                  await taskC.loadCaretakerManagement(silent: true);
+                },
+              );
             }
           : () => _toggleTaskCompletion(taskC, t),
       // Only when the Owner themselves completed it — mirrors the backend's
@@ -438,46 +465,73 @@ class _WhoFilter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A segmented switch (one of three) — same as Web.
     Widget option(String key, String label) {
       final on = value == key;
-      return InkWell(
-        key: Key('calWho-$key'),
-        onTap: () => onChanged(key),
-        borderRadius: BorderRadius.circular(9),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            color: on ? AppColors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            boxShadow: on ? const [BoxShadow(color: Color(0x14000000), blurRadius: 3, offset: Offset(0, 1))] : null,
+      return Expanded(
+        child: InkWell(
+          key: Key('calWho-$key'),
+          onTap: () => onChanged(key),
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            decoration: BoxDecoration(
+              color: on ? AppColors.emerald600 : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: on ? AppColors.white : AppColors.neutral600,
+                )),
           ),
-          child: Text(label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: on ? AppColors.emerald700 : AppColors.neutral500,
-              )),
         ),
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.neutral50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.neutral200),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          option('all', context.t('calWhoAll')),
-          option('mine', context.t('calWhoMine')),
-          option('caretakers', context.t('calWhoCaretakers')),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _FilterLabel(context.t('calShowWorkFor').replaceFirst(RegExp(r':\s*$'), '')),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: AppColors.neutral200),
+          ),
+          child: Row(
+            children: [
+              option('all', context.t('calWhoAll')),
+              option('mine', context.t('calWhoMine')),
+              option('caretakers', context.t('calWhoCaretakers')),
+            ],
+          ),
+        ),
+      ],
     );
   }
+}
+
+/// Small grey caps label above a filter ("SHOW WORK FOR", "KIND OF WORK").
+class _FilterLabel extends StatelessWidget {
+  const _FilterLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.5,
+          color: AppColors.neutral500,
+        ),
+      );
 }
 
 /// The "Expected Farrowing" bottom-sheet body — Figma `Calendar.tsx` embeds the
@@ -528,6 +582,7 @@ class _CalendarHeader extends StatelessWidget {
     required this.selectedDay,
     required this.dotsForDay,
     required this.doneForDay,
+    required this.heatForDay,
     required this.onToday,
     required this.onPrev,
     required this.onNext,
@@ -542,6 +597,9 @@ class _CalendarHeader extends StatelessWidget {
   final int? selectedDay;
   final List<Color> Function(int day) dotsForDay;
   final bool Function(int day) doneForDay;
+
+  /// Inside an open heat check window (an indigo line under the date).
+  final bool Function(int day) heatForDay;
   final VoidCallback onToday;
   final VoidCallback onPrev;
   final VoidCallback onNext;
@@ -616,6 +674,7 @@ class _CalendarHeader extends StatelessWidget {
             selectedDay: selectedDay,
             dotsForDay: dotsForDay,
             doneForDay: doneForDay,
+            heatForDay: heatForDay,
             onDayTap: onDayTap,
           ),
         ],

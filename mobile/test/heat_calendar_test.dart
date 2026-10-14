@@ -59,14 +59,30 @@ void main() {
   const bred = '2026-09-21';
   String day(int n) => addCheckDays(bred, n);
 
-  test('waiting: both windows on their first days; due in the window; missed on the last day', () {
+  test('waiting: each window once (marked on all its days); due in the window; missed on the last day', () {
     expect(
-      [for (final e in heatWindowEntries([_breeding(bred)], const [], {}, day(10))) (e.round, e.state, e.date)],
-      [(1, 'upcoming', day(18)), (2, 'upcoming', day(38))],
+      [
+        for (final e in heatWindowEntries([_breeding(bred)], const [], {}, day(10)))
+          (e.round, e.state, e.date, e.from, e.to),
+      ],
+      [(1, 'upcoming', day(18), day(18), day(24)), (2, 'upcoming', day(38), day(38), day(45))],
     );
     expect(heatWindowEntries([_breeding(bred)], const [], {}, day(20)).first.state, 'due');
     final late = heatWindowEntries([_breeding(bred)], const [], {}, day(26)).first;
     expect((late.state, late.date), ('missed', day(24)));
+  });
+
+  test('a late Heat Check task: still time while her window is open, then truly overdue', () {
+    String? until(String today, {bool completed = false}) => heatTaskOpenUntil(
+          sowId: 's1',
+          completed: completed,
+          breedings: [_breeding(bred)],
+          checks: const [],
+          today: today,
+        );
+    expect(until(day(22)), day(24));
+    expect(until(day(30)), isNull);
+    expect(until(day(22), completed: true), isNull);
   });
 
   test('a recorded check is done on its day; a heat task replaces her open window', () {
@@ -97,7 +113,14 @@ void main() {
       final events = buildCalendarEvents(
           breedings: [_breeding(recent)], tasks: const [], sows: const [], checks: const []);
       final heat = events.where((e) => e.type == CalEventType.heat).toList();
+      // Each window once: her open one, then the next.
       expect(heat.map((e) => e.heat!.state), ['due', 'upcoming']);
+      // Listed on any day of her open window — not one item per day.
+      final open = heat.first;
+      expect(isOpenHeatWindow(open), isTrue);
+      expect(calendarEventOnDay(open, open.heat!.from), isTrue);
+      expect(calendarEventOnDay(open, open.heat!.to), isTrue);
+      expect(calendarEventOnDay(open, addCheckDays(open.heat!.to, 1)), isFalse);
       expect(heat.every((e) => e.category == CalCategory.heatCheck), isTrue);
       expect(calendarEventOverdue(heat.first), isFalse);
 
@@ -105,5 +128,19 @@ void main() {
           breedings: [_breeding(recent)], tasks: [_heatTask()], sows: const [], checks: const []);
       expect(withTask.where((e) => e.type == CalEventType.heat), isEmpty);
     });
+  });
+
+  test("calendar: a sow past her expected date, not farrowed, is overdue; an open heat window is nobody's yet", () {
+    // Confirmed, bred 116 days ago (due 2 days ago), not farrowed.
+    final late = _breeding(addCheckDays(todayString(), -116), status: 'confirmed');
+    final events = buildCalendarEvents(breedings: [late], tasks: const [], sows: const [], checks: const []);
+    final farrowing = events.firstWhere((e) => e.type == CalEventType.farrowing);
+    expect(calendarEventOverdue(farrowing), isTrue);
+    // Not yet confirmed: no such warning.
+    final pending = buildCalendarEvents(
+        breedings: [_breeding(addCheckDays(todayString(), -20))], tasks: const [], sows: const [], checks: const []);
+    expect(calendarEventOverdue(pending.firstWhere((e) => e.type == CalEventType.farrowing)), isFalse);
+    // Her open heat window hasn't been given to anyone.
+    expect(pending.where((e) => e.type == CalEventType.heat).every((e) => e.assignedTo == null), isTrue);
   });
 }

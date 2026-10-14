@@ -26,6 +26,7 @@ import 'sheets/create_task_for_caretaker_sheet.dart';
 import '../tasks/widgets/vax_plan_task.dart';
 import 'package:go_router/go_router.dart';
 import '../models/notification.dart';
+import 'widgets/assigned_sows_tabs.dart';
 
 /// Figma `Caretaker.tsx`'s "Caretaker Details" — pushed (not a modal, per
 /// Figma Mobile's own full-screen detail view): profile summary, a 3-stat
@@ -211,13 +212,9 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
           if (assignedSows.isEmpty)
             _EmptyBox(text: context.t('noSowsAssignedTitle'))
           else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final sow in assignedSows) _SowTile(sow: sow),
-              ],
-            ),
+            // In Gestation / Awaiting Check / After Farrowing / Open — same
+            // groups as Sows & Boars.
+            AssignedSowsTabs(sows: assignedSows),
 
           const SizedBox(height: 20),
           // Phase 3 (Caretaker Access redesign) — VIEW/ASSIGNED/PERMISSION/
@@ -488,53 +485,6 @@ class _EmptyBox extends StatelessWidget {
       ),
       alignment: Alignment.center,
       child: Text(text, style: const TextStyle(fontSize: 13, color: AppColors.neutral400)),
-    );
-  }
-}
-
-class _SowTile extends StatelessWidget {
-  const _SowTile({required this.sow});
-
-  final Sow sow;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 110,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.neutral100),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: AppColors.pink50,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: AppColors.pink100),
-            ),
-            child: Text(
-              sow.tagId,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.pink700),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(sow.breed, style: const TextStyle(fontSize: 11, color: AppColors.neutral500)),
-          const SizedBox(height: 2),
-          Text(
-            sow.status,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: sow.isInGestation ? AppColors.emerald700 : AppColors.blue700,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

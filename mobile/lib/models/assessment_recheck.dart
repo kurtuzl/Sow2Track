@@ -77,7 +77,11 @@ class AssessmentRecheckState {
 
 /// Loads / schedules the recheck through the Owner or the Caretaker endpoint.
 class RecheckActions {
-  const RecheckActions({required this.load, required this.schedule});
+  const RecheckActions({required this.load, required this.schedule, this.planFromCard = false});
+
+  /// Owner: her next check is planned from her card on the Health page
+  /// ("Next check · Plan check / Change") — here it's read-only.
+  final bool planFromCard;
 
   final Future<AssessmentRecheckState> Function(String assessmentId) load;
   final Future<AssessmentRecheck> Function(

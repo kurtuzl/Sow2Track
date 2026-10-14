@@ -110,3 +110,25 @@ describe('careUpdatedByCaretaker', () => {
     expect(notificationDestination(note)).toEqual({ path: '/care', state: { vaxSowId: 's1' } })
   })
 })
+
+describe('care reminders (my own plans)', () => {
+  it('careDue / careOverdue open my Tasks page on that plan', () => {
+    for (const type of ['careDue', 'careOverdue']) {
+      expect(normalizeNotifications([n(type)])).toHaveLength(1)
+      expect(notificationDestination(n(type, { data: { planId: 'v1' } }))).toEqual({
+        path: '/tasks',
+        state: { openPlanId: 'v1' },
+      })
+    }
+  })
+})
+
+describe('pregnancy decision reminder', () => {
+  it('pregnancyDecisionDue opens Sows in Gestation → Awaiting Check', () => {
+    expect(normalizeNotifications([n('pregnancyDecisionDue')])).toHaveLength(1)
+    expect(notificationDestination(n('pregnancyDecisionDue', { sowId: 's1' }))).toEqual({
+      path: '/gestation',
+      state: { view: 'awaiting' },
+    })
+  })
+})

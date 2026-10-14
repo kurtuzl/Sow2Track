@@ -23,14 +23,16 @@ class ConditionSowCard extends StatelessWidget {
     required this.onView,
     required this.onHistory,
     required this.onAssess,
-    this.onAssign,
-    this.assignNote,
-    this.pendingTaskText,
+    this.nextCheck,
+    this.onPlanCheck,
   });
 
-  /// A caretaker's pending Health Assessment task for this sow — assessing
-  /// here completes it. Null when there is none.
-  final String? pendingTaskText;
+  /// Her open Health Assessment task (mine or her caretaker's) as
+  /// "Oct 23 · Kurtaker" — assessing here completes it. Null: not planned.
+  final ({String text, bool late})? nextCheck;
+
+  /// "Plan check" (none yet) / "Change" — when, and who checks her.
+  final VoidCallback? onPlanCheck;
 
   final ConditionRow row;
   final int gestationDay;
@@ -38,10 +40,6 @@ class ConditionSowCard extends StatelessWidget {
   final ValueChanged<HealthAssessment> onView;
   final VoidCallback onHistory;
   final VoidCallback onAssess;
-
-  /// "Assign" the check to her caretaker (null = can't: [assignNote] says why).
-  final VoidCallback? onAssign;
-  final String? assignNote;
 
   @override
   Widget build(BuildContext context) {
@@ -314,69 +312,66 @@ class ConditionSowCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (pendingTaskText != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    key: Key('sowPendingTask-${row.sowId}'),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: AppColors.emerald50,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.assignment_turned_in_rounded, size: 14, color: AppColors.emerald700),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            pendingTaskText!,
-                            style: const TextStyle(fontSize: 12, color: AppColors.emerald800),
+                // Next check: "Oct 23 · Kurtaker [Change]" / "Not planned yet
+                // [Plan check]".
+                const SizedBox(height: 8),
+                Container(
+                  key: Key('sowNextCheck-${row.sowId}'),
+                  padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+                  decoration: BoxDecoration(
+                    color: AppColors.neutral50,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.event_rounded, size: 14, color: AppColors.neutral400),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${context.t('nextCheckLabel')}: ',
+                        style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                      ),
+                      Expanded(
+                        child: Text(
+                          nextCheck?.text ?? context.t('nextCheckNotPlanned'),
+                          key: Key('sowNextCheckValue-${row.sowId}'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: nextCheck == null ? FontWeight.w400 : FontWeight.w600,
+                            color: nextCheck == null
+                                ? AppColors.neutral500
+                                : nextCheck!.late
+                                    ? AppColors.red600
+                                    : AppColors.neutral800,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                      if (onPlanCheck != null)
+                        OutlinedButton(
+                          key: Key('planCheck-${row.sowId}'),
+                          onPressed: onPlanCheck,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.emerald700,
+                            backgroundColor: AppColors.white,
+                            side: const BorderSide(color: AppColors.emerald200),
+                            visualDensity: VisualDensity.compact,
+                            minimumSize: const Size(0, 32),
+                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                          child: Text(context.t(nextCheck == null ? 'planCheckButton' : 'changeLink')),
+                        ),
+                    ],
                   ),
-                ],
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _PrimaryButton(
-                        icon: latest != null
-                            ? Icons.refresh
-                            : Icons.assignment_turned_in_rounded,
-                        label: latest != null
-                            ? context.t('reassess')
-                            : context.t('startAssessment'),
-                        onTap: onAssess,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // Hand the check to her caretaker (e.g. the Owner is away).
-                    OutlinedButton.icon(
-                      key: Key('assignHealth-${row.sowId}'),
-                      onPressed: onAssign,
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 44),
-                        foregroundColor: AppColors.teal700,
-                        side: const BorderSide(color: AppColors.teal200),
-                        backgroundColor: AppColors.teal50,
-                      ),
-                      icon: const Icon(Icons.person_add_alt_rounded, size: 16),
-                      label: Text(context.t('assignHealthCheck')),
-                    ),
-                  ],
                 ),
-                if (assignNote != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    assignNote!,
-                    key: Key('assignHealthNote-${row.sowId}'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
-                  ),
-                ],
+                const SizedBox(height: 8),
+                _PrimaryButton(
+                  icon: latest != null
+                      ? Icons.refresh
+                      : Icons.assignment_turned_in_rounded,
+                  label: latest != null
+                      ? context.t('reassess')
+                      : context.t('startAssessment'),
+                  onTap: onAssess,
+                ),
               ],
             ),
           ),

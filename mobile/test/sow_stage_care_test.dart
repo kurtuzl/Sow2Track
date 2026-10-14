@@ -301,7 +301,29 @@ void main() {
     testWidgets('After Farrowing: shows the next thing to do', (tester) async {
       await _pump(tester, SowListCard(sow: sow, breedings: [_farrowed()], careRecords: _records, onTap: () {}));
       expect(find.byKey(const Key('sow-card-next-care')), findsOneWidget);
-      expect(find.text(_en('careNextLine', {'name': 'Parvo/Lepto Vaccine'})), findsOneWidget);
+      // Its name, with its status in a coloured chip.
+      expect(find.textContaining('Parvo/Lepto Vaccine', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('tap the care row: her whole plan, the next one marked, Mark done on what can be done now', (tester) async {
+      final api = _FakeVaxApi();
+      final vax = VaccinationController(api: api);
+      await vax.load();
+      await _pump(
+        tester,
+        SowListCard(sow: sow, breedings: [_farrowed()], careRecords: _records, careController: vax, onTap: () {}),
+      );
+      expect(find.byKey(const Key('sowCardCareDot-af1')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sow-card-next-care')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('careOverview')), findsOneWidget);
+      // Already done: no Mark done; overdue: Mark done.
+      expect(find.byKey(const Key('careOverviewDone-af1')), findsNothing);
+      await tester.ensureVisible(find.byKey(const Key('careOverviewDone-af2')));
+      await tester.tap(find.byKey(const Key('careOverviewDone-af2')));
+      await tester.pumpAndSettle();
+      expect(api.completed, ['af2']);
+      expect(find.byKey(const Key('careOverviewDone-af2')), findsNothing);
     });
 
     testWidgets('Open: no Next line', (tester) async {

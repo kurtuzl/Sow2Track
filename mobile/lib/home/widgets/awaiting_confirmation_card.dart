@@ -22,8 +22,13 @@ import '../../state/auth_controller.dart';
 import '../../state/boar_controller.dart';
 import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
+import '../../state/caretaker_controller.dart';
+import '../../models/caretaker.dart';
 import '../../state/vaccination_controller.dart';
+import '../../state/task_controller.dart';
+import '../../tasks/sheets/edit_task_sheet.dart';
 import 'previous_plan_sheet.dart';
+import 'farrowing_handler_line.dart';
 
 /// Figma `Home.tsx` "Awaiting Confirmation" card: pending → Confirm Pregnant /
 /// Unsuccessful; unsuccessful → Rebreed Sow (inline form).
@@ -273,6 +278,8 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                               color: AppColors.neutral600,
                             ),
                           ),
+                          // Who looks after her (same badge as Gestation).
+                          SowCaretakerBadge(breeding: b),
                         ],
                       ),
                     ),
@@ -329,7 +336,8 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                     child: Text(
                       context.t('pregnancyLostChip', {
                         'date': context.fmtDate(_lost!.lostDate),
-                        'reason': context.t(lostReasonKeys[_lost!.lostReason] ?? 'lostReasonOther'),
+                        'reason': context.t(lostReasonKeys[_lost!.lostReason] ?? 'lostReasonOther') +
+                            (_lost!.lostNote != null ? ': ${_lost!.lostNote}' : ''),
                       }),
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.red700),
                     ),
@@ -348,7 +356,12 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                     remindersOn: checks.remindersOn,
                     reminderHour: checks.reminderHour,
                     openTask: checks.openTaskFor(b.sowId),
-                    // A Heat Check task for her caretaker, or yourself.
+                    hasCaretaker: () {
+                      final id = c.sows.where((s) => s.id == b.sowId).map((s) => s.assignedTo).firstOrNull;
+                      final ct = context.watch<CaretakerController?>()?.byId(id);
+                      return ct != null && ct.status == CaretakerStatus.active;
+                    }(),
+                    // "Give to caretaker": a Heat Check task for her caretaker.
                     onAssign: () async {
                       await openAssignHeatCheckSheet(
                         context,
@@ -357,6 +370,20 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                         checks: checks.forBreeding(b.id),
                       );
                       // Shows her new task instead of Assign.
+                      await checks.ensureLoaded(force: true);
+                    },
+                    // "Change" her task: who does it, or when — no second task.
+                    onChangeTask: () async {
+                      final open = checks.openTaskFor(b.sowId);
+                      final tasks = context.read<TaskController?>();
+                      if (open == null || tasks == null) return;
+                      // Yours, or a caretaker's (kept in a separate list).
+                      await Future.wait([tasks.load(silent: true), tasks.loadCaretakerManagement(silent: true)]);
+                      final task = [...tasks.tasks, ...tasks.caretakerManagementTasks]
+                          .where((t) => t.id == open.taskId)
+                          .firstOrNull;
+                      if (!context.mounted) return;
+                      if (task != null) await openEditTaskSheet(context, task);
                       await checks.ensureLoaded(force: true);
                     },
                   ),

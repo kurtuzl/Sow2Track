@@ -17,9 +17,9 @@ import 'test_helpers/fake_auth.dart';
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  test('each calendar category has its own colour: vaccine pink, heat check red, farrowing task orange', () {
+  test('each calendar category has its own colour: vaccine pink, heat check indigo (red only for missed), farrowing task orange', () {
     expect(calCategoryConfig(CalCategory.vaccination).dot, AppColors.pink500);
-    expect(calCategoryConfig(CalCategory.heatCheck).dot, AppColors.red600);
+    expect(calCategoryConfig(CalCategory.heatCheck).dot, AppColors.indigo500);
     expect(calCategoryConfig(CalCategory.farrowing).dot, AppColors.orange500);
     final dots = {for (final c in CalCategory.values) calCategoryConfig(c).dot};
     expect(dots.length, CalCategory.values.length);

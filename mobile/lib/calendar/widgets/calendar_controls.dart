@@ -37,10 +37,10 @@ import '../calendar_event.dart';
           idleBorder: AppColors.pink200,
         ),
       CalCategory.heatCheck => (
-          activeBg: AppColors.red700,
-          idleBg: AppColors.red50,
-          idleFg: AppColors.red700,
-          idleBorder: AppColors.red200,
+          activeBg: AppColors.indigo600,
+          idleBg: AppColors.indigo50,
+          idleFg: AppColors.indigo700,
+          idleBorder: AppColors.indigo200,
         ),
       CalCategory.feeding => (
           activeBg: AppColors.blue600,
@@ -96,6 +96,7 @@ class CalendarFilterChips extends StatelessWidget {
               label: o.label,
               active: value == o.value,
               colors: _chipColors(o.value),
+              dot: o.value == null ? null : calCategoryConfig(o.value!).dot,
               onTap: () => onChanged(o.value),
             ),
           ],
@@ -112,8 +113,11 @@ class _FilterChip extends StatelessWidget {
     required this.active,
     required this.colors,
     required this.onTap,
+    this.dot,
   });
 
+  /// The category's colour (null for All).
+  final Color? dot;
   final String label;
   final bool active;
   final ({Color activeBg, Color idleBg, Color idleFg, Color idleBorder}) colors;
@@ -121,23 +125,38 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Calm white chips with a colour dot; the chosen one fills with its
+    // colour (same as Web).
     return Material(
-      color: active ? colors.activeBg : colors.idleBg,
+      color: active ? colors.activeBg : AppColors.white,
       shape: StadiumBorder(
-        side: BorderSide(color: active ? colors.activeBg : colors.idleBorder),
+        side: BorderSide(color: active ? colors.activeBg : AppColors.neutral200),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: active ? AppColors.white : colors.idleFg,
-            ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (dot != null) ...[
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: active ? AppColors.white : dot, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: active ? AppColors.white : AppColors.neutral700,
+                ),
+              ),
+            ],
           ),
         ),
       ),

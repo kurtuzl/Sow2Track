@@ -5,6 +5,7 @@ import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
 import '../../models/sow.dart';
+import 'assigned_sows_tabs.dart';
 
 String _formatDateTime(DateTime? value) {
   if (value == null) return '';
@@ -154,7 +155,7 @@ class PendingCaretakerCard extends StatelessWidget {
 /// Active Tasks / Overdue Tasks / Completed — icons above each figure,
 /// hairline dividers instead of four separate colored boxes), an ASSIGNED
 /// SOWS section with a small "Assign Sow" pill button and compact sow cards
-/// (tag/breed/status-dot, matching `CaretakerSowListCard`'s language — no
+/// (tag/breed/status-dot, matching `SowListCard`'s language — no
 /// pink-dominant chips), compact neutral/emerald Assign Task + New Task
 /// buttons (no purple), then View Full Details and a subtle destructive
 /// Remove. The old inline Approve/Decline leave banner is gone — the banner
@@ -421,13 +422,9 @@ class ActiveCaretakerCard extends StatelessWidget {
                 style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
               )
             else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final sow in assignedSows) _SowMiniCard(sow: sow),
-                ],
-              ),
+              // In Gestation / Awaiting Check / After Farrowing / Open — same
+              // groups as Sows & Boars.
+              AssignedSowsTabs(sows: assignedSows),
 
             const SizedBox(height: 14),
             const Divider(height: 1, color: AppColors.neutral100),
@@ -573,63 +570,6 @@ class _StatDivider extends StatelessWidget {
     return const SizedBox(
       height: 44,
       child: VerticalDivider(width: 1, thickness: 1, color: AppColors.neutral200),
-    );
-  }
-}
-
-/// Compact assigned-sow card — tag / breed / status dot, matching
-/// `CaretakerSowListCard`'s visual language (not a pink-dominant chip).
-class _SowMiniCard extends StatelessWidget {
-  const _SowMiniCard({required this.sow});
-
-  final Sow sow;
-
-  @override
-  Widget build(BuildContext context) {
-    final inGestation = sow.isInGestation;
-    final statusColor = inGestation ? AppColors.emerald500 : AppColors.blue500;
-    final statusTextColor = inGestation ? AppColors.emerald600 : AppColors.blue600;
-    return Container(
-      width: 150,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.neutral100),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            sow.tagId,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
-          ),
-          Text(
-            sow.breed.isEmpty ? '—' : sow.breed,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 5),
-              Text(
-                context.t(inGestation ? 'inGestation' : 'openStatus'),
-                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: statusTextColor),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

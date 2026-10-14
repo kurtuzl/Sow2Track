@@ -105,6 +105,11 @@ class _CaretakerNotificationCenterSheetState
       // The Owner changed Decide Pregnancy: no specific screen.
       case AppNotificationType.pregnancyDecisionChanged:
         return null;
+      // Owner-facing only — unreachable here.
+      case AppNotificationType.careDue:
+      case AppNotificationType.careOverdue:
+      case AppNotificationType.pregnancyDecisionDue:
+        return null;
       case AppNotificationType.farrowingReminder:
         return _sowScreenFor(notification);
       // Health events open the caretaker's Health page focused on the sow,
@@ -361,6 +366,24 @@ class _NotificationRow extends StatelessWidget {
           background: AppColors.amber50,
           foreground: AppColors.amber600,
         );
+      case AppNotificationType.pregnancyDecisionDue:
+        return (
+          icon: Icons.assignment_turned_in_outlined,
+          background: AppColors.amber50,
+          foreground: AppColors.amber600,
+        );
+      case AppNotificationType.careDue:
+        return (
+          icon: Icons.vaccines_rounded,
+          background: AppColors.pink50,
+          foreground: AppColors.pink600,
+        );
+      case AppNotificationType.careOverdue:
+        return (
+          icon: Icons.vaccines_rounded,
+          background: AppColors.red50,
+          foreground: AppColors.red600,
+        );
       case AppNotificationType.pregnancyConfirmedByCaretaker:
       case AppNotificationType.breedingUnsuccessfulByCaretaker:
       case AppNotificationType.pregnancyDecisionChanged:
@@ -604,6 +627,12 @@ class _NotificationRow extends StatelessWidget {
         return context.t('breedingUnsuccessfulByCaretakerLabel');
       case AppNotificationType.pregnancyDecisionChanged:
         return context.t('pregnancyDecisionChangedLabel');
+      case AppNotificationType.pregnancyDecisionDue:
+        return context.t('pregnancyDecisionDueLabel');
+      case AppNotificationType.careDue:
+        return context.t('careDueLabel');
+      case AppNotificationType.careOverdue:
+        return context.t('careOverdueLabel');
       case AppNotificationType.farrowingReminder:
         return context.t('farrowingReminderLabel');
       case AppNotificationType.taskReminder:
@@ -719,13 +748,29 @@ class _NotificationRow extends StatelessWidget {
               : 'notifBreedingUnsuccessfulByCaretakerBody',
           {'name': notification.caretakerName ?? '', 'sow': notification.sowNumber ?? ''},
         );
+      case AppNotificationType.pregnancyDecisionDue:
+        return context.t('notifPregnancyDecisionDueBody', {
+          'sow': notification.sowNumber ?? '',
+          'day': notification.checkDay,
+        });
+      case AppNotificationType.careDue:
+      case AppNotificationType.careOverdue:
+        return context.t(
+          notification.type == AppNotificationType.careDue ? 'notifCareDueBody' : 'notifCareOverdueBody',
+          {
+            'care': notification.careName ?? '',
+            'sow': notification.sowNumber ?? '',
+            'date': context.fmtDate(notification.dueDate),
+          },
+        );
       case AppNotificationType.pregnancyDecisionChanged:
         return context.t(
           notification.carePlanningAllowed ? 'notifPregnancyDecisionOnBody' : 'notifPregnancyDecisionOffBody',
         );
       case AppNotificationType.farrowingReminder:
         final sow = notification.sowNumber ?? '';
-        if (days <= 0) return context.t('notifFarrowingBodyToday', {'sow': sow});
+        if (days < 0) return context.t('notifFarrowingBodyLate', {'sow': sow, 'days': -days});
+        if (days == 0) return context.t('notifFarrowingBodyToday', {'sow': sow});
         if (days == 1) return context.t('notifFarrowingBodyOne', {'sow': sow});
         return context.t('notifFarrowingBodyMany', {'sow': sow, 'days': days});
       case AppNotificationType.taskReminder:

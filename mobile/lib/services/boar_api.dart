@@ -57,4 +57,8 @@ class BoarApi {
   }
 
   Future<void> delete(String id) => _client.delete('/api/boars/$id');
+
+  /// He was used in breedings and the Owner typed the code — those breedings
+  /// stay on the sows and keep his number.
+  Future<void> deleteWithRecords(String id) => _client.delete('/api/boars/$id?withRecords=true');
 }

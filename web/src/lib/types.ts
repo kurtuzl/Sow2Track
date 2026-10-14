@@ -157,7 +157,13 @@ export type PregnancyStatus = 'pending' | 'confirmed' | 'unsuccessful'
 /** One insemination attempt within a breeding record. */
 /** Why a confirmed pregnancy ended before farrowing ('sow-archived' is set
  *  by the system when the sow is archived). */
-export type LostReason = 'returned-to-heat' | 'aborted' | 'other' | 'sow-archived'
+export type LostReason =
+  | 'returned-to-heat'
+  | 'aborted'
+  | 'negative-scan'
+  | 'not-farrowed'
+  | 'other'
+  | 'sow-archived'
 
 export interface BreedingAttempt {
   date: string
@@ -166,6 +172,8 @@ export interface BreedingAttempt {
   /** Set when this pregnancy was lost (or ended by archiving the sow). */
   lostDate?: string
   lostReason?: LostReason
+  /** "Other": what happened, in the Owner's words. */
+  lostNote?: string
 }
 
 /** Who recorded a farrowing — derived and stored server-side, never client input. */
@@ -743,6 +751,12 @@ export type NotificationType =
   // A caretaker (with the Owner's switch on) decided a pregnancy.
   | 'pregnancyConfirmedByCaretaker'
   | 'breedingUnsuccessfulByCaretaker'
+  // My own planned vaccine / medication / practice (not a caretaker's task):
+  // due today / overdue (data.planId, name, category, sowNumber, dueDate).
+  | 'careDue'
+  | 'careOverdue'
+  // A sow past her 2nd heat check window, still not decided (data.day).
+  | 'pregnancyDecisionDue'
 
 export interface AppNotification {
   id: string
@@ -780,6 +794,9 @@ export interface AppNotification {
     day?: number
     /** heatCheckDue / secondHeatCheckDue / heatCheckLastDay: 1st or 2nd check. */
     round?: number
+    /** careDue / careOverdue: the plan. */
+    planId?: string
+    category?: string
   }
   read: boolean
   readAt: string | null

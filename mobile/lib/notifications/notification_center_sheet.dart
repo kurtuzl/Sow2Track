@@ -59,6 +59,7 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.heatCheckRecorded:
         return '/';
       case AppNotificationType.heatCheckLastDay:
+      case AppNotificationType.pregnancyDecisionDue:
         return '/';
       case AppNotificationType.pregnancyConfirmedByCaretaker:
       case AppNotificationType.breedingUnsuccessfulByCaretaker:
@@ -66,6 +67,10 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       // Caretaker-facing only — unreachable here.
       case AppNotificationType.pregnancyDecisionChanged:
         return null;
+      // My own plan: my Tasks screen, that plan highlighted.
+      case AppNotificationType.careDue:
+      case AppNotificationType.careOverdue:
+        return '/tasks';
       case AppNotificationType.farrowingReminder:
       case AppNotificationType.farrowingRecorded:
         return notification.sowId != null ? '/sow/${notification.sowId}' : '/';
@@ -180,6 +185,9 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
           reviewLeave: notification.type == AppNotificationType.caretakerLeaveRequested,
         ),
       );
+    } else if (route == '/tasks' &&
+        (notification.type == AppNotificationType.careDue || notification.type == AppNotificationType.careOverdue)) {
+      context.go(route, extra: CareNotificationLaunch(notification.planId));
     } else if (route == '/tasks' && _isTaskNotification(notification)) {
       // Carries a TaskNotificationLaunch even when taskId is null (the two
       // "deleted" types never have one) — TasksScreen re-resolves the task's
@@ -335,6 +343,24 @@ class _NotificationRow extends StatelessWidget {
           icon: Icons.assignment_turned_in_outlined,
           background: AppColors.amber50,
           foreground: AppColors.amber600,
+        );
+      case AppNotificationType.pregnancyDecisionDue:
+        return (
+          icon: Icons.assignment_turned_in_outlined,
+          background: AppColors.amber50,
+          foreground: AppColors.amber600,
+        );
+      case AppNotificationType.careDue:
+        return (
+          icon: Icons.vaccines_rounded,
+          background: AppColors.pink50,
+          foreground: AppColors.pink600,
+        );
+      case AppNotificationType.careOverdue:
+        return (
+          icon: Icons.vaccines_rounded,
+          background: AppColors.red50,
+          foreground: AppColors.red600,
         );
       case AppNotificationType.pregnancyConfirmedByCaretaker:
       case AppNotificationType.breedingUnsuccessfulByCaretaker:
@@ -507,6 +533,12 @@ class _NotificationRow extends StatelessWidget {
         return context.t('breedingUnsuccessfulByCaretakerLabel');
       case AppNotificationType.pregnancyDecisionChanged:
         return context.t('pregnancyDecisionChangedLabel');
+      case AppNotificationType.pregnancyDecisionDue:
+        return context.t('pregnancyDecisionDueLabel');
+      case AppNotificationType.careDue:
+        return context.t('careDueLabel');
+      case AppNotificationType.careOverdue:
+        return context.t('careOverdueLabel');
       case AppNotificationType.farrowingReminder:
         return context.t('farrowingReminderLabel');
       case AppNotificationType.taskReminder:
@@ -623,13 +655,29 @@ class _NotificationRow extends StatelessWidget {
               : 'notifBreedingUnsuccessfulByCaretakerBody',
           {'name': notification.caretakerName ?? '', 'sow': notification.sowNumber ?? ''},
         );
+      case AppNotificationType.pregnancyDecisionDue:
+        return context.t('notifPregnancyDecisionDueBody', {
+          'sow': notification.sowNumber ?? '',
+          'day': notification.checkDay,
+        });
+      case AppNotificationType.careDue:
+      case AppNotificationType.careOverdue:
+        return context.t(
+          notification.type == AppNotificationType.careDue ? 'notifCareDueBody' : 'notifCareOverdueBody',
+          {
+            'care': notification.careName ?? '',
+            'sow': notification.sowNumber ?? '',
+            'date': context.fmtDate(notification.dueDate),
+          },
+        );
       case AppNotificationType.pregnancyDecisionChanged:
         return context.t(
           notification.carePlanningAllowed ? 'notifPregnancyDecisionOnBody' : 'notifPregnancyDecisionOffBody',
         );
       case AppNotificationType.farrowingReminder:
         final sow = notification.sowNumber ?? '';
-        if (days <= 0) return context.t('notifFarrowingBodyToday', {'sow': sow});
+        if (days < 0) return context.t('notifFarrowingBodyLate', {'sow': sow, 'days': -days});
+        if (days == 0) return context.t('notifFarrowingBodyToday', {'sow': sow});
         if (days == 1) return context.t('notifFarrowingBodyOne', {'sow': sow});
         return context.t('notifFarrowingBodyMany', {'sow': sow, 'days': days});
       case AppNotificationType.taskReminder:

@@ -404,6 +404,35 @@ void main() {
     expect(breedingApi.confirmCalls, 1);
   });
 
+  testWidgets('her open task (even one given to yourself) has "Change" instead of Assign', (tester) async {
+    final bred = _plusDays(-20);
+    var changed = 0;
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthController>.value(
+        value: fakeAuthController(),
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PregnancyCheckPanel(
+                breeding: _pending(bred),
+                checks: const [],
+                onRecord: (_) async => true,
+                onAssign: () {},
+                openTask: OpenHeatTask(taskId: 't1', sowId: 's1', dueDate: todayString()),
+                onChangeTask: () => changed++,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('You · by '), findsOneWidget);
+    expect(find.byKey(const Key('assignHeatCheck')), findsNothing);
+    await tester.tap(find.byKey(const Key('changeHeatTask')));
+    expect(changed, 1);
+  });
+
   // ── Caretaker panel ────────────────────────────────────────────────────
 
   testWidgets('Caretaker: records what they saw; no remove button', (

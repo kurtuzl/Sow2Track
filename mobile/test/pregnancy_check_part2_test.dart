@@ -182,8 +182,10 @@ void main() {
     expect(find.byKey(const Key('heatRow-1-upcoming')), findsOneWidget);
     expect(find.byKey(const Key('heatRow-2-upcoming')), findsOneWidget);
     expect(tester.widget<OutlinedButton>(find.byKey(const Key('recordHeatCheck'))).onPressed, isNull);
+    // Said once, in the line above the button ("… (Day 18)") — no repeat under it.
     expect(find.textContaining('(Day 18)'), findsOneWidget);
-    expect(find.textContaining(RegExp(r'^Reminder .+, 6:00 AM$')), findsOneWidget);
+    expect(find.byKey(const Key('recordHeatCheckReason')), findsNothing);
+    expect(find.textContaining(RegExp(r'^Reminder: .+, 6:00 AM$')), findsOneWidget);
   });
 
   testWidgets('reminders off: the card says so', (tester) async {
@@ -256,7 +258,7 @@ void main() {
     )));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('assignHeatCheck')), findsNothing);
-    expect(find.textContaining('Task · Juan · due '), findsOneWidget);
+    expect(find.textContaining('Juan · by '), findsOneWidget);
   });
 
   testWidgets('Heat Check task form: waiting sows; one with a task is locked; her caretaker by default', (tester) async {
@@ -310,7 +312,7 @@ void main() {
 
   testWidgets('card: reminder at the Settings time; a task reminder; Confirm outlined until confirmable', (tester) async {
     await _pumpPanel(tester, 18, onConfirm: () async {}, onUnsuccessful: () async {});
-    expect(find.textContaining('Reminded today · last-day reminder'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Reminder: today · .+ \(last day\)$')), findsOneWidget);
     expect(tester.widget(find.byKey(const Key('caretakerConfirmPregnant'))), isA<OutlinedButton>());
 
     final bred = _plusDays(-20);
@@ -323,7 +325,7 @@ void main() {
       openTask: OpenHeatTask(taskId: 't1', sowId: 'sow-1', assignedTo: 'c1', assigneeName: 'Juan', dueDate: todayString(), dueTime: '07:00'),
     )));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Task reminder before 7:00 AM'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Reminder: .+, 7:00 AM$')), findsOneWidget);
     expect(find.text(_en('heatReminderOff')), findsNothing);
 
     await _pumpPanel(tester, 40,

@@ -251,8 +251,30 @@ test("updateBoar — archiving sets archived_at; restoring clears it", async () 
   assert.equal(res.body.boar.archivedAt, "2026-02-01T00:00:00.000Z");
 });
 
+test("deleteBoar — 409 when he was used in a breeding (kept for history)", async () => {
+  let deleted = false;
+  pool.query = async (sql, params) => {
+    if (/^\s*DELETE/.test(sql)) {
+      deleted = true;
+      return { rowCount: 1 };
+    }
+    assert.match(sql, /boar_id = \$1/);
+    assert.match(sql, /breeding_attempts @>/);
+    assert.deepEqual(params, ["b1", "farm-1"]);
+    return { rows: [{ "?column?": 1 }] };
+  };
+  const req = { params: { id: "b1" }, farmId: "farm-1", user: { uid: "owner-1" } };
+  const res = makeRes();
+
+  await deleteBoar(req, res);
+
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.message, /can't be deleted\. Archive him instead/);
+  assert.equal(deleted, false);
+});
+
 test("deleteBoar — 404 when nothing matched (wrong farm, owner, or missing)", async () => {
-  queueResponses([{ rowCount: 0 }]);
+  queueResponses([{ rows: [] }, { rowCount: 0 }]);
   const req = { params: { id: "b1" }, farmId: "farm-1", user: { uid: "owner-1" } };
   const res = makeRes();
 
@@ -262,7 +284,7 @@ test("deleteBoar — 404 when nothing matched (wrong farm, owner, or missing)", 
 });
 
 test("deleteBoar — 200 on successful delete", async () => {
-  queueResponses([{ rowCount: 1 }]);
+  queueResponses([{ rows: [] }, { rowCount: 1 }]);
   const req = { params: { id: "b1" }, farmId: "farm-1", user: { uid: "owner-1" } };
   const res = makeRes();
 

@@ -26,6 +26,9 @@ const KNOWN_TYPES = {
   heatCheckLastDay: true,
   pregnancyConfirmedByCaretaker: true,
   breedingUnsuccessfulByCaretaker: true,
+  careDue: true,
+  careOverdue: true,
+  pregnancyDecisionDue: true,
 } satisfies Record<NotificationType, true>
 
 // Rows written by the superseded Health Assessment Request system still exist
@@ -116,11 +119,16 @@ export function notificationDestination(
     case 'secondHeatCheckDue':
     case 'heatCheckRecorded':
     case 'heatCheckLastDay':
+    case 'pregnancyDecisionDue':
       // Sow in Gestation → Awaiting Confirmation, where the check is recorded.
       return { path: '/gestation', state: { view: 'awaiting' } }
     case 'pregnancyConfirmedByCaretaker':
     case 'breedingUnsuccessfulByCaretaker':
       return { path: notification.sowId ? `/sows/${notification.sowId}` : '/gestation' }
+    case 'careDue':
+    case 'careOverdue':
+      // My Tasks page, that plan highlighted.
+      return { path: '/tasks', state: { openPlanId: notification.data.planId ?? null } }
     case 'careUpdatedByCaretaker':
       // That sow's Vaccination, Medication & Practice.
       return notification.sowId ? { path: '/care', state: { vaxSowId: notification.sowId } } : { path: '/care' }

@@ -86,7 +86,7 @@ describe('heatCheckSowIneligibility', () => {
 })
 
 describe('Assign heat check (Awaiting Check card)', () => {
-  it("offers the sow's caretaker or Me (Owner), due on the next window's first day", async () => {
+  it("gives it to the sow's caretaker, due on the next window's first day", async () => {
     const bred = shift(TODAY, -10)
     render(
       <LanguageContext.Provider value={lang}>
@@ -103,16 +103,19 @@ describe('Assign heat check (Awaiting Check card)', () => {
     )
   })
 
-  it('Me (Owner): an unassigned task (the Owner\'s own)', async () => {
+  it('a sow without a caretaker: nothing to give — she is yours (no "Me" option)', async () => {
     render(
       <LanguageContext.Provider value={lang}>
-        <AssignHeatCheckModal breeding={breeding('s1', 'BELLA', shift(TODAY, -20), 'pending')} sow={BELLA} checks={[]} onClose={vi.fn()} />
+        <AssignHeatCheckModal
+          breeding={breeding('s1', 'BELLA', shift(TODAY, -20), 'pending')}
+          sow={{ ...BELLA, assignedTo: null }}
+          checks={[]}
+          onClose={vi.fn()}
+        />
       </LanguageContext.Provider>,
     )
-    fireEvent.click(await screen.findByTestId('assign-heat-me'))
-    fireEvent.click(screen.getByTestId('create-heat-check-task'))
-    await waitFor(() =>
-      expect(tasksApi.taskApi.create).toHaveBeenCalledWith(expect.objectContaining({ assignedTo: null, dueDate: TODAY })),
-    )
+    expect(await screen.findByTestId('assign-heat-no-caretaker')).toBeTruthy()
+    expect(screen.queryByTestId('assign-heat-me')).toBeNull()
+    expect((screen.getByTestId('create-heat-check-task') as HTMLButtonElement).disabled).toBe(true)
   })
 })

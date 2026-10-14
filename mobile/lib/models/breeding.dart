@@ -8,6 +8,7 @@ class BreedingAttempt {
     this.boarId,
     this.lostDate,
     this.lostReason,
+    this.lostNote,
   });
 
   final String date; // yyyy-MM-dd
@@ -22,6 +23,9 @@ class BreedingAttempt {
   final String? lostDate;
   final String? lostReason;
 
+  /// "other": what happened, in the Owner's words.
+  final String? lostNote;
+
   factory BreedingAttempt.fromJson(Map<String, dynamic> json) =>
       BreedingAttempt(
         date: json['date'] as String? ?? '',
@@ -29,6 +33,7 @@ class BreedingAttempt {
         result: json['result'] as String? ?? 'pending',
         lostDate: json['lostDate'] as String?,
         lostReason: json['lostReason'] as String?,
+        lostNote: json['lostNote'] as String?,
       );
 }
 

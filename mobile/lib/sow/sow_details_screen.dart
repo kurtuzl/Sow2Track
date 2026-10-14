@@ -11,6 +11,8 @@ import '../models/notification.dart';
 import '../models/vaccination_record.dart';
 import '../models/sow.dart';
 import '../shared/widgets/confirm_dialog.dart';
+import '../shared/widgets/delete_with_code_dialog.dart';
+import '../services/sow_api.dart' show SowDeleteImpact;
 import '../shared/widgets/snack.dart';
 import '../sow_condition/sheets/gestation_assessments_sheet.dart';
 import '../state/auth_controller.dart';
@@ -133,7 +135,18 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
     }
   }
 
-  Future<void> _delete(Sow sow) async {
+  /// ⋮ → Delete Sow. No records (e.g. added by mistake): a simple "Are you
+  /// sure?". Records: what will be erased, Archive instead, and the code.
+  Future<void> _delete(Sow sow, List<Breeding> history) async {
+    SowDeleteImpact? impact;
+    try {
+      impact = await context.read<SowController>().deleteImpact(sow.id);
+    } catch (_) {
+      // Couldn't count: the simple confirm (the server still protects her).
+    }
+    if (!mounted) return;
+    if (impact != null && !impact.isEmpty) return _deleteWithRecords(sow, history, impact);
+
     final ok = await showConfirmDialog(
       context,
       icon: Icons.delete_rounded,
@@ -150,6 +163,88 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
       if (!mounted) return;
       showSnack(context, context.tRead('sowDeletedSuccess'));
       context.go('/sow');
+    } catch (error) {
+      if (!mounted) return;
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  Future<void> _deleteWithRecords(Sow sow, List<Breeding> history, SowDeleteImpact impact) async {
+    final notes = <String>[];
+    final active = history
+        .where((b) => !b.completed && b.pregnancyStatus != Breeding.statusUnsuccessful)
+        .firstOrNull;
+    if (active?.pregnancyStatus == Breeding.statusConfirmed) {
+      notes.add(context.tRead('deletePregnantNote', {'day': context.read<SowController>().gestationDay(active!)}));
+    } else if (active != null) {
+      notes.add(context.tRead('deleteWaitingNote'));
+    }
+    if (impact.openTasks > 0) notes.add(context.tRead('deleteCaretakerTasksNote', {'n': impact.openTasks}));
+
+    final choice = await showDeleteWithCodeDialog(
+      context,
+      title: context.tRead('deleteSowAllTitle', {'tag': sow.tagId}),
+      intro: context.tRead('deleteErasedForever'),
+      items: [
+        if (impact.breedings > 0)
+          context.tRead('deleteLineBreedings', {'n': impact.breedings, 'f': impact.farrowings}),
+        if (impact.heatChecks > 0) context.tRead('deleteLineHeatChecks', {'n': impact.heatChecks}),
+        if (impact.healthChecks > 0) context.tRead('deleteLineHealthChecks', {'n': impact.healthChecks}),
+        if (impact.careRecords > 0) context.tRead('deleteLineCareRecords', {'n': impact.careRecords}),
+      ],
+      notes: notes,
+      hint: context.tRead('deleteSowAllHint'),
+      canArchiveInstead: !sow.archived,
+    );
+    if (!mounted) return;
+    if (choice == DeleteChoice.archiveInstead) return _archive(sow);
+    if (choice != DeleteChoice.delete) return;
+    try {
+      await context.read<SowController>().deleteSowWithRecords(sow.id);
+      if (!mounted) return;
+      showSnack(context, context.tRead('sowDeletedSuccess'));
+      context.go('/sow');
+    } catch (error) {
+      if (!mounted) return;
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  /// "Delete cycle" on a Reproductive History card: what it holds, then the
+  /// code. It goes with its farrowing, heat checks, health checks and care.
+  Future<void> _deleteCycle(Breeding b, int cycleNumber, List<VaccinationRecord> care) async {
+    final checks = context.read<PregnancyCheckController?>()?.forBreeding(b.id).length ?? 0;
+    final assessments = context.read<HealthAssessmentController>().assessmentsForBreeding(b.id).length;
+    final careCount = care.where((r) => r.breedingId == b.id).length;
+    final choice = await showDeleteWithCodeDialog(
+      context,
+      title: context.tRead('deleteCycleTitle', {'n': cycleNumber}),
+      intro: context.tRead('deleteCycleIntro', {'date': context.fmtDateRead(b.breedingDate)}),
+      items: [
+        context.tRead('deleteLineBreeding'),
+        if (b.farrowingDate != null)
+          context.tRead('deleteLineFarrowing', {
+            'date': context.fmtDateRead(b.farrowingDate),
+            'n': b.totalBorn ?? 0,
+          }),
+        if (checks > 0) context.tRead('deleteLineHeatChecks', {'n': checks}),
+        if (assessments > 0) context.tRead('deleteLineHealthChecks', {'n': assessments}),
+        if (careCount > 0) context.tRead('deleteLineCareRecords', {'n': careCount}),
+      ],
+      notes: [if (!b.completed) context.tRead('deleteCycleCurrentNote')],
+      hint: context.tRead('deleteCycleHint'),
+    );
+    if (choice != DeleteChoice.delete || !mounted) return;
+    try {
+      await context.read<BreedingController>().deleteCycleWithRecords(b.id);
+      if (!mounted) return;
+      showSnack(context, context.tRead('cycleDeletedToast'));
+      // Her other records changed too (checks, health, care).
+      context.read<VaccinationController?>()?.load(silent: true).ignore();
+      context.read<HealthAssessmentController>().load(silent: true).ignore();
+      context.read<PregnancyCheckController?>()?.ensureLoaded(force: true).ignore();
+      context.read<SowController>().load(silent: true).ignore();
+      _reload();
     } catch (error) {
       if (!mounted) return;
       showSnack(context, describeError(error), isError: true);
@@ -224,7 +319,7 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                   onEdit: () => _edit(sow),
                   onArchive: () => _archive(sow),
                   onRestore: () => _restore(sow),
-                  onDelete: () => _delete(sow),
+                  onDelete: () => _delete(sow, history),
                 ),
               ),
               SliverList(
@@ -256,6 +351,7 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                         ReproductiveHistory(
                           onEditFarrowing: (b) =>
                               openFarrowingResultSheet(context, b, edit: true),
+                          onDeleteCycle: isOwner ? (b, n) => _deleteCycle(b, n, care) : null,
                           checksOf: (b) =>
                               watchPregnancyChecks<PregnancyCheckController>(context)?.forBreeding(b.id) ??
                               const [],

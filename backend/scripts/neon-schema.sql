@@ -423,7 +423,11 @@ CREATE TABLE notifications (
                            'heatCheckLastDay', 'pregnancyConfirmedByCaretaker', 'breedingUnsuccessfulByCaretaker',
                            'pregnancyDecisionChanged',
                            -- 2026-10-13 Farrowing hand-over.
-                           'farrowingHandedOver', 'farrowingTakenBack'
+                           'farrowingHandedOver', 'farrowingTakenBack',
+                           -- 2026-10-14 Reminders for the Owner's own care plans.
+                           'careDue', 'careOverdue',
+                           -- 2026-10-15 Decide her pregnancy.
+                           'pregnancyDecisionDue'
                          )),
   farm_id               TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   -- owner_id / caretaker_id: deliberately nullable, no CHECK requiring one of

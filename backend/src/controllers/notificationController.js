@@ -3,7 +3,7 @@ const {
   findMyActiveCaretaker,
   isTaskVisibleToCaretaker: sharedIsTaskVisibleToCaretaker,
 } = require("../utils/caretakerAccess");
-const { heatCheckReminderOf, windowsOf, REMINDER_FROM_HOUR, manilaHour } = require("../utils/pregnancyCheck");
+const { heatCheckReminderOf, windowsOf, REMINDER_FROM_HOUR, SECOND_WINDOW, manilaHour } = require("../utils/pregnancyCheck");
 
 // Mirrors userController.js's DEFAULT_NOTIFICATION_SETTINGS exactly, kept as
 // a local copy (not imported) so this file never needs to modify
@@ -81,8 +81,20 @@ const reminderTriggerInstant = (dueDate, dueTime, offsetMinutes) => {
 // below construct from PostgreSQL rows, not on raw rows directly, so no
 // storage-shape change was needed here). ──────────────────────────────────
 
-/** Farrowing Reminders — one per active, confirmed breeding cycle, once its
- *  expected farrowing date is within the configured farrowingPrepDays. */
+/** Which farrowing reminder is due (2026-10-15): "soon" once her date is
+ *  within farrowingPrepDays (the original one, key unchanged), "today" on
+ *  the day, "late" once if the day passed and she hasn't farrowed. Null =
+ *  none. data.days < 0 tells the apps she's late. */
+const farrowingReminderKeySuffix = (daysUntil, prepDays) => {
+  if (daysUntil === null) return null;
+  if (daysUntil < 0) return "_late";
+  if (daysUntil === 0) return "_today";
+  return daysUntil <= prepDays ? "" : null;
+};
+
+/** Farrowing Reminders — per active, confirmed breeding cycle: once its
+ *  expected farrowing date is within the configured farrowingPrepDays, on
+ *  the day itself, and once more if she's past her date. */
 const evaluateFarrowingReminder = (breeding, breedingId, settings, today) => {
   if (!settings.farrowingReminders) return null;
   if (breeding.completed) return null;
@@ -91,10 +103,11 @@ const evaluateFarrowingReminder = (breeding, breedingId, settings, today) => {
 
   const prepDays = Number(settings.farrowingPrepDays) || 7;
   const daysUntil = daysBetween(today, breeding.expectedFarrowingDate);
-  if (daysUntil === null || daysUntil < 0 || daysUntil > prepDays) return null;
+  const suffix = farrowingReminderKeySuffix(daysUntil, prepDays);
+  if (suffix === null) return null;
 
   return {
-    eventKey: `farrowingReminder_${breedingId}`,
+    eventKey: `farrowingReminder_${breedingId}${suffix}`,
     notification: {
       type: "farrowingReminder",
       sowId: breeding.sowId ?? null,
@@ -293,16 +306,33 @@ const evaluateHeatCheckReminder = (row, settings, today, suffix = "", hour = man
   };
 };
 
-/** Pure: the Owner's heat check reminder. A sow with a Heat Check task:
- *  none (the task reminds whoever does it). A sow with a caretaker: only the
- *  last-day nudge — she still hasn't been checked. A sow with no caretaker:
- *  all of them. */
+/** Pure: the Owner's heat check reminder — "You, unless you give it to a
+ *  caretaker": a sow with a Heat Check task gets none here (the task
+ *  reminds whoever does it); every other waiting sow reminds the Owner —
+ *  with or without a caretaker. */
 const ownerHeatCheckReminder = (row, settings, today, hour) => {
   if (row.has_heat_task) return null;
-  const result = evaluateHeatCheckReminder(row, settings, today, "", hour);
-  if (!result) return null;
-  if (row.sow_caretaker && result.notification.type !== "heatCheckLastDay") return null;
-  return result;
+  return evaluateHeatCheckReminder(row, settings, today, "", hour);
+};
+
+/** Pure: "Decide her pregnancy" — once, from the morning after her 2nd heat
+ *  check window (Day 46+), while she's still waiting for the Owner's
+ *  Confirm / Unsuccessful. Same "Heat check reminders" switch and hour. */
+const evaluatePregnancyDecisionDue = (row, settings, today, hour = manilaHour()) => {
+  if (settings.heatCheckReminders === false) return null;
+  const fromHour = Number.isInteger(settings.heatCheckReminderHour) ? settings.heatCheckReminderHour : REMINDER_FROM_HOUR;
+  if (hour < fromHour) return null;
+  const day = daysBetween(row.breeding_date, today);
+  if (day === null || day <= SECOND_WINDOW.to) return null;
+  return {
+    eventKey: `pregnancyDecisionDue:${row.id}:${row.breeding_date}`,
+    notification: {
+      type: "pregnancyDecisionDue",
+      sowId: row.sow_id,
+      breedingId: row.id,
+      data: { sowNumber: row.sow_number || "", day },
+    },
+  };
 };
 
 const generateHeatCheckReminders = async (req, settings, today, rows) => {
@@ -311,6 +341,8 @@ const generateHeatCheckReminders = async (req, settings, today, rows) => {
     if (row.owner_id && row.owner_id !== req.user.uid) continue;
     const result = ownerHeatCheckReminder(row, settings, today);
     if (result) await upsertNotification(req, result.eventKey, result.notification);
+    const decide = evaluatePregnancyDecisionDue(row, settings, today);
+    if (decide) await upsertNotification(req, decide.eventKey, decide.notification);
   }
 };
 
@@ -350,6 +382,91 @@ const generateSowAttentionAlerts = async (req, settings) => {
   }
 };
 
+// ── The Owner's own care plans (2026-10-14) ──────────────────────────────
+// A planned vaccine / medication / practice the Owner kept — not given to a
+// caretaker as a task (a task reminds whoever has it). "Due today" from the
+// morning (the farm's reminder hour) on its day; "Overdue" once its day has
+// passed. Same "Task reminders" switch as tasks. Only plans of her current
+// cycle: still pregnant, or farrowed within lactation (37 days) — and never
+// a before-farrowing plan she didn't reach (farrowed early).
+const CARE_LACTATION_DAYS = 37;
+
+/** Pure: the reminder now due for this plan, or null. */
+const evaluateCareReminder = (plan, settings, today, hour = manilaHour()) => {
+  if (!settings.taskReminders) return null;
+  if (plan.completed || plan.hasTask || !plan.scheduledDate) return null;
+  const daysUntil = daysBetween(today, plan.scheduledDate);
+  if (daysUntil === null || daysUntil > 0) return null;
+  if (daysUntil === 0) {
+    const fromHour = Number.isInteger(settings.heatCheckReminderHour) ? settings.heatCheckReminderHour : REMINDER_FROM_HOUR;
+    if (hour < fromHour) return null;
+  }
+  const type = daysUntil === 0 ? "careDue" : "careOverdue";
+  return {
+    eventKey: `${type}_${plan.id}`,
+    notification: {
+      type,
+      sowId: plan.sowId ?? null,
+      breedingId: plan.breedingId ?? null,
+      taskId: null,
+      healthAssessmentId: null,
+      data: {
+        planId: plan.id,
+        name: plan.name || "",
+        category: plan.category || "",
+        sowNumber: plan.sowNumber || "",
+        dueDate: plan.scheduledDate,
+      },
+    },
+  };
+};
+
+// The Owner's own open plans of a current cycle (see above).
+const OWNER_CARE_PLANS_SQL = `
+  SELECT v.id, v.sow_id, v.breeding_id, v.name, v.category, v.type,
+    v.scheduled_date::text AS scheduled_date, s.tag_id AS sow_number
+  FROM vaccination_records v
+  JOIN sows s ON s.id = v.sow_id AND NOT s.archived
+  JOIN breedings b ON b.id = v.breeding_id
+  WHERE v.farm_id = $1 AND v.owner_id = $2 AND NOT v.completed AND v.scheduled_date IS NOT NULL
+    AND v.scheduled_date <= $3::date
+    AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.vaccination_record_id = v.id)
+    AND (
+      (NOT b.completed AND b.pregnancy_status = 'confirmed' AND v.type = 'sow')
+      OR (b.completed AND b.farrowing_date IS NOT NULL
+          AND b.farrowing_date >= ($3::date - ${CARE_LACTATION_DAYS})
+          AND NOT (v.type = 'sow' AND v.scheduled_date < b.farrowing_date)
+          -- Bred again: her last litter's plans are view-only now.
+          AND NOT EXISTS (SELECT 1 FROM breedings b2 WHERE b2.sow_id = v.sow_id AND NOT b2.completed))
+    )`;
+
+const generateCareReminders = async (req, settings, today, hour = manilaHour()) => {
+  if (!settings.taskReminders) return;
+  const { rows } = await pool.query(OWNER_CARE_PLANS_SQL, [req.farmId, req.user.uid, today]);
+  for (const row of rows) {
+    const plan = {
+      id: row.id,
+      sowId: row.sow_id,
+      breedingId: row.breeding_id,
+      name: row.name,
+      category: row.category,
+      sowNumber: row.sow_number,
+      scheduledDate: row.scheduled_date,
+      completed: false,
+      hasTask: false,
+    };
+    const result = evaluateCareReminder(plan, settings, today, hour);
+    if (result) await upsertNotification(req, result.eventKey, result.notification);
+  }
+};
+
+// An unread care reminder whose plan is done, gone, or now a caretaker's
+// task — hidden (same as a done task's reminder).
+const STALE_CARE_REMINDER = `(NOT n.read AND n.type IN ('careDue', 'careOverdue')
+  AND NOT EXISTS (SELECT 1 FROM vaccination_records v
+                  WHERE v.id = n.data->>'planId' AND NOT v.completed
+                    AND NOT EXISTS (SELECT 1 FROM tasks t2 WHERE t2.vaccination_record_id = v.id)))`;
+
 // GET /api/notifications — generates any notifications now due for the
 // caller's own farm (lazy/on-demand), then returns every notification for
 // that farm/owner, newest first.
@@ -362,11 +479,13 @@ const listNotifications = async (req, res) => {
     await generateTaskNotifications(req, settings, today);
     await generateSowAttentionAlerts(req, settings);
     await generateHeatCheckReminders(req, settings, today);
+    await generateCareReminders(req, settings, today);
 
     const { rows } = await pool.query(
       `SELECT n.* FROM notifications n LEFT JOIN tasks t ON t.id = n.task_id
        WHERE n.farm_id = $1 AND n.owner_id = $2
          AND NOT (${STALE_TASK_REMINDER}
+                  OR ${STALE_CARE_REMINDER}
                   OR (NOT n.read AND n.type = 'taskReminder' AND t.assigned_to IS NOT NULL))
        ORDER BY n.created_at DESC`,
       [req.farmId, req.user.uid]
@@ -489,10 +608,11 @@ const evaluateMyFarrowingReminder = (breeding, breedingId, settings, today, care
 
   const prepDays = Number(settings.farrowingPrepDays) || 7;
   const daysUntil = daysBetween(today, breeding.expectedFarrowingDate);
-  if (daysUntil === null || daysUntil < 0 || daysUntil > prepDays) return null;
+  const suffix = farrowingReminderKeySuffix(daysUntil, prepDays);
+  if (suffix === null) return null;
 
   return {
-    eventKey: `myFarrowingReminder_${caretakerId}_${breedingId}`,
+    eventKey: `myFarrowingReminder_${caretakerId}_${breedingId}${suffix}`,
     notification: {
       type: "farrowingReminder",
       sowId: breeding.sowId ?? null,
@@ -643,17 +763,11 @@ const generateMyFarrowingReminders = async (caretaker, settings, today, assigned
 
 // Heat check reminders for the caretaker's own sows — `rows` optional,
 // same pre-fetched pattern as generateMyFarrowingReminders above.
-const generateMyHeatCheckReminders = async (caretaker, settings, today, assignedSowIds, rows) => {
-  const list = rows ?? (await loadWaitingBreedings(caretaker.farmId));
-  for (const row of list) {
-    if (!row.sow_id || !assignedSowIds.has(row.sow_id)) continue;
-    // An open Heat Check task for this sow — theirs or someone else's (e.g.
-    // the Owner took it) — reminds whoever does it instead.
-    if (row.has_heat_task || (row.heat_task_assignees ?? []).length > 0) continue;
-    const result = evaluateHeatCheckReminder(row, settings, today, `:ct:${caretaker.id}`);
-    if (result) await upsertMyNotification(caretaker.id, caretaker.farmId, result.eventKey, result.notification);
-  }
-};
+// A caretaker's heat checks come only as Heat Check tasks the Owner gave
+// them ("You, unless you give it to a caretaker") — the task reminds them.
+// Nothing is generated here any more (kept so the scheduler's call stays
+// the same).
+const generateMyHeatCheckReminders = async () => {};
 
 // `taskRows` is optional — same pre-fetched pattern as
 // generateMyFarrowingReminders above.
@@ -839,6 +953,8 @@ module.exports = {
   evaluateSowAttention,
   evaluateHeatCheckReminder,
   ownerHeatCheckReminder,
+  evaluateCareReminder,
+  evaluatePregnancyDecisionDue,
   evaluateMyFarrowingReminder,
   evaluateMyTaskReminder,
   evaluateMyTaskOverdue,
@@ -864,5 +980,6 @@ module.exports = {
   generateMySowAttentionAlerts,
   generateHeatCheckReminders,
   generateMyHeatCheckReminders,
+  generateCareReminders,
   loadWaitingBreedings,
 };

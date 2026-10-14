@@ -9,6 +9,7 @@ abstract final class AppColors {
   static const Color emerald50 = Color(0xFFECFDF5);
   static const Color emerald100 = Color(0xFFD1FAE5);
   static const Color emerald200 = Color(0xFFA7F3D0);
+  static const Color emerald300 = Color(0xFF6EE7B7);
   static const Color emerald500 = Color(0xFF10B981);
   static const Color emerald600 = Color(0xFF059669); // primary
   static const Color emerald700 = Color(0xFF047857);
@@ -61,6 +62,7 @@ abstract final class AppColors {
 
   // Blue — informational (notes, farrowed action, demo hint) + "Feeding" tasks
   static const Color blue50 = Color(0xFFEFF6FF);
+  static const Color blue100 = Color(0xFFDBEAFE);
   static const Color blue200 = Color(0xFFBFDBFE);
   static const Color blue500 = Color(0xFF3B82F6);
   static const Color blue600 = Color(0xFF2563EB);
@@ -76,6 +78,13 @@ abstract final class AppColors {
   static const Color purple700 = Color(0xFF7E22CE);
 
   // Teal — notification center accents
+  // Heat checks (same as Web's indigo).
+  static const Color indigo50 = Color(0xFFEEF2FF);
+  static const Color indigo100 = Color(0xFFE0E7FF);
+  static const Color indigo200 = Color(0xFFC7D2FE);
+  static const Color indigo500 = Color(0xFF6366F1);
+  static const Color indigo600 = Color(0xFF4F46E5);
+  static const Color indigo700 = Color(0xFF4338CA);
   static const Color teal50 = Color(0xFFF0FDFA);
   static const Color teal200 = Color(0xFF99F6E4);
   static const Color teal500 = Color(0xFF14B8A6);

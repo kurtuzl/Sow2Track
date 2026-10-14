@@ -658,6 +658,9 @@ test("deleteSow — 409 when PostgreSQL breedings still reference the sow", asyn
 
   assert.equal(res.statusCode, 409);
   assert.match(res.body.message, /cannot be deleted/);
+  // Plain words: archive her — never "remove them first".
+  assert.match(res.body.message, /Keep her archived/);
+  assert.doesNotMatch(res.body.message, /Remove them/);
 });
 
 test("deleteSow — 409 when PostgreSQL health_assessments still reference the sow", async () => {

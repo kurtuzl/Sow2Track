@@ -84,10 +84,14 @@ interface PendingBreedingCardProps {
   onDeleteCheck?: (id: string) => void
   /** The Owner's heat check reminders setting (undefined = on). */
   remindersOn?: boolean
-  /** "Assign heat check" — a Heat Check task (Owner). */
+  /** "Give to caretaker" — a Heat Check task for her caretaker (Owner). */
   onAssignCheck?: () => void
+  /** She has an active caretaker (else the Owner checks her — no button). */
+  hasCaretaker?: boolean
   /** Her open Heat Check task, if any. */
   openHeatTask?: OpenHeatTask | null
+  /** "Change" on that task — reassign it or move its date. */
+  onChangeHeatTask?: () => void
   /** The hour heat check reminders go out (Settings). */
   reminderHour?: number
   /** "Caretaker: … · Change" under her name (Owner). */
@@ -110,6 +114,8 @@ export function PendingBreedingCard({
   onDeleteCheck,
   remindersOn,
   onAssignCheck,
+  hasCaretaker,
+  onChangeHeatTask,
   openHeatTask,
   reminderHour,
   caretakerSlot,
@@ -252,7 +258,9 @@ export function PendingBreedingCard({
                 onDelete={(id) => onDeleteCheck?.(id)}
                 remindersOn={remindersOn}
                 onAssign={onAssignCheck}
+                hasCaretaker={hasCaretaker}
                 openTask={openHeatTask}
+                onChangeTask={onChangeHeatTask}
                 reminderHour={reminderHour}
               />
             )}
@@ -263,7 +271,9 @@ export function PendingBreedingCard({
               >
                 {t('pregnancyLostChip', {
                   date: formatDisplayDate(lost.lostDate ?? '', language),
-                  reason: t(LOST_REASON_KEYS[lost.lostReason ?? 'other'] ?? 'lostReasonOther'),
+                  reason:
+                    t(LOST_REASON_KEYS[lost.lostReason ?? 'other'] ?? 'lostReasonOther') +
+                    (lost.lostNote ? `: ${lost.lostNote}` : ''),
                 })}
               </span>
             )}

@@ -586,3 +586,21 @@ export function sowStageOrSaved(sowBreedings: Breeding[], today: string, savedIn
   if (sowBreedings.length === 0) return savedInGestation ? 'gestation' : 'none'
   return sowStageOf(sowBreedings, today)
 }
+
+/** The sow lists' four groups (Sows & Boars, a caretaker's Assigned Sows):
+ *  bred and waiting for her pregnancy check is its own group, so Open is
+ *  only the sows ready for breeding. */
+export type SowListGroup = SowStageGroup | 'awaiting'
+
+export function sowListGroupOf(
+  sow: { id: string; status: string },
+  breedings: Breeding[],
+  today: string,
+): SowListGroup {
+  const stage = sowStageOrSaved(
+    breedings.filter((b) => b.sowId === sow.id),
+    today,
+    sow.status === 'In Gestation',
+  )
+  return stage === 'awaiting' ? 'awaiting' : sowStageGroupOf(stage)
+}

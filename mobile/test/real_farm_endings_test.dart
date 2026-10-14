@@ -87,12 +87,12 @@ class _FakeBoarApi extends BoarApi {
 class _FakeBreedingApi extends BreedingApi {
   _FakeBreedingApi(this.breedings) : super(ApiClient(tokenProvider: _noToken));
   List<Breeding> breedings;
-  ({String id, String lostDate, String reason})? lost;
+  ({String id, String lostDate, String reason, String? note})? lost;
   @override
   Future<List<Breeding>> list() async => breedings;
   @override
-  Future<Breeding> markLost(String id, {required String lostDate, required String reason}) async {
-    lost = (id: id, lostDate: lostDate, reason: reason);
+  Future<Breeding> markLost(String id, {required String lostDate, required String reason, String? note}) async {
+    lost = (id: id, lostDate: lostDate, reason: reason, note: note);
     return breedings.first;
   }
 }
@@ -141,10 +141,37 @@ void main() {
     expect(tester.widget<ElevatedButton>(find.byKey(const Key('pregnancyLostSave'))).onPressed, isNull);
     await tester.tap(find.byKey(const Key('lostReason-aborted')));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('pregnancyLostSave')));
     await tester.tap(find.byKey(const Key('pregnancyLostSave')));
     await tester.pumpAndSettle();
-    expect(api.lost, (id: 'b1', lostDate: todayString(), reason: 'aborted'));
+    expect(api.lost, (id: 'b1', lostDate: todayString(), reason: 'aborted', note: null));
     expect(find.byKey(const Key('pregnancyLostSheet')), findsNothing);
+  });
+
+  testWidgets('"Other" needs a note of what happened; "didn\'t farrow" waits for her due date', (tester) async {
+    final b = _breeding('b1', 's1');
+    final api = await _pump(tester, (_) => GestationCard(breeding: b), [b]);
+    await tester.ensureVisible(find.byKey(const Key('pregnancyLost')));
+    await tester.tap(find.byKey(const Key('pregnancyLost')));
+    await tester.pumpAndSettle();
+
+    // Her due date hasn't come: that choice is greyed out.
+    expect(tester.widget<RadioListTile<String>>(find.byKey(const Key('lostReason-not-farrowed'))).enabled, isFalse);
+    expect(find.byKey(const Key('lostReason-negative-scan')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('lostReason-other')));
+    await tester.tap(find.byKey(const Key('lostReason-other')));
+    await tester.pumpAndSettle();
+    ElevatedButton save() => tester.widget(find.byKey(const Key('pregnancyLostSave')));
+    expect(save().onPressed, isNull);
+
+    await tester.enterText(find.byKey(const Key('lostNote')), 'Injured in the pen');
+    await tester.pump();
+    expect(save().onPressed, isNotNull);
+    await tester.ensureVisible(find.byKey(const Key('pregnancyLostSave')));
+    await tester.tap(find.byKey(const Key('pregnancyLostSave')));
+    await tester.pumpAndSettle();
+    expect(api.lost, (id: 'b1', lostDate: todayString(), reason: 'other', note: 'Injured in the pen'));
   });
 
   testWidgets('Needs Rebreeding: a lost pregnancy shows when and why (not the heat chip)', (tester) async {

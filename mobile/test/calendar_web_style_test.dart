@@ -67,7 +67,7 @@ void main() {
     expect(find.text('9:00 AM · Assigned to: Kurtaker'), findsOneWidget);
   });
 
-  testWidgets('filter chips: coloured, the selected one solid; tapping selects', (tester) async {
+  testWidgets('filter chips: calm white with a colour dot, the selected one solid; tapping selects', (tester) async {
     CalCategory? picked = CalCategory.general;
     await tester.pumpWidget(_wrap(StatefulBuilder(
       builder: (context, setState) => CalendarFilterChips(
@@ -83,7 +83,7 @@ void main() {
     Material chip(String key) =>
         tester.widget<Material>(find.descendant(of: find.byKey(Key('calendarChip-$key')), matching: find.byType(Material)).first);
 
-    expect(chip('feeding').color, AppColors.blue50);
+    expect(chip('feeding').color, AppColors.white);
     expect(chip('general').color, AppColors.neutral600);
     await tester.tap(find.text('Feeding'));
     await tester.pumpAndSettle();

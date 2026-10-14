@@ -131,9 +131,11 @@ void main() {
       child: MaterialApp(home: Scaffold(body: FarrowingHandlerLine(breeding: _breeding()))),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Assigned: Kurtaker'), findsOneWidget);
-    expect(find.text('Kurtaker can farrow this sow'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byKey(const Key('farrowingSwitch-b1'))).value, isFalse);
+    expect(find.text('Caretaker: Kurtaker'), findsOneWidget);
+    // "Who will farrow her?" — You by default, with "Give to Kurtaker".
+    expect(find.text('Who will farrow her?'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('farrowingWhoValue-b1'))).data, 'You');
+    expect(find.text('Give to Kurtaker'), findsOneWidget);
   });
 
   testWidgets('owner card: not assigned → no switch, assign her first', (tester) async {
@@ -151,7 +153,7 @@ void main() {
       child: MaterialApp(home: Scaffold(body: FarrowingHandlerLine(breeding: _breeding()))),
     ));
     await tester.pumpAndSettle();
-    expect(find.byType(Switch), findsNothing);
-    expect(find.text('Assign her on the Caretaker page to let a caretaker farrow her.'), findsOneWidget);
+    expect(find.byKey(const Key('farrowingSwitch-b1')), findsNothing);
+    expect(tester.widget<Text>(find.byKey(const Key('farrowingWhoValue-b1'))).data, 'You · She has no caretaker yet');
   });
 }

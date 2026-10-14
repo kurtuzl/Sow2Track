@@ -148,6 +148,8 @@ export function lastFarrowingOf(breedings: Array<{ sowId: string; farrowingDate?
 export const LOST_REASON_KEYS: Record<string, TranslationKey> = {
   'returned-to-heat': 'lostReasonReturnedToHeat',
   aborted: 'lostReasonAborted',
+  'negative-scan': 'lostReasonNegativeScan',
+  'not-farrowed': 'lostReasonNotFarrowed',
   other: 'lostReasonOther',
   'sow-archived': 'lostReasonSowArchived',
 }

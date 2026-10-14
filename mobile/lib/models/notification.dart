@@ -171,7 +171,14 @@ enum AppNotificationType {
   pregnancyConfirmedByCaretaker('pregnancyConfirmedByCaretaker'),
   breedingUnsuccessfulByCaretaker('breedingUnsuccessfulByCaretaker'),
   // The Owner turned this caretaker's Decide Pregnancy on or off (data.allowed).
-  pregnancyDecisionChanged('pregnancyDecisionChanged');
+  pregnancyDecisionChanged('pregnancyDecisionChanged'),
+  // My own planned vaccine / medication / practice (not a caretaker's task):
+  // due today / overdue — Owner-facing (data.planId, name, sowNumber, dueDate).
+  careDue('careDue'),
+  careOverdue('careOverdue'),
+  // A sow past her 2nd heat check window, still not decided (data.day) —
+  // Owner-facing.
+  pregnancyDecisionDue('pregnancyDecisionDue');
 
   const AppNotificationType(this.wire);
 
@@ -297,6 +304,9 @@ class AppNotification {
   String? get checkResult => data['result'] as String?;
   int get checkDay => (data['day'] as num?)?.toInt() ?? 0;
 
+  /// careDue / careOverdue: the plan.
+  String? get planId => data['planId'] as String?;
+
   /// heatCheckDue / secondHeatCheckDue / heatCheckLastDay: 1st or 2nd check.
   int get checkRound => (data['round'] as num?)?.toInt() ?? 1;
 
@@ -343,6 +353,14 @@ class AppNotification {
 /// ([taskId] null) apart from "opened some other way" (`extra` not this
 /// type at all), so it can show a clear message in the first case instead of
 /// silently doing nothing.
+/// Opened from a care reminder (careDue / careOverdue): my Tasks screen,
+/// that plan highlighted.
+class CareNotificationLaunch {
+  const CareNotificationLaunch(this.planId);
+
+  final String? planId;
+}
+
 class TaskNotificationLaunch {
   const TaskNotificationLaunch(this.taskId);
 

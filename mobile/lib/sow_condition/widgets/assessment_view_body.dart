@@ -496,8 +496,11 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
     // A checklist: what was done, and when she'll be checked again.
     final recheck = widget.recheck;
     final recheckAvailable = recheck != null && _recheckAvailable;
-    final total = recheckAvailable ? 2 : 1;
-    final done = (hasAction ? 1 : 0) + (recheckAvailable && _recheckScheduled ? 1 : 0);
+    // Owner: the next check is planned from her card — shown read-only, not
+    // a to-do here.
+    final readOnlyNext = recheck?.planFromCard ?? false;
+    final total = recheckAvailable && !readOnlyNext ? 2 : 1;
+    final done = (hasAction ? 1 : 0) + (recheckAvailable && !readOnlyNext && _recheckScheduled ? 1 : 0);
     final complete = done == total;
 
     return Container(
@@ -602,14 +605,16 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
                   children: [
                     Row(
                       children: [
-                        _checkIcon(_recheckScheduled),
-                        const SizedBox(width: 8),
-                        Expanded(child: _itemTitle('followUpCheckAgain')),
+                        if (!readOnlyNext) ...[
+                          _checkIcon(_recheckScheduled),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(child: _itemTitle(readOnlyNext ? 'nextCheckLabel' : 'followUpCheckAgain')),
                       ],
                     ),
                     const SizedBox(height: 8),
                     Padding(
-                      padding: const EdgeInsets.only(left: 26),
+                      padding: EdgeInsets.only(left: readOnlyNext ? 0 : 26),
                       child: ScheduleRecheck(
                         assessment: widget.assessment,
                         actions: recheck,

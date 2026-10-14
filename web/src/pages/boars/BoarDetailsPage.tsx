@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { EditBoarModal } from '../../components/sows/EditBoarModal'
+import { DeleteWithCodeModal } from '../../components/ui/DeleteWithCodeModal'
 import { boarApi } from '../../lib/api/boars'
 import { breedingApi } from '../../lib/api/breedings'
 import { formatDisplayDate } from '../../lib/dates'
@@ -43,6 +44,8 @@ export function BoarDetailsPage() {
   const [showEdit, setShowEdit] = useState(false)
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  // Used in breedings: the warning + code before he's deleted.
+  const [showDeleteUsed, setShowDeleteUsed] = useState(false)
   const [showMoreMenu, setShowMoreMenu] = useState(false)
   const [busy, setBusy] = useState(false)
   const moreMenuRef = useRef<HTMLDivElement>(null)
@@ -178,7 +181,8 @@ export function BoarDetailsPage() {
     if (!boar) return
     setBusy(true)
     try {
-      await boarApi.remove(boar.id)
+      // His breedings stay on the sows (with his number).
+      await boarApi.remove(boar.id, { withRecords: boarBreedings.length > 0 })
       toast.success(t('boarDeletedSuccess'))
       navigate('/sows?tab=boars')
     } catch (error) {
@@ -286,9 +290,12 @@ export function BoarDetailsPage() {
                   <button
                     type="button"
                     role="menuitem"
+                    data-testid="delete-boar-menu-item"
                     onClick={() => {
                       setShowMoreMenu(false)
-                      setShowDeleteConfirm(true)
+                      // Used in breedings: the warning + code; never used: simple.
+                      if (boarBreedings.length > 0) setShowDeleteUsed(true)
+                      else setShowDeleteConfirm(true)
                     }}
                     className="flex w-full items-center gap-3 px-4 py-3 text-sm text-red-600 transition-colors hover:bg-red-50"
                   >
@@ -672,6 +679,25 @@ export function BoarDetailsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {showDeleteUsed && (
+        <DeleteWithCodeModal
+          title={t('deleteBoarUsedTitle', { tag: boar.boarNumber })}
+          intro={t('deleteBoarUsedIntro', { n: boarBreedings.length })}
+          hint={t('deleteBoarUsedHint', { tag: boar.boarNumber })}
+          busy={busy}
+          onConfirm={() => void handleDelete()}
+          onClose={() => setShowDeleteUsed(false)}
+          onArchiveInstead={
+            boar.archived
+              ? undefined
+              : () => {
+                  setShowDeleteUsed(false)
+                  setShowArchiveConfirm(true)
+                }
+          }
+        />
       )}
 
       {showDeleteConfirm && (

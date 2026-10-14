@@ -34,6 +34,7 @@ Future<void> openAssessmentViewSheet(
         recheck: RecheckActions(
           load: c.assessmentApi.recheck,
           schedule: c.assessmentApi.scheduleRecheck,
+          planFromCard: true,
         ),
       );
     },

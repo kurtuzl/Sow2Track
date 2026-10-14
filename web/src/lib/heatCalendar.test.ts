@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { heatWindowEntries } from './heatCalendar'
+import { heatTaskOpenUntil, heatWindowEntries } from './heatCalendar'
 import { addDays, type PregnancyCheck } from './pregnancyCheck'
 
 const BRED = '2026-09-21'
@@ -13,12 +13,19 @@ const check = (n: number, result: PregnancyCheck['result']): PregnancyCheck => (
 })
 
 describe('heatWindowEntries — the calendar\'s heat check windows', () => {
-  it('a bred sow waiting: both windows, on their first days', () => {
+  it('a bred sow waiting: each window once (the calendar draws it over its days)', () => {
     const out = heatWindowEntries([breeding()], [], new Set(), day(10))
-    expect(out.map((e) => [e.round, e.state, e.date])).toEqual([
-      [1, 'upcoming', day(18)],
-      [2, 'upcoming', day(38)],
+    expect(out.map((e) => [e.round, e.state, e.date, e.from, e.to])).toEqual([
+      [1, 'upcoming', day(18), day(18), day(24)],
+      [2, 'upcoming', day(38), day(38), day(45)],
     ])
+  })
+
+  it('a late Heat Check task: still time while her window is open, then truly overdue', () => {
+    const task = { sowId: 's1', completed: false }
+    expect(heatTaskOpenUntil(task, [breeding()], [], day(22))).toBe(day(24))
+    expect(heatTaskOpenUntil(task, [breeding()], [], day(30))).toBeNull()
+    expect(heatTaskOpenUntil({ ...task, completed: true }, [breeding()], [], day(22))).toBeNull()
   })
 
   it('in her window: "due"; past it unchecked: "missed" on the last day', () => {

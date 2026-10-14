@@ -87,6 +87,7 @@ class SowStatCards extends StatelessWidget {
     required this.inGestation,
     required this.open,
     this.lactating,
+    this.awaiting,
   });
 
   final int inGestation;
@@ -95,55 +96,80 @@ class SowStatCards extends StatelessWidget {
   /// Sows nursing a litter (farrowed within 37 days) — its own card.
   final int? lactating;
 
+  /// Bred and waiting for her pregnancy check (the Owner's list) — its own
+  /// card, so Open is only the sows ready for breeding. With it, the cards
+  /// sit in a 2×2 grid (four in a row is too tight on a phone).
+  final int? awaiting;
+
   @override
   Widget build(BuildContext context) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: SowStatCard(
-              icon: Icons.savings_rounded,
-              label: context.t('inGestation'),
-              value: inGestation,
-              caption: context.t('activePregnanciesCaption'),
-              background: AppColors.emerald50,
-              border: AppColors.emerald200,
-              strong: AppColors.emerald700,
-              soft: AppColors.emerald600,
-            ),
+    final gestation = SowStatCard(
+      icon: Icons.savings_rounded,
+      label: context.t('inGestation'),
+      value: inGestation,
+      caption: context.t('activePregnanciesCaption'),
+      background: AppColors.emerald50,
+      border: AppColors.emerald200,
+      strong: AppColors.emerald700,
+      soft: AppColors.emerald600,
+    );
+    final nursing = lactating == null
+        ? null
+        : SowStatCard(
+            key: const Key('sowStatLactating'),
+            icon: Icons.child_friendly_rounded,
+            label: context.t('lactatingSectionTitle'),
+            value: lactating!,
+            caption: context.t('nursingPigletsCaption'),
+            background: AppColors.pink50,
+            border: AppColors.pink100,
+            strong: AppColors.pink700,
+            soft: AppColors.pink700,
+          );
+    final openCard = SowStatCard(
+      key: const Key('sowStatOpen'),
+      icon: Icons.circle_outlined,
+      label: context.t('openStatus'),
+      value: open,
+      caption: context.t('readyForBreeding'),
+      background: AppColors.blue50,
+      border: AppColors.blue200,
+      strong: AppColors.blue700,
+      soft: AppColors.blue600,
+    );
+
+    Widget row(List<Widget> cards) => IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < cards.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(child: cards[i]),
+              ],
+            ],
           ),
-          if (lactating != null) ...[
-            const SizedBox(width: 12),
-            Expanded(
-              child: SowStatCard(
-                key: const Key('sowStatLactating'),
-                icon: Icons.child_friendly_rounded,
-                label: context.t('lactatingSectionTitle'),
-                value: lactating!,
-                caption: context.t('nursingPigletsCaption'),
-                background: AppColors.pink50,
-                border: AppColors.pink100,
-                strong: AppColors.pink700,
-                soft: AppColors.pink700,
-              ),
-            ),
-          ],
-          const SizedBox(width: 12),
-          Expanded(
-            child: SowStatCard(
-              icon: Icons.circle_outlined,
-              label: context.t('openStatus'),
-              value: open,
-              caption: context.t('readyForBreeding'),
-              background: AppColors.blue50,
-              border: AppColors.blue200,
-              strong: AppColors.blue700,
-              soft: AppColors.blue600,
-            ),
-          ),
-        ],
-      ),
+        );
+
+    if (awaiting == null) {
+      return row([gestation, ?nursing, openCard]);
+    }
+    final waiting = SowStatCard(
+      key: const Key('sowStatAwaiting'),
+      icon: Icons.schedule_rounded,
+      label: context.t('awaitingCheckGroup'),
+      value: awaiting!,
+      caption: context.t('awaitingCheckCaption'),
+      background: AppColors.amber50,
+      border: AppColors.amber200,
+      strong: AppColors.amber700,
+      soft: AppColors.amber700,
+    );
+    return Column(
+      children: [
+        row([gestation, waiting]),
+        const SizedBox(height: 12),
+        row([?nursing, openCard]),
+      ],
     );
   }
 }

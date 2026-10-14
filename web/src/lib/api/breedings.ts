@@ -40,7 +40,7 @@ export interface BreedingApi {
   confirm(id: string): Promise<Breeding>
   markUnsuccessful(id: string): Promise<Breeding>
   /** A confirmed pregnancy lost before farrowing — kept as a failed breeding. */
-  markLost(id: string, input: { lostDate: string; reason: LostReason }): Promise<Breeding>
+  markLost(id: string, input: { lostDate: string; reason: LostReason; note?: string }): Promise<Breeding>
   rebreed(id: string, input: RebreedInput): Promise<Breeding>
   /** Record the farrowing result and complete the gestation. */
   farrow(id: string, input: FarrowingResultInput): Promise<Breeding>
@@ -50,7 +50,9 @@ export interface BreedingApi {
   deleteFarrowing(id: string): Promise<Breeding>
   /** Hand this pregnancy's farrowing to the sow's caretaker, or take it back (null). */
   setFarrowingHandler(id: string, caretakerId: string | null): Promise<Breeding>
-  remove(id: string): Promise<void>
+  /** `withRecords`: "Delete this cycle" — the Owner typed the code; it goes
+   *  with its farrowing, heat checks, health checks and care. */
+  remove(id: string, options?: { withRecords?: boolean }): Promise<void>
 }
 
 export const breedingApi: BreedingApi = {
@@ -135,7 +137,8 @@ export const breedingApi: BreedingApi = {
     })
     return res.breeding
   },
-  async remove(id) {
-    await apiRequest<null>(`/api/breedings/${id}`, { method: 'DELETE' })
+  async remove(id, options) {
+    const query = options?.withRecords ? '?withRecords=true' : ''
+    await apiRequest<null>(`/api/breedings/${id}${query}`, { method: 'DELETE' })
   },
 }

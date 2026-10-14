@@ -131,22 +131,24 @@ describe('Awaiting Check card — pregnancy check', () => {
     expect(screen.getByTestId('heat-row-1').textContent).toContain(en.heatRowFirst)
     expect(screen.getByTestId('heat-row-2').textContent).toContain(en.heatRowUpcoming)
     expect((screen.getByTestId('record-heat-check') as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByTestId('record-heat-check-reason').textContent).toMatch(/^Available from .+ \(Day 18\)$/)
-    expect(screen.getByTestId('heat-reminder-line').textContent?.trim()).toMatch(/^Reminder .+, 6:00 AM$/)
+    // The line above already says when ("Check her for heat from … (Day 18)") — no repeat.
+    expect(screen.queryByTestId('record-heat-check-reason')).toBeNull()
+    expect(screen.getByTestId('pregnancy-check-status').textContent).toMatch(/\(Day 18\)$/)
+    expect(screen.getByTestId('heat-reminder-line').textContent?.trim()).toMatch(/^Reminder: .+, 6:00 AM$/)
   })
 
   it('reminder wording: the window\'s first day / last day, at the Settings time; the task\'s own reminder', () => {
     renderCard(18, [], { reminderHour: 7 })
-    expect(screen.getByTestId('heat-reminder-line').textContent?.trim()).toMatch(/^Reminded today · last-day reminder .+, 7:00 AM$/)
+    expect(screen.getByTestId('heat-reminder-line').textContent?.trim()).toMatch(/^Reminder: today · .+, 7:00 AM \(last day\)$/)
     cleanup()
     renderCard(24)
-    expect(screen.getByTestId('heat-reminder-line').textContent?.trim()).toBe('Last-day reminder today, 6:00 AM')
+    expect(screen.getByTestId('heat-reminder-line').textContent?.trim()).toBe('Reminder: today, 6:00 AM (last day)')
     cleanup()
     renderCard(20, [], {
       remindersOn: false,
       openHeatTask: { taskId: 't1', sowId: 's1', assignedTo: 'c1', assigneeName: 'Juan', dueDate: getTodayString(), dueTime: '07:00' },
     })
-    expect(screen.getByTestId('heat-reminder-line').textContent?.trim()).toMatch(/^Task reminder before 7:00 AM, /)
+    expect(screen.getByTestId('heat-reminder-line').textContent?.trim()).toMatch(/^Reminder: .+, 7:00 AM$/)
   })
 
   it('Confirm is an outline button until the checks say she can be confirmed', () => {
@@ -184,16 +186,43 @@ describe('Awaiting Check card — pregnancy check', () => {
       openHeatTask: { taskId: 't1', sowId: 's1', assignedTo: 'c1', assigneeName: 'Juan', dueDate: getTodayString() },
     })
     expect(screen.queryByTestId('assign-heat-check')).toBeNull()
-    expect(screen.getByTestId('heat-open-task').textContent).toMatch(/^Task · Juan · due /)
+    expect(screen.getByTestId('heat-open-task').textContent).toMatch(/^Juan · by /)
+    // Green box = given to her caretaker, with what it means.
+    expect(screen.getByTestId('heat-who').getAttribute('data-given')).toBe('caretaker')
+    expect(screen.getByTestId('heat-who-note').textContent).toBe("It's on Juan's task list")
+  })
+
+  it('her open task (even one given to yourself) has "Change" — reassign it or move its date', () => {
+    const onChangeHeatTask = vi.fn()
+    renderCard(20, [], {
+      onAssignCheck: vi.fn(),
+      onChangeHeatTask,
+      openHeatTask: { taskId: 't1', sowId: 's1', assignedTo: null, assigneeName: null, dueDate: getTodayString() },
+    })
+    expect(screen.getByTestId('heat-open-task').textContent).toMatch(/^You · by /)
+    expect(screen.getByTestId('heat-who').getAttribute('data-given')).toBe('me')
+    expect(screen.queryByTestId('assign-heat-check')).toBeNull()
+    fireEvent.click(screen.getByTestId('change-heat-task'))
+    expect(onChangeHeatTask).toHaveBeenCalled()
   })
 
   it('"Assign heat check" is offered until the pregnancy is decided', () => {
     const onAssignCheck = vi.fn()
     renderCard(20, [], { onAssignCheck })
+    // Said plainly: you check her, unless you give it to her caretaker.
+    expect(screen.getByTestId('heat-who').textContent).toContain(en.heatWhoTitle)
+    expect(screen.getByTestId('heat-open-task').textContent).toBe('You')
+    expect(screen.getByTestId('assign-heat-check').textContent).toBe(en.heatWhoChoose)
     fireEvent.click(screen.getByTestId('assign-heat-check'))
     expect(onAssignCheck).toHaveBeenCalled()
     cleanup()
     renderCard(21, [check('', 20, 'heat')], { onAssignCheck })
+    expect(screen.queryByTestId('assign-heat-check')).toBeNull()
+  })
+
+  it('no caretaker: "You · She has no caretaker yet" — no button', () => {
+    renderCard(20, [], { onAssignCheck: vi.fn(), hasCaretaker: false })
+    expect(screen.getByTestId('heat-open-task').textContent).toBe('You · She has no caretaker yet')
     expect(screen.queryByTestId('assign-heat-check')).toBeNull()
   })
 

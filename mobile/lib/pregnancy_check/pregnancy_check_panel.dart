@@ -28,7 +28,9 @@ class PregnancyCheckPanel extends StatelessWidget {
     this.remindersOn,
     this.reminderHour,
     this.onAssign,
+    this.hasCaretaker = true,
     this.openTask,
+    this.onChangeTask,
     this.onConfirm,
     this.onUnsuccessful,
     this.busy = false,
@@ -48,11 +50,19 @@ class PregnancyCheckPanel extends StatelessWidget {
   /// The hour heat check reminders go out (Settings; null = 6 AM).
   final int? reminderHour;
 
-  /// "Assign heat check" (Owner).
+  /// "Give to caretaker" (Owner): a Heat Check task for her caretaker.
+  /// Nobody chosen = the Owner checks her (it's on their Tasks screen).
   final VoidCallback? onAssign;
+
+  /// She has an active caretaker — else no "Give to caretaker" button.
+  final bool hasCaretaker;
 
   /// Her open Heat Check task (one per sow) — shown instead of Assign.
   final OpenHeatTask? openTask;
+
+  /// "Change" on her open task's line — reassign it (caretaker / yourself)
+  /// or move its date, without making a second task. Null = not shown.
+  final VoidCallback? onChangeTask;
 
   /// A caretaker with the Owner's "Decide Pregnancy" switch on.
   final Future<void> Function()? onConfirm;
@@ -109,6 +119,7 @@ class PregnancyCheckPanel extends StatelessWidget {
     final tone = _tone(display.tone);
     String short(String d) => _short(context, d);
     final block = recordBlockOf(status);
+    final givenToCaretaker = openTask?.assignedTo != null;
     // The next reminder: her task's (before its time), else the heat check one.
     final line = reminderLineOf(status, today);
     final reminder = openTask != null
@@ -261,35 +272,121 @@ class PregnancyCheckPanel extends StatelessWidget {
                   label: Text(context.t('recordHeatCheck')),
                 ),
               ),
-              if (onAssign != null && !decided && openTask == null) ...[
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  key: const Key('assignHeatCheck'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.neutral700,
-                    side: const BorderSide(color: AppColors.neutral200),
-                    minimumSize: const Size(0, 40),
-                  ),
-                  onPressed: busy ? null : onAssign,
-                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-                  label: Text(context.t('assignShort')),
-                ),
-              ],
             ],
           ),
-          if (openTask != null && !decided)
+          if (onAssign != null && !decided)
+            // Owner: who checks her — you, unless you give it to her caretaker.
+            // White = yours; green = given to her caretaker.
+            Container(
+              key: const Key('heatWho'),
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: givenToCaretaker ? AppColors.emerald50 : AppColors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: givenToCaretaker ? AppColors.emerald300 : AppColors.neutral200),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.t('heatWhoTitle'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: givenToCaretaker ? AppColors.emerald800 : AppColors.neutral600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      if (givenToCaretaker) ...[
+                        const Icon(Icons.person_outline_rounded, size: 18, color: AppColors.emerald700),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        child: Text(
+                          openTask != null
+                              ? context.t('heatWhoLine', {
+                                  'name': openTask!.assignedTo != null
+                                      ? (openTask!.assigneeName ?? '—')
+                                      : context.t('heatTaskYou'),
+                                  'date': short(openTask!.dueDate),
+                                })
+                              : hasCaretaker
+                                  ? context.t('heatWhoNobody')
+                                  : '${context.t('heatWhoNobody')} · ${context.t('heatNoCaretakerNote')}',
+                          key: const Key('heatOpenTask'),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: givenToCaretaker ? AppColors.emerald800 : AppColors.neutral900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (openTask != null && onChangeTask != null)
+                        // Calm grey: not something you need to do.
+                        OutlinedButton.icon(
+                          key: const Key('changeHeatTask'),
+                          onPressed: busy ? null : onChangeTask,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.neutral700,
+                            backgroundColor: AppColors.white,
+                            side: const BorderSide(color: AppColors.neutral300),
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                          icon: const Icon(Icons.edit_outlined, size: 16),
+                          label: Text(context.t('changeLink')),
+                        )
+                      else if (openTask == null && hasCaretaker)
+                        FilledButton.icon(
+                          key: const Key('assignHeatCheck'),
+                          onPressed: busy ? null : onAssign,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.emerald600,
+                            foregroundColor: AppColors.white,
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                          icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                          label: Text(context.t('heatWhoChoose')),
+                        ),
+                    ],
+                  ),
+                  // Always one note line — so every card's box is the same height.
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      givenToCaretaker
+                          ? context.t('heatGivenNote', {'name': openTask!.assigneeName ?? '—'})
+                          : context.t('heatMineNote'),
+                      key: const Key('heatWhoNote'),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: givenToCaretaker ? AppColors.emerald700 : AppColors.neutral500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (openTask != null && !decided)
             Padding(
-              key: const Key('heatOpenTask'),
               padding: const EdgeInsets.only(top: 6),
               child: Text(
                 context.t('heatTaskLine', {
                   'name': openTask!.assignedTo != null ? (openTask!.assigneeName ?? '—') : context.t('heatTaskYou'),
                   'date': short(openTask!.dueDate),
                 }),
+                key: const Key('heatOpenTask'),
                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: AppColors.neutral600),
               ),
             ),
-          if (block != null)
+          if (block != null && block.key != 'recordAvailableFrom')
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(

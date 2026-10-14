@@ -33,7 +33,12 @@ class ReproductiveHistory extends StatelessWidget {
     this.onViewCare,
     this.checksOf,
     this.onEditFarrowing,
+    this.onDeleteCycle,
   });
+
+  /// Owner only: a visible "Delete cycle" on every cycle (warning + code
+  /// first). Null = not shown (the Caretaker's view). Same as Web.
+  final void Function(Breeding breeding, int cycleNumber)? onDeleteCycle;
 
   /// Owner only: a quiet "Edit farrowing" on each farrowed cycle (Remove is
   /// inside that form). Null = not shown (the Caretaker's view). Same as Web.
@@ -108,6 +113,7 @@ class ReproductiveHistory extends StatelessWidget {
                 onViewCare: onViewCare,
                 checks: checksOf?.call(ordered[i]) ?? const [],
                 onEditFarrowing: onEditFarrowing,
+                onDeleteCycle: onDeleteCycle,
               ),
               if (i != ordered.length - 1) const SizedBox(height: 12),
             ],
@@ -129,9 +135,11 @@ class _CycleBlock extends StatelessWidget {
     this.onViewCare,
     this.checks = const [],
     this.onEditFarrowing,
+    this.onDeleteCycle,
   });
 
   final void Function(Breeding breeding)? onEditFarrowing;
+  final void Function(Breeding breeding, int cycleNumber)? onDeleteCycle;
   final Breeding breeding;
   final int cycleNumber;
   final int Function(Breeding) dayOf;
@@ -314,6 +322,24 @@ class _CycleBlock extends StatelessWidget {
             _ViewCareButton(
               key: Key('view-care-${b.id}'),
               onTap: () => onViewCare!(b, cycleNumber),
+            ),
+          ],
+          if (onDeleteCycle != null) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: Key('deleteCycle-${b.id}'),
+                onPressed: () => onDeleteCycle!(b, cycleNumber),
+                icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                label: Text(context.t('deleteCycleButton')),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.red600,
+                  textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 36),
+                ),
+              ),
             ),
           ],
         ],

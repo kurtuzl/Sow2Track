@@ -52,6 +52,7 @@ Future<void> _pump(
   HealthAssessment a, {
   List<AssessmentHistoryEntry> history = const [],
   AssessmentRecheckState recheckState = const AssessmentRecheckState(canSchedule: true, today: '2026-10-12'),
+  bool planFromCard = false,
 }) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<AuthController>.value(
@@ -67,6 +68,7 @@ Future<void> _pump(
               load: (_) async => recheckState,
               schedule: (id, {required dueDate, required dueTime, required title, required description, assignTo}) async =>
                   throw UnimplementedError(),
+              planFromCard: planFromCard,
             ),
           ),
         ),
@@ -169,6 +171,33 @@ void main() {
     );
     expect(find.byKey(const Key('followUpProgress')), findsNothing);
     expect(find.text('Check her again'), findsNothing);
+  });
+
+  testWidgets('Owner: the next check is read-only (planned from her card) — no Schedule button, no count', (tester) async {
+    await _pump(tester, HealthAssessment.fromJson(_json('a2', 'medium', '2026-10-12')), planFromCard: true);
+    expect(find.byKey(const Key('scheduleRecheck')), findsNothing);
+    expect(find.byKey(const Key('followUpProgress')), findsNothing);
+    expect(find.text('Check her again'), findsNothing);
+    expect(find.text('Next check'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('nextCheckNotPlanned'))).data,
+      'Not planned yet. Plan it from her card on the Health page.',
+    );
+    // Still amber until What was done? is recorded.
+    final decoration = tester.widget<Container>(find.byKey(const Key('assessmentFollowUp'))).decoration! as BoxDecoration;
+    expect((decoration.border! as Border).top.color, AppColors.amber200);
+  });
+
+  testWidgets('Owner: a planned check shows when and who', (tester) async {
+    const scheduled = AssessmentRecheckState(
+      canSchedule: false,
+      reason: 'scheduled',
+      today: '2026-10-12',
+      recheck: AssessmentRecheck(taskId: 't1', title: 'x', dueDate: '2026-10-15', dueTime: '08:00', assignedTo: 'c1', assigneeName: 'Kurtaker'),
+    );
+    await _pump(tester, HealthAssessment.fromJson(_json('a2', 'medium', '2026-10-12')), recheckState: scheduled, planFromCard: true);
+    expect(find.byKey(const Key('recheckScheduled')), findsOneWidget);
+    expect(find.text('Assigned to Kurtaker'), findsOneWidget);
   });
 
   testWidgets('the task it completed is the last line: From task, assigned to, created', (tester) async {

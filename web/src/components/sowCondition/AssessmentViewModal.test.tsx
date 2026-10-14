@@ -248,45 +248,17 @@ describe('AssessmentViewModal — layout', () => {
   })
 })
 
-describe('AssessmentViewModal — Schedule recheck', () => {
+describe('AssessmentViewModal — Next check (planned from her card)', () => {
   const MONITOR: HealthAssessment = { ...ASSESSMENT, taskId: null, riskLevel: 'medium', riskIndicators: ['Reduced appetite'], actionTaken: '', actionTakenBy: '' }
 
-  it('Monitor: schedules a recheck in 3 days for her caretaker, then shows it', async () => {
-    vi.mocked(healthAssessmentsApi.healthAssessmentApi.scheduleRecheck).mockResolvedValue({
-      taskId: 't9',
-      title: 'Health Assessment Recheck - AYUNS',
-      dueDate: '2026-10-15',
-      dueTime: '08:00',
-      assignedTo: 'c1',
-      assigneeName: 'Kurtaker',
-    })
+  it('not planned yet: says to plan it from her card — no button here', async () => {
     renderModal(MONITOR)
-    fireEvent.click(await screen.findByTestId('schedule-recheck'))
-    fireEvent.click(screen.getByTestId('confirm-schedule-recheck'))
-    await waitFor(() =>
-      expect(healthAssessmentsApi.healthAssessmentApi.scheduleRecheck).toHaveBeenCalledWith('a1', {
-        assignTo: 'caretaker',
-        dueDate: '2026-10-15',
-        dueTime: '08:00',
-        title: 'Health Assessment Recheck - AYUNS',
-        description: 'Follow-up of the Oct 8, 2026 assessment (Needs Monitoring).',
-      }),
-    )
-    const line = await screen.findByTestId('recheck-scheduled')
-    expect(line.textContent).toContain('Recheck scheduled · Oct 15, 2026, 8:00 AM')
-    expect(line.textContent).toContain('Assigned to Kurtaker')
+    expect((await screen.findByTestId('next-check-not-planned')).textContent).toBe(translations.en.nextCheckPlanFromCard)
+    expect(screen.queryByTestId('schedule-recheck')).toBeNull()
+    expect(screen.queryByRole('button', { name: /schedule/i })).toBeNull()
   })
 
-  it('Needs Attention defaults to tomorrow; presets past weaning are hidden', async () => {
-    vi.mocked(healthAssessmentsApi.healthAssessmentApi.recheck).mockResolvedValue({ ...NO_RECHECK, lastDay: '2026-10-14' })
-    renderModal({ ...MONITOR, riskLevel: 'high' })
-    fireEvent.click(await screen.findByTestId('schedule-recheck'))
-    expect(screen.getByTestId('recheck-preset-1').className).toContain('emerald')
-    expect(screen.queryByTestId('recheck-preset-7')).toBeNull()
-    expect(screen.getByText('Until weaning (Oct 14, 2026)')).toBeTruthy()
-  })
-
-  it('an open Health Assessment task shows instead of the button', async () => {
+  it('planned: shows when and who', async () => {
     vi.mocked(healthAssessmentsApi.healthAssessmentApi.recheck).mockResolvedValue({
       ...NO_RECHECK,
       canSchedule: false,
@@ -294,26 +266,32 @@ describe('AssessmentViewModal — Schedule recheck', () => {
       recheck: { taskId: 't1', title: 'x', dueDate: '2026-10-13', dueTime: '09:00', assignedTo: 'c1', assigneeName: 'Kurtaker' },
     })
     renderModal(MONITOR)
-    expect(await screen.findByTestId('recheck-scheduled')).toBeTruthy()
-    expect(screen.queryByTestId('schedule-recheck')).toBeNull()
+    const line = await screen.findByTestId('recheck-scheduled')
+    expect(line.textContent).toContain('Oct 13, 2026, 9:00 AM')
+    expect(line.textContent).toContain('Assigned to Kurtaker')
   })
 
-  it('no caretaker on the sow: disabled, with the reason', async () => {
-    vi.mocked(healthAssessmentsApi.healthAssessmentApi.recheck).mockResolvedValue({ ...NO_RECHECK, canSchedule: false, reason: 'noCaretaker' })
+  it('my own check: "Assigned to You"', async () => {
+    vi.mocked(healthAssessmentsApi.healthAssessmentApi.recheck).mockResolvedValue({
+      ...NO_RECHECK,
+      canSchedule: false,
+      reason: 'scheduled',
+      recheck: { taskId: 't9', title: 'x', dueDate: '2026-10-15', dueTime: '08:00', assignedTo: null, assigneeName: null },
+    })
     renderModal(MONITOR)
-    const blocked = await screen.findByTestId('schedule-recheck-blocked')
-    expect(blocked.textContent).toContain('Assign a caretaker to this sow first.')
+    expect((await screen.findByTestId('recheck-scheduled')).textContent).toContain('Assigned to You')
   })
 
   it('older assessment: nothing shown', async () => {
     vi.mocked(healthAssessmentsApi.healthAssessmentApi.recheck).mockResolvedValue({ ...NO_RECHECK, canSchedule: false, reason: 'notLatest' })
     renderModal(MONITOR)
     await waitFor(() => expect(healthAssessmentsApi.healthAssessmentApi.recheck).toHaveBeenCalledWith('a1'))
-    expect(screen.queryByTestId('schedule-recheck')).toBeNull()
+    expect(screen.queryByTestId('next-check-not-planned')).toBeNull()
     expect(screen.queryByTestId('recheck-scheduled')).toBeNull()
+    expect(screen.getByTestId('follow-up-next-check').className).toContain('hidden')
   })
 
-  it('Normal: no recheck and no request', () => {
+  it('Normal: no next check and no request', () => {
     renderModal({ ...MONITOR, riskLevel: 'low' })
     expect(healthAssessmentsApi.healthAssessmentApi.recheck).not.toHaveBeenCalled()
   })
@@ -381,56 +359,13 @@ describe('AssessmentViewModal — header and sections', () => {
     expect(screen.queryByText(translations.en.healthAssessmentTitle)).toBeNull()
   })
 
-  it('Needs Attention without a follow-up: amber checklist with Record action and Schedule recheck', async () => {
+  it('Needs Attention without a follow-up: amber, with Record action and the next check', async () => {
     renderModal({ ...ASSESSMENT, taskId: null, riskLevel: 'high', riskIndicators: ['No appetite'], actionTaken: '', actionTakenBy: '' })
     const followUp = screen.getByTestId('assessment-follow-up')
     expect(followUp.className).toContain('border-amber-300')
     expect(followUp.textContent).toContain(translations.en.followUpLabel)
-    expect(await screen.findByTestId('schedule-recheck')).toBeTruthy()
+    expect(await screen.findByTestId('next-check-not-planned')).toBeTruthy()
     expect(screen.getByRole('button', { name: translations.en.recordActionButton })).toBeTruthy()
-  })
-})
-
-describe('AssessmentViewModal — the Owner does the recheck', () => {
-  const MONITOR: HealthAssessment = { ...ASSESSMENT, taskId: null, riskLevel: 'medium', riskIndicators: ['Reduced appetite'], actionTaken: '', actionTakenBy: '' }
-  const MINE = { taskId: 't9', title: 'x', dueDate: '2026-10-15', dueTime: '08:00', assignedTo: null, assigneeName: null }
-
-  it('"Who will do it?": the caretaker by default; Me (Owner) makes it yours — "Assigned to You"', async () => {
-    vi.mocked(healthAssessmentsApi.healthAssessmentApi.scheduleRecheck).mockResolvedValue(MINE)
-    renderModal(MONITOR)
-    fireEvent.click(await screen.findByTestId('schedule-recheck'))
-    expect((screen.getByTestId('recheck-who-caretaker') as HTMLInputElement).checked).toBe(true)
-    expect(screen.getByText('Kurtaker (Caretaker)')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('recheck-who-me'))
-    fireEvent.click(screen.getByTestId('confirm-schedule-recheck'))
-    await waitFor(() =>
-      expect(healthAssessmentsApi.healthAssessmentApi.scheduleRecheck).toHaveBeenCalledWith(
-        'a1',
-        expect.objectContaining({ assignTo: 'me' }),
-      ),
-    )
-    expect((await screen.findByTestId('recheck-scheduled')).textContent).toContain('Assigned to You')
-  })
-
-  it('no caretaker on the sow: the button works and only "Me (Owner)" is offered', async () => {
-    vi.mocked(healthAssessmentsApi.healthAssessmentApi.recheck).mockResolvedValue({
-      ...NO_RECHECK,
-      reason: 'noCaretaker',
-      caretakerName: null,
-    })
-    vi.mocked(healthAssessmentsApi.healthAssessmentApi.scheduleRecheck).mockResolvedValue(MINE)
-    renderModal(MONITOR)
-    fireEvent.click(await screen.findByTestId('schedule-recheck'))
-    expect(screen.queryByTestId('recheck-who-caretaker')).toBeNull()
-    expect((screen.getByTestId('recheck-who-me') as HTMLInputElement).checked).toBe(true)
-    expect(screen.getByText(translations.en.recheckNoCaretakerMeOnly)).toBeTruthy()
-    fireEvent.click(screen.getByTestId('confirm-schedule-recheck'))
-    await waitFor(() =>
-      expect(healthAssessmentsApi.healthAssessmentApi.scheduleRecheck).toHaveBeenCalledWith(
-        'a1',
-        expect.objectContaining({ assignTo: 'me' }),
-      ),
-    )
   })
 })
 
@@ -464,41 +399,19 @@ describe('AssessmentViewModal — clarity', () => {
     expect(trend.textContent).toContain('Last check: Normal · Oct 5, 2026')
   })
 
-  it('Follow-up checklist: 0 of 2 → recheck scheduled (blue, planned) → 1 of 2; amber until both done', async () => {
-    vi.mocked(healthAssessmentsApi.healthAssessmentApi.scheduleRecheck).mockResolvedValue({
-      taskId: 't9', title: 'x', dueDate: '2026-10-15', dueTime: '08:00', assignedTo: 'c1', assigneeName: 'Kurtaker',
-    })
+  it('Follow-up: just "What was done?" (no count); amber until it is recorded', async () => {
     renderModal(MONITOR)
-    expect((await screen.findByTestId('follow-up-progress', {}, { timeout: 5000 })).textContent).toBe('0 of 2 done')
     expect(screen.getByText('What was done?')).toBeTruthy()
-    expect(screen.getByText('Check her again')).toBeTruthy()
-    fireEvent.click(await screen.findByTestId('schedule-recheck'))
-    fireEvent.click(await screen.findByTestId('confirm-schedule-recheck'))
-    // Generous timeouts: this one waits on two async steps under a busy suite.
-    const line = await screen.findByTestId('recheck-scheduled', {}, { timeout: 5000 })
-    expect(line.className).toContain('bg-blue-50')
-    await waitFor(() => expect(screen.getByTestId('follow-up-progress').textContent).toBe('1 of 2 done'), { timeout: 5000 })
-    expect(screen.getByTestId('assessment-follow-up').className).toContain('border-amber-300')
-  })
-
-  it('both done: the checklist is no longer amber', async () => {
-    vi.mocked(healthAssessmentsApi.healthAssessmentApi.recheck).mockResolvedValue({
-      ...NO_RECHECK,
-      canSchedule: false,
-      reason: 'scheduled',
-      recheck: { taskId: 't1', title: 'x', dueDate: '2026-10-15', dueTime: '08:00', assignedTo: 'c1', assigneeName: 'Kurtaker' },
-    })
-    renderModal({ ...MONITOR, actionTaken: 'Called the vet', actionTakenBy: 'Kurt • Owner' })
-    await waitFor(() => expect(screen.getByTestId('follow-up-progress').textContent).toBe('2 of 2 done'))
-    expect(screen.getByTestId('assessment-follow-up').className).not.toContain('border-amber-300')
-  })
-
-  it('an older assessment (no recheck): just "What was done?", no count', async () => {
-    vi.mocked(healthAssessmentsApi.healthAssessmentApi.recheck).mockResolvedValue({ ...NO_RECHECK, canSchedule: false, reason: 'notLatest' })
-    renderModal(MONITOR)
-    await waitFor(() => expect(healthAssessmentsApi.healthAssessmentApi.recheck).toHaveBeenCalled())
+    expect(screen.queryByText('Check her again')).toBeNull()
     expect(screen.queryByTestId('follow-up-progress')).toBeNull()
-    expect(screen.getByTestId('follow-up-recheck').className).toContain('hidden')
+    expect(screen.getByTestId('assessment-follow-up').className).toContain('border-amber-300')
+    expect(await screen.findByText(translations.en.nextCheckLabel)).toBeTruthy()
+  })
+
+  it('action recorded: the follow-up is no longer amber', async () => {
+    renderModal({ ...MONITOR, actionTaken: 'Called the vet', actionTakenBy: 'Kurt • Owner' })
+    await waitFor(() => expect(healthAssessmentsApi.healthAssessmentApi.recheck).toHaveBeenCalled())
+    expect(screen.getByTestId('assessment-follow-up').className).not.toContain('border-amber-300')
   })
 })
 

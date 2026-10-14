@@ -207,4 +207,10 @@ class BoarController extends ChangeNotifier {
     await boarApi.delete(id);
     await load(silent: true);
   }
+
+  /// Used in breedings: those stay on the sows, with his number.
+  Future<void> deleteBoarWithRecords(String id) async {
+    await boarApi.deleteWithRecords(id);
+    await load(silent: true);
+  }
 }

@@ -3,13 +3,13 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
   Activity,
   ArrowLeft,
+  CalendarClock,
   ClipboardCheck,
   Eye,
   History,
   RefreshCw,
-  UserPlus,
 } from 'lucide-react'
-import { CreateCaretakerTaskModal } from '../../components/caretakers/CreateCaretakerTaskModal'
+import { PlanHealthCheckModal } from '../../components/sowCondition/PlanHealthCheckModal'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { HealthAssessmentModal } from '../../components/sowCondition/HealthAssessmentModal'
@@ -109,9 +109,9 @@ export function SowConditionPage() {
   // loads without them.
   const [caretakerTasks, setCaretakerTasks] = useState<Task[]>([])
   const [caretakers, setCaretakers] = useState<Caretaker[]>([])
-  // "Assign" on a sow's card: a Health Assessment task for her caretaker
-  // (e.g. when the Owner is away).
-  const [assigningHealthFor, setAssigningHealthFor] = useState<{ sow: Sow; caretaker: Caretaker } | null>(null)
+  // "Next check · Plan check / Change" on a sow's card: when, and who checks
+  // her — her caretaker or Me (a Health Assessment task either way).
+  const [planningFor, setPlanningFor] = useState<{ sow: Sow; riskLevel: RiskLevel | null } | null>(null)
 
   const loadData = useCallback(async () => {
     try {
@@ -615,34 +615,57 @@ export function SowConditionPage() {
                           </div>
                         )}
 
-                      {/* A caretaker's pending Health Assessment task for
-                          this sow — assessing it here completes it. */}
-                      {pendingTaskBySow.get(sow.id) && (
-                        <div
-                          data-testid={`sow-pending-task-${sow.id}`}
-                          className="flex items-start gap-1.5 border-t border-emerald-100 bg-emerald-50/60 px-4 py-2.5 text-xs text-emerald-800"
-                        >
-                          <ClipboardCheck className="mt-0.5 size-3.5 flex-shrink-0" />
-                          <span>
-                            {t('ownerPendingAssessmentTask', {
-                              title: pendingTaskBySow.get(sow.id)!.title,
-                              // No assignee: the Owner's own recheck.
-                              name: !pendingTaskBySow.get(sow.id)!.assignedTo
-                                ? t('youLabel')
-                                : (caretakers.find((c) => c.id === pendingTaskBySow.get(sow.id)!.assignedTo)
-                                    ?.name ?? t('caretakerRoleWord')),
-                              date: formatDate(pendingTaskBySow.get(sow.id)!.dueDate),
-                            })}
-                          </span>
-                        </div>
-                      )}
-
                       {/* Actions — mt-auto pins this to the bottom of the
                           card regardless of how much content sits above it
                           (e.g. a missing risk strip or "Last assessed" line
                           on a Not Assessed card), so every card in a row
                           lines its buttons up at the same height. */}
                       <div className="mt-auto space-y-2 border-t border-neutral-100 px-4 py-3">
+                        {/* Next check: her open Health Assessment task (mine
+                            or her caretaker's) — assessing her completes it.
+                            Planned / changed right here. */}
+                        {(() => {
+                          const pending = pendingTaskBySow.get(sow.id)
+                          const who = pending
+                            ? !pending.assignedTo
+                              ? t('youLabel')
+                              : (caretakers.find((c) => c.id === pending.assignedTo)?.name ?? t('caretakerRoleWord'))
+                            : null
+                          const late = Boolean(pending && pending.dueDate < getTodayString())
+                          return (
+                            <div
+                              data-testid={`sow-next-check-${sow.id}`}
+                              className="flex items-center justify-between gap-2 rounded-xl bg-neutral-50 px-3 py-2 text-xs"
+                            >
+                              <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <CalendarClock className="size-3.5 flex-shrink-0 text-neutral-400" />
+                                <span className="text-neutral-500">{t('nextCheckLabel')}:</span>
+                                <span
+                                  data-testid={`sow-next-check-value-${sow.id}`}
+                                  className={
+                                    !pending
+                                      ? 'text-neutral-500'
+                                      : late
+                                        ? 'font-semibold text-red-600'
+                                        : 'font-semibold text-neutral-800'
+                                  }
+                                >
+                                  {pending
+                                    ? `${pending.dueDate === getTodayString() ? t('planCheckToday') : formatDate(pending.dueDate)} · ${who}`
+                                    : t('nextCheckNotPlanned')}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                data-testid={`plan-check-${sow.id}`}
+                                onClick={() => setPlanningFor({ sow, riskLevel: latestAssessment?.riskLevel ?? null })}
+                                className="flex-shrink-0 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
+                              >
+                                {pending ? t('changeLink') : t('planCheckButton')}
+                              </button>
+                            </div>
+                          )
+                        })()}
                         {/* View Assessment / History always render (so every
                             card has the same layout/height) — both are
                             disabled until there's something to view, since a
@@ -684,17 +707,10 @@ export function SowConditionPage() {
                             {t('history')}
                           </button>
                         </div>
-                        {(() => {
-                          const sowCaretaker = caretakers.find(
-                            (c) => c.id === sow.assignedTo && c.status === 'active',
-                          )
-                          const pending = pendingTaskBySow.get(sow.id)
-                          return (
-                        <div className="flex gap-2">
                         <button
                           type="button"
                           onClick={() => openAssess(sow.id)}
-                          className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
                         >
                           {latestAssessment ? (
                             <>
@@ -708,33 +724,6 @@ export function SowConditionPage() {
                             </>
                           )}
                         </button>
-                        {/* Hand the check to her caretaker (said up front when
-                            she has none, or one is already waiting). */}
-                        <button
-                          type="button"
-                          data-testid={`assign-health-${sow.id}`}
-                          disabled={!sowCaretaker || Boolean(pending)}
-                          title={
-                            !sowCaretaker
-                              ? t('healthAssignNoCaretaker')
-                              : pending
-                                ? t('healthAssignTaskSent')
-                                : undefined
-                          }
-                          onClick={() => sowCaretaker && setAssigningHealthFor({ sow, caretaker: sowCaretaker })}
-                          className="flex items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-sm font-semibold text-teal-700 transition-colors hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <UserPlus className="size-4" />
-                          {t('assignHealthCheck')}
-                        </button>
-                        </div>
-                          )
-                        })()}
-                        {!caretakers.some((c) => c.id === sow.assignedTo && c.status === 'active') && (
-                          <p data-testid={`assign-health-note-${sow.id}`} className="text-center text-[11px] text-neutral-400">
-                            {t('healthAssignNoCaretaker')}
-                          </p>
-                        )}
                       </div>
                     </div>
                     </Fragment>
@@ -809,15 +798,17 @@ export function SowConditionPage() {
           }}
         />
       )}
-      {assigningHealthFor && (
-        <CreateCaretakerTaskModal
-          caretaker={assigningHealthFor.caretaker}
-          sows={sows}
-          preset={{ healthSow: assigningHealthFor.sow }}
-          onClose={() => setAssigningHealthFor(null)}
-          onCreated={() => {
-            setAssigningHealthFor(null)
-            toast.success(t('taskCreatedSuccess'))
+      {planningFor && (
+        <PlanHealthCheckModal
+          sow={planningFor.sow}
+          caretaker={
+            caretakers.find((c) => c.id === planningFor.sow.assignedTo && c.status === 'active') ?? null
+          }
+          task={pendingTaskBySow.get(planningFor.sow.id) ?? null}
+          riskLevel={planningFor.riskLevel}
+          onClose={() => setPlanningFor(null)}
+          onSaved={() => {
+            setPlanningFor(null)
             void loadData()
           }}
         />

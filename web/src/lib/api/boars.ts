@@ -29,7 +29,10 @@ export const boarApi = {
     })
     return res.boar
   },
-  async remove(id: string): Promise<void> {
-    await apiRequest<null>(`/api/boars/${id}`, { method: 'DELETE' })
+  /** `withRecords`: he was used in breedings and the Owner typed the code —
+   *  those breedings stay on the sows and keep his number. */
+  async remove(id: string, options?: { withRecords?: boolean }): Promise<void> {
+    const query = options?.withRecords ? '?withRecords=true' : ''
+    await apiRequest<null>(`/api/boars/${id}${query}`, { method: 'DELETE' })
   },
 }

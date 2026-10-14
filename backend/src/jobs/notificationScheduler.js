@@ -11,6 +11,7 @@ const {
   generateMySowAttentionAlerts,
   generateHeatCheckReminders,
   generateMyHeatCheckReminders,
+  generateCareReminders,
   loadWaitingBreedings,
 } = require("../controllers/notificationController");
 
@@ -80,6 +81,7 @@ const runOwnerGeneration = async (today, now) => {
     await generateTaskNotifications(ctx, settings, today, now);
     await generateSowAttentionAlerts(ctx, settings);
     await generateHeatCheckReminders(ctx, settings, today);
+    await generateCareReminders(ctx, settings, today);
   }
 };
 

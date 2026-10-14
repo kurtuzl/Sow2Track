@@ -18,11 +18,12 @@ import { sowApi } from '../../lib/api/sows'
 import { taskApi } from '../../lib/api/tasks'
 import { notificationApi } from '../../lib/api/notifications'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
+import { breedingApi } from '../../lib/api/breedings'
 import { useAuth } from '../../hooks/useAuth'
 import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
 import { getManilaToday } from '../../lib/dates'
-import type { AppNotification, Caretaker, HealthAssessment, Sow, Task } from '../../lib/types'
+import type { AppNotification, Breeding, Caretaker, HealthAssessment, Sow, Task } from '../../lib/types'
 
 /**
  * Owner-side Caretaker management (Figma `CaretakerManagement` screen, Owner
@@ -47,6 +48,8 @@ export function CaretakersPage() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [healthAssessments, setHealthAssessments] = useState<HealthAssessment[]>([])
+  // Each assigned sow's group (Awaiting Check, After Farrowing…) — extra.
+  const [breedings, setBreedings] = useState<Breeding[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
@@ -70,7 +73,7 @@ export function CaretakersPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [caretakerList, sowList, taskList, notificationRes, assessmentList] =
+      const [caretakerList, sowList, taskList, notificationRes, assessmentList, breedingList] =
         await Promise.all([
           caretakerApi.list(),
           sowApi.list(),
@@ -81,12 +84,14 @@ export function CaretakersPage() {
           taskApi.listCaretakerManagement(),
           notificationApi.list(),
           healthAssessmentApi.list(),
+          breedingApi.list().catch(() => [] as Breeding[]),
         ])
       setCaretakers(caretakerList)
       setSows(sowList)
       setTasks(taskList)
       setNotifications(notificationRes.notifications)
       setHealthAssessments(assessmentList)
+      setBreedings(breedingList)
       setStatus('ready')
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadCaretakers'))
@@ -383,6 +388,7 @@ export function CaretakersPage() {
                       assignedSows={sows.filter(
                         (s) => !s.archived && s.assignedTo === caretaker.id,
                       )}
+                      breedings={breedings}
                       activeTaskCount={activeTaskCount(caretaker)}
                       overdueTaskCount={overdueTaskCount(caretaker)}
                       completedTaskCount={completedTaskCount(caretaker)}
@@ -425,6 +431,7 @@ export function CaretakersPage() {
         <CaretakerDetailModal
           caretaker={detailFor}
           sows={sows}
+          breedings={breedings}
           tasks={tasks}
           onClose={() => {
             setDetailFor(null)

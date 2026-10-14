@@ -7,7 +7,7 @@ const {
   daysBetween,
   removePigletPlansIfNoLitter,
 } = require("../utils/vaccinationRules");
-const { LOST_REASONS, endPregnancy } = require("../utils/pregnancyLoss");
+const { LOST_REASONS, LOST_NOTE_MAX, endPregnancy } = require("../utils/pregnancyLoss");
 const {
   DEFAULT_GESTATION_DAYS,
   MIN_GESTATION_DAYS,
@@ -951,6 +951,18 @@ const markPregnancyLost = async (req, res) => {
         message: `The date can't be before the breeding date (${readableDate(current.breeding_date)}).`,
       });
     }
+    // "Didn't farrow by her due date" — only once her due date has come.
+    if (body.reason === "not-farrowed" && lostDate < current.expected_farrowing_date) {
+      return res.status(400).json({
+        success: false,
+        message: `Her due date is ${readableDate(current.expected_farrowing_date)}. You can choose "She didn't farrow by her due date" from then.`,
+      });
+    }
+    // "Other" — a short note of what happened is needed.
+    const lostNote = typeof body.note === "string" ? body.note.trim().slice(0, LOST_NOTE_MAX) : "";
+    if (body.reason === "other" && !lostNote) {
+      return res.status(400).json({ success: false, message: "Please write what happened." });
+    }
 
     const decidedBy = {
       uid: req.user.uid,
@@ -958,7 +970,12 @@ const markPregnancyLost = async (req, res) => {
       role: "Owner",
     };
     const saved = await withTransaction(async (client) => {
-      const row = await endPregnancy(client, current, { lostDate, lostReason: body.reason, decidedBy }, SELECT_COLUMNS);
+      const row = await endPregnancy(
+        client,
+        current,
+        { lostDate, lostReason: body.reason, lostNote: lostNote || undefined, decidedBy },
+        SELECT_COLUMNS,
+      );
       await setSowStatus(client, current.sow_id, req.farmId, "Open");
       return row;
     });
@@ -1196,7 +1213,9 @@ const rebreed = async (req, res) => {
 const deleteBreeding = async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT farm_id, owner_id, sow_id, sow_number, pregnancy_status FROM breedings WHERE id = $1`,
+      `SELECT farm_id, owner_id, sow_id, sow_number, pregnancy_status, completed,
+              breeding_date::text AS breeding_date
+         FROM breedings WHERE id = $1`,
       [req.params.id]
     );
     const current = rows[0];
@@ -1204,56 +1223,110 @@ const deleteBreeding = async (req, res) => {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
 
-    const { rows: pgAssessmentRows } = await pool.query(
-      `SELECT 1 FROM health_assessments WHERE breeding_id = $1 LIMIT 1`,
-      [req.params.id]
-    );
-    const hasHistory = pgAssessmentRows.length > 0;
-    if (hasHistory) {
-      return res.status(409).json({
-        success: false,
-        message:
-          "This breeding has health assessment records and cannot be deleted. Remove them first.",
-      });
-    }
-
-    // Care already given on this cycle is kept — say so plainly.
-    const { rows: doneCareRows } = await pool.query(
-      `SELECT 1 FROM vaccination_records WHERE breeding_id = $1 AND completed LIMIT 1`,
-      [req.params.id]
-    );
-    if (doneCareRows.length > 0) {
-      return res.status(409).json({
-        success: false,
-        message:
-          "This breeding has care marked as done (e.g. Transfer to Farrowing Pen). Undo or delete it in Vaccination & Care first.",
-      });
-    }
-
-    try {
-      await withTransaction(async (client) => {
-        const { rows: otherActiveRows } = await client.query(
-          `SELECT 1 FROM breedings WHERE sow_id = $1 AND id != $2 AND farm_id = $3 AND NOT completed LIMIT 1`,
-          [current.sow_id, req.params.id, req.farmId]
-        );
-        // Its plans not done yet (incl. the automatic farrowing-pen move) go
-        // with it; their caretaker tasks follow (ON DELETE CASCADE).
-        await client.query(`DELETE FROM vaccination_records WHERE breeding_id = $1 AND NOT completed`, [
-          req.params.id,
-        ]);
-        await client.query(`DELETE FROM breedings WHERE id = $1`, [req.params.id]);
-        if (otherActiveRows.length === 0) {
-          await setSowStatus(client, current.sow_id, req.farmId, "Open");
+    // "Delete this cycle" from her Reproductive History — the Owner saw what
+    // it erases and typed the code (?withRecords=true): the cycle goes with
+    // its farrowing, heat checks, health checks and care.
+    const withRecords = req.query?.withRecords === "true";
+    if (withRecords) {
+      try {
+        await withTransaction(async (client) => {
+          const id = req.params.id;
+          const [{ rows: otherActiveRows }, { rows: laterRows }] = await Promise.all([
+            client.query(
+              `SELECT 1 FROM breedings WHERE sow_id = $1 AND id != $2 AND farm_id = $3 AND NOT completed LIMIT 1`,
+              [current.sow_id, id, req.farmId]
+            ),
+            client.query(
+              `SELECT 1 FROM breedings WHERE sow_id = $1 AND id != $2 AND breeding_date >= $3::date LIMIT 1`,
+              [current.sow_id, id, current.breeding_date]
+            ),
+          ]);
+          // Her current cycle: its open heat-check tasks go too.
+          if (!current.completed) {
+            await client.query(
+              `DELETE FROM tasks WHERE sow_id = $1 AND action = 'heat_check' AND NOT completed`,
+              [current.sow_id]
+            );
+          }
+          await client.query(
+            `DELETE FROM health_assessment_activities
+              WHERE health_assessment_id IN (SELECT id FROM health_assessments WHERE breeding_id = $1)`,
+            [id]
+          );
+          await client.query(`DELETE FROM health_assessments WHERE breeding_id = $1`, [id]);
+          // Care plans (their tasks follow: ON DELETE CASCADE).
+          await client.query(`DELETE FROM vaccination_records WHERE breeding_id = $1`, [id]);
+          await client.query(`DELETE FROM pregnancy_checks WHERE breeding_id = $1`, [id]);
+          await client.query(`DELETE FROM breedings WHERE id = $1`, [id]);
+          // An older cycle leaves her stage as it is; her latest / current
+          // one (nothing else going on) leaves her Open.
+          if (otherActiveRows.length === 0 && (!current.completed || laterRows.length === 0)) {
+            await setSowStatus(client, current.sow_id, req.farmId, "Open");
+          }
+        });
+      } catch (txError) {
+        if (isForeignKeyViolation(txError)) {
+          return res.status(409).json({
+            success: false,
+            message: "Some records of this cycle could not be removed, so nothing was deleted. Please try again.",
+          });
         }
-      });
-    } catch (txError) {
-      if (isForeignKeyViolation(txError)) {
+        throw txError;
+      }
+    }
+
+    if (!withRecords) {
+      const { rows: pgAssessmentRows } = await pool.query(
+        `SELECT 1 FROM health_assessments WHERE breeding_id = $1 LIMIT 1`,
+        [req.params.id]
+      );
+      const hasHistory = pgAssessmentRows.length > 0;
+      if (hasHistory) {
         return res.status(409).json({
           success: false,
-          message: "This breeding still has records linked to it and cannot be deleted. Remove them first.",
+          message:
+            "This breeding has health assessment records and cannot be deleted. Remove them first.",
         });
       }
-      throw txError;
+
+      // Care already given on this cycle is kept — say so plainly.
+      const { rows: doneCareRows } = await pool.query(
+        `SELECT 1 FROM vaccination_records WHERE breeding_id = $1 AND completed LIMIT 1`,
+        [req.params.id]
+      );
+      if (doneCareRows.length > 0) {
+        return res.status(409).json({
+          success: false,
+          message:
+            "This breeding has care marked as done (e.g. Transfer to Farrowing Pen). Undo or delete it in Vaccination & Care first.",
+        });
+      }
+
+      try {
+        await withTransaction(async (client) => {
+          const { rows: otherActiveRows } = await client.query(
+            `SELECT 1 FROM breedings WHERE sow_id = $1 AND id != $2 AND farm_id = $3 AND NOT completed LIMIT 1`,
+            [current.sow_id, req.params.id, req.farmId]
+          );
+          // Its plans not done yet (incl. the automatic farrowing-pen move) go
+          // with it; their caretaker tasks follow (ON DELETE CASCADE).
+          await client.query(`DELETE FROM vaccination_records WHERE breeding_id = $1 AND NOT completed`, [
+            req.params.id,
+          ]);
+          await client.query(`DELETE FROM breedings WHERE id = $1`, [req.params.id]);
+          if (otherActiveRows.length === 0) {
+            await setSowStatus(client, current.sow_id, req.farmId, "Open");
+          }
+        });
+      } catch (txError) {
+        if (isForeignKeyViolation(txError)) {
+          return res.status(409).json({
+            success: false,
+            message: "This breeding still has records linked to it and cannot be deleted. Remove them first.",
+          });
+        }
+        throw txError;
+      }
     }
 
     // Only a CONFIRMED pregnancy's removal materially affects the assigned
@@ -1262,7 +1335,8 @@ const deleteBreeding = async (req, res) => {
     // (not yet confirmed) or "unsuccessful" (already a dead end) breeding is
     // a correction/cleanup action, not something that changes what the
     // Caretaker is expected to act on — no notification for those.
-    if (current.pregnancy_status === "confirmed") {
+    // (A farrowed cycle is history, not upcoming work — no notification.)
+    if (current.pregnancy_status === "confirmed" && !current.completed) {
       try {
         const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
           current.sow_id,

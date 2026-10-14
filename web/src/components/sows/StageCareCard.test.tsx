@@ -199,11 +199,37 @@ describe('SowCard — Next care line', () => {
   it('After Farrowing: shows the next thing to do', () => {
     wrap(<SowCard sow={SOW} breedings={[FARROWED]} careRecords={RECORDS} />)
     const line = screen.getByTestId('sow-card-next-care')
-    expect(line.textContent).toContain(t('careNextLine', { name: 'Parvo/Lepto Vaccine' }))
+    // The care's name, with its status in a coloured chip.
+    expect(line.textContent).toContain('Parvo/Lepto Vaccine')
   })
 
   it('Open: no Next line', () => {
     wrap(<SowCard sow={SOW} breedings={[]} careRecords={RECORDS} />)
     expect(screen.queryByTestId('sow-card-next-care')).toBeNull()
+  })
+})
+
+describe('SowCard — care overview (tap the care row)', () => {
+  const SOW = { id: 's1', tagId: 'S-001', breed: 'Landrace', weight: '', status: 'Open', notes: '', createdAt: '' } as unknown as Sow
+
+  it('shows her whole plan for this stage; the next one is marked; Mark done on what can be done now', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.complete).mockResolvedValue({
+      ...RECORDS[2],
+      completed: true,
+      completedDate: TODAY,
+    })
+    const onCareChanged = vi.fn()
+    wrap(<SowCard sow={SOW} breedings={[FARROWED]} careRecords={RECORDS} onCareChanged={onCareChanged} />)
+    expect(screen.getByTestId('sow-card-care-dots').children.length).toBeGreaterThan(1)
+    fireEvent.click(screen.getByTestId('sow-card-next-care'))
+    const list = await screen.findByTestId('care-overview-list')
+    // Done (crossed out), overdue (next, with Mark done), piglets.
+    expect(within(list).getByText('Mycoplasma Vaccine')).toBeTruthy()
+    expect(screen.getByTestId('care-overview-af2').getAttribute('data-next')).toBe('true')
+    expect(screen.queryByTestId('care-overview-done-af1')).toBeNull() // already done
+    fireEvent.click(screen.getByTestId('care-overview-done-af2'))
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.complete).toHaveBeenCalledWith('af2'))
+    await waitFor(() => expect(onCareChanged).toHaveBeenCalled())
+    expect(screen.queryByTestId('care-overview-done-af2')).toBeNull()
   })
 })

@@ -32,7 +32,7 @@ Breeding _breeding({bool completed = false, String? farrowingDate}) => Breeding.
       'createdAt': '2026-05-01T00:00:00.000Z',
     });
 
-Future<void> _pump(WidgetTester tester, ConditionRow row, {String? pendingTaskText}) async {
+Future<void> _pump(WidgetTester tester, ConditionRow row, {({String text, bool late})? nextCheck, VoidCallback? onPlanCheck}) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<AuthController>.value(
       value: fakeAuthController(),
@@ -46,7 +46,8 @@ Future<void> _pump(WidgetTester tester, ConditionRow row, {String? pendingTaskTe
               onView: (_) {},
               onHistory: () {},
               onAssess: () {},
-              pendingTaskText: pendingTaskText,
+              nextCheck: nextCheck,
+              onPlanCheck: onPlanCheck,
             ),
           ),
         ),
@@ -59,25 +60,28 @@ Future<void> _pump(WidgetTester tester, ConditionRow row, {String? pendingTaskTe
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  testWidgets('In Gestation: gestation day and progress; the pending task line when there is one', (tester) async {
+  testWidgets('In Gestation: gestation day and progress; Next check with Change when one is planned', (tester) async {
     await _pump(
       tester,
       ConditionRow(breeding: _breeding(), sow: null, latest: null, assessedToday: false, assessmentCount: 0),
-      pendingTaskText: 'Pending task: Health Assessment - AYUN · Maria',
+      nextCheck: (text: 'Oct 23, 2026 · Maria', late: false),
+      onPlanCheck: () {},
     );
     expect(find.textContaining('72'), findsWidgets);
     expect(find.text('63%'), findsOneWidget);
-    expect(find.byKey(const Key('sowPendingTask-s1')), findsOneWidget);
-    expect(find.textContaining('Health Assessment - AYUN'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('sowNextCheckValue-s1'))).data, 'Oct 23, 2026 · Maria');
+    expect(find.descendant(of: find.byKey(const Key('planCheck-s1')), matching: find.text('Change')), findsOneWidget);
     expect(find.byKey(const Key('lactation-b1')), findsNothing);
   });
 
-  testWidgets('no pending task: no task line', (tester) async {
+  testWidgets('nothing planned: Not planned yet · Plan check', (tester) async {
     await _pump(
       tester,
       ConditionRow(breeding: _breeding(), sow: null, latest: null, assessedToday: false, assessmentCount: 0),
+      onPlanCheck: () {},
     );
-    expect(find.byKey(const Key('sowPendingTask-s1')), findsNothing);
+    expect(tester.widget<Text>(find.byKey(const Key('sowNextCheckValue-s1'))).data, 'Not planned yet');
+    expect(find.descendant(of: find.byKey(const Key('planCheck-s1')), matching: find.text('Plan check')), findsOneWidget);
   });
 
   testWidgets('After Farrowing: day of lactation and weaning date, no gestation progress', (tester) async {

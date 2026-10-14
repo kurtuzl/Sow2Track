@@ -157,8 +157,50 @@ test("lost — reason must be one of the choices; date real, not before breeding
     assert.equal(res.statusCode, 400, JSON.stringify(body));
     assert.match(res.body.message, message);
   }
-  assert.deepEqual(LOST_REASONS, ["returned-to-heat", "aborted", "other"]);
+  assert.deepEqual(LOST_REASONS, ["returned-to-heat", "aborted", "negative-scan", "not-farrowed", "other"]);
   assert.ok(manilaToday() >= "2026-07-20");
+});
+
+test("lost — 'scan showed not pregnant' is a reason of its own", async () => {
+  const { txCalls } = stubDb(CONFIRMED);
+  const res = makeRes();
+  await markPregnancyLost({ ...REQ, params: { id: "b1" }, body: { lostDate: "2026-07-20", reason: "negative-scan" } }, res);
+  assert.equal(res.statusCode, 200);
+  const update = txCalls.find((c) => /UPDATE breedings SET pregnancy_status/.test(c.sql));
+  assert.equal(JSON.parse(update.params[0])[0].lostReason, "negative-scan");
+});
+
+test("lost — 'didn't farrow by her due date' only from her due date", async () => {
+  stubDb(CONFIRMED);
+  const early = makeRes();
+  await markPregnancyLost({ ...REQ, params: { id: "b1" }, body: { lostDate: "2026-09-01", reason: "not-farrowed" } }, early);
+  assert.equal(early.statusCode, 400);
+  assert.match(early.body.message, /Her due date is Sep 23, 2026/);
+
+  stubDb(CONFIRMED);
+  const onTime = makeRes();
+  await markPregnancyLost({ ...REQ, params: { id: "b1" }, body: { lostDate: "2026-09-25", reason: "not-farrowed" } }, onTime);
+  assert.equal(onTime.statusCode, 200);
+});
+
+test("lost — 'Other' needs a short note of what happened, which is kept", async () => {
+  stubDb(CONFIRMED);
+  const bare = makeRes();
+  await markPregnancyLost({ ...REQ, params: { id: "b1" }, body: { lostDate: "2026-07-20", reason: "other", note: "  " } }, bare);
+  assert.equal(bare.statusCode, 400);
+  assert.match(bare.body.message, /Please write what happened/);
+
+  const { txCalls } = stubDb(CONFIRMED);
+  const res = makeRes();
+  await markPregnancyLost(
+    { ...REQ, params: { id: "b1" }, body: { lostDate: "2026-07-20", reason: "other", note: " Injured in the pen " } },
+    res,
+  );
+  assert.equal(res.statusCode, 200);
+  const update = txCalls.find((c) => /UPDATE breedings SET pregnancy_status/.test(c.sql));
+  const last = JSON.parse(update.params[0])[0];
+  assert.equal(last.lostReason, "other");
+  assert.equal(last.lostNote, "Injured in the pen");
 });
 
 test("lost — 404 for another farm's breeding", async () => {

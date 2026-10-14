@@ -21,6 +21,7 @@ class CaretakerMonthGrid extends StatelessWidget {
     required this.selectedDay,
     required this.dotsForDay,
     this.doneForDay,
+    this.heatForDay,
     required this.onDayTap,
   });
 
@@ -40,6 +41,10 @@ class CaretakerMonthGrid extends StatelessWidget {
   /// True when [day] had tasks completed — they're hidden from the dots,
   /// and a small ✓ marks the day instead (tap it to see them in the list).
   final bool Function(int day)? doneForDay;
+
+  /// True when [day] is inside an open heat check window — a short indigo
+  /// line under the date (the window is listed once when a day is tapped).
+  final bool Function(int day)? heatForDay;
 
   final ValueChanged<int> onDayTap;
 
@@ -64,6 +69,7 @@ class CaretakerMonthGrid extends StatelessWidget {
                       isSelected: day == selectedDay,
                       dots: dotsForDay(day),
                       done: doneForDay?.call(day) ?? false,
+                      heat: heatForDay?.call(day) ?? false,
                       onTap: () => onDayTap(day),
                     ),
             ),
@@ -114,6 +120,7 @@ class _CaretakerDayCell extends StatelessWidget {
     required this.isSelected,
     required this.dots,
     this.done = false,
+    this.heat = false,
     required this.onTap,
   });
 
@@ -124,6 +131,9 @@ class _CaretakerDayCell extends StatelessWidget {
 
   /// The day had completed tasks — shown as a tiny ✓ after the dots.
   final bool done;
+
+  /// Inside an open heat check window: a short indigo line under the date.
+  final bool heat;
   final VoidCallback onTap;
 
   /// Tailwind `emerald-400` — Figma's selected-day ring colour. Not part of
@@ -162,7 +172,17 @@ class _CaretakerDayCell extends StatelessWidget {
                     : (showSelectedRing ? AppColors.emerald700 : AppColors.neutral900),
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
+            Container(
+              key: heat ? ValueKey('dayHeat-$day') : null,
+              width: 22,
+              height: 3,
+              decoration: BoxDecoration(
+                color: heat ? (isToday ? AppColors.white : AppColors.indigo500) : Colors.transparent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 2),
             SizedBox(
               height: 9,
               child: Row(

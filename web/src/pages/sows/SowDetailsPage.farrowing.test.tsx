@@ -19,11 +19,11 @@ import type { Breeding, Sow } from '../../lib/types'
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../../lib/api/breedings', async (o) => {
   const a = await o<typeof import('../../lib/api/breedings')>()
-  return { ...a, breedingApi: { ...a.breedingApi, list: vi.fn(), deleteFarrowing: vi.fn() } }
+  return { ...a, breedingApi: { ...a.breedingApi, list: vi.fn(), deleteFarrowing: vi.fn(), remove: vi.fn() } }
 })
 vi.mock('../../lib/api/sows', async (o) => {
   const a = await o<typeof import('../../lib/api/sows')>()
-  return { ...a, sowApi: { ...a.sowApi, get: vi.fn() } }
+  return { ...a, sowApi: { ...a.sowApi, get: vi.fn(), remove: vi.fn(), deleteImpact: vi.fn() } }
 })
 vi.mock('../../lib/api/boars', async (o) => {
   const a = await o<typeof import('../../lib/api/boars')>()
@@ -140,5 +140,114 @@ describe('Sow details — archiving a pregnant sow', () => {
     renderPage()
     fireEvent.click(await screen.findByRole('button', { name: en.archive }))
     expect(screen.queryByTestId('archive-pregnant-warning')).toBeNull()
+  })
+})
+
+describe('Sow details — ⋮ → Delete Sow', () => {
+  const NONE = { breedings: 0, farrowings: 0, healthChecks: 0, careRecords: 0, heatChecks: 0, openTasks: 0 }
+  const openDelete = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: en.moreActions }))
+    fireEvent.click(screen.getByTestId('delete-sow-menu-item'))
+  }
+  const typeCode = () => {
+    const code = screen.getByTestId('delete-code').textContent ?? ''
+    fireEvent.change(screen.getByPlaceholderText(en.enterCodePlaceholder), { target: { value: code.toLowerCase() } })
+  }
+  beforeEach(() => {
+    vi.mocked(sowsApi.sowApi.remove).mockReset().mockResolvedValue(undefined)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([])
+  })
+
+  it('no records (added by mistake): a simple "Are you sure?" — no code', async () => {
+    vi.mocked(sowsApi.sowApi.deleteImpact).mockResolvedValue(NONE)
+    renderPage()
+    await openDelete()
+    expect(await screen.findByText(en.deleteSowTitle)).toBeTruthy()
+    expect(screen.queryByTestId('delete-with-code')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.delete }))
+    await waitFor(() => expect(sowsApi.sowApi.remove).toHaveBeenCalledWith('s1'))
+  })
+
+  it('with records: lists what will be erased; Delete works only after typing the code', async () => {
+    vi.mocked(sowsApi.sowApi.deleteImpact).mockResolvedValue({
+      breedings: 10, farrowings: 9, healthChecks: 4, careRecords: 12, heatChecks: 3, openTasks: 2,
+    })
+    renderPage()
+    await openDelete()
+    const dialog = await screen.findByTestId('delete-with-code')
+    expect(within(dialog).getByText(formatTranslation(en.deleteSowAllTitle, { tag: 'BELLA' }))).toBeTruthy()
+    expect([...screen.getByTestId('delete-items').querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      'Breedings: 10 (9 farrowed)',
+      'Heat checks: 3',
+      'Health checks: 4',
+      'Care records: 12',
+    ])
+    // Her caretaker's open tasks are said too.
+    expect(screen.getAllByTestId('delete-note').map((n) => n.textContent)).toContain(
+      formatTranslation(en.deleteCaretakerTasksNote, { n: 2 }),
+    )
+    expect(screen.getByTestId('archive-instead')).toBeTruthy()
+
+    const confirm = screen.getByTestId('delete-with-code-confirm') as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.change(screen.getByPlaceholderText(en.enterCodePlaceholder), { target: { value: 'WRONG1' } })
+    expect(confirm.disabled).toBe(true)
+    typeCode()
+    expect(confirm.disabled).toBe(false)
+    fireEvent.click(confirm)
+    await waitFor(() => expect(sowsApi.sowApi.remove).toHaveBeenCalledWith('s1', { withRecords: true }))
+  })
+
+  it('pregnant: says her farrowing reminders and planned care will stop', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      {
+        id: 'cur', sowId: 's1', sowNumber: 'BELLA', breed: 'Landrace', breedingDate: '2026-08-01', gestationDays: 114,
+        expectedFarrowingDate: '2026-11-23', boarId: '', notes: '', pregnancyStatus: 'confirmed',
+        breedingAttempts: [], completed: false, createdAt: '2026-08-01',
+      } as Breeding,
+    ])
+    vi.mocked(sowsApi.sowApi.deleteImpact).mockResolvedValue({ ...NONE, breedings: 1 })
+    renderPage()
+    await openDelete()
+    await screen.findByTestId('delete-with-code')
+    expect(screen.getAllByTestId('delete-note')[0].textContent).toMatch(/^She's pregnant \(Day \d+\)\./)
+  })
+
+  it('Archive instead: closes the warning and opens Archive', async () => {
+    vi.mocked(sowsApi.sowApi.deleteImpact).mockResolvedValue({ ...NONE, breedings: 2, farrowings: 2 })
+    renderPage()
+    await openDelete()
+    fireEvent.click(await screen.findByTestId('archive-instead'))
+    expect(screen.queryByTestId('delete-with-code')).toBeNull()
+    expect(screen.getByText(en.archiveSowTitle)).toBeTruthy()
+  })
+})
+
+describe('Sow details — Delete cycle (visible on every cycle card)', () => {
+  it('shows what the cycle holds; needs the code; deletes it with its records', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      farrowed('old', '2025-01-01', '2025-04-25'),
+      farrowed('new', '2026-05-01', '2026-08-23'),
+    ])
+    vi.mocked(breedingsApi.breedingApi.remove).mockReset().mockResolvedValue(undefined)
+    renderPage()
+    expect(await screen.findByTestId('delete-cycle-old')).toBeTruthy()
+    expect(screen.getByTestId('delete-cycle-new').textContent).toContain(en.deleteCycleButton)
+
+    fireEvent.click(screen.getByTestId('delete-cycle-old'))
+    const dialog = screen.getByTestId('delete-with-code')
+    expect(within(dialog).getByText(formatTranslation(en.deleteCycleTitle, { n: 1 }))).toBeTruthy()
+    expect([...screen.getByTestId('delete-items').querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      en.deleteLineBreeding,
+      'Farrowing: Apr 25, 2025 (12 born)',
+    ])
+    expect(screen.queryByTestId('archive-instead')).toBeNull()
+    const confirm = screen.getByTestId('delete-with-code-confirm') as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.change(screen.getByPlaceholderText(en.enterCodePlaceholder), {
+      target: { value: screen.getByTestId('delete-code').textContent },
+    })
+    fireEvent.click(confirm)
+    await waitFor(() => expect(breedingsApi.breedingApi.remove).toHaveBeenCalledWith('old', { withRecords: true }))
   })
 })

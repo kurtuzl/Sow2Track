@@ -147,6 +147,15 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
     if (s.recheck != null) return _scheduledLine(s.recheck!);
     if (!s.canSchedule && s.reason != 'noCaretaker') return null;
 
+    // Owner: planned from her card, not here.
+    if (widget.actions.planFromCard) {
+      return Text(
+        context.t('nextCheckPlanFromCard'),
+        key: const Key('nextCheckNotPlanned'),
+        style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+      );
+    }
+
     if (!s.canSchedule) {
       // No caretaker on this sow — nobody to do the recheck yet.
       return Column(

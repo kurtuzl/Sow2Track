@@ -122,6 +122,8 @@ int? nursingDayOf(List<Breeding> breedings, String sowId, String breedingDate) {
 const Map<String, String> lostReasonKeys = {
   'returned-to-heat': 'lostReasonReturnedToHeat',
   'aborted': 'lostReasonAborted',
+  'negative-scan': 'lostReasonNegativeScan',
+  'not-farrowed': 'lostReasonNotFarrowed',
   'other': 'lostReasonOther',
   'sow-archived': 'lostReasonSowArchived',
 };

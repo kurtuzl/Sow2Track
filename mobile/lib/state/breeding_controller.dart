@@ -201,8 +201,8 @@ class BreedingController extends ChangeNotifier {
   Future<void> markUnsuccessful(String id) =>
       _mutate(() async => breedingApi.markUnsuccessful(id));
 
-  Future<void> markLost(String id, {required String lostDate, required String reason}) =>
-      _mutate(() async => breedingApi.markLost(id, lostDate: lostDate, reason: reason));
+  Future<void> markLost(String id, {required String lostDate, required String reason, String? note}) =>
+      _mutate(() async => breedingApi.markLost(id, lostDate: lostDate, reason: reason, note: note));
 
   Future<void> rebreed(String id,
           {required String breedingDate, String? boarId}) =>
@@ -277,4 +277,8 @@ class BreedingController extends ChangeNotifier {
 
   Future<void> deleteBreeding(String id) =>
       _mutate(() => breedingApi.delete(id));
+
+  /// "Delete this cycle" with its farrowing, checks and care (code typed).
+  Future<void> deleteCycleWithRecords(String id) =>
+      _mutate(() => breedingApi.deleteWithRecords(id));
 }

@@ -40,6 +40,22 @@ const toISO = (value) => (value instanceof Date ? value.toISOString() : value ??
 const isUniqueViolation = (error) => error && error.code === "23505";
 const isForeignKeyViolation = (error) => error && error.code === "23503";
 
+// Runs `fn(client)` inside BEGIN/COMMIT, rolling back on any failure.
+const withTransaction = async (fn) => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
 // A row belongs to the request's active farm. farm_id is the scoping
 // mechanism; the owner_id check is defense-in-depth (resolveFarm already
 // proved req.farmId is an active farm owned by the caller).
@@ -595,6 +611,42 @@ const updateSow = async (req, res) => {
   }
 };
 
+// GET /api/sows/:id/delete-impact — what deleting her with all her records
+// would erase (counts), shown in the warning before the Owner types the code.
+const getSowDeleteImpact = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT farm_id, owner_id FROM sows WHERE id = $1`, [req.params.id]);
+    if (!rows[0] || !inFarm(rows[0], req)) {
+      return res.status(404).json({ success: false, message: "Sow not found." });
+    }
+    const { rows: counts } = await pool.query(
+      `SELECT
+         (SELECT count(*) FROM breedings WHERE sow_id = $1)::int AS breedings,
+         (SELECT count(*) FROM breedings WHERE sow_id = $1 AND completed AND farrowing_date IS NOT NULL)::int AS farrowings,
+         (SELECT count(*) FROM health_assessments WHERE sow_id = $1)::int AS health_checks,
+         (SELECT count(*) FROM vaccination_records WHERE sow_id = $1)::int AS care_records,
+         (SELECT count(*) FROM pregnancy_checks WHERE sow_id = $1)::int AS heat_checks,
+         (SELECT count(*) FROM tasks WHERE sow_id = $1 AND NOT completed)::int AS open_tasks`,
+      [req.params.id]
+    );
+    const c = counts[0] || {};
+    res.json({
+      success: true,
+      impact: {
+        breedings: c.breedings ?? 0,
+        farrowings: c.farrowings ?? 0,
+        healthChecks: c.health_checks ?? 0,
+        careRecords: c.care_records ?? 0,
+        heatChecks: c.heat_checks ?? 0,
+        openTasks: c.open_tasks ?? 0,
+      },
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load sow records." });
+  }
+};
+
 // DELETE /api/sows/:id - hard delete. Farm-scoped.
 //
 // Unlike the Firestore version this replaces (which deleted unconditionally,
@@ -624,6 +676,33 @@ const deleteSow = async (req, res) => {
       return res.status(404).json({ success: false, message: "Sow not found." });
     }
 
+    // "Delete her and all her records" — the Owner saw the counts and typed
+    // the code (?withRecords=true). Everything of hers goes, in one step.
+    if (req.query?.withRecords === "true") {
+      try {
+        await withTransaction(async (client) => {
+          const id = req.params.id;
+          await client.query(`DELETE FROM tasks WHERE sow_id = $1`, [id]);
+          await client.query(`DELETE FROM health_assessment_activities WHERE sow_id = $1`, [id]);
+          await client.query(`DELETE FROM health_assessments WHERE sow_id = $1`, [id]);
+          // Care plans (their tasks follow: ON DELETE CASCADE).
+          await client.query(`DELETE FROM vaccination_records WHERE sow_id = $1`, [id]);
+          await client.query(`DELETE FROM pregnancy_checks WHERE sow_id = $1`, [id]);
+          await client.query(`DELETE FROM breedings WHERE sow_id = $1`, [id]);
+          await client.query(`DELETE FROM sows WHERE id = $1`, [id]);
+        });
+      } catch (txError) {
+        if (isForeignKeyViolation(txError)) {
+          return res.status(409).json({
+            success: false,
+            message: "Some of her records could not be removed, so nothing was deleted. Please try again.",
+          });
+        }
+        throw txError;
+      }
+      return res.json({ success: true, message: "Sow and her records deleted." });
+    }
+
     const [{ rows: pgBreedingRows }, { rows: pgAssessmentRows }] = await Promise.all([
       pool.query(`SELECT 1 FROM breedings WHERE sow_id = $1 LIMIT 1`, [req.params.id]),
       pool.query(`SELECT 1 FROM health_assessments WHERE sow_id = $1 LIMIT 1`, [req.params.id]),
@@ -634,7 +713,7 @@ const deleteSow = async (req, res) => {
       return res.status(409).json({
         success: false,
         message:
-          "This sow has breeding or health assessment records and cannot be deleted. Remove them first.",
+          "This sow has breeding or health records, so she cannot be deleted. Keep her archived — your farm history stays correct.",
       });
     }
 
@@ -678,6 +757,7 @@ module.exports = {
   createSow,
   updateSow,
   deleteSow,
+  getSowDeleteImpact,
   getMySows,
   getFarmVisibleSows,
   getFarmVisibleSowById,

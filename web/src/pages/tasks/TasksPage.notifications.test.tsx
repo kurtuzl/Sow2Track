@@ -90,7 +90,7 @@ describe('TasksPage — task notification deep link', () => {
     renderTasks('own-1')
     await waitFor(() => expect(document.getElementById('task-own-1')?.className).toContain('ring-emerald-400'))
     expect(toast.error).not.toHaveBeenCalled()
-    expect(tasksApi.taskApi.listCaretakerManagement).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('caretaker-page')).toBeNull()
   })
 
   it("forwards a caretaker's task to that caretaker's detail view, focused on the task", async () => {
@@ -109,6 +109,6 @@ describe('TasksPage — task notification deep link', () => {
   it('a deleted-task notification (null id) shows the message without a lookup', async () => {
     renderTasks(null)
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(translations.en.taskNoLongerAvailable))
-    expect(tasksApi.taskApi.listCaretakerManagement).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('caretaker-page')).toBeNull()
   })
 })

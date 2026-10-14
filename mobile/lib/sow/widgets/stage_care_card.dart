@@ -556,9 +556,12 @@ class _CareRecordsSheet extends StatelessWidget {
 
 /// The "Next" care line on sow cards (In Gestation / After Farrowing).
 class SowCardNextCare extends StatelessWidget {
-  const SowCardNextCare({super.key, required this.items});
+  const SowCardNextCare({super.key, required this.items, this.onTap});
 
   final List<CareItem> items;
+
+  /// Tap: her whole plan for this stage (the overview).
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -566,28 +569,75 @@ class SowCardNextCare extends StatelessWidget {
     if (next == null) return const SizedBox.shrink();
     final counts = careCountsOf(items);
     final piglet = next.record.type == VaccinationRecord.typePiglet;
-    return Row(
-      key: const Key('sow-card-next-care'),
+    // Its name (and "1 of 7 done" once some are done), with its status in a
+    // coloured chip on the right — same as Web.
+    final row = Row(
       children: [
-        const Icon(Icons.vaccines_outlined, size: 16, color: AppColors.neutral400),
-        const SizedBox(width: 6),
+        Container(
+          width: 28,
+          height: 28,
+          decoration: const BoxDecoration(color: AppColors.pink50, shape: BoxShape.circle),
+          child: const Icon(Icons.vaccines_outlined, size: 15, color: AppColors.pink600),
+        ),
+        const SizedBox(width: 10),
         Expanded(
-          child: Text(
-            context.t('careNextLine', {'name': next.record.name}) +
-                (piglet ? ' (${context.t('vaxPigletViewLabel')})' : ''),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13, color: AppColors.neutral700),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: next.record.name),
+                    if (piglet)
+                      TextSpan(
+                        text: ' (${context.t('vaxPigletViewLabel')})',
+                        style: const TextStyle(fontWeight: FontWeight.w400, color: AppColors.neutral500),
+                      ),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.neutral800),
+              ),
+              // One dot per plan, filled when done — there's more inside.
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  for (final i in items)
+                    Container(
+                      key: Key('sowCardCareDot-${i.record.id}'),
+                      width: 6,
+                      height: 6,
+                      margin: const EdgeInsets.only(right: 3),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: i.status.kind == VaxStatusKind.done
+                            ? AppColors.emerald500
+                            : i.status.kind == VaxStatusKind.overdue
+                                ? AppColors.red600
+                                : AppColors.neutral300,
+                      ),
+                    ),
+                  const SizedBox(width: 4),
+                  Text(
+                    context.t('careDoneCount', {'done': counts.done, 'total': counts.total}),
+                    style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 8),
         CareStatusPill(status: next.status),
-        const SizedBox(width: 6),
-        Text(
-          context.t('careDoneCount', {'done': counts.done, 'total': counts.total}),
-          style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
-        ),
+        if (onTap != null) const Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.neutral400),
       ],
+    );
+    return InkWell(
+      key: const Key('sow-card-next-care'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: row),
     );
   }
 }

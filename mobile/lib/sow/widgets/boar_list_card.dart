@@ -24,23 +24,29 @@ class BoarListCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final registered = boar.registrationDate == null
-        ? '—'
-        : context.fmtDate(boar.registrationDate!);
-
     final boarCtrl = context.read<BoarController>();
     final totalAttempts = boarCtrl.attemptCountFor(boar.id);
-    final totalSowsBred = boarCtrl
-        .breedingsForBoar(boar.id)
-        .map((b) => b.sowId)
-        .toSet()
-        .length;
+    final boarBreedings = boarCtrl.breedingsForBoar(boar.id);
+    final totalSowsBred = boarBreedings.map((b) => b.sowId).toSet().length;
+    // His most recent breeding (an attempt with him, else the breeding itself).
+    String? lastBred;
+    for (final b in boarBreedings) {
+      final dates = [for (final a in b.breedingAttempts) if (a.boarId == boar.id) a.date];
+      if (dates.isEmpty && b.boarId == boar.id) dates.add(b.breedingDate);
+      for (final d in dates) {
+        if (lastBred == null || d.compareTo(lastBred) > 0) lastBred = d;
+      }
+    }
+    final history = [
+      if (boar.weight.isNotEmpty) '${boar.weight} kg',
+      if (boar.registrationDate != null) context.t('sowCardAdded', {'date': context.fmtDate(boar.registrationDate!)}),
+    ];
 
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: Container(
-        padding: const EdgeInsets.all(16),
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: AppColors.white,
           borderRadius: BorderRadius.circular(16),
@@ -56,9 +62,21 @@ class BoarListCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Container(height: 4, color: AppColors.neutral500),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: const BoxDecoration(color: AppColors.neutral100, shape: BoxShape.circle),
+                  child: const Icon(Icons.savings_rounded, size: 20, color: AppColors.neutral700),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -100,49 +118,61 @@ class BoarListCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            const Divider(height: 1, color: AppColors.neutral100),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _IconField(
-                    icon: Icons.calendar_today_rounded,
-                    label: context.t('registrationDate'),
-                    value: registered,
-                  ),
-                ),
-                Expanded(
-                  child: _IconField(
-                    icon: Icons.scale_rounded,
-                    label: context.t('weight'),
-                    value: boar.weight.isEmpty
-                        ? context.t('notRecorded')
-                        : '${boar.weight} kg',
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _IconField(
-                    icon: Icons.repeat_rounded,
-                    label: context.t('totalBreedingAttempts'),
-                    value: '$totalAttempts',
-                  ),
-                ),
-                Expanded(
-                  child: _IconField(
-                    icon: Icons.savings_rounded,
-                    label: context.t('totalSowsBred'),
-                    value: '$totalSowsBred',
-                  ),
-                ),
-              ],
+            const SizedBox(height: 14),
+            // His work — one big number: how many sows he bred.
+            Container(
+              key: const Key('boarCardWork'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.neutral50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.neutral200),
+              ),
+              child: totalSowsBred == 0
+                  ? Text(
+                      context.t('boarCardNotUsed'),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.neutral600),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: '$totalSowsBred ',
+                                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+                                    ),
+                                    TextSpan(
+                                      text: context.t(totalSowsBred == 1 ? 'boarCardSowBred' : 'boarCardSowsBred'),
+                                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                                    ),
+                                  ],
+                                ),
+                                style: const TextStyle(color: AppColors.neutral800),
+                              ),
+                            ),
+                            Text(
+                              context.t(totalAttempts == 1 ? 'boarCardTimesOne' : 'boarCardTimesMany',
+                                  {'n': totalAttempts}),
+                              style: const TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral600),
+                            ),
+                          ],
+                        ),
+                        if (lastBred != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            context.t('boarCardLastBred', {'date': context.fmtDate(lastBred)}),
+                            style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+                          ),
+                        ],
+                      ],
+                    ),
             ),
             if (boar.notes.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -153,6 +183,20 @@ class BoarListCard extends StatelessWidget {
                 style: const TextStyle(fontSize: 13, color: AppColors.neutral700),
               ),
             ],
+            // One small grey line at the foot — empty facts left out.
+            if (history.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: AppColors.neutral100),
+              const SizedBox(height: 12),
+              Text(
+                history.join(' · '),
+                key: const Key('boarCardHistory'),
+                style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+              ),
+            ],
+          ],
+              ),
+            ),
           ],
         ),
       ),
@@ -224,43 +268,3 @@ class ArchivedBoarCard extends StatelessWidget {
   }
 }
 
-/// Small icon + label/value pair — the Boar card's own info-grid fields
-/// (registration date, weight, total breeding attempts, total sows bred).
-class _IconField extends StatelessWidget {
-  const _IconField({required this.icon, required this.label, required this.value});
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 16, color: AppColors.neutral400),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.neutral900,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}

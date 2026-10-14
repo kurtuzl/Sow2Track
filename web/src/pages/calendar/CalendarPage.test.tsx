@@ -317,10 +317,8 @@ describe('CalendarPage — vaccination detail modal', () => {
     fireEvent.click((await screen.findAllByText('E. coli Vaccine'))[0])
 
     const modal = findEventModal()
-    // Appears twice by design — the modal's own header title AND its
-    // content box both show the record's name (same pattern the Farrowing
-    // branch already uses for its own title).
-    expect(within(modal).getAllByText('E. coli Vaccine').length).toBe(2)
+    // The header names her and what it is (Vaccine · E. coli Vaccine).
+    expect(within(modal).getByText('E. coli Vaccine')).toBeTruthy()
     expect(within(modal).getByText(translations.en.vaccineCategory)).toBeTruthy()
     expect(within(modal).getByText('SW-001 · Landrace')).toBeTruthy()
     expect(within(modal).getAllByText(formatDate(TODAY)).length).toBeGreaterThan(0)
@@ -627,7 +625,8 @@ describe('CalendarPage — existing Task and Farrowing behavior stays intact', (
     fireEvent.click((await screen.findAllByText('Clean pens'))[0])
 
     const modal = findEventModal()
-    expect(within(modal).getByText(translations.en.taskDetailsTitle)).toBeTruthy()
+    // Same layout as every calendar window — its date and status strip.
+    expect(within(modal).getByTestId('calendar-detail-when')).toBeTruthy()
   })
 
   it('still shows an existing Farrowing event and opens its own Expected Farrowing modal', async () => {
@@ -638,9 +637,9 @@ describe('CalendarPage — existing Task and Farrowing behavior stays intact', (
     fireEvent.click((await screen.findAllByText('SW-001'))[0])
 
     const modal = findEventModal()
-    // Appears twice by design — the modal's own header title, and again as
-    // the "Expected Farrowing" date field's own label.
-    expect(within(modal).getAllByText(translations.en.expectedFarrowingTitle).length).toBe(2)
+    // The same layout as every calendar window: her name, then what it is.
+    expect(within(modal).getByText(translations.en.expectedFarrowingTitle)).toBeTruthy()
+    expect(within(modal).getByText('SW-001', { selector: 'h3' })).toBeTruthy()
   })
 
   it('"Farrowing" (expected-farrowing) filter still isolates breeding events only', async () => {
@@ -982,9 +981,155 @@ describe('CalendarPage — vaccination lifecycle rules in the detail modal', () 
     // Opened from the Upcoming Events list (it lists every open event).
     const panel = await screen.findByTestId('upcoming-panel')
     fireEvent.click((await within(panel).findAllByText('Later Vaccine'))[0])
-    const button = within(findEventModal()).getByRole('button', {
-      name: `Can be done from ${formatDate(addDaysToDate(efd, -14))}`,
-    }) as HTMLButtonElement
+    // Mark done waits; the reason is said under the buttons.
+    const modal = findEventModal()
+    const button = within(modal).getByRole('button', { name: translations.en.markDone }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
+    expect(within(modal).getByTestId('cal-vax-completable-from').textContent).toBe(
+      `Can be done from ${formatDate(addDaysToDate(efd, -14))}`,
+    )
+  })
+})
+
+describe('Heat check windows — one bar over the days, listed once', () => {
+  it('a bred sow waiting: one indigo bar across her window; Upcoming lists it once', async () => {
+    const bred = addDaysToDate(TODAY, -20) // window: Day 18–24 = 2 days ago … 4 days ahead
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      breeding({
+        pregnancyStatus: 'pending',
+        breedingDate: bred,
+        expectedFarrowingDate: addDaysToDate(bred, 114),
+        breedingAttempts: [{ date: bred, boarId: '', result: 'pending' }],
+      }),
+    ])
+    renderPage()
+    const from = addDaysToDate(bred, 18)
+    const to = addDaysToDate(bred, 24)
+    // A bar piece on today, inside the window; none the day after it ends.
+    expect(await screen.findByTestId(`heat-bar-b1-1-${TODAY}`)).toBeTruthy()
+    expect(screen.queryByTestId(`heat-bar-b1-1-${addDaysToDate(to, 1)}`)).toBeNull()
+    // Each piece is the same bar (same window) — not seven separate items.
+    const pieces = screen.getAllByTestId(/^heat-bar-b1-1-/)
+    expect(pieces.length).toBeLessThanOrEqual(7)
+    expect(pieces[0].className).toContain('indigo')
+    // Upcoming: each window once (1st, and the 2nd later) — not every day.
+    const panel = screen.getByTestId('upcoming-panel')
+    expect(within(panel).getAllByText(/1st heat check · Check any day/).length).toBe(1)
+    expect(within(panel).getAllByText(/2nd heat check · Check any day/).length).toBe(1)
+    expect(from <= TODAY && TODAY <= to).toBe(true)
+  })
+})
+
+describe('Record heat check from the calendar — for that sow, right here', () => {
+  it('heat window → Record heat check opens the form for THIS sow (no jump to another page)', async () => {
+    const bred = addDaysToDate(TODAY, -20)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      breeding({
+        pregnancyStatus: 'pending',
+        breedingDate: bred,
+        expectedFarrowingDate: addDaysToDate(bred, 114),
+        breedingAttempts: [{ date: bred, boarId: '', result: 'pending' }],
+      }),
+    ])
+    renderPage()
+    fireEvent.click(await screen.findByTestId(`heat-bar-b1-1-${TODAY}`))
+    fireEvent.click(await screen.findByTestId('cal-heat-record'))
+    const form = await screen.findByTestId('heat-check-form')
+    expect(form).toBeTruthy()
+    // Her name and day are on the form.
+    expect(screen.getByText(/^SW-001 · Day 20/)).toBeTruthy()
+  })
+})
+
+describe('Calendar — late things say so', () => {
+  it('a late vaccine / care plan shows OVERDUE like a late task', async () => {
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'late', name: 'Tail Docking', scheduledDate: addDaysToDate(TODAY, -3) }),
+    ])
+    renderPage()
+    const panel = await screen.findByTestId('upcoming-panel')
+    const card = (await within(panel).findByText('Tail Docking')).closest('button') as HTMLElement
+    expect(within(card).getByText(translations.en.overdueBadge)).toBeTruthy()
+  })
+
+  it('confirmed, past her expected date, not farrowed: "Past due · not farrowed"', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      breeding({ expectedFarrowingDate: addDaysToDate(TODAY, -2), breedingDate: addDaysToDate(TODAY, -116) }),
+    ])
+    renderPage()
+    const panel = await screen.findByTestId('upcoming-panel')
+    expect(await within(panel).findByText(translations.en.farrowingPastDueBadge)).toBeTruthy()
+  })
+
+  it('an open heat window says nobody has been given the check yet', async () => {
+    const bred = addDaysToDate(TODAY, -20)
+    vi.mocked(caretakersApi.caretakerApi.list).mockResolvedValue([
+      { id: 'c1', name: 'Kurtaker', status: 'active' } as Caretaker,
+    ])
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([{ ...SOW, assignedTo: 'c1' }])
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      breeding({
+        pregnancyStatus: 'pending',
+        breedingDate: bred,
+        expectedFarrowingDate: addDaysToDate(bred, 114),
+        breedingAttempts: [{ date: bred, boarId: '', result: 'pending' }],
+      }),
+    ])
+    renderPage()
+    fireEvent.click(await screen.findByTestId(`heat-bar-b1-1-${TODAY}`))
+    expect(await screen.findByText(translations.en.heatWhoNobody)).toBeTruthy()
+    expect(screen.queryByText(/Who checks her: Kurtaker/)).toBeNull()
+  })
+})
+
+describe('Calendar windows — one layout for every kind', () => {
+  it('vaccine, task, heat check and expected farrowing: same frame (who · what · when + status · list · buttons)', async () => {
+    const bred = addDaysToDate(TODAY, -20)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      breeding({
+        pregnancyStatus: 'pending',
+        breedingDate: bred,
+        expectedFarrowingDate: addDaysToDate(bred, 114),
+        breedingAttempts: [{ date: bred, boarId: '', result: 'pending' }],
+      }),
+    ])
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([task({ id: 'tt', title: 'Clean pens' })])
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([vaxRecord({ id: 'vv', name: 'E. coli Vaccine' })])
+    renderPage()
+    const panel = await screen.findByTestId('upcoming-panel')
+
+    for (const name of ['E. coli Vaccine', 'Clean pens']) {
+      fireEvent.click((await within(panel).findAllByText(name))[0])
+      const modal = screen.getByTestId('calendar-detail')
+      expect(within(modal).getByTestId('calendar-detail-when')).toBeTruthy()
+      expect(within(modal).getByRole('button', { name: translations.en.close })).toBeTruthy()
+      fireEvent.click(within(modal).getByRole('button', { name: translations.en.close }))
+    }
+
+    fireEvent.click(await screen.findByTestId(`heat-bar-b1-1-${TODAY}`))
+    let modal = screen.getByTestId('calendar-detail')
+    expect(within(modal).getByText('SW-001', { selector: 'h3' })).toBeTruthy()
+    expect(within(modal).getByTestId('calendar-detail-when')).toBeTruthy()
+    fireEvent.click(within(modal).getByRole('button', { name: translations.en.close }))
+
+    fireEvent.click(within(panel).getAllByText(translations.en.expectedFarrowingIfPregnant)[0])
+    modal = screen.getByTestId('calendar-detail')
+    expect(within(modal).getByText('SW-001', { selector: 'h3' })).toBeTruthy()
+    expect(within(modal).getByTestId('calendar-detail-when')).toBeTruthy()
+  })
+
+  it('"Show work for: Everyone · Me · Caretakers" (when the farm has caretakers)', async () => {
+    vi.mocked(caretakersApi.caretakerApi.list).mockResolvedValue([{ id: 'c1', name: 'Kurtaker', status: 'active' } as Caretaker])
+    renderPage()
+    const filter = await screen.findByTestId('cal-who-filter')
+    // A segmented switch, labelled "Show work for", in one filter panel with "Kind of work".
+    expect(filter.textContent).toBe(
+      `${translations.en.calWhoAll}${translations.en.calWhoMine}${translations.en.calWhoCaretakers}`,
+    )
+    const panel = screen.getByTestId('cal-filters')
+    expect(panel.textContent).toContain('Show work for')
+    expect(panel.textContent).toContain(translations.en.calFilterKind)
+    expect(filter.getAttribute('aria-label')).toBe(translations.en.calShowWorkFor)
+    expect(translations.en.calWhoCaretakers).toBe('Caretakers')
   })
 })

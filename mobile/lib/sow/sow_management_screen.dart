@@ -5,10 +5,12 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/date_utils.dart';
 import '../core/errors.dart';
+import '../shared/widgets/delete_with_code_dialog.dart';
 import '../core/vaccination_timeline.dart';
 import '../i18n/t.dart';
 import '../models/boar.dart';
 import '../models/breeding.dart';
+import '../models/notification.dart' show HealthVaccinationLaunch;
 import '../models/sow.dart';
 import '../models/vaccination_record.dart';
 import '../state/vaccination_controller.dart';
@@ -38,7 +40,7 @@ class SowManagementScreen extends StatefulWidget {
 
 enum _Tab { sows, boars }
 
-enum _StatusTab { inGestation, lactating, open }
+enum _StatusTab { inGestation, awaiting, lactating, open }
 
 class _SowManagementScreenState extends State<SowManagementScreen> {
   final _search = TextEditingController();
@@ -251,14 +253,19 @@ class _HeaderBand extends StatelessWidget {
 
 class _TabButton extends StatelessWidget {
   const _TabButton({
+    super.key,
     required this.label,
     required this.active,
     required this.onTap,
+    this.fontSize = 14,
   });
 
   final String label;
   final bool active;
   final VoidCallback onTap;
+
+  /// 13 for the four status tabs (a long label wraps onto two lines).
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
@@ -283,8 +290,9 @@ class _TabButton extends StatelessWidget {
           ),
           child: Text(
             label,
+            textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: fontSize,
               fontWeight: FontWeight.w600,
               color: active ? AppColors.neutral900 : AppColors.neutral500,
             ),
@@ -336,19 +344,26 @@ class _SowsSection extends StatelessWidget {
       );
     }
 
-    // In Gestation / Lactating / Open — from her breeding records (a sow
-    // nursing her litter is Lactating, not Open). Same as Web.
+    // In Gestation / Awaiting Check / Lactating / Open — from her breeding
+    // records (a sow nursing her litter is Lactating; one bred and waiting
+    // for her pregnancy check is Awaiting Check, not Open). Same as Web.
     final today = todayString();
-    SowStageGroup groupOf(Sow s) =>
-        sowStageGroupFor(s.id, c.breedings, today, savedInGestation: s.isInGestation);
-    final wanted = switch (statusTab) {
-      _StatusTab.inGestation => SowStageGroup.gestation,
-      _StatusTab.lactating => SowStageGroup.lactating,
-      _StatusTab.open => SowStageGroup.open,
-    };
+    _StatusTab groupOf(Sow s) {
+      final stage = sowStageOrSaved(
+        [for (final b in c.breedings) if (b.sowId == s.id) b],
+        today,
+        savedInGestation: s.isInGestation,
+      );
+      if (stage == SowStage.awaiting) return _StatusTab.awaiting;
+      return switch (sowStageGroupOf(stage)) {
+        SowStageGroup.gestation => _StatusTab.inGestation,
+        SowStageGroup.lactating => _StatusTab.lactating,
+        SowStageGroup.open => _StatusTab.open,
+      };
+    }
     final active = c.filterActive(query);
-    final statusFiltered = active.where((s) => groupOf(s) == wanted).toList();
-    int countOf(SowStageGroup g) => c.activeSows.where((s) => groupOf(s) == g).length;
+    final statusFiltered = active.where((s) => groupOf(s) == statusTab).toList();
+    int countOf(_StatusTab g) => c.activeSows.where((s) => groupOf(s) == g).length;
     final archived = c.archivedSows;
     final isOwner = context.watch<AuthController>().isOwner;
     final careRecords =
@@ -363,9 +378,10 @@ class _SowsSection extends StatelessWidget {
           child: Column(
             children: [
               SowStatCards(
-                inGestation: countOf(SowStageGroup.gestation),
-                lactating: countOf(SowStageGroup.lactating),
-                open: countOf(SowStageGroup.open),
+                inGestation: countOf(_StatusTab.inGestation),
+                awaiting: countOf(_StatusTab.awaiting),
+                lactating: countOf(_StatusTab.lactating),
+                open: countOf(_StatusTab.open),
               ),
               const SizedBox(height: 16),
               TextField(
@@ -393,16 +409,26 @@ class _SowsSection extends StatelessWidget {
                       label: context.t('inGestation'),
                       active: statusTab == _StatusTab.inGestation,
                       onTap: () => onStatusTab(_StatusTab.inGestation),
+                      fontSize: 13,
+                    ),
+                    _TabButton(
+                      key: const Key('sowTabAwaiting'),
+                      label: context.t('awaitingCheckGroup'),
+                      active: statusTab == _StatusTab.awaiting,
+                      onTap: () => onStatusTab(_StatusTab.awaiting),
+                      fontSize: 13,
                     ),
                     _TabButton(
                       label: context.t('lactatingSectionTitle'),
                       active: statusTab == _StatusTab.lactating,
                       onTap: () => onStatusTab(_StatusTab.lactating),
+                      fontSize: 13,
                     ),
                     _TabButton(
                       label: context.t('openStatus'),
                       active: statusTab == _StatusTab.open,
                       onTap: () => onStatusTab(_StatusTab.open),
+                      fontSize: 13,
                     ),
                   ],
                 ),
@@ -440,6 +466,8 @@ class _SowsSection extends StatelessWidget {
                           ? context.t('noSowsFoundSearch')
                           : statusTab == _StatusTab.inGestation
                           ? context.t('noSowsInGestationMessage')
+                          : statusTab == _StatusTab.awaiting
+                          ? context.t('noAwaitingSowsMessage')
                           : statusTab == _StatusTab.lactating
                           ? context.t('noLactatingSowsMessage')
                           : context.t('noOpenSowsMessage'),
@@ -453,6 +481,8 @@ class _SowsSection extends StatelessWidget {
                     sow: sow,
                     breedings: c.breedings,
                     careRecords: careRecords,
+                    careController: context.read<VaccinationController?>(),
+                    onOpenFullPlan: () => context.push('/care', extra: HealthVaccinationLaunch(sowId: sow.id)),
                     onTap: () => context.push('/sow/${sow.id}', extra: sow),
                   ),
                   const SizedBox(height: 12),
@@ -720,6 +750,31 @@ class _BoarDetailView extends StatelessWidget {
   }
 
   Future<void> _delete(BuildContext context, Boar boar) async {
+    // Used in breedings: the warning (they stay, with his number) and the
+    // code. Never used: the simple "Are you sure?".
+    final used = context.read<BoarController>().breedingsForBoar(boar.id).length;
+    if (used > 0) {
+      final choice = await showDeleteWithCodeDialog(
+        context,
+        title: context.tRead('deleteBoarUsedTitle', {'tag': boar.boarNumber}),
+        intro: context.tRead('deleteBoarUsedIntro', {'n': used}),
+        hint: context.tRead('deleteBoarUsedHint', {'tag': boar.boarNumber}),
+        canArchiveInstead: !boar.archived,
+      );
+      if (!context.mounted) return;
+      if (choice == DeleteChoice.archiveInstead) return _archive(context, boar);
+      if (choice != DeleteChoice.delete) return;
+      try {
+        await context.read<BoarController>().deleteBoarWithRecords(boar.id);
+        if (!context.mounted) return;
+        showSnack(context, context.tRead('boarDeletedSuccess'));
+        onBack();
+      } catch (error) {
+        if (!context.mounted) return;
+        showSnack(context, describeError(error), isError: true);
+      }
+      return;
+    }
     final ok = await showConfirmDialog(
       context,
       icon: Icons.delete_rounded,

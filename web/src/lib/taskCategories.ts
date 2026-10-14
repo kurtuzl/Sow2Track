@@ -90,13 +90,14 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
     dotClass: 'bg-pink-500',
     badgeClass: 'bg-pink-50 text-pink-700 border-pink-200',
   },
+  // Indigo: calm and its own colour — red is kept for Missed / Overdue only.
   'heat-check': {
     labelKey: 'categoryHeatCheck',
     Icon: ClipboardCheck,
-    textClass: 'text-red-700',
-    bgClass: 'bg-red-50',
-    dotClass: 'bg-red-600',
-    badgeClass: 'bg-red-50 text-red-700 border-red-200',
+    textClass: 'text-indigo-700',
+    bgClass: 'bg-indigo-50',
+    dotClass: 'bg-indigo-500',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
   },
   general: {
     labelKey: 'categoryGeneral',
@@ -250,7 +251,7 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
       case 'vaccination':
         return 'bg-pink-600 text-white border-pink-600'
       case 'heat-check':
-        return 'bg-red-700 text-white border-red-700'
+        return 'bg-indigo-600 text-white border-indigo-600'
       default:
         return 'bg-neutral-600 text-white border-neutral-600'
     }
@@ -269,7 +270,7 @@ export function tabClasses(key: CalendarFilterKey, active: boolean): string {
     case 'vaccination':
       return 'bg-pink-50 text-pink-600 border-pink-200 hover:bg-pink-100'
     case 'heat-check':
-      return 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+      return 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
     default:
       return 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50'
   }
@@ -284,6 +285,6 @@ export const CALENDAR_LEGEND: { labelKey: TranslationKey; dotClass: string }[] =
   { labelKey: 'categoryHealthMonitoring', dotClass: 'bg-amber-400' },
   { labelKey: 'farrowingTaskLegend', dotClass: 'bg-orange-500' },
   { labelKey: 'categoryVaccination', dotClass: 'bg-pink-500' },
-  { labelKey: 'categoryHeatCheck', dotClass: 'bg-red-600' },
+  { labelKey: 'categoryHeatCheck', dotClass: 'bg-indigo-500' },
   { labelKey: 'categoryGeneral', dotClass: 'bg-neutral-400' },
 ]

@@ -43,7 +43,8 @@ class HeatWindowEntry {
 
 /// The calendar's heat check windows (Day 18–24, Day 38–45) — the same rules
 /// as the Gestation card, so the two always agree:
-/// - a bred sow waiting for her check: each window (upcoming / due / missed);
+/// - a bred sow waiting for her check: each window once (upcoming / due — the
+///   calendar marks each of its days — or missed, on its last day);
 /// - a recorded check: shown done on its day (also after the decision);
 /// - a sow with an open Heat Check task: the task is shown instead of her
 ///   open window — one item per job.
@@ -87,4 +88,23 @@ List<HeatWindowEntry> heatWindowEntries(
     }
   }
   return out;
+}
+
+/// A late Heat Check task whose check window is still open: the window's
+/// last day ("still time until …"), else null (then it's truly overdue).
+/// Same as Web's `heatTaskOpenUntil`.
+String? heatTaskOpenUntil({
+  required String? sowId,
+  required bool completed,
+  required List<Breeding> breedings,
+  required List<PregnancyCheck> checks,
+  required String today,
+}) {
+  if (completed || sowId == null) return null;
+  final b = breedings
+      .where((x) => x.sowId == sowId && !x.completed && x.pregnancyStatus == Breeding.statusPending)
+      .firstOrNull;
+  if (b == null) return null;
+  final w = nextCheckWindow(b.breedingDate, attemptChecks(checks, b.id, b.breedingDate), today);
+  return today.compareTo(w.from) >= 0 && today.compareTo(w.to) <= 0 ? w.to : null;
 }

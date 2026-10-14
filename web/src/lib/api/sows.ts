@@ -18,7 +18,20 @@ export interface SowApi {
   create(input: SowRegistrationInput): Promise<Sow>
   /** Edit fields and/or archive/restore (`archived: true|false`). */
   update(id: string, input: SowUpdateInput): Promise<Sow>
-  remove(id: string): Promise<void>
+  /** `withRecords`: the Owner saw the warning and typed the code — she
+   *  goes with all her records. */
+  remove(id: string, options?: { withRecords?: boolean }): Promise<void>
+  /** What deleting her with all her records would erase (for the warning). */
+  deleteImpact(id: string): Promise<SowDeleteImpact>
+}
+
+export interface SowDeleteImpact {
+  breedings: number
+  farrowings: number
+  healthChecks: number
+  careRecords: number
+  heatChecks: number
+  openTasks: number
 }
 
 function toSow(input: SowRegistrationInput, id: string): Sow {
@@ -58,8 +71,13 @@ const realSowApi: SowApi = {
     })
     return res.sow
   },
-  async remove(id) {
-    await apiRequest<null>(`/api/sows/${id}`, { method: 'DELETE' })
+  async remove(id, options) {
+    const query = options?.withRecords ? '?withRecords=true' : ''
+    await apiRequest<null>(`/api/sows/${id}${query}`, { method: 'DELETE' })
+  },
+  async deleteImpact(id) {
+    const res = await apiRequest<{ impact: SowDeleteImpact }>(`/api/sows/${id}/delete-impact`)
+    return res.impact
   },
 }
 
@@ -157,6 +175,9 @@ function createMockSowApi(): SowApi {
       const idx = store.findIndex((s) => s.id === id)
       if (idx === -1) throw new Error('Sow not found.')
       store.splice(idx, 1)
+    },
+    async deleteImpact() {
+      return { breedings: 0, farrowings: 0, healthChecks: 0, careRecords: 0, heatChecks: 0, openTasks: 0 }
     },
   }
 }

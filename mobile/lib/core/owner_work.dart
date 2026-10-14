@@ -1,0 +1,158 @@
+import '../models/breeding.dart';
+import '../models/sow.dart';
+import '../models/task.dart';
+import '../models/vaccination_record.dart';
+import 'pregnancy_check.dart';
+import 'heat_calendar.dart';
+import 'vaccination_timeline.dart';
+
+/// The Owner's own care work that isn't a task: a planned vaccine /
+/// medication / practice nobody was given, and a heat check window nobody was
+/// given. Shown on the Owner's Tasks screen next to their tasks, so
+/// everything they have to do is in one place. Built from the plans and
+/// windows the Calendar already uses — nothing is stored twice. Same as
+/// Web's `lib/ownerWork.ts`.
+enum WorkState { overdue, dueToday, upcoming, completed }
+
+sealed class OwnerWork {
+  const OwnerWork({required this.id, required this.date, required this.state, required this.doneKey});
+
+  final String id;
+  final String date;
+  final WorkState state;
+
+  /// For the Completed list (newest first).
+  final String doneKey;
+}
+
+class PlanWork extends OwnerWork {
+  const PlanWork({
+    required super.id,
+    required super.date,
+    required super.state,
+    required super.doneKey,
+    required this.record,
+    required this.sow,
+    required this.writable,
+    required this.notBefore,
+    required this.refDate,
+  });
+
+  final VaccinationRecord record;
+  final Sow sow;
+
+  /// Can be changed (her current cycle) — Mark done / Edit / Delete.
+  final bool writable;
+
+  /// Mark done waits for this day (its timing window), else null.
+  final String? notBefore;
+
+  /// The date its timing is counted from (for the Edit sheet).
+  final String? refDate;
+}
+
+class HeatWork extends OwnerWork {
+  const HeatWork({
+    required super.id,
+    required super.date,
+    required super.state,
+    required super.doneKey,
+    required this.heat,
+    required this.breeding,
+  });
+
+  final HeatWindowEntry heat;
+  final Breeding breeding;
+}
+
+/// Same rule as the Calendar and Web: only her current cycle's plan can be
+/// changed.
+bool planWritable(VaccinationRecord r, List<Breeding> breedings, String today) {
+  final life = sowLifecycleOf([for (final b in breedings) if (b.sowId == r.sowId) b], today);
+  return (life.status == SowLifecycle.lactating ||
+          (life.status == SowLifecycle.gestation && r.type == VaccinationRecord.typeSow)) &&
+      life.breeding?.id == r.breedingId;
+}
+
+/// The date a plan's timing is counted from (her farrowing, else expected).
+String? planRefDate(VaccinationRecord r, List<Breeding> breedings) {
+  final b = breedings.where((x) => x.id == r.breedingId).firstOrNull;
+  if (b == null) return null;
+  return b.completed && b.farrowingDate != null ? b.farrowingDate : b.expectedFarrowingDate;
+}
+
+WorkState _dateState(String date, String today) => date.compareTo(today) < 0
+    ? WorkState.overdue
+    : date == today
+        ? WorkState.dueToday
+        : WorkState.upcoming;
+
+/// Planned vaccines / medications / practices that aren't anyone's task:
+/// open ones of her current cycle, and done ones.
+List<PlanWork> ownerPlanWork(
+  List<VaccinationRecord> records,
+  List<Sow> sows,
+  List<Breeding> breedings,
+  String today,
+) {
+  final out = <PlanWork>[];
+  for (final r in records) {
+    // Given to someone as a task: the task is the item.
+    final date = r.scheduledDate;
+    if (r.task != null || date == null) continue;
+    final sow = sows.where((s) => s.id == r.sowId).firstOrNull;
+    if (sow == null) continue;
+    if (isMissedBeforeFarrowing(r, breedings.where((b) => b.id == r.breedingId).firstOrNull)) continue;
+    final writable = planWritable(r, breedings, today);
+    if (!r.completed && !writable) continue;
+    final ref = planRefDate(r, breedings);
+    final from = r.completed
+        ? null
+        : completableFromOf(type: r.type, timingKey: r.timingKey, scheduledDate: date, refDate: ref, name: r.name);
+    out.add(PlanWork(
+      id: 'plan-${r.id}',
+      date: date,
+      state: r.completed ? WorkState.completed : _dateState(date, today),
+      doneKey: r.completedDate ?? '',
+      record: r,
+      sow: sow,
+      writable: writable,
+      notBefore: from != null && from.compareTo(today) > 0 ? from : null,
+      refDate: ref,
+    ));
+  }
+  return out;
+}
+
+/// Heat check windows that aren't anyone's task (a sow with a Heat Check
+/// task this cycle — mine or a caretaker's — shows that task instead).
+List<HeatWork> ownerHeatWork(
+  List<Breeding> breedings,
+  List<PregnancyCheck> checks,
+  List<Task> allTasks,
+  String today,
+) {
+  final out = <HeatWork>[];
+  for (final heat in heatWindowEntries(breedings, checks, const {}, today)) {
+    final b = breedings.where((x) => x.id == heat.breedingId).firstOrNull;
+    if (b == null) continue;
+    final hasTask = allTasks.any(
+      (t) => t.isHeatCheck && t.sowId == heat.sowId && t.dueDate.compareTo(b.breedingDate) >= 0,
+    );
+    if (hasTask) continue;
+    out.add(HeatWork(
+      id: heat.id,
+      date: heat.date,
+      state: switch (heat.state) {
+        'done' => WorkState.completed,
+        'missed' => WorkState.overdue,
+        'due' => WorkState.dueToday,
+        _ => WorkState.upcoming,
+      },
+      doneKey: heat.date,
+      heat: heat,
+      breeding: b,
+    ));
+  }
+  return out;
+}

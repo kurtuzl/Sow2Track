@@ -1,0 +1,139 @@
+import { useState } from 'react'
+import { AlertTriangle, Archive, Trash2 } from 'lucide-react'
+import { useLanguage } from '../../hooks/useLanguage'
+import { generateConfirmationCode } from '../../lib/confirmationCode'
+
+/**
+ * A permanent delete of something with records (a sow, a boar, a cycle):
+ * says exactly what will be erased, offers Archive instead, and asks the
+ * Owner to type a code before Delete works — same as Delete Farm.
+ */
+export function DeleteWithCodeModal({
+  title,
+  intro,
+  items = [],
+  notes = [],
+  hint,
+  busy,
+  onConfirm,
+  onClose,
+  onArchiveInstead,
+}: {
+  title: string
+  /** e.g. "These will be erased forever:" — above the list. */
+  intro?: string
+  /** What will be erased, one line each. */
+  items?: string[]
+  /** Extra warnings (e.g. she's pregnant), shown in amber. */
+  notes?: string[]
+  /** "This can't be undone…" */
+  hint: string
+  busy: boolean
+  onConfirm: () => void
+  onClose: () => void
+  /** Shown as "Archive instead" (when archiving is possible). */
+  onArchiveInstead?: () => void
+}) {
+  const { t } = useLanguage()
+  const [code] = useState(() => generateConfirmationCode())
+  const [input, setInput] = useState('')
+  const matches = input.trim().toUpperCase() === code
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
+      <div
+        role="dialog"
+        aria-modal="true"
+        data-testid="delete-with-code"
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+      >
+        <div className="mb-4 flex items-start gap-3">
+          <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
+            <Trash2 className="size-5 text-red-600" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="mb-1 font-semibold text-neutral-900">{title}</h3>
+            {intro && <p className="text-sm text-neutral-600">{intro}</p>}
+            {items.length > 0 && (
+              <ul data-testid="delete-items" className="mt-2 list-disc space-y-0.5 pl-5 text-sm font-medium text-neutral-800">
+                {items.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        {notes.map((note) => (
+          <p
+            key={note}
+            data-testid="delete-note"
+            className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
+          >
+            <AlertTriangle className="mt-0.5 size-4 flex-shrink-0" />
+            {note}
+          </p>
+        ))}
+
+        <p className="mb-4 text-sm leading-relaxed text-neutral-500">{hint}</p>
+
+        <div className="mb-4 rounded-xl bg-neutral-50 p-4">
+          <p className="mb-2 text-sm font-medium text-neutral-700">{t('deleteTypeCodePrompt')}</p>
+          <div
+            aria-hidden="true"
+            data-testid="delete-code"
+            className="mb-3 select-none rounded-lg border border-dashed border-neutral-300 bg-white py-2 text-center font-mono text-xl font-bold tracking-[0.3em] text-neutral-900"
+          >
+            {code}
+          </div>
+          <label htmlFor="delete-code-input" className="sr-only">
+            {t('confirmationCodeLabel')}
+          </label>
+          <input
+            id="delete-code-input"
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={t('enterCodePlaceholder')}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-center font-mono uppercase tracking-widest text-neutral-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+          />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+            >
+              {t('cancel')}
+            </button>
+            <button
+              type="button"
+              data-testid="delete-with-code-confirm"
+              onClick={onConfirm}
+              disabled={busy || !matches}
+              className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {t('deleteForever')}
+            </button>
+          </div>
+          {onArchiveInstead && (
+            <button
+              type="button"
+              data-testid="archive-instead"
+              onClick={onArchiveInstead}
+              className="flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 py-2.5 text-sm font-semibold text-amber-700 transition-colors hover:bg-amber-100"
+            >
+              <Archive className="size-4" />
+              {t('archiveInstead')}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

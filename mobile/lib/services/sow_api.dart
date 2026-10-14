@@ -76,4 +76,47 @@ class SowApi {
   }
 
   Future<void> delete(String id) => _client.delete('/api/sows/$id');
+
+  /// She goes with all her records — the Owner saw the warning and typed the
+  /// code.
+  Future<void> deleteWithRecords(String id) => _client.delete('/api/sows/$id?withRecords=true');
+
+  /// What deleting her with all her records would erase (for the warning).
+  Future<SowDeleteImpact> deleteImpact(String id) async {
+    final data = await _client.get('/api/sows/$id/delete-impact') as Map<String, dynamic>;
+    return SowDeleteImpact.fromJson(data['impact'] as Map<String, dynamic>);
+  }
+}
+
+/// Counts shown in the "Delete her and all her records?" warning.
+class SowDeleteImpact {
+  const SowDeleteImpact({
+    this.breedings = 0,
+    this.farrowings = 0,
+    this.healthChecks = 0,
+    this.careRecords = 0,
+    this.heatChecks = 0,
+    this.openTasks = 0,
+  });
+
+  factory SowDeleteImpact.fromJson(Map<String, dynamic> json) {
+    int n(String key) => (json[key] as num?)?.toInt() ?? 0;
+    return SowDeleteImpact(
+      breedings: n('breedings'),
+      farrowings: n('farrowings'),
+      healthChecks: n('healthChecks'),
+      careRecords: n('careRecords'),
+      heatChecks: n('heatChecks'),
+      openTasks: n('openTasks'),
+    );
+  }
+
+  final int breedings;
+  final int farrowings;
+  final int healthChecks;
+  final int careRecords;
+  final int heatChecks;
+  final int openTasks;
+
+  bool get isEmpty => breedings + healthChecks + careRecords + heatChecks + openTasks == 0;
 }

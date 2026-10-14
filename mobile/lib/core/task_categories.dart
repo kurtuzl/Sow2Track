@@ -84,14 +84,15 @@ const Map<TaskCategory, CategoryConfig> _config = {
     dot: AppColors.teal500,
     activeColor: AppColors.teal600,
   ),
+  // Indigo, its own calm colour (same as Web).
   TaskCategory.heatCheck: CategoryConfig(
     labelKey: 'categoryHeatCheck',
     icon: Icons.assignment_turned_in_outlined,
-    foreground: AppColors.pink700,
-    background: AppColors.pink50,
-    border: AppColors.pink200,
-    dot: AppColors.pink500,
-    activeColor: AppColors.pink600,
+    foreground: AppColors.indigo700,
+    background: AppColors.indigo50,
+    border: AppColors.indigo200,
+    dot: AppColors.indigo500,
+    activeColor: AppColors.indigo600,
   ),
   TaskCategory.general: CategoryConfig(
     labelKey: 'categoryGeneral',

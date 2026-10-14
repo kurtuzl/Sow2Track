@@ -19,10 +19,11 @@ import {
 import { EditSowModal } from '../../components/sows/EditSowModal'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { Modal } from '../../components/ui/Modal'
+import { DeleteWithCodeModal } from '../../components/ui/DeleteWithCodeModal'
 import { GestationAssessmentsModal } from '../../components/sowCondition/GestationAssessmentsModal'
 import { breedingApi } from '../../lib/api/breedings'
 import { boarApi } from '../../lib/api/boars'
-import { sowApi } from '../../lib/api/sows'
+import { sowApi, type SowDeleteImpact } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { careCountsOf, careItemsOf } from '../../lib/careSummary'
@@ -81,6 +82,10 @@ export function SowDetailsPage() {
   )
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  // Delete with her records: what will be erased (then the code).
+  const [deleteImpact, setDeleteImpact] = useState<SowDeleteImpact | null>(null)
+  // "Delete cycle" on a Reproductive History card (warning + code).
+  const [deletingCycle, setDeletingCycle] = useState<{ breeding: Breeding; cycleNumber: number } | null>(null)
   const [showMoreMenu, setShowMoreMenu] = useState(false)
   const [busy, setBusy] = useState(false)
   const moreMenuRef = useRef<HTMLDivElement>(null)
@@ -221,6 +226,65 @@ export function SowDetailsPage() {
     }
   }
 
+  // ⋮ → Delete Sow: no records → a simple "Are you sure?"; records → the
+  // counted warning with Archive instead and the code.
+  async function openDelete() {
+    setShowMoreMenu(false)
+    if (!sow) return
+    try {
+      const impact = await sowApi.deleteImpact(sow.id)
+      const any = impact.breedings + impact.healthChecks + impact.careRecords + impact.heatChecks + impact.openTasks
+      if (any > 0) {
+        setDeleteImpact(impact)
+        return
+      }
+    } catch {
+      // Couldn't count: the simple confirm (the server still protects her).
+    }
+    setShowDeleteConfirm(true)
+  }
+
+  async function handleDeleteWithRecords() {
+    if (!sow) return
+    setBusy(true)
+    try {
+      await sowApi.remove(sow.id, { withRecords: true })
+      toast.success(t('sowDeletedSuccess'))
+      navigate('/sows')
+    } catch (error) {
+      fail(error, t('couldNotDeleteSow'))
+      setBusy(false)
+    }
+  }
+
+  async function handleDeleteCycle() {
+    if (!deletingCycle) return
+    setBusy(true)
+    try {
+      await breedingApi.remove(deletingCycle.breeding.id, { withRecords: true })
+      toast.success(t('cycleDeletedToast'))
+      setDeletingCycle(null)
+      void loadData()
+    } catch (error) {
+      fail(error, t('couldNotDeleteBreeding'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Extra warnings when deleting her: pregnant / waiting for her check.
+  function sowDeleteNotes(impact: SowDeleteImpact): string[] {
+    const notes: string[] = []
+    const stage = sowStageOf(breedings, today)
+    if (stage === 'gestation' && lifecycle.breeding) {
+      notes.push(t('deletePregnantNote', { day: gestationDay(lifecycle.breeding.breedingDate) }))
+    } else if (stage === 'awaiting') {
+      notes.push(t('deleteWaitingNote'))
+    }
+    if (impact.openTasks > 0) notes.push(t('deleteCaretakerTasksNote', { n: impact.openTasks }))
+    return notes
+  }
+
   async function handleDelete() {
     if (!sow) return
     setBusy(true)
@@ -331,10 +395,8 @@ export function SowDetailsPage() {
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => {
-                      setShowMoreMenu(false)
-                      setShowDeleteConfirm(true)
-                    }}
+                    data-testid="delete-sow-menu-item"
+                    onClick={() => void openDelete()}
                     className="flex w-full items-center gap-3 px-4 py-3 text-sm text-red-600 transition-colors hover:bg-red-50"
                   >
                     <Trash2 className="size-4" />
@@ -464,6 +526,14 @@ export function SowDetailsPage() {
                             <Pencil className="size-3.5" /> {t('editFarrowingShort')}
                           </button>
                         )}
+                        <button
+                          type="button"
+                          data-testid={`delete-cycle-${breeding.id}`}
+                          onClick={() => setDeletingCycle({ breeding, cycleNumber })}
+                          className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="size-3.5" /> {t('deleteCycleButton')}
+                        </button>
                         {badge && (
                           <span
                             className={`rounded-full px-2 py-1 text-xs font-medium ${badge.cls}`}
@@ -854,6 +924,59 @@ export function SowDetailsPage() {
           </div>
         </div>
       )}
+
+      {deleteImpact && sow && (
+        <DeleteWithCodeModal
+          title={t('deleteSowAllTitle', { tag: sow.tagId })}
+          intro={t('deleteErasedForever')}
+          items={[
+            ...(deleteImpact.breedings > 0
+              ? [t('deleteLineBreedings', { n: deleteImpact.breedings, f: deleteImpact.farrowings })]
+              : []),
+            ...(deleteImpact.heatChecks > 0 ? [t('deleteLineHeatChecks', { n: deleteImpact.heatChecks })] : []),
+            ...(deleteImpact.healthChecks > 0 ? [t('deleteLineHealthChecks', { n: deleteImpact.healthChecks })] : []),
+            ...(deleteImpact.careRecords > 0 ? [t('deleteLineCareRecords', { n: deleteImpact.careRecords })] : []),
+          ]}
+          notes={sowDeleteNotes(deleteImpact)}
+          hint={t('deleteSowAllHint')}
+          busy={busy}
+          onConfirm={() => void handleDeleteWithRecords()}
+          onClose={() => setDeleteImpact(null)}
+          onArchiveInstead={
+            sow.archived
+              ? undefined
+              : () => {
+                  setDeleteImpact(null)
+                  setShowArchiveConfirm(true)
+                }
+          }
+        />
+      )}
+
+      {deletingCycle && (() => {
+        const b = deletingCycle.breeding
+        const count = (n: number, key: TranslationKey) => (n > 0 ? [t(key, { n })] : [])
+        return (
+          <DeleteWithCodeModal
+            title={t('deleteCycleTitle', { n: deletingCycle.cycleNumber })}
+            intro={t('deleteCycleIntro', { date: formatDisplayDate(b.breedingDate, language) })}
+            items={[
+              t('deleteLineBreeding'),
+              ...(b.farrowingDate
+                ? [t('deleteLineFarrowing', { date: formatDisplayDate(b.farrowingDate, language), n: b.totalBorn ?? 0 })]
+                : []),
+              ...count(pregnancyChecks.filter((c) => c.breedingId === b.id).length, 'deleteLineHeatChecks'),
+              ...count(assessments.filter((a) => a.breedingId === b.id).length, 'deleteLineHealthChecks'),
+              ...count(careRecords.filter((r) => r.breedingId === b.id).length, 'deleteLineCareRecords'),
+            ]}
+            notes={b.completed ? [] : [t('deleteCycleCurrentNote')]}
+            hint={t('deleteCycleHint')}
+            busy={busy}
+            onConfirm={() => void handleDeleteCycle()}
+            onClose={() => setDeletingCycle(null)}
+          />
+        )
+      })()}
 
       {showDeleteConfirm && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">

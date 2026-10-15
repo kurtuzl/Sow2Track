@@ -49,43 +49,21 @@ class CaretakerFarrowingAction extends StatelessWidget {
         ],
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          key: const Key('farrowingYouRecord'),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(color: AppColors.emerald50, borderRadius: BorderRadius.circular(999)),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.child_friendly_outlined, size: 14, color: AppColors.emerald800),
-              const SizedBox(width: 5),
-              // Wraps on a narrow phone instead of running off the edge.
-              Flexible(
-                child: Text(context.t('farrowingYouRecord'),
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.emerald800)),
-              ),
-            ],
-          ),
+    // "Farrows her: You" is on the card's row just above.
+    return SizedBox(
+      width: double.infinity,
+      child: TextButton(
+        key: const Key('caretakerFarrowed'),
+        style: TextButton.styleFrom(
+          backgroundColor: AppColors.blue50,
+          foregroundColor: AppColors.blue700,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
         ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: TextButton(
-            key: const Key('caretakerFarrowed'),
-            style: TextButton.styleFrom(
-              backgroundColor: AppColors.blue50,
-              foregroundColor: AppColors.blue700,
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-            ),
-            onPressed: onFarrowed,
-            child: Text(context.t('farrowed')),
-          ),
-        ),
-      ],
+        onPressed: onFarrowed,
+        child: Text(context.t('farrowed')),
+      ),
     );
   }
 }

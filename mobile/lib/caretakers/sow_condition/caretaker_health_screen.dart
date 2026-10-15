@@ -23,6 +23,7 @@ import 'sheets/caretaker_assessment_history_sheet.dart';
 import 'sheets/caretaker_assessment_view_sheet.dart';
 import 'sheets/caretaker_health_assessment_sheet.dart';
 import 'widgets/caretaker_condition_sow_card.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 /// Caretaker Health — the same page as Owner's Health (`SowConditionScreen`):
 /// the same [HealthPageHeader] (title, two tabs, risk stat cards + chips),
@@ -80,14 +81,20 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
   HealthRiskFilter _filter = HealthRiskFilter.all;
   // In Gestation · After Farrowing — one stage at a time.
   SowLifecycle _stage = SowLifecycle.gestation;
-  HealthTab get _tab => widget.care ? HealthTab.vaccination : HealthTab.assessment;
+  HealthTab get _tab =>
+      widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late String? _focusSowId = widget.focusSowId ?? widget.task?.sowId;
+
+  /// After "View all sows": the sow you were on, outlined.
+  String? _highlightSowId;
   bool _autoOpened = false;
 
   /// The task this screen was opened for, while it still needs completing.
   Task? get _pendingTask {
     final task = widget.task;
-    return task != null && task.isHealthAssessment && !task.completed ? task : null;
+    return task != null && task.isHealthAssessment && !task.completed
+        ? task
+        : null;
   }
 
   @override
@@ -97,7 +104,8 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       // A not-yet-active caretaker has no farm to load data for — this would
       // just 404 (see NotJoinedFarmView, shown instead below).
       final isActive =
-          context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
+          context.read<MyCaretakerController>().record?.status ==
+          CaretakerStatus.active;
       if (!isActive) return;
       // The caretaker's own tasks — each sow card shows its pending Health
       // Assessment task, however Health was opened.
@@ -127,7 +135,11 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
         return;
       }
     }
-    showSnack(context, context.tRead('assessmentNoLongerAvailable'), isError: true);
+    showSnack(
+      context,
+      context.tRead('assessmentNoLongerAvailable'),
+      isError: true,
+    );
   }
 
   /// Opens the EXISTING Health Risk Assessment for the task's sow — once.
@@ -143,7 +155,11 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       }
     }
     final tag = c.sowById(task.sowId)?.tagId ?? '';
-    showSnack(context, context.tRead('healthTaskSowNotAssessable', {'sow': tag}), isError: true);
+    showSnack(
+      context,
+      context.tRead('healthTaskSowNotAssessable', {'sow': tag}),
+      isError: true,
+    );
   }
 
   void _openHistory(MyConditionRow row) => openCaretakerAssessmentHistorySheet(
@@ -200,7 +216,11 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       previousAssessment: row.latest,
       onViewHistory: () => _openHistory(row),
       // Assessing the task's own sow completes the task.
-      task: task ?? (_pendingTask != null && _pendingTask!.sowId == row.sowId ? _pendingTask : null),
+      task:
+          task ??
+          (_pendingTask != null && _pendingTask!.sowId == row.sowId
+              ? _pendingTask
+              : null),
     );
   }
 
@@ -212,7 +232,9 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
         backgroundColor: AppColors.neutral50,
         appBar: const CaretakerAppBar(),
         drawer: CaretakerDrawer(
-          current: widget.care ? CaretakerDestination.care : CaretakerDestination.health,
+          current: widget.care
+              ? CaretakerDestination.care
+              : CaretakerDestination.health,
         ),
         body: NotJoinedFarmView(caretakerId: record?.id),
       );
@@ -229,14 +251,18 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
   Widget _buildActive(BuildContext context) {
     final c = context.watch<MySowConditionController>();
     final onVaccination = _tab == HealthTab.vaccination;
+    final canPlanCare =
+        context.watch<MyCaretakerController>().record?.canManageCare ?? false;
     final noAssignedSows = c.initialised && !c.sows.any((s) => !s.archived);
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
-      appBar: const CaretakerAppBar(),
+      appBar: CaretakerAppBar(showBack: widget.task != null),
       drawer: CaretakerDrawer(
-          current: widget.care ? CaretakerDestination.care : CaretakerDestination.health,
-        ),
+        current: widget.care
+            ? CaretakerDestination.care
+            : CaretakerDestination.health,
+      ),
       body: RefreshIndicator(
         onRefresh: () => onVaccination
             ? Future.wait([
@@ -257,6 +283,17 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
               }),
               onChip: (f) => setState(() => _filter = f),
             ),
+            // What they can do here, in one line (health: any time; care:
+            // the owner plans unless Care Planning is on).
+            if (!noAssignedSows)
+              _RulesNote(
+                key: Key(onVaccination ? 'careRulesNote' : 'healthRulesNote'),
+                text: context.t(
+                  onVaccination
+                      ? (canPlanCare ? 'careRulesOn' : 'careRulesOff')
+                      : 'caretakerHealthHint',
+                ),
+              ),
             if (noAssignedSows)
               const HealthEmptyState(
                 icon: Icons.savings_rounded,
@@ -323,7 +360,8 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       for (final row in c.rows)
         if (focus != null
             ? row.sowId == focus
-            : row.stage == _stage && matchesHealthRiskFilter(_filter, row.latest?.riskLevel))
+            : row.stage == _stage &&
+                  matchesHealthRiskFilter(_filter, row.latest?.riskLevel))
           row,
     ];
     final rows = grouped ? waitingForCheckFirst(matching, waiting) : matching;
@@ -332,21 +370,35 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       if (focus == null) ...[
         HealthStageFilter(
           stage: _stage,
-          gestationCount: c.rows.where((r) => r.stage == SowLifecycle.gestation).length,
-          lactatingCount: c.rows.where((r) => r.stage == SowLifecycle.lactating).length,
+          gestationCount: c.rows
+              .where((r) => r.stage == SowLifecycle.gestation)
+              .length,
+          lactatingCount: c.rows
+              .where((r) => r.stage == SowLifecycle.lactating)
+              .length,
           otherCount: c.rows.where((r) => r.stage == SowLifecycle.none).length,
           onChanged: (s) => setState(() => _stage = s),
         ),
         const SizedBox(height: 12),
       ],
       if (focus != null)
+        // "See all" (forward), on the right — ← top-left is the only "back".
         Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: () => setState(() => _focusSowId = null),
-            icon: const Icon(Icons.arrow_back_rounded, size: 18),
-            label: Text(context.t('viewAllSows')),
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            key: const Key('healthViewAll'),
+            onPressed: () => setState(() {
+              _highlightSowId = _focusSowId;
+              _focusSowId = null;
+            }),
             style: TextButton.styleFrom(foregroundColor: AppColors.emerald700),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(context.t('viewAllSows')),
+                const Icon(Icons.chevron_right_rounded, size: 18),
+              ],
+            ),
           ),
         ),
       if (task != null && focus == task.sowId) ...[
@@ -359,7 +411,10 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (header.isNotEmpty)
-            Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: Column(children: header)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Column(children: header),
+            ),
           const HealthEmptyState(
             titleKey: 'noSowsFoundTitle',
             messageKey: 'noSowsMatchFilter',
@@ -392,23 +447,72 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
                 final showStrip =
                     cardTask != null &&
                     !(bannerShown && cardTask.id == task.id);
-                return CaretakerConditionSowCard(
-                  key: Key('conditionCard-${row.sowId}'),
-                  pendingTask: showStrip ? cardTask : null,
-                  onOpenTask: cardTask == null
-                      ? null
-                      : () => _openAssess(row, task: cardTask),
-                  row: rows[i],
-                  gestationDay: rows[i].breeding == null ? 0 : c.gestationDay(rows[i].breeding!),
-                  progressPercent: rows[i].breeding == null ? 0 : c.progressPercent(rows[i].breeding!),
-                  onView: (HealthAssessment a) =>
-                      openCaretakerAssessmentViewSheet(context, a),
-                  onHistory: () => _openHistory(rows[i]),
-                  onAssess: () => _openAssess(row, task: cardTask),
+                return HighlightFrame(
+                  key: row.sowId == _highlightSowId
+                      ? const Key('highlightedSow')
+                      : null,
+                  on: row.sowId == _highlightSowId,
+                  child: CaretakerConditionSowCard(
+                    key: Key('conditionCard-${row.sowId}'),
+                    forTask: bannerShown && row.sowId == task.sowId,
+                    pendingTask: showStrip ? cardTask : null,
+                    onOpenTask: cardTask == null
+                        ? null
+                        : () => _openAssess(row, task: cardTask),
+                    row: rows[i],
+                    gestationDay: rows[i].breeding == null
+                        ? 0
+                        : c.gestationDay(rows[i].breeding!),
+                    progressPercent: rows[i].breeding == null
+                        ? 0
+                        : c.progressPercent(rows[i].breeding!),
+                    onView: (HealthAssessment a) =>
+                        openCaretakerAssessmentViewSheet(context, a),
+                    onHistory: () => _openHistory(rows[i]),
+                    onAssess: () => _openAssess(row, task: cardTask),
+                  ),
                 );
               },
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One small grey line saying what the caretaker can do on this screen.
+class _RulesNote extends StatelessWidget {
+  const _RulesNote({super.key, required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(
+              Icons.info_outline_rounded,
+              size: 16,
+              color: AppColors.neutral400,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: AppColors.neutral600,
+              ),
+            ),
+          ),
         ],
       ),
     );

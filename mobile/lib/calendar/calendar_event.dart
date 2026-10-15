@@ -10,6 +10,7 @@ import '../core/vaccination_timeline.dart';
 import '../core/heat_calendar.dart';
 import '../core/pregnancy_check.dart';
 import '../i18n/t.dart';
+import '../shared/widgets/pig_icons.dart';
 
 /// [vaccination]: a planned vaccine / medication / practice (a
 /// `vaccination_records` row) on its scheduled date.
@@ -42,6 +43,7 @@ class CalCategoryConfig {
     required this.icon,
     required this.pillBackground,
     required this.pillForeground,
+    required this.pillBorder,
     required this.dot,
   });
 
@@ -49,79 +51,99 @@ class CalCategoryConfig {
   final IconData icon;
   final Color pillBackground;
   final Color pillForeground;
+
+  /// A soft border in the text's colour.
+  final Color pillBorder;
   final Color dot;
 }
 
+// Same colours as Web: Heat Check yellow, Health Assessment green, Care
+// pink, Expected Farrowing green (same as gestation), Health Assessment
+// a deeper green (#047857), farm tasks blue / cyan / orange.
 const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.expectedFarrowing: CalCategoryConfig(
     labelKey: 'expectedFarrowingTitle',
     icon: Icons.savings_rounded,
     pillBackground: AppColors.emerald50,
     pillForeground: AppColors.emerald700,
+    pillBorder: AppColors.emerald200,
     dot: AppColors.emerald500,
   ),
   CalCategory.farrowing: CalCategoryConfig(
     labelKey: 'categoryFarrowing',
-    icon: Icons.savings_rounded,
-    // Orange — clearly apart from the green Expected Farrowing (same as Web).
-    pillBackground: AppColors.orange50,
-    pillForeground: AppColors.orange700,
-    dot: AppColors.orange500,
+    icon: Icons.checklist_rounded,
+    pillBackground: AppColors.blue50,
+    pillForeground: AppColors.blue700,
+    pillBorder: AppColors.blue200,
+    dot: AppColors.blue500,
   ),
   CalCategory.feeding: CalCategoryConfig(
     labelKey: 'categoryFeeding',
-    // Matches Web's Wheat (lucide-react) — a grain icon, not lawn grass.
     icon: Icons.grain_rounded,
-    pillBackground: AppColors.blue50,
-    pillForeground: AppColors.blue700,
-    dot: AppColors.blue500,
+    pillBackground: AppColors.orange50,
+    pillForeground: AppColors.orange700,
+    pillBorder: AppColors.orange200,
+    dot: AppColors.orange500,
   ),
   CalCategory.cleaning: CalCategoryConfig(
     labelKey: 'categoryCleaning',
     icon: Icons.water_drop_rounded,
-    pillBackground: AppColors.purple50,
-    pillForeground: AppColors.purple700,
-    dot: AppColors.purple500,
+    pillBackground: AppColors.cyan50,
+    pillForeground: AppColors.cyan700,
+    pillBorder: AppColors.cyan200,
+    dot: AppColors.cyan500,
   ),
   CalCategory.healthMonitoring: CalCategoryConfig(
     labelKey: 'categoryHealthMonitoring',
-    icon: Icons.thermostat,
-    pillBackground: AppColors.amber50,
-    pillForeground: AppColors.amber700,
-    dot: AppColors.amber500,
+    icon: Icons.monitor_heart_rounded,
+    pillBackground: AppColors.emerald100,
+    pillForeground: AppColors.emerald800,
+    pillBorder: AppColors.emerald300,
+    dot: AppColors.emerald700,
   ),
   CalCategory.vaccination: CalCategoryConfig(
     labelKey: 'categoryVaccination',
     icon: Icons.vaccines_rounded,
     pillBackground: AppColors.pink50,
     pillForeground: AppColors.pink700,
+    pillBorder: AppColors.pink200,
     dot: AppColors.pink500,
   ),
-  // Indigo: calm and its own colour — red is kept for Missed / Overdue
-  // only. Same as Web.
   CalCategory.heatCheck: CalCategoryConfig(
     labelKey: 'categoryHeatCheck',
     icon: Icons.assignment_turned_in_outlined,
-    pillBackground: AppColors.indigo50,
-    pillForeground: AppColors.indigo700,
-    dot: AppColors.indigo500,
+    pillBackground: AppColors.amber50,
+    pillForeground: AppColors.amber700,
+    pillBorder: AppColors.amber200,
+    dot: AppColors.amber500,
   ),
+  // Farm Task — every everyday job (General, Cleaning, Feeding…), cyan.
   CalCategory.general: CalCategoryConfig(
-    labelKey: 'categoryGeneral',
+    labelKey: 'kindFarmTask',
     icon: Icons.checklist_rounded,
-    pillBackground: AppColors.neutral100,
-    pillForeground: AppColors.neutral600,
-    dot: AppColors.neutral400,
+    pillBackground: AppColors.cyan50,
+    pillForeground: AppColors.cyan700,
+    pillBorder: AppColors.cyan200,
+    dot: AppColors.cyan500,
   ),
 };
 
 CalCategoryConfig calCategoryConfig(CalCategory category) =>
     _calConfig[category]!;
 
+/// A kind's icon. Expected Farrowing is the sow head (same as the Sows &
+/// Boars cards, and Web).
+Widget calCategoryIcon(CalCategory category, {double size = 20, Color? color}) =>
+    category == CalCategory.expectedFarrowing
+        ? PigIcon(PigIconKind.sow, size: size + 2, color: color)
+        : Icon(calCategoryConfig(category).icon, size: size, color: color);
+
 CalCategory calCategoryFromTask(TaskCategory category) => switch (category) {
-      TaskCategory.farrowing => CalCategory.farrowing,
-      TaskCategory.feeding => CalCategory.feeding,
-      TaskCategory.cleaning => CalCategory.cleaning,
+      // Old Farrowing tasks read as General (Expected Farrowing is its own).
+      TaskCategory.farrowing => CalCategory.general,
+      // Farm Task: one kind for every everyday job.
+      TaskCategory.feeding => CalCategory.general,
+      TaskCategory.cleaning => CalCategory.general,
       TaskCategory.healthMonitoring => CalCategory.healthMonitoring,
       TaskCategory.vaccination => CalCategory.vaccination,
       TaskCategory.heatCheck => CalCategory.heatCheck,
@@ -386,7 +408,29 @@ bool calendarEventOnDay(CalEvent event, String iso) {
 
 /// Whether [event] passes the active category filter (`null` = "All Events").
 bool eventMatchesFilter(CalEvent event, CalCategory? filter) =>
-    filter == null || event.category == filter;
+    filter == null || calKindOf(event.category) == filter;
+
+/// The Calendar "Kind of work" an item belongs to: General stands for Farm
+/// tasks — General, Cleaning and the old kinds (each keeps its own label).
+CalCategory calKindOf(CalCategory c) => switch (c) {
+      CalCategory.feeding || CalCategory.cleaning || CalCategory.farrowing => CalCategory.general,
+      _ => c,
+    };
+
+/// Calendar "Kind of work" chips: All, Expected Farrowing, Heat Check,
+/// Health Assessment, Care, Farm Tasks (same as Web).
+const List<({String labelKey, CalCategory? value})> calendarKindOptions = [
+  (labelKey: 'filterAll', value: null),
+  (labelKey: 'expectedFarrowingTitle', value: CalCategory.expectedFarrowing),
+  (labelKey: 'kindHeatCheck', value: CalCategory.heatCheck),
+  (labelKey: 'kindHealthCheck', value: CalCategory.healthMonitoring),
+  (labelKey: 'kindCare', value: CalCategory.vaccination),
+  (labelKey: 'kindFarmTasks', value: CalCategory.general),
+];
+
+/// The chip's name for a kind of work.
+String calKindLabelKey(CalCategory c) =>
+    calendarKindOptions.firstWhere((o) => o.value == c, orElse: () => (labelKey: calCategoryConfig(c).labelKey, value: c)).labelKey;
 
 /// Display priority for the Calendar's event list — lower sorts first:
 /// overdue tasks, then upcoming tasks, then farrowing/other active events,
@@ -399,7 +443,7 @@ int calendarEventTier(CalEvent event) {
   final heat = event.heat;
   if (heat != null) return heat.state == 'missed' ? 0 : heat.state == 'done' ? 3 : 1;
   if (event.isToDo) {
-    switch (taskStatus(completed: event.completed, dueDate: event.date)) {
+    switch (taskStatus(completed: event.completed, dueDate: event.date, dueTime: event.time)) {
       case TaskStatus.overdue:
         return 0;
       case TaskStatus.upcoming:

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
 import { getMyProfile } from '../../lib/api/users'
 import { AssignHeatCheckModal } from '../../components/gestation/AssignHeatCheckModal'
 import type { OpenHeatTask, PregnancyCheck, PregnancyCheckInput } from '../../lib/pregnancyCheck'
-import { PiggyBank, Plus } from 'lucide-react'
+import { ArrowLeft, ChevronRight, HeartCrack, Info, PiggyBank, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { BreedingFormModal } from '../../components/gestation/BreedingFormModal'
@@ -19,18 +19,42 @@ import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { farrowingDayPlanOf, penTransferOf } from '../../lib/vaccinationTimeline'
 import { sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
-import { daysUntilFarrowing } from '../../lib/gestation'
+import { daysUntilFarrowing, gestationDay } from '../../lib/gestation'
+import { formatDisplayDate, formatTimeString12h, getTodayString } from '../../lib/dates'
+import { attemptChecks, checkRowsOf, checkStatusOf, recordBlockOf } from '../../lib/pregnancyCheck'
+import { flashElement } from '../../lib/flash'
+import { TaskBanner } from '../../components/ui/TaskBanner'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Caretaker, LostReason, PreviousPlan, PreviousPlanItem, Sow, Task, VaccinationRecord } from '../../lib/types'
 import { FarrowingHandlerLine } from '../../components/gestation/FarrowingHandlerLine'
-import { CaretakerBadge } from '../../components/gestation/CaretakerBadge'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { taskApi } from '../../lib/api/tasks'
 import { EditTaskModal } from '../../components/tasks/EditTaskModal'
-import { FieldNote } from '../../components/ui/FormNotes'
+import { DeleteSummary, DeleteWithCodeModal } from '../../components/ui/DeleteWithCodeModal'
+import { healthAssessmentApi } from '../../lib/api/healthAssessments'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+
+/** A Heat Check task the page was opened from. */
+type HeatTaskFocus = {
+  /** The Heat Check task — null for my own heat check (no task). */
+  id: string | null
+  /** My own heat check's card on Tasks (to outline on the way back). */
+  workId?: string
+  sowId: string | null
+  title: string
+  dueDate: string
+  /** My own heat check: the window's last day ("Nov 1 – Nov 7"). */
+  dueTo?: string
+  /** My own heat check: which window (1st / 2nd). */
+  round?: 1 | 2
+  dueTime?: string | null
+}
+
+/** Which list the page shows. */
+type GestationView = 'gestation' | 'awaiting' | 'rebreed'
 
 export function GestationPage() {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const [sows, setSows] = useState<Sow[]>([])
   // Sows in Gestation: everyone / the ones a caretaker records / yours.
   const [farrowFilter, setFarrowFilter] = useState<'all' | 'caretaker' | 'owner'>('all')
@@ -46,23 +70,37 @@ export function GestationPage() {
   const [errorMessage, setErrorMessage] = useState('')
 
   const [createOpen, setCreateOpen] = useState(false)
-  // Which list is shown, and (on Awaiting) which decision group.
   const location = useLocation()
-  // A heat check notification opens Awaiting Confirmation.
-  const [view, setView] = useState<'gestation' | 'awaiting'>(() =>
-    (location.state as { view?: string } | null)?.view === 'awaiting' ? 'awaiting' : 'gestation',
+  const navigate = useNavigate()
+  // One list at a time: In Gestation / Awaiting Check / Needs Rebreeding
+  // (a heat check notification opens Awaiting Check).
+  const [view, setView] = useState<GestationView>(() => {
+    const asked = (location.state as { view?: string } | null)?.view
+    return asked === 'awaiting' || asked === 'rebreed' ? asked : 'gestation'
+  })
+  /** Opened from a Heat Check task: only her card, with the task banner. */
+  const [heatTask, setHeatTask] = useState<HeatTaskFocus | null>(
+    () => (location.state as { heatTask?: HeatTaskFocus } | null)?.heatTask ?? null,
   )
+  /** The Owner picked a view (vs. a link that opened "awaiting"). */
+  const [viewPicked, setViewPicked] = useState(false)
+  /** The Near Farrowing / Overdue stat cards filter In Gestation. */
+  const [dueFilter, setDueFilter] = useState<'all' | 'near' | 'overdue'>('all')
   const [pregnancyChecks, setPregnancyChecks] = useState<PregnancyCheck[]>([])
   const [openHeatTasks, setOpenHeatTasks] = useState<OpenHeatTask[]>([])
+  /** Heat checks and their open tasks have loaded (until then a task's
+   *  banner doesn't say "done"). */
+  const [checksLoaded, setChecksLoaded] = useState(false)
   // "Heat check reminders" (Settings) — for the reminder line on each card.
   const [heatRemindersOn, setHeatRemindersOn] = useState<boolean | undefined>(undefined)
   const [heatReminderHour, setHeatReminderHour] = useState<number | undefined>(undefined)
   const [assigningCheck, setAssigningCheck] = useState<Breeding | null>(null)
   // "Change" on a card's heat check task: its Edit window (who / when).
   const [changingTask, setChangingTask] = useState<Task | null>(null)
-  const [awaitingFilter, setAwaitingFilter] = useState<'needs-rebreeding' | 'awaiting-check' | null>(null)
   const [editing, setEditing] = useState<Breeding | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  /** Her health checks on the breeding being deleted (null: still counting). */
+  const [deleteHealthCount, setDeleteHealthCount] = useState<number | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [farrowingFor, setFarrowingFor] = useState<Breeding | null>(null)
   // Only for each card's Farrowing Day plan — never blocks the page.
@@ -176,6 +214,7 @@ export function GestationPage() {
       .then((o) => {
         setPregnancyChecks(o.checks)
         setOpenHeatTasks(o.openTasks)
+        setChecksLoaded(true)
       })
       .catch(() => setPregnancyChecks([]))
   }, [])
@@ -259,17 +298,6 @@ export function GestationPage() {
       />
     )
   }
-  // Awaiting cards: who looks after her (same badge as the Gestation cards).
-  const caretakerBadgeFor = (breeding: Breeding) => {
-    const sow = sows.find((x) => x.id === breeding.sowId)
-    if (!sow || (!sow.assignedTo && !caretakers.some((c) => c.status === 'active'))) return null
-    const name = caretakers.find((c) => c.id === sow.assignedTo)?.name ?? null
-    return (
-      <div className="mt-2">
-        <CaretakerBadge name={name} />
-      </div>
-    )
-  }
   // An archived sow (died, sold) isn't worked on: her breedings stay out
   // of both lists (archiving ends a pregnancy she was in).
   const activeBreedings = useMemo(() => {
@@ -296,10 +324,18 @@ export function GestationPage() {
     () => pending.filter((b) => b.pregnancyStatus === 'pending'),
     [pending],
   )
-  // Default chip: the first group with something in it.
-  const awaitingGroup =
-    awaitingFilter ?? (awaitingCheck.length > 0 ? 'awaiting-check' : 'needs-rebreeding')
-  const shownAwaiting = awaitingGroup === 'needs-rebreeding' ? needsRebreeding : awaitingCheck
+  // A link to "awaiting" with only a breeding to redo shows Needs Rebreeding.
+  const shownView: GestationView =
+    !viewPicked && view === 'awaiting' && awaitingCheck.length === 0 && needsRebreeding.length > 0 ? 'rebreed' : view
+  const shownAwaiting = (shownView === 'rebreed' ? needsRebreeding : awaitingCheck).filter(
+    (b) => !heatTask || shownView !== 'awaiting' || b.sowId === heatTask.sowId,
+  )
+  function pickView(next: GestationView) {
+    setView(next)
+    setViewPicked(true)
+    setHeatTask(null)
+    if (next !== 'gestation') setDueFilter('all')
+  }
   // Nearest farrowing on top (overdue sows have the earliest dates, so they
   // come first) — same order as Mobile and the Farrowing page.
   const confirmed = useMemo(
@@ -309,6 +345,16 @@ export function GestationPage() {
         .sort((a, b) => a.expectedFarrowingDate.localeCompare(b.expectedFarrowingDate)),
     [activeBreedings],
   )
+
+  // In Gestation after the Who farrows chips and a stat card's filter.
+  const shownConfirmed = confirmed.filter((b) => {
+    if (farrowFilter === 'caretaker' && !b.farrowingCaretakerId) return false
+    if (farrowFilter === 'owner' && b.farrowingCaretakerId) return false
+    const d = daysUntilFarrowing(b.expectedFarrowingDate)
+    if (dueFilter === 'near') return d >= 0 && d <= 7
+    if (dueFilter === 'overdue') return d < 0
+    return true
+  })
 
   const counts = useMemo(() => {
     let near = 0
@@ -410,18 +456,74 @@ export function GestationPage() {
     )
   }
 
-  const deleteBlocked = Boolean(
-    deletingId && vaccinationRecords.some((r) => r.breedingId === deletingId && r.completed),
-  )
+  /** Delete: a breeding still waiting for her check with nothing recorded
+   *  is a quick "Delete?" (with what else goes); a confirmed pregnancy, or
+   *  anything recorded (heat checks, health checks, care done), is the same
+   *  warning + code as deleting a sow. */
+  function startDelete(id: string) {
+    setDeletingId(id)
+    setDeleteHealthCount(null)
+    healthAssessmentApi
+      .list()
+      .then((list) => setDeleteHealthCount(list.filter((a) => a.breedingId === id).length))
+      .catch(() => setDeleteHealthCount(0))
+  }
 
-  async function handleDelete() {
+  const deleting = deletingId ? (breedings.find((b) => b.id === deletingId) ?? null) : null
+  const deleteHeatCount = deletingId ? pregnancyChecks.filter((c) => c.breedingId === deletingId).length : 0
+  const deleteCare = deletingId ? vaccinationRecords.filter((r) => r.breedingId === deletingId) : []
+  const deleteHasRecords =
+    deleteHeatCount > 0 || (deleteHealthCount ?? 0) > 0 || deleteCare.some((r) => r.completed)
+  const deleteNeedsCode = deleteHasRecords || deleting?.pregnancyStatus === 'confirmed'
+
+  /** Which breeding this is — the top lines of both delete popups. */
+  function deleteSummaryOf(b: Breeding): string[] {
+    const sow = sows.find((x) => x.id === b.sowId)
+    const boar = boars.find((x) => x.id === b.boarId)?.boarNumber ?? b.boarId
+    const bred = formatDisplayDate(b.breedingDate, language)
+    const day = Math.max(1, gestationDay(b.breedingDate))
+    return [
+      [b.sowNumber, sow?.breed || b.breed].filter(Boolean).join(' · '),
+      boar ? t('deleteSummaryBred', { date: bred, boar }) : t('deleteSummaryBredNoBoar', { date: bred }),
+      b.pregnancyStatus === 'confirmed'
+        ? t('deleteSummaryPregnant', { n: day, date: formatDisplayDate(b.expectedFarrowingDate, language) })
+        : b.pregnancyStatus === 'unsuccessful'
+          ? t('breedingUnsuccessful')
+          : t('deleteSummaryWaiting', { n: day }),
+    ]
+  }
+
+  /** The quick "Delete?": what else goes with it, in plain words. */
+  function deleteAlsoOf(b: Breeding): string[] {
+    const lines: string[] = []
+    if (b.pregnancyStatus === 'pending') {
+      const task = openHeatTasks.find((o) => o.sowId === b.sowId)
+      lines.push(
+        task?.assigneeName
+          ? t('deleteAlsoHeatTaskOf', { name: task.assigneeName, date: formatDisplayDate(task.dueDate, language) })
+          : t('deleteAlsoHeatMine'),
+      )
+      lines.push(t('deleteAlsoHeatReminders'))
+    }
+    const planned = deleteCare.filter((r) => !r.completed).length
+    if (planned > 0) lines.push(t('deleteAlsoPlannedCare', { n: planned }))
+    return lines
+  }
+
+  async function handleDelete(withRecords = false) {
     if (!deletingId) return
     const id = deletingId
     setBusyId(id)
     try {
-      await breedingApi.remove(id)
+      // Always with everything on it — her open heat check task and planned
+      // care go too (the popup said so).
+      await breedingApi.remove(id, { withRecords: true })
       setBreedings((prev) => prev.filter((b) => b.id !== id))
-      toast.success(t('breedingRecordDeleted'))
+      toast.success(t(withRecords ? 'cycleDeletedToast' : 'breedingRecordDeleted'))
+      // Her checks, task and care went with it; her stage may change too.
+      loadPregnancyChecks()
+      loadVaccinationRecords()
+      void loadData()
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : t('couldNotDeleteBreeding'),
@@ -432,39 +534,146 @@ export function GestationPage() {
     }
   }
 
+  // Opened from a heat check task: only her card, a clean page.
+  const focused = Boolean(heatTask) && shownView === 'awaiting'
+
   return (
     <div className="min-h-full bg-neutral-50">
-      {/* Header band */}
-      <div className="border-b border-neutral-200 bg-white px-8 pb-6 pt-6">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold text-neutral-900">{t('navHome')}</h1>
-            <p className="mt-1 text-sm text-neutral-500">{t('gestationPageSubtitle')}</p>
+      {/* Opened from a heat check task: a clean page, the same as Health's —
+          back / view all, her name, the banner; her card below. */}
+      {focused && heatTask ? (
+        <div data-testid="heat-task-header" className="border-b border-neutral-200 bg-white px-8 pb-5 pt-6">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              data-testid="heat-task-back"
+              onClick={() => navigate('/tasks', { state: { highlightId: heatTask.id ?? heatTask.workId } })}
+              className="flex items-center gap-1.5 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+            >
+              <ArrowLeft className="size-4" />
+              {t('backToTasks')}
+            </button>
+            <button
+              type="button"
+              data-testid="heat-task-view-all"
+              onClick={() => {
+                const sowId = heatTask.sowId
+                setHeatTask(null)
+                const hers = awaitingCheck.find((b) => b.sowId === sowId)
+                if (hers) flashElement(`[data-testid="pending-card-${hers.id}"]`)
+              }}
+              className="flex items-center gap-1 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+            >
+              {t('viewAllSows')}
+              <ChevronRight className="size-4" />
+            </button>
           </div>
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus className="size-4" />
-            {t('newBreeding')}
-          </Button>
+          <h1 className="mb-1 text-2xl font-bold text-neutral-900">
+            {t('heatCheckForSowTitle', {
+              sow: awaitingCheck.find((b) => b.sowId === heatTask.sowId)?.sowNumber ?? heatTask.title,
+            })}
+          </h1>
+          <p className="text-sm text-neutral-500">{t('awaitingCheckHint')}</p>
+          <div className="mt-4">
+            {(() => {
+              const hers = awaitingCheck.find((b) => b.sowId === heatTask.sowId)
+              // Done once her open task is gone (her check was recorded).
+              // A task: done once it's gone. My own heat check: once
+              // that window's check is recorded.
+              const done =
+                checksLoaded &&
+                (heatTask.id
+                  ? !openHeatTasks.some((o) => o.taskId === heatTask.id)
+                  : !hers ||
+                    checkRowsOf(
+                      hers.breedingDate,
+                      attemptChecks(pregnancyChecks, hers.id, hers.breedingDate),
+                      getTodayString(),
+                    ).rows[(heatTask.round ?? 1) - 1]?.status.kind === 'done')
+              let extra: string | null = null
+              if (!done && hers) {
+                const status = checkStatusOf(
+                  hers.breedingDate,
+                  attemptChecks(pregnancyChecks, hers.id, hers.breedingDate),
+                  getTodayString(),
+                )
+                const block = recordBlockOf(status)
+                if (block?.key === 'recordAvailableFrom' && block.date) {
+                  extra = t('heatTaskBannerFrom', { date: formatDisplayDate(block.date, language) })
+                }
+              }
+              return (
+                <TaskBanner
+                  title={heatTask.title}
+                  when={
+                    heatTask.dueTo
+                      ? `${formatDisplayDate(heatTask.dueDate, language).replace(/,? \d{4}$/, '')} – ${formatDisplayDate(heatTask.dueTo, language).replace(/,? \d{4}$/, '')}`
+                      : [
+                          formatDisplayDate(heatTask.dueDate, language),
+                          ...(heatTask.dueTime ? [formatTimeString12h(heatTask.dueTime)] : []),
+                        ].join(' · ')
+                  }
+                  hint={t(heatTask.id ? 'heatTaskBannerHint' : 'heatWorkBannerHint')}
+                  extra={extra}
+                  done={done}
+                />
+              )
+            })()}
+          </div>
         </div>
-      </div>
+      ) : (
+        <>
+        {/* Header band */}
+        <div className="border-b border-neutral-200 bg-white px-8 pb-6 pt-6">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-bold text-neutral-900">{t('navHome')}</h1>
+              <p className="mt-1 text-sm text-neutral-500">{t('gestationPageSubtitle')}</p>
+            </div>
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus className="size-4" />
+              {t('newBreeding')}
+            </Button>
+          </div>
+        </div>
+        </>
+      )}
 
       {/* Stat cards — same look as the Tasks page's. */}
+      {!focused && (
       <div className="px-8 pb-1 pt-5">
+        {/* Tap a card to see just those sows (tap again: all of them). */}
         <div data-testid="gestation-stats" className="grid grid-cols-3 gap-4">
-          <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50 p-3">
-            <div className="text-2xl font-bold text-emerald-700">{counts.inGestation}</div>
-            <div className="mt-1 text-xs font-medium text-emerald-700 opacity-80">{t('inGestation')}</div>
-          </div>
-          <div className="rounded-xl border-2 border-amber-200 bg-amber-50 p-3">
-            <div className="text-2xl font-bold text-amber-700">{counts.near}</div>
-            <div className="mt-1 text-xs font-medium text-amber-700 opacity-80">{t('nearFarrowing')}</div>
-          </div>
-          <div className="rounded-xl border-2 border-red-200 bg-red-50 p-3">
-            <div className="text-2xl font-bold text-red-700">{counts.overdue}</div>
-            <div className="mt-1 text-xs font-medium text-red-700 opacity-80">{t('overdue')}</div>
-          </div>
+          {(
+            [
+              ['all', counts.inGestation, 'inGestation', 'border-emerald-200 bg-emerald-50 text-emerald-700', 'ring-emerald-500'],
+              ['near', counts.near, 'nearFarrowing', 'border-amber-200 bg-amber-50 text-amber-700', 'ring-amber-500'],
+              ['overdue', counts.overdue, 'overdue', 'border-red-200 bg-red-50 text-red-700', 'ring-red-500'],
+            ] as const
+          ).map(([key, n, labelKey, tone, ring]) => {
+            const active = key !== 'all' && shownView === 'gestation' && dueFilter === key
+            return (
+              <button
+                key={key}
+                type="button"
+                data-testid={`gestation-stat-${key}`}
+                aria-pressed={active}
+                onClick={() => {
+                  pickView('gestation')
+                  setDueFilter(key === 'all' || dueFilter === key ? 'all' : key)
+                }}
+                className={`rounded-xl border-2 p-3 text-left transition-shadow hover:shadow-md focus:outline-none focus-visible:ring-2 ${tone} ${
+                  active ? `ring-2 ring-offset-2 ${ring}` : ''
+                }`}
+              >
+                <div className="text-2xl font-bold">{n}</div>
+                <div className="mt-1 text-xs font-medium opacity-80">{t(labelKey)}</div>
+              </button>
+            )
+          })}
         </div>
       </div>
+      )}
 
       {/* Content */}
       <div className="space-y-6 px-8 py-6">
@@ -489,21 +698,22 @@ export function GestationPage() {
 
         {status === 'ready' && (
           <>
-            {/* View filter: one list at a time — Sows in Gestation or
-                Awaiting Confirmation — each with its count. */}
+            {/* One switch, same as Health and Sows & Boars: a coloured dot
+                and a count for each list. */}
+            {!focused && (
             <div
               role="tablist"
               data-testid="gestation-view-tabs"
-              className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5"
+              className="inline-flex max-w-full gap-0 overflow-x-auto rounded-xl bg-neutral-100 p-1"
             >
               {(
                 [
-                  ['gestation', 'sowsInGestation', confirmed.length],
-                  ['awaiting', 'awaitingConfirmation', pending.length],
+                  ['gestation', 'inGestation', confirmed.length, 'bg-emerald-600'],
+                  ['awaiting', 'awaitingCheckGroup', awaitingCheck.length, 'bg-amber-500'],
+                  ['rebreed', 'needsRebreedingGroup', needsRebreeding.length, 'bg-red-500'],
                 ] as const
-              ).map(([value, labelKey, count]) => {
-                const active = view === value
-                const needsAttention = value === 'awaiting' && count > 0
+              ).map(([value, labelKey, count, dot]) => {
+                const active = shownView === value
                 return (
                   <button
                     key={value}
@@ -511,79 +721,45 @@ export function GestationPage() {
                     role="tab"
                     aria-selected={active}
                     data-testid={`gestation-tab-${value}`}
-                    onClick={() => setView(value)}
-                    className={`flex h-10 flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-4 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 ${
-                      active
-                        ? 'border-emerald-600 bg-emerald-600 font-semibold text-white'
-                        : 'border-neutral-200 bg-white font-medium text-neutral-600 hover:bg-neutral-50'
+                    onClick={() => pickView(value)}
+                    className={`flex flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+                      active ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-700'
                     }`}
                   >
-                    {t(labelKey)}
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                        active
-                          ? 'bg-white/20 text-white'
-                          : needsAttention
-                            ? 'bg-amber-100 text-amber-700'
-                            : 'bg-neutral-100 text-neutral-600'
-                      }`}
-                    >
-                      {count}
-                    </span>
+                    <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
+                    {t(labelKey)} ({count})
                   </button>
                 )
               })}
             </div>
+            )}
 
-            {view === 'awaiting' ? (
-              <section data-testid="awaiting-section">
-                <p className="mb-3 text-sm text-neutral-500">{t('awaitingSectionHint')}</p>
-                {pending.length === 0 ? (
+            {shownView !== 'gestation' ? (
+              <section data-testid="awaiting-section" data-view={shownView}>
+                {!focused && (
+                  <p className="mb-3 text-sm text-neutral-500">
+                    {t(shownView === 'rebreed' ? 'needsRebreedingHint' : 'awaitingCheckHint')}
+                  </p>
+                )}
+                {shownAwaiting.length === 0 ? (
                   <div className="rounded-2xl border border-neutral-100 bg-white py-10 text-center text-sm text-neutral-500 shadow-sm">
-                    {t('awaitingEmpty')}
+                    {t('awaitingGroupEmpty')}
                   </div>
                 ) : (
                   <>
-                    {/* Which decision: rebreed an unsuccessful breeding, or
-                        confirm/mark a pending one. */}
-                    <div className="mb-4 flex flex-wrap gap-2" data-testid="awaiting-filter">
-                      {(
-                        [
-                          ['awaiting-check', 'awaitingCheckGroup', awaitingCheck.length],
-                          ['needs-rebreeding', 'needsRebreedingGroup', needsRebreeding.length],
-                        ] as const
-                      ).map(([value, labelKey, count]) => {
-                        const active = awaitingGroup === value
-                        return (
-                          <button
-                            key={value}
-                            type="button"
-                            aria-pressed={active}
-                            data-testid={`awaiting-chip-${value}`}
-                            onClick={() => setAwaitingFilter(value)}
-                            className={`flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
-                              active
-                                ? 'border-emerald-200 bg-emerald-50 font-semibold text-emerald-700'
-                                : 'border-neutral-200 bg-white font-medium text-neutral-600 hover:bg-neutral-50'
-                            }`}
-                          >
-                            {t(labelKey)}
-                            <span className={active ? 'text-emerald-600' : 'text-neutral-400'}>({count})</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                    {shownAwaiting.length === 0 ? (
-                      <p className="rounded-2xl border border-dashed border-neutral-200 py-8 text-center text-sm text-neutral-500">
-                        {t('awaitingGroupEmpty')}
-                      </p>
-                    ) : (
                       <div
-                        data-testid={`awaiting-group-${awaitingGroup}`}
-                        className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 2xl:grid-cols-3"
+                        data-testid={`awaiting-group-${shownView === 'rebreed' ? 'needs-rebreeding' : 'awaiting-check'}`}
+                        className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3"
                       >
                         {shownAwaiting.map((breeding) => (
                           <PendingBreedingCard
+                            caretakerName={
+                              caretakers.find(
+                                (c) =>
+                                  c.status === 'active' &&
+                                  c.id === sows.find((x) => x.id === breeding.sowId)?.assignedTo,
+                              )?.name ?? null
+                            }
                             key={breeding.id}
                             breeding={breeding}
                             busy={busyId === breeding.id}
@@ -591,7 +767,7 @@ export function GestationPage() {
                             onUnsuccessful={() => handleUnsuccessful(breeding.id)}
                             onRebreed={(input) => handleRebreed(breeding.id, input)}
                             onEdit={() => setEditing(breeding)}
-                            onDelete={() => setDeletingId(breeding.id)}
+                            onDelete={() => startDelete(breeding.id)}
                             availableBoars={availableBoars}
                             checks={pregnancyChecks}
                             remindersOn={heatRemindersOn}
@@ -602,7 +778,6 @@ export function GestationPage() {
                                 c.status === 'active' &&
                                 c.id === sows.find((x) => x.id === breeding.sowId)?.assignedTo,
                             )}
-                            caretakerSlot={caretakerBadgeFor(breeding)}
                             openHeatTask={openHeatTasks.find((o) => o.sowId === breeding.sowId) ?? null}
                             onChangeHeatTask={() => {
                               const open = openHeatTasks.find((o) => o.sowId === breeding.sowId)
@@ -613,7 +788,6 @@ export function GestationPage() {
                           />
                         ))}
                       </div>
-                    )}
                   </>
                 )}
               </section>
@@ -633,43 +807,65 @@ export function GestationPage() {
                   </div>
                 ) : (
                   <>
-                  <div data-testid="farrow-filter" className="mb-4 flex flex-wrap gap-2">
-                    {(
-                      [
-                        ['all', `${t('filterAll')} (${confirmed.length})`],
-                        ['caretaker', t('caretakerRecordsGroup', { n: confirmed.filter((b) => b.farrowingCaretakerId).length })],
-                        ['owner', t('youRecordGroup', { n: confirmed.filter((b) => !b.farrowingCaretakerId).length })],
-                      ] as const
-                    ).map(([key, label]) => (
+                  {/* Who farrows — only when the farm has a caretaker (or one
+                      already has a farrowing). Same chips as the Calendar's. */}
+                  {(caretakers.some((c) => c.status === 'active') || confirmed.some((b) => b.farrowingCaretakerId)) && (
+                    <div data-testid="farrow-filter" className="mb-4 flex flex-wrap items-center gap-2">
+                      <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
+                        {t('whoFarrowsLabel')}
+                      </span>
+                      {(
+                        [
+                          ['all', `${t('filterAll')} (${confirmed.length})`],
+                          ['caretaker', t('caretakerRecordsGroup', { n: confirmed.filter((b) => b.farrowingCaretakerId).length })],
+                          ['owner', t('youRecordGroup', { n: confirmed.filter((b) => !b.farrowingCaretakerId).length })],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          data-testid={`farrow-filter-${key}`}
+                          aria-pressed={farrowFilter === key}
+                          onClick={() => setFarrowFilter(key)}
+                          className={`flex h-8 items-center rounded-full border px-3 text-[13px] transition-colors ${
+                            farrowFilter === key
+                              ? 'border-emerald-200 bg-emerald-50 font-semibold text-emerald-700'
+                              : 'border-neutral-200 bg-white font-medium text-neutral-600 hover:bg-neutral-50'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {/* From a stat card: say what's shown, with a way back. */}
+                  {dueFilter !== 'all' && (
+                    <p data-testid="due-filter-note" className="mb-4 flex items-center gap-2 text-sm text-neutral-600">
+                      {t(dueFilter === 'near' ? 'showingNearFarrowing' : 'showingOverdue')}
                       <button
-                        key={key}
                         type="button"
-                        data-testid={`farrow-filter-${key}`}
-                        aria-pressed={farrowFilter === key}
-                        onClick={() => setFarrowFilter(key)}
-                        className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                          farrowFilter === key
-                            ? 'border-emerald-600 bg-emerald-600 text-white'
-                            : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
-                        }`}
+                        data-testid="due-filter-clear"
+                        onClick={() => setDueFilter('all')}
+                        className="font-semibold text-emerald-700 hover:underline"
                       >
-                        {label}
+                        {t('showAllSows')}
                       </button>
-                    ))}
-                  </div>
+                    </p>
+                  )}
+                  {shownConfirmed.length === 0 && (
+                    <p className="rounded-2xl border border-dashed border-neutral-200 py-8 text-center text-sm text-neutral-500">
+                      {t('awaitingGroupEmpty')}
+                    </p>
+                  )}
                   {/* 2 per row at most (room for longer Tagalog); cards in a row
                       share one height, with Farrowed lined up at the bottom. */}
-                  <div data-testid="gestation-grid" className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                    {confirmed
-                      .filter((b) =>
-                        farrowFilter === 'all' ? true : farrowFilter === 'caretaker' ? Boolean(b.farrowingCaretakerId) : !b.farrowingCaretakerId,
-                      )
-                      .map((breeding) => (
+                  <div data-testid="gestation-grid" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    {shownConfirmed.map((breeding) => (
                       <GestationCard
                         key={breeding.id}
                         breeding={breeding}
                         onEdit={() => setEditing(breeding)}
-                        onDelete={() => setDeletingId(breeding.id)}
+                        onDelete={() => startDelete(breeding.id)}
                         onFarrowed={() => setFarrowingFor(breeding)}
                         farrowingDayPlan={farrowingDayPlanOf(vaccinationRecords, breeding.id)}
                         penTransfer={penTransferOf(vaccinationRecords, breeding.id)}
@@ -738,42 +934,71 @@ export function GestationPage() {
         />
       )}
 
-      {deletingId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <h3 className="mb-1 font-semibold text-neutral-900">
-              {t('deleteBreedingRecordTitle')}
-            </h3>
-            <p className="text-sm leading-relaxed text-neutral-500">
-              {t('deleteBreedingRecordDescription')}
+      {deleting && deleteHealthCount !== null && deleteNeedsCode && (
+        <DeleteWithCodeModal
+          title={t('deleteBreedingCodeTitle', { sow: deleting.sowNumber })}
+          summary={deleteSummaryOf(deleting)}
+          intro={t('deleteErasedForever')}
+          items={[
+            t('deleteLineBreeding'),
+            ...(deleteHeatCount > 0 ? [t('deleteLineHeatChecks', { n: deleteHeatCount })] : []),
+            ...(deleteHealthCount > 0 ? [t('deleteLineHealthChecks', { n: deleteHealthCount })] : []),
+            ...(deleteCare.length > 0 ? [t('deleteLineCareRecords', { n: deleteCare.length })] : []),
+          ]}
+          notes={[
+            ...(deleting.pregnancyStatus === 'confirmed'
+              ? [t('deletePregnantNote', { day: gestationDay(deleting.breedingDate) })]
+              : [t('deleteWaitingNote')]),
+            t('deleteCycleCurrentNote'),
+          ]}
+          hint={t('deleteBreedingCodeHint')}
+          busy={busyId === deleting.id}
+          onConfirm={() => void handleDelete(true)}
+          onClose={() => setDeletingId(null)}
+          // Lost the pregnancy? Record that instead — it stays in her history.
+          onArchiveInstead={
+            deleting.pregnancyStatus === 'confirmed'
+              ? () => {
+                  setDeletingId(null)
+                  setLosing(deleting)
+                }
+              : undefined
+          }
+          insteadLabel={t('pregnancyLostInstead')}
+          insteadIcon={HeartCrack}
+        />
+      )}
+
+      {deleting && deleteHealthCount !== null && !deleteNeedsCode && (
+        <ConfirmDialog
+          icon={Trash2}
+          testId="delete-breeding-quick"
+          title={t('deleteBreedingQuickTitle')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          busy={busyId === deletingId}
+          onCancel={() => setDeletingId(null)}
+          onConfirm={() => void handleDelete()}
+        >
+          <DeleteSummary lines={deleteSummaryOf(deleting)} />
+          {/* What else goes — a light note, not a warning. */}
+          <div data-testid="delete-also" className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-600">
+            <p className="flex items-center gap-1.5 font-medium text-neutral-700">
+              <Info className="size-4 flex-shrink-0 text-neutral-400" />
+              {deleteAlsoOf(deleting).length > 0 ? t('deleteAlsoRemoveTitle') : t('deleteBackToOpen')}
             </p>
-            {/* Care marked done on it is kept — say so before Delete. */}
-            {deleteBlocked && (
-              <div className="mt-3">
-                <FieldNote tone="error" testId="delete-blocked-note">
-                  {t('deleteBlockedDoneCare')}
-                </FieldNote>
-              </div>
+            {deleteAlsoOf(deleting).length > 0 && (
+              <>
+                <ul className="mt-1 list-disc space-y-0.5 pl-10">
+                  {deleteAlsoOf(deleting).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                <p className="mt-1.5 pl-5">{t('deleteBackToOpen')}</p>
+              </>
             )}
-            <div className="mt-4 flex gap-3">
-              <button
-                type="button"
-                onClick={() => setDeletingId(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={busyId === deletingId || deleteBlocked}
-                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('delete')}
-              </button>
-            </div>
           </div>
-        </div>
+        </ConfirmDialog>
       )}
 
       {assigningCheck && (

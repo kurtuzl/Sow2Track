@@ -279,6 +279,11 @@ class AppNotification {
   /// `sowUnassigned`: how many of her open tasks moved with her (0 = none).
   int get movedTasks => (data['movedTasks'] as num?)?.toInt() ?? 0;
 
+  /// `sowUnassigned` because the Owner archived her (she left the farm), and
+  /// why: sold / culled / died / other (null: not given).
+  bool get sowArchived => data['archived'] == true;
+  String? get archiveReason => data['archiveReason'] as String?;
+
   /// Set on `removedFromFarm` — "leaveApproved" | "removedByOwner". (Reuses
   /// the existing `farmName` getter above, shared with `farmInvitation`.)
   String? get removalReason => data['reason'] as String?;
@@ -367,6 +372,17 @@ class TaskNotificationLaunch {
   final String? taskId;
 }
 
+/// Opened from a heat check / decide-her-pregnancy reminder: Home on
+/// Awaiting Check (or Needs Rebreeding when that's all that waits) — same as
+/// Web. Not const: each tap is a new launch, so Home reacts even when it's
+/// already open.
+class AwaitingNotificationLaunch {
+  AwaitingNotificationLaunch({this.highlightSowId});
+
+  /// "View all sows" from a heat check task: this sow's card is outlined.
+  final String? highlightSowId;
+}
+
 /// Only the notifications this client can render: unknown types (null
 /// [AppNotification.type]) are dropped rather than shown as something else.
 List<AppNotification> knownNotifications(List<AppNotification> list) =>
@@ -388,9 +404,13 @@ class HealthTaskLaunch {
 /// `GoRoute.extra` for `/sow-condition` from Sow Details' care card ("Open
 /// in Health"): opens the Vaccination, Medication, & Practice tab on [sowId].
 class HealthVaccinationLaunch {
-  const HealthVaccinationLaunch({required this.sowId});
+  const HealthVaccinationLaunch({required this.sowId, this.highlightRecordId});
 
   final String sowId;
+
+  /// Opened for one plan (Tasks → "Open in Vaccination & Care"): that plan,
+  /// outlined; ← goes back.
+  final String? highlightRecordId;
 }
 
 class HealthNotificationLaunch {

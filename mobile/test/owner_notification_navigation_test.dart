@@ -347,12 +347,15 @@ void main() {
       final router = GoRouter(routes: [
         GoRoute(
           path: '/',
-          builder: (context, _) => Scaffold(
-            body: TextButton(
-              onPressed: () => openNotificationCenterSheet(context),
-              child: const Text('bell'),
-            ),
-          ),
+          builder: (context, state) {
+            extras.add(state.extra);
+            return Scaffold(
+              body: TextButton(
+                onPressed: () => openNotificationCenterSheet(context),
+                child: const Text('bell'),
+              ),
+            );
+          },
         ),
         probe('/tasks'),
         probe('/sow-condition'),
@@ -418,6 +421,18 @@ void main() {
       expect((launch.caretakerId, launch.reviewLeave), ('c1', false));
     });
 
+    for (final (type, title) in [
+      ('heatCheckDue', 'Heat check due'),
+      ('pregnancyDecisionDue', 'Decide her pregnancy'),
+    ]) {
+      testWidgets('$title → Home on Awaiting Check (same as Web)', (tester) async {
+        await pumpSheet(tester, _n(type, sowId: 's1', data: {'sowTag': 'BELLA'}));
+        await tester.tap(find.text(title));
+        await tester.pumpAndSettle();
+        expect(extras.last, isA<AwaitingNotificationLaunch>());
+      });
+    }
+
     testWidgets('Farrowing Recorded → that sow', (tester) async {
       await pumpSheet(tester, _n('farrowingRecorded', sowId: 's3', data: {'caretakerName': 'Maria'}));
       await tester.tap(find.text('Farrowing Recorded'));
@@ -482,7 +497,7 @@ void main() {
   group('Owner Health — health notification', () {
     late _FakeAssessmentApi assessmentApi;
 
-    Future<void> pumpHealth(WidgetTester tester, Widget screen) async {
+    Future<void> pumpHealth(WidgetTester tester, Widget screen, {TaskController? tasks}) async {
       tester.view.physicalSize = const Size(900, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -509,12 +524,42 @@ void main() {
             ChangeNotifierProvider<HealthAssessmentController>.value(value: health),
             ChangeNotifierProvider<VaccinationController>.value(
                 value: VaccinationController(api: VaccinationRecordApi(ApiClient(tokenProvider: _noToken)))),
+            if (tasks != null) ChangeNotifierProvider<TaskController>.value(value: tasks),
           ],
           child: MaterialApp(home: screen),
         ),
       );
       await tester.pumpAndSettle();
     }
+
+    testWidgets('a Health check task: only her card, the green task banner, "Do health assessment" — no form yet',
+        (tester) async {
+      final task = Task.fromJson({
+        'id': 'ha1',
+        'title': 'Health check - AYUN',
+        'category': 'health-monitoring',
+        'action': 'health_assessment',
+        'sowId': 's1',
+        'dueDate': '2099-01-01',
+        'dueTime': '08:00',
+        'completed': false,
+        'ownerId': 'owner-1',
+        'assignedTo': 'c1',
+        'createdAt': '2026-10-08T00:00:00.000Z',
+      });
+      final tasks = TaskController(taskApi: _FakeTaskApi(caretakers: [task]), sowApi: _FakeSowApi());
+      await tasks.loadCaretakerManagement();
+      await pumpHealth(tester, const SowConditionScreen(focusSowId: 's1', assessTaskId: 'ha1'), tasks: tasks);
+      expect(find.byKey(const Key('taskBanner')), findsOneWidget);
+      expect(find.text('Task: Health check - AYUN'), findsOneWidget);
+      expect(find.text('Doing this health check completes the task.'), findsOneWidget);
+      expect(find.text('View All Sows'), findsOneWidget);
+      expect(find.text('BELLA'), findsNothing);
+      // The form waits for "Do health assessment" (on her card).
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('Do health assessment'), findsOneWidget);
+      expect(find.text('Reassess'), findsNothing);
+    });
 
     testWidgets('focuses the sow and opens the exact assessment (not just the latest)', (tester) async {
       await pumpHealth(tester, const SowConditionScreen(focusSowId: 's1', viewAssessmentId: 'a1'));

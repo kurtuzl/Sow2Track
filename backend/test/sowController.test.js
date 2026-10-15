@@ -176,6 +176,7 @@ test("getSows — returns sows scoped to req.farmId, serialized to the API shape
       previousGestationDays: null,
       archived: false,
       archivedAt: null,
+      archiveReason: null,
       assignedTo: null,
       farmId: "farm-1",
       ownerId: "owner-1",
@@ -469,6 +470,70 @@ test("updateSow — archiving sets archivedAt; restoring clears it", async () =>
   assert.equal(res.body.sow.archivedAt, "2026-02-01T00:00:00.000Z");
   // Archived (died / sold): a pregnancy she's in ends.
   assert.deepEqual(ended, [["s1", "farm-1"]]);
+});
+
+test("updateSow — archiving saves why she left; restoring clears it; a wrong reason is refused", async () => {
+  const saved = archiveEffects.endActivePregnancies;
+  archiveEffects.endActivePregnancies = async () => 0;
+  try {
+    let calls = queueResponses([
+      { rows: [SAMPLE_ROW] },
+      { rows: [{ ...SAMPLE_ROW, archived: true, archive_reason: "sold" }] },
+    ]);
+    let res = makeRes();
+    await updateSow({ params: { id: "s1" }, ...REQ, body: { archived: true, archiveReason: "sold" } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.sow.archiveReason, "sold");
+    assert.match(calls[1].sql, /archive_reason = \$\d+/);
+    assert.ok(calls[1].params.includes("sold"));
+
+    // Restored: the reason is cleared.
+    calls = queueResponses([
+      { rows: [{ ...SAMPLE_ROW, archived: true, archive_reason: "sold" }] },
+      { rows: [{ ...SAMPLE_ROW, archived: false, archive_reason: null }] },
+    ]);
+    res = makeRes();
+    await updateSow({ params: { id: "s1" }, ...REQ, body: { archived: false } }, res);
+    assert.equal(res.body.sow.archiveReason, null);
+    assert.match(calls[1].sql, /archive_reason = \$\d+/);
+    assert.ok(!calls[1].params.includes("sold"));
+
+    queueResponses([{ rows: [SAMPLE_ROW] }]);
+    res = makeRes();
+    await updateSow({ params: { id: "s1" }, ...REQ, body: { archived: true, archiveReason: "lost" } }, res);
+    assert.equal(res.statusCode, 400);
+  } finally {
+    archiveEffects.endActivePregnancies = saved;
+  }
+});
+
+test("updateSow — archiving takes her off her caretaker's list, removes her open tasks, tells the caretaker once", async () => {
+  const savedEnd = archiveEffects.endActivePregnancies;
+  const savedRemove = archiveEffects.removeOpenTasks;
+  const removed = [];
+  archiveEffects.endActivePregnancies = async () => 0;
+  archiveEffects.removeOpenTasks = async (sowId, farmId) => removed.push([sowId, farmId]);
+  try {
+    const calls = queueResponses([
+      { rows: [{ ...SAMPLE_ROW, assigned_to: "c1" }] },
+      { rows: [{ ...SAMPLE_ROW, archived: true, archive_reason: "sold", assigned_to: null }] },
+      { rows: [] }, // the caretaker's notification
+    ]);
+    const res = makeRes();
+    await updateSow({ params: { id: "s1" }, ...REQ, body: { archived: true, archiveReason: "sold" } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.match(calls[1].sql, /assigned_to = NULL/);
+    assert.equal(res.body.sow.assignedTo, null);
+    assert.deepEqual(removed, [["s1", "farm-1"]]);
+    const note = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+    assert.ok(note, "the caretaker is told");
+    assert.equal(note.params[0], "sowUnassigned");
+    assert.equal(note.params[2], "c1");
+    assert.deepEqual(JSON.parse(note.params[7]), { tagId: SAMPLE_ROW.tag_id, archived: true, archiveReason: "sold" });
+  } finally {
+    archiveEffects.endActivePregnancies = savedEnd;
+    archiveEffects.removeOpenTasks = savedRemove;
+  }
 });
 
 test("updateSow — an already-archived sow, or a plain edit, ends no pregnancy", async () => {

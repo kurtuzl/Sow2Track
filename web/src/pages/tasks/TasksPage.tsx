@@ -15,6 +15,7 @@ import {
   User,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Button } from '../../components/ui/Button'
 import { CreateTaskModal } from '../../components/tasks/CreateTaskModal'
 import { EditTaskModal } from '../../components/tasks/EditTaskModal'
@@ -30,10 +31,11 @@ import { useSowStages } from '../../hooks/useSowStages'
 import { sowApi } from '../../lib/api/sows'
 import { caretakerApi } from '../../lib/api/caretakers'
 import {
-  categoryConfig,
   isStillOwnerTask,
   sortByCompletedDesc,
-  TASK_CATEGORY_OPTIONS,
+  TASK_FILTER_OPTIONS,
+  workKindOf,
+  type WorkKindKey,
   taskStatus,
 } from '../../lib/taskCategories'
 import {
@@ -45,7 +47,7 @@ import {
 } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
-import type { Breeding, Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
+import type { Breeding, Caretaker, Sow, Task } from '../../lib/types'
 import { VaxPlanTaskChip } from '../../components/tasks/VaxPlanTaskPicker'
 import { OwnerWorkCard } from '../../components/tasks/OwnerWorkCard'
 import { HeatWorkEditModal } from '../../components/tasks/HeatWorkEditModal'
@@ -53,6 +55,7 @@ import { AddEditVaxRecordModal } from '../../components/sowCondition/vaccination
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import type { PregnancyCheck } from '../../lib/pregnancyCheck'
 import type { VaccinationRecord } from '../../lib/types'
+import { CardFooter, FooterButton, KindChip, SowTag, StatusPill } from '../../components/tasks/TaskCardParts'
 import {
   ownerHeatWork,
   ownerPlanWork,
@@ -71,9 +74,10 @@ function isOverdue(task: Task): boolean {
   return taskStatus(task) === 'overdue'
 }
 
-/** Not completed and due on today's (Manila) date. */
+/** Not completed, due on today's (Manila) date, and its time hasn't
+ *  passed yet (then it's Overdue). */
 function isDueToday(task: Task): boolean {
-  return !task.completed && task.dueDate === getTodayString()
+  return !task.completed && task.dueDate === getTodayString() && !isOverdue(task)
 }
 
 /** Relative hints only for dates within this many days of today. */
@@ -123,7 +127,7 @@ export function TasksPage() {
   const [errorMessage, setErrorMessage] = useState('')
 
   const [filter, setFilter] = useState<Filter>('all')
-  const [categoryFilter, setCategoryFilter] = useState<TaskCategory | 'all'>('all')
+  const [categoryFilter, setCategoryFilter] = useState<WorkKindKey | 'all'>('all')
   const [showCreate, setShowCreate] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -168,13 +172,16 @@ export function TasksPage() {
   }, [])
 
   const loadData = useCallback(async () => {
-    void loadWork()
+    // My own work (plans, heat checks) loads alongside — the page shows once,
+    // complete: no counts jumping and cards moving a moment later.
+    const work = loadWork()
     try {
       const [taskList, sowList, caretakerList] = await Promise.all([
         taskApi.list(),
         sowApi.list(),
         caretakerApi.list(),
       ])
+      await work
       setTasks(sortByDeadline(taskList))
       setSows(sowList)
       setCaretakers(caretakerList)
@@ -195,7 +202,14 @@ export function TasksPage() {
     void loadData()
   }
 
-  const activeTasks = useMemo(() => tasks.filter((t) => !t.completed), [tasks])
+  // A minute tick: a task due today turns Overdue once its time passes.
+  const [minuteTick, setMinuteTick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setMinuteTick((n) => n + 1), 60_000)
+    return () => clearInterval(id)
+  }, [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- re-sorted each minute
+  const activeTasks = useMemo(() => tasks.filter((t) => !t.completed), [tasks, minuteTick])
   const completedTasks = useMemo(() => sortByCompletedDesc(tasks.filter((t) => t.completed)), [tasks])
 
   const filteredTasks = useMemo(() => {
@@ -212,7 +226,8 @@ export function TasksPage() {
               ? activeTasks.filter((t) => isUpcoming(t))
               : activeTasks
     if (categoryFilter === 'all') return byStatus
-    return byStatus.filter((t) => t.category === categoryFilter)
+    // Farm tasks = General, Cleaning and the old kinds.
+    return byStatus.filter((t) => workKindOf(t.category) === categoryFilter)
   }, [filter, categoryFilter, activeTasks, completedTasks])
 
   const work = useMemo((): OwnerWork[] => {
@@ -422,20 +437,57 @@ export function TasksPage() {
   // The Owner's own Health Assessment task (a recheck they took) is done by
   // assessing its sow — same "Do Assessment" as on the Calendar.
   function doAssessment(task: Task) {
-    navigate('/sow-condition', { state: { sowId: task.sowId, assessTaskId: task.id } })
+    navigate('/sow-condition', { state: { sowId: task.sowId, assessTaskId: task.id, fromTasks: true } })
   }
 
-  // A Heat Check task is done by recording the check — for THIS sow.
-  async function doHeatCheck(task: Task) {
-    try {
-      const breeding = (await breedingApi.list()).find(
-        (b) => b.sowId === task.sowId && !b.completed && b.pregnancyStatus === 'pending',
-      )
-      if (breeding) setRecordingHeatFor(breeding)
-      else void loadData() // decided meanwhile
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))
+  // My own heat check → its page (only her card, the banner); my own plan →
+  // her Vaccination & Care page with it outlined. ← comes back here, the
+  // card outlined.
+  function openWork(w: OwnerWork) {
+    if (w.kind === 'heat') {
+      const h = w.heat
+      navigate('/gestation', {
+        state: {
+          view: 'awaiting',
+          heatTask: {
+            id: null,
+            workId: w.id,
+            sowId: h.sowId,
+            title: `${t(h.round === 1 ? 'heatRowFirst' : 'heatRowSecond')} · ${h.sowNumber}`,
+            dueDate: h.from,
+            dueTo: h.to,
+            round: h.round,
+          },
+        },
+      })
+    } else {
+      navigate('/care', { state: { vaxSowId: w.sow.id, highlightRecordId: w.record.id, backToWorkId: w.id } })
     }
+  }
+
+  // Back from a task's page: that card outlined and in view.
+  useEffect(() => {
+    const state = location.state as { highlightId?: string } | null
+    if (!state?.highlightId || status !== 'ready') return
+    const id = state.highlightId
+    navigate(location.pathname, { replace: true, state: null })
+    const task = tasks.find((tk) => tk.id === id)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFilter(task?.completed ? 'completed' : 'all')
+    setCategoryFilter('all')
+    setHighlightedTaskId(id)
+  }, [location, navigate, tasks, status])
+
+  // A Heat Check task: Awaiting Check showing only her card, with the task
+  // banner — the same flow as a Health check task (and Mobile). Recording
+  // her check there completes the task.
+  function doHeatCheck(task: Task) {
+    navigate('/gestation', {
+      state: {
+        view: 'awaiting',
+        heatTask: { id: task.id, sowId: task.sowId, title: task.title, dueDate: task.dueDate, dueTime: task.dueTime },
+      },
+    })
   }
 
   async function handleRecordHeat(input: PregnancyCheckInput) {
@@ -480,7 +532,7 @@ export function TasksPage() {
         return
       }
       if (error instanceof ApiError && error.reason === 'HEAT_CHECK_TASK') {
-        void doHeatCheck(task)
+        doHeatCheck(task)
         return
       }
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateTaskGeneric'))
@@ -564,15 +616,15 @@ export function TasksPage() {
             />
             <select
               data-testid="task-category-filter"
-              aria-label={t('allCategories')}
+              aria-label={t('allKinds')}
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value as TaskCategory | 'all')}
+              onChange={(e) => setCategoryFilter(e.target.value as WorkKindKey | 'all')}
               className={`h-11 w-full cursor-pointer appearance-none rounded-xl border bg-white pl-10 pr-10 text-sm font-medium text-neutral-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
                 categoryFilter === 'all' ? 'border-neutral-200' : 'border-emerald-200'
               }`}
             >
-              <option value="all">{t('allCategories')}</option>
-              {TASK_CATEGORY_OPTIONS.map((option) => (
+              <option value="all">{t('allKinds')}</option>
+              {TASK_FILTER_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {t(option.labelKey)}
                 </option>
@@ -703,6 +755,7 @@ export function TasksPage() {
                       onDeletePlan={() => w.kind === 'plan' && setDeletingPlan(w.record)}
                       onRecordHeat={() => w.kind === 'heat' && setRecordingHeatFor(w.breeding)}
                       onEditHeat={() => w.kind === 'heat' && setEditingHeat(w)}
+                      onOpen={() => openWork(w)}
                     />
                   )
                 }
@@ -711,7 +764,6 @@ export function TasksPage() {
                 // Upcoming (neutral), Completed (green).
                 const state = cardStateOf(task)
                 const stateStyle = CARD_STATE_STYLES[state]
-                const cfg = categoryConfig(task.category)
                 const sow = task.sowId ? sows.find((s) => s.id === task.sowId) : null
                 const assignee = task.assignedTo
                   ? caretakers.find((c) => c.id === task.assignedTo)
@@ -722,7 +774,7 @@ export function TasksPage() {
                     key={task.id}
                     id={`task-${task.id}`}
                     data-status={state}
-                    className={`rounded-2xl border bg-white p-4 shadow-sm transition-all duration-700 ${
+                    className={`flex flex-col rounded-2xl border bg-white p-4 shadow-sm transition-all duration-700 ${
                       highlightedTaskId === task.id
                         ? 'border-emerald-400 bg-emerald-50/60 ring-2 ring-emerald-400 ring-offset-2'
                         : stateStyle.card
@@ -768,20 +820,11 @@ export function TasksPage() {
                           </div>
                         )}
 
+                        {/* Line 1: kind, sow, who. */}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                          {task.category !== 'general' && (
-                            <span
-                              className={`rounded-full border px-2 py-1 text-xs capitalize ${cfg.badgeClass}`}
-                            >
-                              {t(cfg.labelKey)}
-                            </span>
-                          )}
+                          <KindChip category={task.category} />
                           {task.vaccinationRecord && <VaxPlanTaskChip plan={task.vaccinationRecord} />}
-                          {sow && (
-                            <span className="rounded-full border border-pink-300 bg-pink-50 px-2 py-1 text-xs text-pink-500">
-                              {sow.tagId}
-                            </span>
-                          )}
+                          {sow && <SowTag label={sow.tagId} />}
                           {/* "Created by" and "Assigned to" are separate facts:
                               the creator comes from createdByRole/createdByName
                               (resolved server-side from createdBy), never from
@@ -802,9 +845,13 @@ export function TasksPage() {
                                 {t('assignedToBadge', { name: assignee.name })}
                               </span>
                             )}
+                        </div>
+                        {/* Line 2: when — always its own calm line (the
+                            status pill beside the title says if it's late). */}
+                        <div className="mt-2">
                           <span
                             data-testid="task-due-line"
-                            className={`inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs ${stateStyle.due}`}
+                            className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-neutral-500"
                           >
                             {(() => {
                               // Readable due date: "Today" / "Tomorrow" for an
@@ -853,36 +900,17 @@ export function TasksPage() {
                           </span>
                         </div>
 
-                        {!task.completed && isHealthAssessmentTask(task) && task.sowId && (
-                          <button
-                            type="button"
-                            data-testid={`task-do-assessment-${task.id}`}
-                            onClick={() => doAssessment(task)}
-                            className="mt-3 flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
-                          >
-                            <Stethoscope className="size-3.5" />
-                            {t('doAssessmentButton')}
-                          </button>
-                        )}
+                        {/* Line 3: a short note, only when needed. */}
                         {!task.completed && isHeatCheckTask(task) && task.sowId &&
-                          (stageOf(task.sowId) === 'awaiting' || stageOf(task.sowId) === null ? (
-                            <button
-                              type="button"
-                              data-testid={`task-do-heat-check-${task.id}`}
-                              onClick={() => void doHeatCheck(task)}
-                              className="mt-3 flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
-                            >
-                              <ClipboardCheck className="size-3.5" />
-                              {t('doHeatCheckButton')}
-                            </button>
-                          ) : (
-                            <p data-testid={`task-not-needed-${task.id}`} className="mt-3 text-xs font-medium text-neutral-500">
+                          !(stageOf(task.sowId) === 'awaiting' || stageOf(task.sowId) === null) && (
+                            <p data-testid={`task-not-needed-${task.id}`} className="mt-2 text-xs font-medium text-neutral-500">
                               {t('taskNotNeeded')}
                             </p>
-                          ))}
+                          )}
                       </div>
 
-                      <div className="flex flex-shrink-0 gap-1">
+                      <div className="flex flex-shrink-0 items-start gap-1">
+                        <StatusPill status={state} />
                         {!task.completed && (
                           <button
                             type="button"
@@ -903,6 +931,33 @@ export function TasksPage() {
                         </button>
                       </div>
                     </div>
+                    {/* Footer: the one thing to do, on its own line. */}
+                    {!task.completed && task.sowId && (
+                      <div className="mt-auto pl-9">
+                        <CardFooter
+                          action={
+                            isHealthAssessmentTask(task) ? (
+                              <FooterButton
+                                testId={`task-do-assessment-${task.id}`}
+                                onClick={() => doAssessment(task)}
+                                icon={<Stethoscope className="size-3.5" />}
+                              >
+                                {t('doAssessmentButton')}
+                              </FooterButton>
+                            ) : isHeatCheckTask(task) &&
+                              (stageOf(task.sowId) === 'awaiting' || stageOf(task.sowId) === null) ? (
+                              <FooterButton
+                                testId={`task-do-heat-check-${task.id}`}
+                                onClick={() => doHeatCheck(task)}
+                                icon={<ClipboardCheck className="size-3.5" />}
+                              >
+                                {t('doHeatCheckButton')}
+                              </FooterButton>
+                            ) : undefined
+                          }
+                        />
+                      </div>
+                    )}
                   </div>
                 )
               })}
@@ -930,38 +985,16 @@ export function TasksPage() {
       )}
 
       {deletingId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="size-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">{t('deleteThisTaskTitle')}</h3>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  {t('deleteTaskWarning')}
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setDeletingId(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={busyId === deletingId}
-                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('delete')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={Trash2}
+          title={t('deleteThisTaskTitle')}
+          message={t('deleteTaskWarning')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          busy={busyId === deletingId}
+          onCancel={() => setDeletingId(null)}
+          onConfirm={handleDelete}
+        />
       )}
       {editingPlan && (
         <AddEditVaxRecordModal
@@ -992,37 +1025,17 @@ export function TasksPage() {
       )}
 
       {deletingPlan && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="size-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">{t('deleteRecordConfirmTitle')}</h3>
-                <p className="text-sm leading-relaxed text-neutral-500">{t('deleteRecordConfirmMessage')}</p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setDeletingPlan(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                data-testid="work-delete-confirm"
-                onClick={() => void deletePlan()}
-                disabled={busyId === deletingPlan.id}
-                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('delete')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={Trash2}
+          title={t('deleteRecordConfirmTitle')}
+          message={t('deleteRecordConfirmMessage')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          confirmTestId="work-delete-confirm"
+          busy={busyId === deletingPlan.id}
+          onCancel={() => setDeletingPlan(null)}
+          onConfirm={() => void deletePlan()}
+        />
       )}
 
       {recordingHeatFor && (

@@ -32,7 +32,7 @@ import { gestationDay, gestationProgress } from '../../lib/gestation'
 import { formatDate, formatReadableDate, formatTimeString12h, getManilaNow, toISODate } from '../../lib/dates'
 import {
   CALENDAR_FILTER_TABS,
-  calendarCategoryOf,
+  workKindOf,
   categoryConfig,
   tabClasses,
   taskStatus,
@@ -66,6 +66,7 @@ import { AssignHeatCheckModal } from '../../components/gestation/AssignHeatCheck
 import { HeatCheckModal } from '../../components/gestation/HeatCheckModal'
 import { CalendarDetail, DetailList, DetailRow, StatusChip } from '../../components/calendar/CalendarDetail'
 import { calBtn } from '../../lib/calendarButtons'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 
 const MONTH_PICKER_LABELS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -420,8 +421,9 @@ export function CalendarPage() {
       if (activeFilter === 'all') return true
       if (activeFilter === 'expected-farrowing') return event.type === 'farrowing'
       if (event.type === 'farrowing') return false
-      // Vaccine / Medication / Practice plans are one category here.
-      return calendarCategoryOf(event.category) === activeFilter
+      // Vaccine / Medication / Practice plans are one kind here (Care), and
+      // General, Cleaning and the old kinds are Farm tasks.
+      return workKindOf(event.category) === activeFilter
     },
     [activeFilter, whoFilter],
   )
@@ -867,18 +869,18 @@ export function CalendarPage() {
                     fills with its colour). */}
                 <div
                   data-testid="cal-filters"
-                  className="mb-4 space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50/70 p-3"
+                  className="mb-4 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 rounded-xl border border-neutral-200 bg-neutral-50/70 px-4 py-3"
                 >
                   {caretakers.some((c) => c.status === 'active') && (
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                      <span className="w-24 flex-shrink-0 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                    <>
+                      <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
                         {t('calShowWorkFor').replace(/:\s*$/, '')}
                       </span>
                       <div
                         role="radiogroup"
                         aria-label={t('calShowWorkFor')}
                         data-testid="cal-who-filter"
-                        className="inline-flex rounded-lg border border-neutral-200 bg-white p-0.5"
+                        className="inline-flex w-fit rounded-full border border-neutral-200 bg-white p-0.5"
                       >
                         {(['all', 'mine', 'caretakers'] as const).map((key) => (
                           <button
@@ -887,7 +889,7 @@ export function CalendarPage() {
                             role="radio"
                             aria-checked={whoFilter === key}
                             onClick={() => setWhoFilter(key)}
-                            className={`whitespace-nowrap rounded-md px-3.5 py-1 text-xs font-semibold transition-colors ${
+                            className={`whitespace-nowrap rounded-full px-3.5 py-1 text-xs font-semibold transition-colors ${
                               whoFilter === key
                                 ? 'bg-emerald-600 text-white shadow-sm'
                                 : 'text-neutral-600 hover:bg-neutral-100'
@@ -897,10 +899,9 @@ export function CalendarPage() {
                           </button>
                         ))}
                       </div>
-                    </div>
+                    </>
                   )}
-                  <div className="flex items-start gap-x-3">
-                    <span className="mt-1.5 w-24 flex-shrink-0 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                  <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
                       {t('calFilterKind')}
                     </span>
                     <div data-testid="cal-kind-filter" className="flex flex-wrap items-center gap-1.5">
@@ -913,11 +914,7 @@ export function CalendarPage() {
                             type="button"
                             aria-pressed={active}
                             onClick={() => setActiveFilter(tab.key)}
-                            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-                              active
-                                ? tabClasses(tab.key, true)
-                                : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100'
-                            }`}
+                            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${tabClasses(tab.key, active)}`}
                           >
                             {dot && (
                               <span
@@ -930,7 +927,6 @@ export function CalendarPage() {
                         )
                       })}
                     </div>
-                  </div>
                 </div>
 
                 <div className="mb-0.5 grid grid-cols-7 border-b border-neutral-100">
@@ -1019,7 +1015,7 @@ export function CalendarPage() {
                                       setSelectedEvent(bar)
                                     }}
                                     className={`flex h-5 min-w-0 flex-1 items-center gap-1 px-1.5 text-left text-[10px] font-semibold transition-opacity hover:opacity-80 ${
-                                      h.state === 'due' ? 'bg-indigo-100 text-indigo-800' : 'bg-indigo-50 text-indigo-700'
+                                      h.state === 'due' ? 'bg-amber-100 text-amber-800' : 'bg-amber-50 text-amber-700'
                                     } ${starts ? 'rounded-l-md' : ''} ${ends ? 'rounded-r-md' : ''}`}
                                   >
                                     {starts && (
@@ -1049,14 +1045,14 @@ export function CalendarPage() {
                                   e.stopPropagation()
                                   setSelectedEvent(event)
                                 }}
-                                className={`flex w-full items-start gap-1 rounded-lg px-1.5 py-1 text-left ${cfg.bgClass} transition-opacity hover:opacity-80`}
+                                className={`flex w-full items-start gap-1 rounded-lg border px-1.5 py-1 text-left ${cfg.bgClass} ${cfg.borderClass} transition-opacity hover:opacity-80`}
                               >
                                 <Icon className={`mt-0.5 size-3 flex-shrink-0 ${cfg.textClass}`} />
                                 <div className="min-w-0 flex-1">
-                                  <p className={`truncate text-[11px] font-bold leading-tight ${cfg.textClass}`}>
+                                  <p className={`line-clamp-2 break-words text-[11px] font-bold leading-tight ${cfg.textClass}`}>
                                     {event.primary}
                                   </p>
-                                  <p className={`truncate text-[10px] leading-tight opacity-75 ${cfg.textClass}`}>
+                                  <p className={`line-clamp-2 break-words text-[10px] leading-tight opacity-75 ${cfg.textClass}`}>
                                     {event.secondary}
                                   </p>
                                   {event.assignedToName && (
@@ -1889,36 +1885,16 @@ export function CalendarPage() {
       {/* Delete confirmation — same pattern as the breeding-delete overlay
           above, reusing VaccinationTab's own existing delete-confirm copy. */}
       {deletingVaxId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-5 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="size-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">{t('deleteRecordConfirmTitle')}</h3>
-                <p className="text-sm leading-relaxed text-neutral-500">{t('deleteRecordConfirmMessage')}</p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setDeletingVaxId(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteVaxRecord}
-                disabled={busyVaxId === deletingVaxId}
-                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('delete')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={Trash2}
+          title={t('deleteRecordConfirmTitle')}
+          message={t('deleteRecordConfirmMessage')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          busy={busyVaxId === deletingVaxId}
+          onCancel={() => setDeletingVaxId(null)}
+          onConfirm={handleDeleteVaxRecord}
+        />
       )}
 
     </div>
@@ -1946,7 +1922,7 @@ function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
   const status =
     event.type === 'task' || event.type === 'vaccination'
       ? // A late vaccine / care plan is overdue like a late task.
-        taskStatus({ completed: event.completed ?? false, dueDate: event.date })
+        taskStatus({ completed: event.completed ?? false, dueDate: event.date, dueTime: event.type === 'task' ? event.time : null })
       : event.type === 'heat'
         ? event.completed
           ? 'completed'
@@ -1983,9 +1959,9 @@ function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
         <Icon className={`size-5 ${completed ? 'text-neutral-500' : cfg.textClass}`} />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <p
-            className={`truncate text-sm font-bold ${
+            className={`line-clamp-2 break-words text-sm font-bold ${
               completed ? 'text-neutral-500 line-through' : 'text-neutral-900'
             }`}
           >
@@ -2017,7 +1993,7 @@ function CalendarEventCard({ event, onClick, t }: CalendarEventCardProps) {
           </span>
         ) : (
           <span
-            className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${cfg.badgeClass}`}
+            className={`mt-0.5 inline-block max-w-full break-words rounded-lg border px-2 py-0.5 text-[11px] font-semibold leading-snug ${cfg.badgeClass}`}
           >
             {event.secondary}
           </span>

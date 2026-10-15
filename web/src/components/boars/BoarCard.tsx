@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom'
-import { PiggyBank } from 'lucide-react'
+import { CalendarCheck, Scale } from 'lucide-react'
+import { CardFacts } from '../sows/CardFacts'
+import { BoarHeadIcon } from '../icons/PigIcons'
 import type { Boar, Breeding } from '../../lib/types'
 import { formatDisplayDate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -47,7 +49,7 @@ export function BoarCard({ boar, breedings }: BoarCardProps) {
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-700">
-            <PiggyBank className="size-5" aria-hidden="true" />
+            <BoarHeadIcon className="size-6" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <h3 className="truncate text-lg font-semibold text-neutral-900">{boar.boarNumber}</h3>
@@ -89,14 +91,16 @@ export function BoarCard({ boar, breedings }: BoarCardProps) {
         </p>
       )}
 
-      {/* One small grey line at the foot — empty facts left out. */}
-      <div className="mt-auto pt-3">
-        <p data-testid="boar-card-history" className="border-t border-neutral-100 pt-3 text-xs text-neutral-500">
-          {[boar.weight ? `${boar.weight} kg` : null, t('sowCardAdded', { date: formatDisplayDate(boar.registrationDate, language) })]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
-      </div>
+      {/* His facts at the foot — small icons; empty ones left out. */}
+      <CardFacts
+        testId="boar-card-history"
+        facts={[
+          ...(boar.weight ? [{ icon: Scale, text: `${boar.weight} kg` }] : []),
+          ...(boar.registrationDate
+            ? [{ icon: CalendarCheck, text: t('sowCardRegistered', { date: formatDisplayDate(boar.registrationDate, language) }) }]
+            : []),
+        ]}
+      />
     </Link>
   )
 }

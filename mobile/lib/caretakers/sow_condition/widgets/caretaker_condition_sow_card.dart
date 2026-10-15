@@ -11,6 +11,7 @@ import '../../../models/health_assessment.dart';
 import '../../../models/task.dart';
 import '../../../state/my_sow_condition_controller.dart';
 import '../../../sow_condition/widgets/health_stage_filter.dart';
+import '../../../shared/widgets/task_banner.dart';
 
 /// Caretaker's own sow card on the Sow Condition screen — visually matches
 /// Owner's `ConditionSowCard` (`sow_condition/widgets/condition_sow_card.dart`)
@@ -31,12 +32,17 @@ class CaretakerConditionSowCard extends StatelessWidget {
     required this.onAssess,
     this.pendingTask,
     this.onOpenTask,
+    this.forTask = false,
   });
 
   /// The caretaker's pending Health Assessment task for this sow — shown as a
   /// compact green indicator just above the assessment actions; tapping it
   /// ([onOpenTask]) opens the assessment that completes it.
   final Task? pendingTask;
+
+  /// A Health check task brought them here — the main button says what to
+  /// do ("Do health check") instead of "Reassess".
+  final bool forTask;
   final VoidCallback? onOpenTask;
 
   final MyConditionRow row;
@@ -316,12 +322,14 @@ class CaretakerConditionSowCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 _PrimaryButton(
-                  icon: latest != null
+                  icon: latest != null && !forTask
                       ? Icons.refresh
                       : Icons.assignment_turned_in_rounded,
-                  label: latest != null
-                      ? context.t('reassess')
-                      : context.t('startAssessment'),
+                  label: forTask
+                      ? context.t('doAssessmentButton')
+                      : latest != null
+                          ? context.t('reassess')
+                          : context.t('startAssessment'),
                   onTap: onAssess,
                 ),
               ],
@@ -549,49 +557,14 @@ class HealthTaskStrip extends StatelessWidget {
       formatDate(task.dueDate),
       if (task.dueTime.isNotEmpty) formatTimeString12h(task.dueTime),
     ].join(' · ');
-    return Material(
-      color: AppColors.emerald50,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: AppColors.emerald100),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: Key('healthTaskStrip-${task.id}'),
+    // The same banner as a heat check task's.
+    return KeyedSubtree(
+      key: Key('healthTaskStrip-${task.id}'),
+      child: TaskBanner(
+        title: task.title,
+        when: when,
+        hint: context.t('healthTaskBannerHint'),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.assignment_turned_in_rounded, size: 18, color: AppColors.emerald700),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.t('healthTaskBannerTitle', {'title': task.title}),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.emerald700),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      context.t('healthTaskBannerDue', {'when': when}),
-                      style: const TextStyle(fontSize: 12, color: AppColors.emerald700),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      context.t('healthTaskBannerHint'),
-                      style: const TextStyle(fontSize: 12, color: AppColors.emerald700),
-                    ),
-                  ],
-                ),
-              ),
-              if (onTap != null)
-                const Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.emerald700),
-            ],
-          ),
-        ),
       ),
     );
   }

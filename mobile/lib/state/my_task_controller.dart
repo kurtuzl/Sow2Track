@@ -109,7 +109,7 @@ class MyTaskController extends ChangeNotifier {
   /// by the Calendar screens' own Status display, so "overdue" is defined
   /// once, not recalculated separately per controller/screen.
   bool isOverdue(Task task) =>
-      taskStatus(completed: task.completed, dueDate: task.dueDate) == TaskStatus.overdue;
+      taskStatus(completed: task.completed, dueDate: task.dueDate, dueTime: task.dueTime) == TaskStatus.overdue;
 
   List<Task> get missingTasks => activeTasks.where(isOverdue).toList();
 

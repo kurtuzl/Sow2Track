@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
+import '../../shared/widgets/pig_icons.dart';
 
 /// One of the two summary cards on Sow Management — Figma `SowProfile.tsx`
 /// (`bg-emerald-50 border-emerald-200` / `bg-blue-50 border-blue-200`, icon +
@@ -17,9 +18,13 @@ class SowStatCard extends StatelessWidget {
     required this.border,
     required this.strong,
     required this.soft,
+    this.pig,
   });
 
   final IconData icon;
+
+  /// A pig head icon (sow / boar / sow with piglet) instead of [icon].
+  final PigIconKind? pig;
   final String label;
   final int value;
   final String caption;
@@ -46,7 +51,7 @@ class SowStatCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 20, color: soft),
+              pig != null ? PigIcon(pig!, size: 20, color: soft) : Icon(icon, size: 20, color: soft),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
@@ -105,6 +110,7 @@ class SowStatCards extends StatelessWidget {
   Widget build(BuildContext context) {
     final gestation = SowStatCard(
       icon: Icons.savings_rounded,
+      pig: PigIconKind.sow,
       label: context.t('inGestation'),
       value: inGestation,
       caption: context.t('activePregnanciesCaption'),
@@ -118,6 +124,7 @@ class SowStatCards extends StatelessWidget {
         : SowStatCard(
             key: const Key('sowStatLactating'),
             icon: Icons.child_friendly_rounded,
+            pig: PigIconKind.sowWithPiglet,
             label: context.t('lactatingSectionTitle'),
             value: lactating!,
             caption: context.t('nursingPigletsCaption'),

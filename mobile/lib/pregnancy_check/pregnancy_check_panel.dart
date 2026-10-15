@@ -29,12 +29,26 @@ class PregnancyCheckPanel extends StatelessWidget {
     this.reminderHour,
     this.onAssign,
     this.hasCaretaker = true,
+    this.caretakerName,
     this.openTask,
     this.onChangeTask,
     this.onConfirm,
     this.onUnsuccessful,
     this.busy = false,
+    this.viewerCaretakerId,
+    this.openTaskKnown = true,
   });
+
+  /// False while her open tasks are still loading (or failed to load): the
+  /// caretaker's "Who will check her for heat?" box waits instead of
+  /// guessing "The farm owner".
+  final bool openTaskKnown;
+
+  /// Set on the caretaker's side (their caretaker id): "Who will check her
+  /// for heat?" is shown from their point of view — "You" only for their
+  /// own task, else "The farm owner" — read-only, and only their own task's
+  /// reminder. Null on the Owner's side.
+  final String? viewerCaretakerId;
 
   final Breeding breeding;
 
@@ -57,6 +71,9 @@ class PregnancyCheckPanel extends StatelessWidget {
   /// She has an active caretaker — else no "Give to caretaker" button.
   final bool hasCaretaker;
 
+  /// Her caretaker's name — the button says "Give to Kurtaker".
+  final String? caretakerName;
+
   /// Her open Heat Check task (one per sow) — shown instead of Assign.
   final OpenHeatTask? openTask;
 
@@ -69,19 +86,16 @@ class PregnancyCheckPanel extends StatelessWidget {
   final Future<void> Function()? onUnsuccessful;
   final bool busy;
 
-  static ({Color bg, Color fg}) _tone(String tone) => switch (tone) {
-        'due' => (bg: AppColors.blue50, fg: AppColors.blue800),
-        'missed' => (bg: AppColors.amber50, fg: AppColors.amber900),
-        'good' => (bg: AppColors.emerald50, fg: AppColors.emerald800),
-        'bad' => (bg: AppColors.red50, fg: AppColors.red700),
-        _ => (bg: AppColors.neutral100, fg: AppColors.neutral700),
-      };
-
   Future<void> _openSheet(BuildContext context) async {
     final input = await showAppBottomSheet<HeatCheckInput>(
       context,
       title: '${context.tRead('recordHeatCheck')} · ${breeding.sowNumber}',
-      child: HeatCheckSheet(breedingDate: breeding.breedingDate),
+      child: HeatCheckSheet(
+        breedingDate: breeding.breedingDate,
+        taskLine: openTask == null
+            ? null
+            : context.tRead('heatSheetTaskLine', {'date': _short(context, openTask!.dueDate)}),
+      ),
     );
     if (input == null || !context.mounted) return;
     await onRecord(input);
@@ -116,14 +130,33 @@ class PregnancyCheckPanel extends StatelessWidget {
     final status = statusOfChecks(breeding.breedingDate, mine, today);
     final rows = checkRowsOf(status, mine);
     final display = checkPhaseDisplay[status.phase]!;
-    final tone = _tone(display.tone);
     String short(String d) => _short(context, d);
     final block = recordBlockOf(status);
     final givenToCaretaker = openTask?.assignedTo != null;
+    final caretakerView = viewerCaretakerId != null;
+    // The caretaker's own task (from their side).
+    final myTask = caretakerView && openTask?.assignedTo == viewerCaretakerId;
+    // Her task's due date has passed: say how late (red), no past reminder.
+    final lateDays = openTask != null && openTask!.dueDate.compareTo(today) < 0
+        ? parseDate(today)!.difference(parseDate(openTask!.dueDate)!).inDays
+        : 0;
+    String whoLine(String name) => context.t(
+          lateDays > 1
+              ? 'heatWhoLate'
+              : lateDays == 1
+                  ? 'heatWhoLateOne'
+                  : 'heatWhoLine',
+          {'name': name, 'date': short(openTask!.dueDate), 'n': lateDays},
+        );
     // The next reminder: her task's (before its time), else the heat check one.
     final line = reminderLineOf(status, today);
-    final reminder = openTask != null
-        ? context.t('heatTaskReminderLine', {
+    final reminder = caretakerView && !myTask
+        // The heat check is the owner's: its reminder isn't theirs.
+        ? null
+        : openTask != null
+        ? lateDays > 0
+            ? null
+            : context.t('heatTaskReminderLine', {
             'time': formatTimeString12h(openTask!.dueTime ?? '09:00'),
             'date': short(openTask!.dueDate),
           })
@@ -134,7 +167,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                 'time': reminderHourLabel(reminderHour ?? 6),
               });
     // A task's reminder follows the Task reminder setting, not this switch.
-    final remindersOff = remindersOn == false && openTask == null;
+    final remindersOff = remindersOn == false && openTask == null && !caretakerView;
     final decided = status.suggestion != null;
 
     String rowText(CheckRow r) => r.kind == 'done'
@@ -152,31 +185,58 @@ class PregnancyCheckPanel extends StatelessWidget {
           _ => AppColors.neutral400,
         };
 
+    // One big number — her day — in an amber box, the same look as the Sows &
+    // Boars card: what to do now, her two heat check windows on a line (done
+    // ✓ green, heat seen red, open now amber) and each one's result.
     return Container(
       key: Key('pregnancyCheck-${breeding.id}'),
       margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.neutral200),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.amber50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.amber100),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
                 child: Text(
-                  context.t('pregnancyCheckTitle').toUpperCase(),
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.4, color: AppColors.neutral500),
+                  context.t('heatCheckDayLine', {'day': status.day}),
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.amber900),
                 ),
               ),
               Text(
-                context.t('heatCheckDayLine', {'day': status.day}),
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral500),
+                context.t('sowCardBredOn', {'date': short(breeding.breedingDate)}),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral600),
               ),
             ],
           ),
+          const SizedBox(height: 2),
+          Text(
+            context.t(display.key, {
+              'date': short(status.phase == 'before-first' ? status.windows.first.from : status.windows.second.from),
+            }),
+            key: Key('pregnancyCheckStatus-${status.phase}'),
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: display.tone == 'good'
+                  ? AppColors.emerald700
+                  : display.tone == 'bad'
+                      ? AppColors.red700
+                      : AppColors.amber900,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _HeatWindowsLine(day: status.day, rows: rows),
           const SizedBox(height: 8),
           for (final r in rows)
             Padding(
@@ -197,22 +257,19 @@ class PregnancyCheckPanel extends StatelessWidget {
                       style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
                     ),
                   ),
-                  Text(
-                    rowText(r),
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: rowColor(r)),
+                  const SizedBox(width: 6),
+                  // Wraps on a narrow phone rather than spilling off the edge.
+                  Flexible(
+                    child: Text(
+                      rowText(r),
+                      textAlign: TextAlign.end,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: rowColor(r)),
+                    ),
                   ),
                 ],
               ),
             ),
-          Container(
-            key: Key('pregnancyCheckStatus-${status.phase}'),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(color: tone.bg, borderRadius: BorderRadius.circular(8)),
-            child: Text(
-              context.t(display.key, {
-                'date': short(status.phase == 'before-first' ? status.windows.first.from : status.windows.second.from),
-              }),
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: tone.fg),
+              ],
             ),
           ),
           for (final c in mine)
@@ -307,12 +364,9 @@ class PregnancyCheckPanel extends StatelessWidget {
                       Expanded(
                         child: Text(
                           openTask != null
-                              ? context.t('heatWhoLine', {
-                                  'name': openTask!.assignedTo != null
-                                      ? (openTask!.assigneeName ?? '—')
-                                      : context.t('heatTaskYou'),
-                                  'date': short(openTask!.dueDate),
-                                })
+                              ? whoLine(openTask!.assignedTo != null
+                                  ? (openTask!.assigneeName ?? '—')
+                                  : context.t('heatTaskYou'))
                               : hasCaretaker
                                   ? context.t('heatWhoNobody')
                                   : '${context.t('heatWhoNobody')} · ${context.t('heatNoCaretakerNote')}',
@@ -320,7 +374,11 @@ class PregnancyCheckPanel extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
-                            color: givenToCaretaker ? AppColors.emerald800 : AppColors.neutral900,
+                            color: lateDays > 0
+                                ? AppColors.red700
+                                : givenToCaretaker
+                                    ? AppColors.emerald800
+                                    : AppColors.neutral900,
                           ),
                         ),
                       ),
@@ -353,7 +411,9 @@ class PregnancyCheckPanel extends StatelessWidget {
                             textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                           ),
                           icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-                          label: Text(context.t('heatWhoChoose')),
+                          label: Text(caretakerName != null
+                              ? context.t('farrowingGiveTo', {'name': caretakerName!})
+                              : context.t('heatWhoChoose')),
                         ),
                     ],
                   ),
@@ -369,6 +429,64 @@ class PregnancyCheckPanel extends StatelessWidget {
                         fontSize: 11,
                         color: givenToCaretaker ? AppColors.emerald700 : AppColors.neutral500,
                       ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (caretakerView && !decided && openTaskKnown)
+            // Caretaker: the same box, from their side — "You" only for their
+            // own task, else the farm owner. Read-only (the owner decides).
+            Container(
+              key: const Key('heatWho'),
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: myTask ? AppColors.emerald50 : AppColors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: myTask ? AppColors.emerald300 : AppColors.neutral200),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.t('heatWhoTitle'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: myTask ? AppColors.emerald800 : AppColors.neutral600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      if (myTask) ...[
+                        const Icon(Icons.person_outline_rounded, size: 18, color: AppColors.emerald700),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        child: Text(
+                          myTask ? whoLine(context.t('heatWhoNobody')) : context.t('heatWhoOwner'),
+                          key: const Key('heatOpenTask'),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: myTask && lateDays > 0
+                                ? AppColors.red700
+                                : myTask
+                                    ? AppColors.emerald800
+                                    : AppColors.neutral900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      context.t(myTask ? 'heatMineNote' : 'heatOwnerListNote'),
+                      key: const Key('heatWhoNote'),
+                      style: TextStyle(fontSize: 11, color: myTask ? AppColors.emerald700 : AppColors.neutral500),
                     ),
                   ),
                 ],
@@ -412,6 +530,16 @@ class PregnancyCheckPanel extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+            ),
+          // A caretaker who can't decide: say who does, after the checks.
+          if (caretakerView && onConfirm == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                context.t('heatOwnerDecides'),
+                key: const Key('heatOwnerDecides'),
+                style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
               ),
             ),
           if (onConfirm != null && onUnsuccessful != null) ...[
@@ -482,6 +610,81 @@ class PregnancyCheckPanel extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Her two heat check windows (Day 18–24, 38–45) on a line from breeding to
+/// the decision day, with a dot for today: done ✓ green (red when heat was
+/// seen), open now amber, missed red outline, upcoming amber outline. Same
+/// as Web's and the Sows & Boars card.
+class _HeatWindowsLine extends StatelessWidget {
+  const _HeatWindowsLine({required this.day, required this.rows});
+
+  final int day;
+  final List<CheckRow> rows;
+
+  static const double _days = secondWindowTo + 1;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const Key('heatTimeline'),
+      height: 16,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final w = box.maxWidth;
+          double x(num d) => (d / _days).clamp(0, 1) * w;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 6,
+                height: 4,
+                child: Container(
+                  decoration: BoxDecoration(color: AppColors.amber100, borderRadius: BorderRadius.circular(999)),
+                ),
+              ),
+              for (final r in rows)
+                Positioned(
+                  left: x(r.round == 1 ? firstWindowFrom : secondWindowFrom),
+                  width: x((r.round == 1 ? firstWindowTo - firstWindowFrom : secondWindowTo - secondWindowFrom) + 1),
+                  top: 2,
+                  height: 12,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: r.kind == 'done'
+                          ? (r.bad ? AppColors.red500 : AppColors.emerald500)
+                          : r.kind == 'due'
+                              ? AppColors.amber500
+                              : AppColors.white,
+                      borderRadius: BorderRadius.circular(999),
+                      border: r.kind == 'done' || r.kind == 'due'
+                          ? null
+                          : Border.all(color: r.kind == 'missed' ? AppColors.red200 : AppColors.amber200),
+                    ),
+                  ),
+                ),
+              Positioned(
+                left: x(day.clamp(0, _days)) - 7,
+                top: 1,
+                child: Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: AppColors.amber700,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.white, width: 2),
+                    boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 2)],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

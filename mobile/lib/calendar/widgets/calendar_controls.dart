@@ -8,64 +8,19 @@ import '../calendar_event.dart';
 /// Gestation Calendar: the colour legend, the coloured category filter
 /// chips, and the "Today" button.
 
-/// Chip colours per filter — same as Web's `tabClasses`: a solid colour when
-/// selected, a pale tint + coloured text + border otherwise. `null` = All.
+/// Chip colours per filter — same as Web's `tabClasses`: white with a soft
+/// border in the kind's colour; the chosen one fills with it. `null` = All.
 ({Color activeBg, Color idleBg, Color idleFg, Color idleBorder}) _chipColors(CalCategory? c) =>
     switch (c) {
-      null => (
-          activeBg: AppColors.emerald600,
-          idleBg: AppColors.white,
-          idleFg: AppColors.neutral700,
-          idleBorder: AppColors.neutral200,
-        ),
-      CalCategory.expectedFarrowing => (
-          activeBg: AppColors.emerald600,
-          idleBg: AppColors.emerald50,
-          idleFg: AppColors.emerald700,
-          idleBorder: AppColors.emerald200,
-        ),
-      CalCategory.farrowing => (
-          activeBg: AppColors.orange500,
-          idleBg: AppColors.orange50,
-          idleFg: AppColors.orange600,
-          idleBorder: AppColors.orange200,
-        ),
-      CalCategory.vaccination => (
-          activeBg: AppColors.pink600,
-          idleBg: AppColors.pink50,
-          idleFg: AppColors.pink700,
-          idleBorder: AppColors.pink200,
-        ),
-      CalCategory.heatCheck => (
-          activeBg: AppColors.indigo600,
-          idleBg: AppColors.indigo50,
-          idleFg: AppColors.indigo700,
-          idleBorder: AppColors.indigo200,
-        ),
-      CalCategory.feeding => (
-          activeBg: AppColors.blue600,
-          idleBg: AppColors.blue50,
-          idleFg: AppColors.blue600,
-          idleBorder: AppColors.blue200,
-        ),
-      CalCategory.cleaning => (
-          activeBg: AppColors.purple600,
-          idleBg: AppColors.purple50,
-          idleFg: AppColors.purple600,
-          idleBorder: AppColors.purple200,
-        ),
-      CalCategory.healthMonitoring => (
-          activeBg: AppColors.amber500,
-          idleBg: AppColors.amber50,
-          idleFg: AppColors.amber600,
-          idleBorder: AppColors.amber200,
-        ),
-      CalCategory.general => (
-          activeBg: AppColors.neutral600,
-          idleBg: AppColors.white,
-          idleFg: AppColors.neutral700,
-          idleBorder: AppColors.neutral200,
-        ),
+      null => (activeBg: AppColors.emerald600, idleBg: AppColors.white, idleFg: AppColors.neutral700, idleBorder: AppColors.neutral200),
+      CalCategory.heatCheck => (activeBg: AppColors.amber500, idleBg: AppColors.white, idleFg: AppColors.neutral700, idleBorder: AppColors.amber200),
+      CalCategory.healthMonitoring => (activeBg: AppColors.emerald700, idleBg: AppColors.white, idleFg: AppColors.neutral700, idleBorder: AppColors.emerald300),
+      CalCategory.vaccination => (activeBg: AppColors.pink600, idleBg: AppColors.white, idleFg: AppColors.neutral700, idleBorder: AppColors.pink200),
+      CalCategory.expectedFarrowing => (activeBg: AppColors.emerald600, idleBg: AppColors.white, idleFg: AppColors.neutral700, idleBorder: AppColors.emerald200),
+      CalCategory.general => (activeBg: AppColors.cyan600, idleBg: AppColors.white, idleFg: AppColors.neutral700, idleBorder: AppColors.cyan200),
+      CalCategory.cleaning => (activeBg: AppColors.cyan600, idleBg: AppColors.white, idleFg: AppColors.neutral700, idleBorder: AppColors.cyan200),
+      CalCategory.feeding => (activeBg: AppColors.orange500, idleBg: AppColors.white, idleFg: AppColors.neutral700, idleBorder: AppColors.orange200),
+      CalCategory.farrowing => (activeBg: AppColors.blue600, idleBg: AppColors.white, idleFg: AppColors.neutral700, idleBorder: AppColors.blue200),
     };
 
 /// Horizontally scrolling row of coloured category chips (All, Expected
@@ -130,7 +85,7 @@ class _FilterChip extends StatelessWidget {
     return Material(
       color: active ? colors.activeBg : AppColors.white,
       shape: StadiumBorder(
-        side: BorderSide(color: active ? colors.activeBg : AppColors.neutral200),
+        side: BorderSide(color: active ? colors.activeBg : colors.idleBorder),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -169,15 +124,11 @@ class _FilterChip extends StatelessWidget {
 class CalendarLegend extends StatelessWidget {
   const CalendarLegend({super.key});
 
-  static const _categories = [
-    CalCategory.expectedFarrowing,
-    CalCategory.feeding,
-    CalCategory.cleaning,
-    CalCategory.healthMonitoring,
-    CalCategory.farrowing,
-    CalCategory.general,
-    CalCategory.vaccination,
-    CalCategory.heatCheck,
+  // The kinds of work, same as the filter chips (Farm Tasks = General,
+  // Cleaning and the old kinds).
+  static final _categories = [
+    for (final o in calendarKindOptions)
+      if (o.value != null) o,
   ];
 
   @override
@@ -187,18 +138,18 @@ class CalendarLegend extends StatelessWidget {
       spacing: 14,
       runSpacing: 6,
       children: [
-        for (final c in _categories)
+        for (final o in _categories)
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
                 width: 8,
                 height: 8,
-                decoration: BoxDecoration(color: calCategoryConfig(c).dot, shape: BoxShape.circle),
+                decoration: BoxDecoration(color: calCategoryConfig(o.value!).dot, shape: BoxShape.circle),
               ),
               const SizedBox(width: 6),
               Text(
-                context.t(c == CalCategory.farrowing ? 'farrowingTaskLegend' : calCategoryConfig(c).labelKey),
+                context.t(o.labelKey),
                 style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
               ),
             ],

@@ -196,10 +196,23 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       // status the notification implied when it was created, and shows a
       // clear message if the task can't be found at all.
       context.go(route, extra: TaskNotificationLaunch(notification.taskId));
+    } else if (route == '/' && _opensAwaiting(notification)) {
+      // Heat checks / decide her pregnancy: Home on Awaiting Check.
+      context.go(route, extra: AwaitingNotificationLaunch());
     } else {
       context.go(route);
     }
   }
+
+  bool _opensAwaiting(AppNotification n) => switch (n.type) {
+        AppNotificationType.heatCheckDue ||
+        AppNotificationType.secondHeatCheckDue ||
+        AppNotificationType.heatCheckRecorded ||
+        AppNotificationType.heatCheckLastDay ||
+        AppNotificationType.pregnancyDecisionDue =>
+          true,
+        _ => false,
+      };
 
   @override
   Widget build(BuildContext context) {

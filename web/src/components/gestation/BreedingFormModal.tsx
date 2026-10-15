@@ -1,3 +1,4 @@
+import { AlertCircle } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Modal, ModalFooter } from '../ui/Modal'
@@ -10,6 +11,7 @@ import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate, lastFarrowingOf, nursing
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow } from '../../lib/types'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 
 const SELECT_CLASS =
   'block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
@@ -138,35 +140,17 @@ export function BreedingFormModal({
   return (
     <Modal open={open} onClose={handleClose} title={t('createBreeding')}>
       {nursingDay !== null && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-          <div
-            role="alertdialog"
-            aria-labelledby="nursing-warn-title"
-            data-testid="nursing-warning"
-            className="w-full max-w-sm rounded-2xl bg-white p-6 text-left shadow-xl"
-          >
-            <h3 id="nursing-warn-title" className="mb-1 font-semibold text-neutral-900">
-              {t('nursingWarnTitle', { sow: nursingSow?.tagId ?? '' })}
-            </h3>
-            <p className="mb-4 text-sm leading-relaxed text-neutral-500">{t('nursingWarnBody', { n: nursingDay })}</p>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setNursingDay(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-2.5 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSubmit(null, true)}
-                className="flex-1 rounded-xl bg-amber-600 py-2.5 font-semibold text-white transition-colors hover:bg-amber-700"
-              >
-                {t('breedAnyway')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={AlertCircle}
+          tone="amber"
+          testId="nursing-warning"
+          title={t('nursingWarnTitle', { sow: nursingSow?.tagId ?? '' })}
+          message={t('nursingWarnBody', { n: nursingDay })}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('breedAnyway')}
+          onCancel={() => setNursingDay(null)}
+          onConfirm={() => void handleSubmit(null, true)}
+        />
       )}
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
         <div>

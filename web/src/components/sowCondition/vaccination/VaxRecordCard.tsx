@@ -234,6 +234,7 @@ export function VaxRecordCard({
   if (record.completed) {
     return (
       <div
+        data-record-id={record.id}
         role="button"
         tabIndex={0}
         onClick={toggle}
@@ -276,6 +277,7 @@ export function VaxRecordCard({
 
   return (
     <div
+      data-record-id={record.id}
       role="button"
       tabIndex={0}
       onClick={toggle}

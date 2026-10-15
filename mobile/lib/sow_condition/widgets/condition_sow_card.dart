@@ -25,6 +25,7 @@ class ConditionSowCard extends StatelessWidget {
     required this.onAssess,
     this.nextCheck,
     this.onPlanCheck,
+    this.forTask = false,
   });
 
   /// Her open Health Assessment task (mine or her caretaker's) as
@@ -33,6 +34,10 @@ class ConditionSowCard extends StatelessWidget {
 
   /// "Plan check" (none yet) / "Change" — when, and who checks her.
   final VoidCallback? onPlanCheck;
+
+  /// A Health check task brought you here — the main button says what to do
+  /// ("Do health check") instead of "Reassess". Same as the caretaker's.
+  final bool forTask;
 
   final ConditionRow row;
   final int gestationDay;
@@ -364,12 +369,14 @@ class ConditionSowCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 _PrimaryButton(
-                  icon: latest != null
+                  icon: latest != null && !forTask
                       ? Icons.refresh
                       : Icons.assignment_turned_in_rounded,
-                  label: latest != null
-                      ? context.t('reassess')
-                      : context.t('startAssessment'),
+                  label: forTask
+                      ? context.t('doAssessmentButton')
+                      : latest != null
+                          ? context.t('reassess')
+                          : context.t('startAssessment'),
                   onTap: onAssess,
                 ),
               ],

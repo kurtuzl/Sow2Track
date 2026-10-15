@@ -226,11 +226,11 @@ class _EventCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   alignment: Alignment.center,
-                  child: Icon(
-                    completed ? Icons.check_circle_outline_rounded : icon,
-                    size: 20,
-                    color: completed ? AppColors.neutral500 : cfg.pillForeground,
-                  ),
+                  child: completed
+                      ? const Icon(Icons.check_circle_outline_rounded, size: 20, color: AppColors.neutral500)
+                      : planType != null
+                      ? Icon(icon, size: 20, color: cfg.pillForeground)
+                      : calCategoryIcon(event.category, color: cfg.pillForeground),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -309,6 +309,7 @@ class _EventCard extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: completed ? AppColors.neutral200 : cfg.pillBackground,
                           borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: completed ? AppColors.neutral200 : cfg.pillBorder),
                         ),
                         child: Text(
                           completed ? context.t('filterCompleted') : secondary,

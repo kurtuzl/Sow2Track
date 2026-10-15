@@ -105,7 +105,7 @@ describe('Pregnancy lost', () => {
     )
     await waitFor(() => expect(screen.queryByTestId('pregnancy-lost-modal')).toBeNull())
     // Not in Sows in Gestation any more — under Needs Rebreeding, with the reason.
-    fireEvent.click(screen.getByTestId('gestation-tab-awaiting'))
+    fireEvent.click(screen.getByTestId('gestation-tab-rebreed'))
     const chip = await screen.findByTestId('card-lost-chip')
     expect(chip.textContent).toBe(`Pregnancy lost · ${formatDisplayDate(today, 'en')} · ${en.lostReasonAborted}`)
     expect(screen.queryByTestId('card-heat-chip')).toBeNull()

@@ -8,6 +8,7 @@ import {
   Eye,
   History,
   RefreshCw,
+  ChevronRight,
 } from 'lucide-react'
 import { PlanHealthCheckModal } from '../../components/sowCondition/PlanHealthCheckModal'
 import { toast } from 'sonner'
@@ -22,7 +23,7 @@ import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { taskApi } from '../../lib/api/tasks'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
-import { formatDate, getTodayString } from '../../lib/dates'
+import { formatDate, formatDisplayDate, formatTimeString12h, getTodayString } from '../../lib/dates'
 import {
   cappedGestationDay,
   gestationDay as gestationDayOf,
@@ -36,6 +37,8 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 import { signsOf } from '../../lib/assessmentRules'
 import { cycleNumbersOf } from '../../lib/cycles'
 import type { AssessmentStage, Breeding, Caretaker, HealthAssessment, RiskLevel, Sow, Task } from '../../lib/types'
+import { TaskBanner } from '../../components/ui/TaskBanner'
+import { flashElement } from '../../lib/flash'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
 
@@ -68,7 +71,7 @@ const tabOf = (stage: AssessmentStage): StageTab =>
 // active sow, at every stage. Events come from the real
 // `/api/health-assessments`, `/api/breedings` and `/api/sows` endpoints.
 export function SowConditionPage() {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const navigate = useNavigate()
   const location = useLocation()
   const navState = location.state as
@@ -79,9 +82,14 @@ export function SowConditionPage() {
         assessmentId?: string | null
         tab?: 'assessment' | 'vaccination'
         vaxSowId?: string
-        /** "Do Assessment" on a Health Assessment task: its sow's form opens
-         *  and saving it completes the task. */
+        /** "Do health check" on a Health Assessment task: its sow's card
+         *  only, with the green task banner; "Do health check" on her card
+         *  opens the form, and saving it completes the task. */
         assessTaskId?: string
+        /** Opened from Tasks: "← Back to Tasks" (that task outlined). */
+        fromTasks?: boolean
+        /** After "View all sows": this sow's card outlined. */
+        highlightSowId?: string
       }
     | null
   const focusedSowId = navState?.sowId
@@ -167,24 +175,26 @@ export function SowConditionPage() {
     }
   }, [focusedAssessmentId, status, assessments, location.key, t])
 
-  // "Do Assessment" from a task: once per navigation, open that sow's
-  // assessment form, carrying the task.
+  // "Do health check" from a task: only that sow's card, with the green
+  // task banner (same as the caretaker's and a heat check task). The form
+  // opens from "Do health check" on her card. Her sow gone: say so, once.
   const [assessTaskId, setAssessTaskId] = useState<string | null>(null)
-  const openedTaskForKey = useRef<string | null>(null)
+  const launchTaskId = navState?.assessTaskId ?? null
+  const launchTask = launchTaskId ? (caretakerTasks.find((tk) => tk.id === launchTaskId) ?? null) : null
+  const warnedTaskForKey = useRef<string | null>(null)
   useEffect(() => {
-    const taskId = navState?.assessTaskId
-    if (!taskId || !focusedSowId || status !== 'ready') return
-    if (openedTaskForKey.current === location.key) return
-    openedTaskForKey.current = location.key
-    // Any active sow can be assessed, at any stage.
-    if (sows.some((sw) => sw.id === focusedSowId && !sw.archived)) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setAssessTaskId(taskId)
-      setAssessingSowId(focusedSowId)
-    } else {
-      toast.error(t('assessTaskNoGestation'))
-    }
-  }, [navState?.assessTaskId, focusedSowId, status, sows, location.key, t])
+    if (!launchTaskId || !focusedSowId || status !== 'ready') return
+    if (warnedTaskForKey.current === location.key) return
+    warnedTaskForKey.current = location.key
+    if (!sows.some((sw) => sw.id === focusedSowId && !sw.archived)) toast.error(t('assessTaskNoGestation'))
+  }, [launchTaskId, focusedSowId, status, sows, location.key, t])
+
+  // After "View all sows": the sow you were on, outlined.
+  const highlightSowId = navState?.highlightSowId
+  useEffect(() => {
+    if (!highlightSowId || status !== 'ready') return
+    return flashElement(`[data-testid="health-card-${highlightSowId}"]`)
+  }, [highlightSowId, status, location.key])
 
   // Each sow's earliest pending Health Assessment task (a caretaker's, or the
   // Owner's own recheck).
@@ -312,14 +322,32 @@ export function SowConditionPage() {
       {/* Page header */}
       <div className="border-b border-neutral-200 bg-white px-8 pb-5 pt-6">
         {focusedSowId && (
-          <button
-            type="button"
-            onClick={() => navigate('/sow-condition', { replace: true, state: {} })}
-            className="mb-4 flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
-          >
-            <ArrowLeft className="size-4" />
-            {t('viewAllSows')}
-          </button>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            {navState?.fromTasks && launchTaskId ? (
+              <button
+                type="button"
+                data-testid="health-task-back"
+                onClick={() => navigate('/tasks', { state: { highlightId: launchTaskId } })}
+                className="flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+              >
+                <ArrowLeft className="size-4" />
+                {t('backToTasks')}
+              </button>
+            ) : (
+              <span />
+            )}
+            <button
+              type="button"
+              data-testid="health-view-all"
+              onClick={() =>
+                navigate('/sow-condition', { replace: true, state: { highlightSowId: focusedSowId } })
+              }
+              className="flex items-center gap-1 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+            >
+              {t('viewAllSows')}
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
         )}
 
         <h1 className="mb-1 text-2xl font-bold text-neutral-900">
@@ -328,6 +356,20 @@ export function SowConditionPage() {
             : t('healthPageTitle')}
         </h1>
         <p className="text-sm text-neutral-500">{t('dailyConditionMonitoring')}</p>
+
+        {focusedSowId && launchTask && launchTask.sowId === focusedSowId && (
+          <div className="mt-4">
+            <TaskBanner
+              title={launchTask.title}
+              when={[
+                formatDisplayDate(launchTask.dueDate, language),
+                ...(launchTask.dueTime ? [formatTimeString12h(launchTask.dueTime)] : []),
+              ].join(' · ')}
+              hint={t('healthTaskBannerHint')}
+              done={launchTask.completed}
+            />
+          </div>
+        )}
 
         {/* In Gestation · After Farrowing · Open & waiting */}
         {!focusedSowId && (
@@ -712,7 +754,13 @@ export function SowConditionPage() {
                           onClick={() => openAssess(sow.id)}
                           className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
                         >
-                          {latestAssessment ? (
+                          {launchTask && !launchTask.completed && launchTask.sowId === sow.id ? (
+                            // A task brought you here: say what to do.
+                            <>
+                              <ClipboardCheck className="size-4" />
+                              {t('doAssessmentButton')}
+                            </>
+                          ) : latestAssessment ? (
                             <>
                               <RefreshCw className="size-4" />
                               {t('reassess')}

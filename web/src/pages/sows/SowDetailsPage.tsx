@@ -36,8 +36,10 @@ import { daysBetweenDates, gestationDay, gestationProgress } from '../../lib/ges
 import { useLanguage } from '../../hooks/useLanguage'
 import { useAuth } from '../../hooks/useAuth'
 import type { TranslationKey } from '../../lib/i18n/translations'
-import type { Boar, Breeding, HealthAssessment, Sow, VaccinationRecord } from '../../lib/types'
+import type { ArchiveReason, Boar, Breeding, HealthAssessment, Sow, VaccinationRecord } from '../../lib/types'
+import { ARCHIVE_REASONS, ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
 import { compareChronology } from '../../lib/cycles'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 
 // Cycle numbers: lib/cycles.ts compareChronology (when each cycle was entered,
 // breeding date as tie-breaker) — the same rule on every page. The list is
@@ -81,6 +83,8 @@ export function SowDetailsPage() {
     null,
   )
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false)
+  /** "Why is she leaving?" — Archive waits until one is picked. */
+  const [archiveReason, setArchiveReason] = useState<ArchiveReason | null>(null)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   // Delete with her records: what will be erased (then the code).
   const [deleteImpact, setDeleteImpact] = useState<SowDeleteImpact | null>(null)
@@ -199,16 +203,17 @@ export function SowDetailsPage() {
   }
 
   async function handleArchive() {
-    if (!sow) return
+    if (!sow || !archiveReason) return
     setBusy(true)
     try {
-      await sowApi.update(sow.id, { archived: true })
+      await sowApi.update(sow.id, { archived: true, archiveReason })
       toast.success(t('sowArchivedToast', { tag: sow.tagId }))
       navigate('/sows')
     } catch (error) {
       fail(error, t('couldNotArchiveSow'))
       setBusy(false)
       setShowArchiveConfirm(false)
+      setArchiveReason(null)
     }
   }
 
@@ -415,6 +420,7 @@ export function SowDetailsPage() {
           <p className="text-sm font-medium text-amber-800">
             {t('thisSowIsArchived')}
             {sow.archivedAt ? ` · ${formatDisplayDate(sow.archivedAt, language)}` : ''}
+            {sow.archiveReason ? ` · ${t(ARCHIVE_REASON_KEY[sow.archiveReason])}` : ''}
           </p>
         </div>
       )}
@@ -869,60 +875,63 @@ export function SowDetailsPage() {
       )}
 
       {showArchiveConfirm && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-amber-100">
-                <Archive className="size-5 text-amber-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">
-                  {t('archiveSowTitle')}
-                </h3>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  {t('archiveSowDescription')}
-                </p>
-                {/* Pregnant / waiting for her check: archiving ends it. */}
-                {(() => {
-                  const active = breedings.find((b) => !b.completed)
-                  if (!active || !sow || active.pregnancyStatus === 'unsuccessful') return null
-                  const text =
-                    active.pregnancyStatus === 'confirmed'
-                      ? t('archivePregnantWarning', {
-                          sow: sow.tagId,
-                          n: Math.max(0, daysBetweenDates(active.breedingDate, today)),
-                        })
-                      : t('archivePendingWarning', { sow: sow.tagId })
-                  return (
-                    <p
-                      data-testid="archive-pregnant-warning"
-                      className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-800"
-                    >
-                      {text}
-                    </p>
-                  )
-                })()}
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setShowArchiveConfirm(false)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
+        <ConfirmDialog
+          icon={Archive}
+          tone="amber"
+          title={t('archiveSowTitle')}
+          message={t('archiveSowDescription')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('archive')}
+          confirmTestId="archive-confirm"
+          busy={busy}
+          confirmDisabled={!archiveReason}
+          onCancel={() => {
+            setShowArchiveConfirm(false)
+            setArchiveReason(null)
+          }}
+          onConfirm={handleArchive}
+        >
+          {/* Pregnant / waiting for her check: archiving ends it. */}
+          {(() => {
+            const active = breedings.find((b) => !b.completed)
+            if (!active || !sow || active.pregnancyStatus === 'unsuccessful') return null
+            const text =
+              active.pregnancyStatus === 'confirmed'
+                ? t('archivePregnantWarning', {
+                    sow: sow.tagId,
+                    n: Math.max(0, daysBetweenDates(active.breedingDate, today)),
+                  })
+                : t('archivePendingWarning', { sow: sow.tagId })
+            return (
+              <p
+                data-testid="archive-pregnant-warning"
+                className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-800"
               >
-                {t('cancel')}
-              </button>
+                {text}
+              </p>
+            )
+          })()}
+          {/* Why is she leaving? — kept in her history. */}
+          <p className="mb-2 mt-4 text-sm font-semibold text-neutral-800">{t('archiveWhyTitle')}</p>
+          <div className="grid grid-cols-2 gap-2">
+            {ARCHIVE_REASONS.map((reason) => (
               <button
+                key={reason}
                 type="button"
-                onClick={handleArchive}
-                disabled={busy}
-                className="flex-1 rounded-xl bg-amber-500 py-3 font-semibold text-white transition-colors hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-60"
+                data-testid={`archive-reason-${reason}`}
+                aria-pressed={archiveReason === reason}
+                onClick={() => setArchiveReason(reason)}
+                className={`rounded-xl border px-3 py-2 text-sm font-medium transition-colors ${
+                  archiveReason === reason
+                    ? 'border-amber-500 bg-amber-50 text-amber-800'
+                    : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+                }`}
               >
-                {t('archive')}
+                {t(ARCHIVE_REASON_KEY[reason])}
               </button>
-            </div>
+            ))}
           </div>
-        </div>
+        </ConfirmDialog>
       )}
 
       {deleteImpact && sow && (
@@ -979,40 +988,16 @@ export function SowDetailsPage() {
       })()}
 
       {showDeleteConfirm && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="size-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">
-                  {t('deleteSowTitle')}
-                </h3>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  {t('deleteSowPermanentWarning')}
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm(false)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={busy}
-                className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('delete')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={Trash2}
+          title={t('deleteSowTitle')}
+          message={t('deleteSowPermanentWarning')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          busy={busy}
+          onCancel={() => setShowDeleteConfirm(false)}
+          onConfirm={handleDelete}
+        />
       )}
     </div>
   )

@@ -1,11 +1,13 @@
+import { ArrowLeft } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '../../components/ui/Button'
 import { VaccinationTab } from '../../components/sowCondition/vaccination/VaccinationTab'
 import { breedingApi } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding, Sow } from '../../lib/types'
+import { flashElement } from '../../lib/flash'
 
 /** Vaccination & Care — its own sidebar page (it used to be a tab on
  *  Health): each sow's vaccination, medication & practice schedule, other
@@ -14,12 +16,20 @@ import type { Breeding, Sow } from '../../lib/types'
 export function CarePage() {
   const { t } = useLanguage()
   const location = useLocation()
-  const navState = location.state as { vaxSowId?: string } | null
+  const navigate = useNavigate()
+  const navState = location.state as { vaxSowId?: string; highlightRecordId?: string; backToWorkId?: string } | null
 
   const [sows, setSows] = useState<Sow[]>([])
   const [breedings, setBreedings] = useState<Breeding[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
+
+  // Opened for one plan (Tasks → Open in Vaccination & Care): it, outlined.
+  const highlightRecordId = navState?.highlightRecordId
+  useEffect(() => {
+    if (!highlightRecordId || status !== 'ready') return
+    return flashElement(`[data-record-id="${highlightRecordId}"]`)
+  }, [highlightRecordId, status])
 
   const loadData = useCallback(async () => {
     try {
@@ -74,6 +84,17 @@ export function CarePage() {
 
       {status === 'ready' && (
         <div className="px-8 py-6">
+          {navState?.backToWorkId && (
+            <button
+              type="button"
+              data-testid="care-back-to-tasks"
+              onClick={() => navigate('/tasks', { state: { highlightId: navState.backToWorkId } })}
+              className="mb-4 flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+            >
+              <ArrowLeft className="size-4" />
+              {t('backToTasks')}
+            </button>
+          )}
           <VaccinationTab sows={sows} breedings={breedings} initialSowId={navState?.vaxSowId} />
         </div>
       )}

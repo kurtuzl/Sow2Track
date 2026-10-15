@@ -1,18 +1,165 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 
-/// Lightweight feedback toast — the Flutter equivalent of the prototype's
-/// `sonner` toasts.
-void showSnack(BuildContext context, String message, {bool isError = false}) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor:
-            isError ? AppColors.red600 : AppColors.neutral900,
+/// What kind of message: green ✓ (done), red (a problem), blue (for your
+/// info), amber (careful). Same four as Web's toasts.
+enum SnackTone { success, error, info, warning }
+
+OverlayEntry? _current;
+
+/// Messages on screen (inserted and not yet removed).
+final Set<OverlayEntry> _live = {};
+
+void _remove(OverlayEntry entry) {
+  if (_live.remove(entry)) entry.remove();
+  if (identical(_current, entry)) _current = null;
+}
+
+/// A short message at the top, just under the app bar — the same look as
+/// Web's toasts: a light tinted box with an icon and ✕, gone after a few
+/// seconds (or swipe it away). [isError] is the same as
+/// `tone: SnackTone.error`; with neither, it's a success.
+void showSnack(BuildContext context, String message, {bool isError = false, SnackTone? tone}) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  showSnackIn(overlay, message, tone: tone ?? (isError ? SnackTone.error : SnackTone.success));
+}
+
+/// [showSnack] on an overlay taken earlier (for after an await, when the
+/// screen that asked may already be gone).
+void showSnackIn(OverlayState overlay, String message, {SnackTone tone = SnackTone.success}) {
+  // One at a time: a new message replaces the one showing.
+  final previous = _current;
+  if (previous != null) _remove(previous);
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _Toast(
+      message: message,
+      tone: tone,
+      onClose: () => _remove(entry),
+    ),
+  );
+  _current = entry;
+  _live.add(entry);
+  overlay.insert(entry);
+}
+
+class _Toast extends StatefulWidget {
+  const _Toast({required this.message, required this.tone, required this.onClose});
+
+  final String message;
+  final SnackTone tone;
+  final VoidCallback onClose;
+
+  @override
+  State<_Toast> createState() => _ToastState();
+}
+
+class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
+  late final AnimationController _in =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 200))..forward();
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Errors stay a little longer — there's more to read.
+    _timer = Timer(Duration(seconds: widget.tone == SnackTone.error ? 6 : 4), widget.onClose);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _in.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color bg, Color border, Color fg, Color iconColor, IconData icon) = switch (widget.tone) {
+      SnackTone.success => (
+          AppColors.emerald50,
+          AppColors.emerald200,
+          AppColors.emerald800,
+          AppColors.emerald600,
+          Icons.check_circle_rounded,
+        ),
+      SnackTone.error => (AppColors.red50, AppColors.red200, AppColors.red700, AppColors.red600, Icons.error_rounded),
+      SnackTone.info => (AppColors.blue50, AppColors.blue200, AppColors.blue800, AppColors.blue600, Icons.info_rounded),
+      SnackTone.warning => (
+          AppColors.amber50,
+          AppColors.amber200,
+          AppColors.amber900,
+          AppColors.amber600,
+          Icons.warning_rounded,
+        ),
+    };
+    final top = MediaQuery.paddingOf(context).top + kToolbarHeight + 8;
+    return Positioned(
+      top: top,
+      left: 12,
+      right: 12,
+      child: SafeArea(
+        top: false,
+        child: FadeTransition(
+          opacity: _in,
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, -0.3), end: Offset.zero).animate(_in),
+            child: Dismissible(
+              key: const Key('appToast'),
+              direction: DismissDirection.up,
+              onDismissed: (_) => widget.onClose(),
+              child: Material(
+                key: Key('appToast-${widget.tone.name}'),
+                color: bg,
+                elevation: 3,
+                shadowColor: const Color(0x22000000),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: border),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Icon(icon, size: 20, color: iconColor),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            widget.message,
+                            style: TextStyle(fontSize: 14, height: 1.35, fontWeight: FontWeight.w500, color: fg),
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 32,
+                        height: 28,
+                        child: IconButton(
+                          key: const Key('appToastClose'),
+                          padding: EdgeInsets.zero,
+                          iconSize: 16,
+                          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                          onPressed: widget.onClose,
+                          icon: Icon(Icons.close_rounded, color: fg.withValues(alpha: 0.7)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
+  }
 }

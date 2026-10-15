@@ -12,6 +12,14 @@ const { ARCHIVED_REASON, endPregnancy } = require("../utils/pregnancyLoss");
 // breeding, her open plans and reminders stop. Restoring her later finds it
 // under Needs Rebreeding. Kept on an object so tests can stub it.
 const archiveEffects = {
+  /** Her not-done tasks (anyone's) — she left the farm. */
+  async removeOpenTasks(sowId, farmId) {
+    const { rowCount } = await pool.query(
+      `DELETE FROM tasks WHERE farm_id = $1 AND sow_id = $2 AND NOT completed`,
+      [farmId, sowId]
+    );
+    return rowCount ?? 0;
+  },
   async endActivePregnancies(sowId, farmId, decidedBy) {
     const client = await pool.connect();
     try {
@@ -34,6 +42,9 @@ const archiveEffects = {
     }
   },
 };
+
+/** Why a sow left the farm (sows.archive_reason). */
+const ARCHIVE_REASONS = ["sold", "culled", "died", "other"];
 
 const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
 
@@ -123,6 +134,10 @@ const buildCaretakerNotification = (type, fields) => {
     data: {
       tagId: fields.tagId || "",
       ...(type === "sowUnassigned" && fields.movedTasks > 0 ? { movedTasks: fields.movedTasks } : {}),
+      // Archived (she left the farm), and why — "AYUN was archived (Sold)".
+      ...(type === "sowUnassigned" && fields.archived
+        ? { archived: true, archiveReason: fields.archiveReason ?? null }
+        : {}),
     },
   };
 };
@@ -182,6 +197,9 @@ const serializeSow = (row) => ({
   previousGestationDays: row.previous_gestation_days ?? null,
   archived: row.archived,
   archivedAt: toISO(row.archived_at),
+  // Why she left the farm (sold / culled / died / other) — null when not
+  // archived, or archived before reasons were asked.
+  archiveReason: row.archive_reason ?? null,
   assignedTo: row.assigned_to ?? null,
   farmId: row.farm_id,
   ownerId: row.owner_id,
@@ -216,7 +234,7 @@ const getMySows = async (req, res) => {
     }
 
     const { rows } = await pool.query(
-      `SELECT * FROM sows WHERE farm_id = $1 AND assigned_to = $2 ORDER BY created_at DESC`,
+      `SELECT * FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived ORDER BY created_at DESC`,
       [caretaker.farm_id, caretaker.id]
     );
 
@@ -476,6 +494,20 @@ const updateSow = async (req, res) => {
       setClauses.push(`archived = $${values.length}`);
       values.push(body.archived ? new Date() : null);
       setClauses.push(`archived_at = $${values.length}`);
+      // Why she's leaving — asked when archiving (optional, so older apps
+      // still work); cleared when she's restored.
+      let reason = null;
+      if (body.archived && body.archiveReason != null) {
+        if (!ARCHIVE_REASONS.includes(body.archiveReason)) {
+          return res.status(400).json({ success: false, message: "Choose why she is leaving: sold, culled, died or other." });
+        }
+        reason = body.archiveReason;
+      }
+      values.push(reason);
+      setClauses.push(`archive_reason = $${values.length}`);
+      // She left the farm: off her caretaker's list. Restored, she comes
+      // back unassigned (the Owner assigns her again if wanted).
+      if (body.archived) setClauses.push("assigned_to = NULL");
     }
 
     let nextAssignedTo; // undefined = not touched this request
@@ -530,6 +562,21 @@ const updateSow = async (req, res) => {
         name: req.userProfile?.displayName || req.userProfile?.email || "Owner",
         role: "Owner",
       });
+      // Her open tasks go (no reminders or "overdue" for a sow who left);
+      // done ones stay as history. Her caretaker hears once.
+      try {
+        await archiveEffects.removeOpenTasks(req.params.id, req.farmId);
+        if (current.assigned_to) {
+          await notifyCaretaker(current.assigned_to, req.farmId, "sowUnassigned", {
+            sowId: req.params.id,
+            tagId: current.tag_id,
+            archived: true,
+            archiveReason: saved.archive_reason ?? null,
+          });
+        }
+      } catch (archiveError) {
+        console.error(archiveError);
+      }
     }
 
     // Her open tasks follow her: what the previous caretaker had for this sow

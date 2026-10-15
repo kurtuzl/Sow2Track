@@ -94,7 +94,7 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
             controller: _title,
             enabled: !_saving,
             textInputAction: TextInputAction.next,
-            decoration: InputDecoration(hintText: context.t('taskTitlePlaceholder')),
+            decoration: InputDecoration(hintText: context.t('farmTaskTitlePlaceholder')),
             validator: (v) =>
                 (v == null || v.trim().isEmpty) ? context.tRead('taskTitleRequired') : null,
           ),

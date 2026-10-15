@@ -1,6 +1,8 @@
 import { useState, type ReactNode, type MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronRight, PiggyBank, Syringe } from 'lucide-react'
+import { Baby, CalendarCheck, ChevronRight, Scale, Syringe } from 'lucide-react'
+import { CardFacts, type CardFact } from './CardFacts'
+import { SowHeadIcon } from '../icons/PigIcons'
 import type { Breeding, Sow, VaccinationRecord } from '../../lib/types'
 import { CARE_STATUS_TONE, careCountsOf, careItemsOf, nextCareItem } from '../../lib/careSummary'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
@@ -14,6 +16,7 @@ import {
 } from '../../lib/vaccinationTimeline'
 import { dayOf, FIRST_WINDOW, SECOND_WINDOW, windowsOf } from '../../lib/pregnancyCheck'
 import { SowStageChip } from './SowStageChip'
+import { parityLabel } from '../../lib/parity'
 import { CarePlanOverviewModal } from './CarePlanOverviewModal'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -120,22 +123,15 @@ export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: Sow
   const next = nextCareItem(stageItems)
   const careCounts = careCountsOf(stageItems)
 
-  // "No litters yet" / "1 litter" / "3 litters" — under her name.
-  const litters =
-    totalFarrowings === 0
-      ? t('sowCardNoLitters')
-      : t(totalFarrowings === 1 ? 'sowCardOneLitter' : 'sowCardManyLitters', { n: totalFarrowings })
+  // How many times she has given birth, in plain words — under her name.
+  const litters = parityLabel(t, totalFarrowings)
 
-  // History — one small grey line; empty facts are left out.
-  const history = [
-    lastFarrowingDate
-      ? `${t('sowCardLastFarrowed', { date: date(lastFarrowingDate) })}${
-          sow.previousGestationDays != null ? ` (${t('daysLeftShort', { n: sow.previousGestationDays })})` : ''
-        }`
-      : null,
-    sow.weight ? `${sow.weight} kg` : null,
-    t('sowCardAdded', { date: date(sow.createdAt) }),
-  ].filter(Boolean) as string[]
+  // Her facts at the foot, each with a small icon; empty ones are left out.
+  const facts: CardFact[] = [
+    ...(lastFarrowingDate ? [{ icon: Baby, text: t('sowCardLastFarrowed', { date: date(lastFarrowingDate) }) }] : []),
+    ...(sow.weight ? [{ icon: Scale, text: `${sow.weight} kg` }] : []),
+    ...(sow.createdAt ? [{ icon: CalendarCheck, text: t('sowCardRegistered', { date: date(sow.createdAt) }) }] : []),
+  ]
 
   // ── The main box: one big number for what matters now ──
   let main: ReactNode
@@ -276,7 +272,7 @@ export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: Sow
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <span className={`flex size-10 flex-shrink-0 items-center justify-center rounded-full ${c.badge}`}>
-            <PiggyBank className="size-5" aria-hidden="true" />
+            <SowHeadIcon className="size-6" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <h3 className="truncate text-lg font-semibold text-neutral-900">{sow.tagId}</h3>
@@ -347,15 +343,8 @@ export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: Sow
         </button>
       )}
 
-      {/* 3. Her history — one small grey line at the foot */}
-      <div className="mt-auto pt-3">
-        <p
-          data-testid="sow-card-history"
-          className="border-t border-neutral-100 pt-3 text-xs leading-relaxed text-neutral-500"
-        >
-          {history.join(' · ')}
-        </p>
-      </div>
+      {/* 3. Her facts at the foot — small icons, side by side */}
+      <CardFacts facts={facts} testId="sow-card-history" />
     </Link>
     {overviewOpen && life.breeding && (
       <CarePlanOverviewModal

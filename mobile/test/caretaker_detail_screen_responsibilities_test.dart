@@ -182,6 +182,20 @@ void main() {
       expect(tester.widget<Switch>(toggle).value, isTrue);
     });
 
+    testWidgets('says what they can do at a glance; Care Planning on updates it', (tester) async {
+      await _pump(tester);
+      String line() => tester.widget<Text>(find.byKey(const Key('caretakerRulesSummary'))).data!;
+      expect(line(), 'Checks health any time · Marks care done · Plans care: Off · Decides pregnancy: Off');
+      final toggle = find.byKey(const Key('carePlanningSwitch'));
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      // Back up to the top, where the line is.
+      await tester.scrollUntilVisible(find.byKey(const Key('caretakerRulesSummary')), -300);
+      expect(line(), 'Checks health any time · Marks care done · Plans care: On · Decides pregnancy: Off');
+    });
+
     testWidgets('Decide Pregnancy: off by default; turning it on saves it', (tester) async {
       final api = await _pump(tester);
       final toggle = find.byKey(const Key('decidePregnancySwitch'));

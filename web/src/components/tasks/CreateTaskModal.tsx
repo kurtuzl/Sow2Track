@@ -58,7 +58,8 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
   const [description, setDescription] = useState('')
   const [dueDate, setDueDate] = useState(getTodayString())
   const [dueTime, setDueTime] = useState('09:00')
-  // Plain tasks only (other kinds are made on their own pages).
+  // Plain tasks only — General or Cleaning (other kinds are made on their
+  // own pages).
   const category = 'general' as TaskCategory
   const [assignedTo, setAssignedTo] = useState('')
   const [selectedSowIds, setSelectedSowIds] = useState<string[]>([])
@@ -338,6 +339,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
               work is assigned on its own page (the guide links there). */}
           <TaskKindsGuide />
 
+
           <HealthAssessmentTaskToggle
             category={category}
             checked={isHealthAssessment}
@@ -362,7 +364,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
                 setTitle(e.target.value)
                 setErrors((p) => ({ ...p, title: undefined }))
               }}
-              placeholder={t('taskTitlePlaceholder')}
+              placeholder={t('farmTaskTitlePlaceholder')}
             />
           )}
 

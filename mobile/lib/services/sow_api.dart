@@ -58,6 +58,7 @@ class SowApi {
     int? previousGestationDays,
     bool clearPreviousGestationDays = false,
     bool? archived,
+    String? archiveReason,
     Object? assignedTo = _unset,
   }) async {
     final data = await _client.patch('/api/sows/$id', body: {
@@ -70,6 +71,7 @@ class SowApi {
       else
         'previousGestationDays': ?previousGestationDays,
       'archived': ?archived,
+      'archiveReason': ?archiveReason,
       if (!identical(assignedTo, _unset)) 'assignedTo': assignedTo,
     }) as Map<String, dynamic>;
     return Sow.fromJson(data['sow'] as Map<String, dynamic>);

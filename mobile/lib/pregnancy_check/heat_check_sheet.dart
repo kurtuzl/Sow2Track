@@ -9,9 +9,12 @@ import '../shared/widgets/date_field.dart';
 /// "Record heat check": how she was checked and what was seen. Pops the
 /// answers (method, result, date, notes); null on cancel. Same as Web.
 class HeatCheckSheet extends StatefulWidget {
-  const HeatCheckSheet({super.key, required this.breedingDate});
+  const HeatCheckSheet({super.key, required this.breedingDate, this.taskLine});
 
   final String breedingDate;
+
+  /// "This completes the heat check task (due Nov 1)" — when she has one.
+  final String? taskLine;
 
   @override
   State<HeatCheckSheet> createState() => _HeatCheckSheetState();
@@ -87,6 +90,24 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.taskLine != null) ...[
+          Container(
+            key: const Key('heatSheetTaskLine'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(color: AppColors.emerald50, borderRadius: BorderRadius.circular(10)),
+            child: Row(
+              children: [
+                const Icon(Icons.assignment_turned_in_rounded, size: 16, color: AppColors.emerald700),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(widget.taskLine!,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.emerald700)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         Text(
           context.t('heatCheckDayLine', {'day': checkDayOf(widget.breedingDate, _date.isEmpty ? today : _date)}),
           style: const TextStyle(fontSize: 12, color: AppColors.neutral500),

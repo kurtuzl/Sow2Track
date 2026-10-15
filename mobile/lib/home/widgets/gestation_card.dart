@@ -4,17 +4,15 @@ import 'package:provider/provider.dart';
 import '../../breeding/sheets/edit_breeding_sheet.dart';
 import '../../breeding/sheets/farrowing_result_sheet.dart';
 import '../../core/app_colors.dart';
-import '../../core/errors.dart';
 import '../../core/gestation.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/card_icon_button.dart';
-import '../../shared/widgets/confirm_dialog.dart';
-import '../../shared/widgets/pill.dart';
-import '../../shared/widgets/snack.dart';
+import '../../shared/widgets/card_info_row.dart';
 import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
+import 'delete_breeding_flow.dart';
 import 'farrowing_handler_line.dart';
 import 'previous_plan_sheet.dart';
 import '../../breeding/sheets/pregnancy_lost_sheet.dart';
@@ -37,59 +35,9 @@ class GestationCard extends StatelessWidget {
   /// openFarrowingResultSheet's own doc comment for why.
   final bool lockFarrowingDateToToday;
 
-  ({Color fg, Color bg}) _daysPill(int daysRemaining) {
-    if (daysRemaining <= 7) {
-      return (fg: AppColors.red600, bg: AppColors.red50);
-    }
-    if (daysRemaining <= 14) {
-      return (fg: AppColors.orange600, bg: AppColors.orange50);
-    }
-    return (fg: AppColors.emerald600, bg: AppColors.emerald50);
-  }
-
-  Future<void> _delete(BuildContext context) async {
-    // Care marked done on it is kept — say so up front (no Delete offered).
-    final vax = readVaxController<VaccinationController>(context);
-    if (vax != null && vax.records.any((r) => r.breedingId == breeding.id && r.completed)) {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          key: const Key('deleteBlockedDialog'),
-          title: Text(dialogContext.t('deleteBreedingRecordTitle')),
-          content: Text(dialogContext.t('deleteBlockedDoneCare')),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(dialogContext.t('close')),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-    if (!context.mounted) return;
-    final ok = await showConfirmDialog(
-      context,
-      icon: Icons.delete_rounded,
-      iconColor: AppColors.red600,
-      iconBackground: AppColors.red100,
-      title: context.tRead('deleteBreedingRecordTitle'),
-      message: context.tRead('deleteBreedingRecordDescription'),
-      confirmLabel: context.tRead('delete'),
-      confirmColor: AppColors.red600,
-    );
-    if (!ok || !context.mounted) return;
-    try {
-      await context.read<BreedingController>().deleteBreeding(breeding.id);
-      if (context.mounted) {
-        showSnack(context, context.tRead('breedingRecordDeletedShort'));
-      }
-    } catch (error) {
-      if (context.mounted) {
-        showSnack(context, describeError(error), isError: true);
-      }
-    }
-  }
+  /// Quick "Delete?" when nothing is recorded on it; else warning + code.
+  Future<void> _delete(BuildContext context) =>
+      deleteBreedingFromCard(context, breeding);
 
   @override
   Widget build(BuildContext context) {
@@ -97,157 +45,145 @@ class GestationCard extends StatelessWidget {
     final daysRemaining = c.daysRemaining(breeding);
     final gestDay = c.gestationDay(breeding);
     final pct = c.progressPercent(breeding);
-    final pill = _daysPill(daysRemaining);
+    // Same look as the Sows & Boars card: a strip on top and a tinted box with
+    // one big number — green on track, amber near farrowing, red overdue.
+    final tone = gestationTone(daysRemaining);
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.neutral100),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
+          Container(
+            key: const Key('gestationCardStrip'),
+            height: 4,
+            color: tone.strip,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      breeding.sowNumber,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.neutral900,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            breeding.sowNumber,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.neutral900,
+                            ),
+                          ),
+                          Text(
+                            breeding.breed.isEmpty ? '—' : breeding.breed,
+                            key: const Key('gestationCardSubtitle'),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: AppColors.neutral500,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    Text(
-                      breeding.breed,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: AppColors.neutral600,
-                      ),
+                    CardIconButton(
+                      icon: Icons.edit_rounded,
+                      tooltip: context.t('edit'),
+                      onPressed: () => openEditBreedingSheet(context, breeding),
                     ),
-                    FarrowingHandlerLine(breeding: breeding),
+                    if (showDelete)
+                      CardIconButton(
+                        icon: Icons.delete_rounded,
+                        tooltip: context.t('delete'),
+                        onPressed: () => _delete(context),
+                      ),
                   ],
                 ),
-              ),
-              Pill(
-                text: farrowingCountdownText(context.t, daysRemaining),
-                foreground: pill.fg,
-                background: pill.bg,
-              ),
-              CardIconButton(
-                icon: Icons.edit_rounded,
-                tooltip: context.t('edit'),
-                onPressed: () => openEditBreedingSheet(context, breeding),
-              ),
-              if (showDelete)
-                CardIconButton(
-                  icon: Icons.delete_rounded,
-                  tooltip: context.t('delete'),
-                  onPressed: () => _delete(context),
+                const SizedBox(height: 10),
+                // One big number for what matters now.
+                GestationMainBox(
+                  breeding: breeding,
+                  daysRemaining: daysRemaining,
+                  gestationDay: gestDay,
+                  progressPercent: pct,
                 ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _IconLine(
-            icon: Icons.calendar_today_rounded,
-            text: context.t(
-              'expectedShort',
-              {'date': context.fmtDate(breeding.expectedFarrowingDate)},
-            ),
-          ),
-          const SizedBox(height: 8),
-          _IconLine(
-            icon: Icons.trending_up,
-            text: context.t('dayOfGestation', {'day': gestDay}),
-          ),
-          const SizedBox(height: 12),
-          _Progress(percent: pct, gestDay: gestDay, total: breeding.gestationDays),
-          if (breeding.notes.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.blue50,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    context.t('notes'),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.blue900,
-                    ),
+                // Everything else as short rows with thin lines between — only
+                // the big number above keeps a coloured box, so it stands out.
+                const SizedBox(height: 8),
+                // Who will farrow her — names her caretaker too.
+                FarrowingHandlerLine(breeding: breeding),
+                PenTransferLine(
+                  vax: watchVaxController<VaccinationController>(context),
+                  breeding: breeding,
+                ),
+                FarrowingDayPlanLine(
+                  plan: farrowingDayPlanFrom(
+                    watchVaxController<VaccinationController>(context),
+                    breeding.id,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    breeding.notes,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: AppColors.blue800,
-                    ),
+                ),
+                if (breeding.notes.isNotEmpty)
+                  CardInfoRow(
+                    key: const Key('gestationCardNotes'),
+                    icon: Icons.sticky_note_2_outlined,
+                    iconColor: AppColors.blue500,
+                    label: context.t('notes'),
+                    value: breeding.notes,
+                    valueWeight: FontWeight.w400,
+                    valueColor: AppColors.neutral800,
                   ),
-                ],
-              ),
-            ),
-          ],
-          PenTransferLine(
-            vax: watchVaxController<VaccinationController>(context),
-            breeding: breeding,
-          ),
-          FarrowingDayPlanLine(
-            plan: farrowingDayPlanFrom(
-              watchVaxController<VaccinationController>(context),
-              breeding.id,
-            ),
-          ),
-          // Plan this pregnancy like her last one — one tap, then confirm.
-          UsePreviousPlanButton(
-            vax: watchVaxController<VaccinationController>(context),
-            breeding: breeding,
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: TextButton(
-              style: TextButton.styleFrom(
-                backgroundColor: AppColors.blue50,
-                foregroundColor: AppColors.blue700,
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                // Plan this pregnancy like her last one — one tap, then confirm.
+                UsePreviousPlanButton(
+                  vax: watchVaxController<VaccinationController>(context),
+                  breeding: breeding,
                 ),
-                textStyle: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      backgroundColor: AppColors.blue50,
+                      foregroundColor: AppColors.blue700,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    onPressed: () => openFarrowingResultSheet(
+                      context,
+                      breeding,
+                      lockDateToToday: lockFarrowingDateToToday,
+                    ),
+                    child: Text(context.t('farrowed')),
+                  ),
                 ),
-              ),
-              onPressed: () => openFarrowingResultSheet(
-                context,
-                breeding,
-                lockDateToToday: lockFarrowingDateToToday,
-              ),
-              child: Text(context.t('farrowed')),
-            ),
-          ),
-          // She came back into heat / aborted before farrowing.
-          Center(
-            child: TextButton(
-              key: const Key('pregnancyLost'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.neutral500,
-                textStyle: const TextStyle(fontSize: 12),
-              ),
-              onPressed: () => openPregnancyLostSheet(context, breeding),
-              child: Text(context.t('pregnancyLostButton')),
+                // She came back into heat / aborted before farrowing.
+                Center(
+                  child: TextButton(
+                    key: const Key('pregnancyLost'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.neutral500,
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    onPressed: () => openPregnancyLostSheet(context, breeding),
+                    child: Text(context.t('pregnancyLostButton')),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -256,104 +192,166 @@ class GestationCard extends StatelessWidget {
   }
 }
 
-class _IconLine extends StatelessWidget {
-  const _IconLine({required this.icon, required this.text});
+typedef _Tone = ({Color strip, Color box, Color boxBorder, Color big});
 
-  final IconData icon;
-  final String text;
+/// Green on track, amber near farrowing (7 days), red overdue — same as Web.
+const ({_Tone onTrack, _Tone near, _Tone overdue}) _tones = (
+  onTrack: (
+    strip: AppColors.emerald500,
+    box: AppColors.emerald50,
+    boxBorder: AppColors.emerald100,
+    big: AppColors.emerald700,
+  ),
+  near: (
+    strip: AppColors.amber500,
+    box: AppColors.amber50,
+    boxBorder: AppColors.amber100,
+    big: AppColors.amber900,
+  ),
+  overdue: (
+    strip: AppColors.red600,
+    box: AppColors.red50,
+    boxBorder: AppColors.red100,
+    big: AppColors.red700,
+  ),
+);
 
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 16, color: AppColors.neutral600),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
-          ),
-        ),
-      ],
-    );
-  }
-}
+/// The strip / box colours for her countdown: green on track, amber near
+/// farrowing (7 days), red overdue. Used by the Owner's and the caretaker's
+/// gestation cards.
+GestationTone gestationTone(int daysRemaining) => daysRemaining < 0
+    ? _tones.overdue
+    : daysRemaining <= 7
+    ? _tones.near
+    : _tones.onTrack;
 
-class _Progress extends StatelessWidget {
-  const _Progress({
-    required this.percent,
-    required this.gestDay,
-    required this.total,
+typedef GestationTone = _Tone;
+
+/// One big number for what matters now — "78 days to farrow", her due
+/// date, the bar, day / week and %. Same on the Owner's and the caretaker's
+/// gestation cards (and as Web's).
+class GestationMainBox extends StatelessWidget {
+  const GestationMainBox({
+    super.key,
+    required this.breeding,
+    required this.daysRemaining,
+    required this.gestationDay,
+    required this.progressPercent,
   });
 
-  final int percent;
-  final int gestDay;
-  final int total;
+  final Breeding breeding;
+  final int daysRemaining;
+  final int gestationDay;
+  final int progressPercent;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              context.t('gestationProgress'),
-              style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
-            ),
-            Text(
-              '$percent%',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.emerald600,
+    final tone = gestationTone(daysRemaining);
+    final pct = progressPercent;
+    final shownDay = cappedGestationDay(gestationDay, breeding.gestationDays);
+    return Container(
+      key: const Key('gestationCardMain'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tone.box,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tone.boxBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Text.rich(
+                  key: const Key('farrowingCountdown'),
+                  daysRemaining > 0
+                      ? TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '$daysRemaining ',
+                              style: const TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            TextSpan(
+                              text: context.t('sowCardDaysToFarrow'),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        )
+                      : TextSpan(
+                          text: daysRemaining == 0
+                              ? context.t('sowCardFarrowToday')
+                              : context.t('sowCardDaysLate', {
+                                  'n': -daysRemaining,
+                                }),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                  style: TextStyle(color: tone.big),
+                ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: LinearProgressIndicator(
-            value: percent / 100,
-            minHeight: 8,
-            backgroundColor: AppColors.neutral200,
-            valueColor:
-                const AlwaysStoppedAnimation<Color>(AppColors.emerald600),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 6,
-          runSpacing: 4,
-          children: [
-            Text(
-              context.t('dayOfTotalDays', {'day': cappedGestationDay(gestDay, total), 'total': total}),
-              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppColors.emerald50,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                context.t('weekOfTotalWeeks', {
-                  'week': gestationWeek(cappedGestationDay(gestDay, total)),
-                  'total': totalGestationWeeks(total),
+              const SizedBox(width: 8),
+              Text(
+                context.t('sowCardDueOn', {
+                  'date': context
+                      .fmtDate(breeding.expectedFarrowingDate)
+                      .replaceFirst(RegExp(r',? \d{4}$'), ''),
                 }),
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
+                  color: AppColors.neutral600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: pct / 100,
+              minHeight: 8,
+              backgroundColor: AppColors.white,
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                AppColors.emerald600,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${context.t('dayOfTotalDays', {'day': shownDay, 'total': breeding.gestationDays})} · '
+                  '${context.t('weekOfTotalWeeks', {'week': gestationWeek(shownDay), 'total': totalGestationWeeks(breeding.gestationDays)})}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.neutral600,
+                  ),
+                ),
+              ),
+              Text(
+                '$pct%',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                   color: AppColors.emerald700,
                 ),
               ),
-            ),
-          ],
-        ),
-      ],
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

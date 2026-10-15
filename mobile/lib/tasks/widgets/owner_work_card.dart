@@ -4,12 +4,12 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/owner_work.dart';
-import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
 import '../../models/task.dart';
 import '../../models/vaccination_record.dart';
 import '../../sow_condition/vaccination/vax_record_card.dart' show vaxCategoryStyle;
 import '../../state/auth_controller.dart';
+import 'task_card_parts.dart';
 
 /// One of the Owner's own care items on the Tasks screen — a planned
 /// vaccine / medication / practice, or a heat check — looking like a task
@@ -24,7 +24,12 @@ class OwnerWorkCard extends StatelessWidget {
     required this.onDeletePlan,
     required this.onRecordHeat,
     this.onEditHeat,
+    this.onOpen,
   });
+
+  /// The link at the bottom: a heat check → its page (only her card, the
+  /// banner); a plan → her Vaccination & Care page with it outlined.
+  final VoidCallback? onOpen;
 
   final OwnerWork work;
   final bool busy;
@@ -54,18 +59,18 @@ class OwnerWorkCard extends StatelessWidget {
             : amber
                 ? (tint(AppColors.amber50), AppColors.amber200)
                 : (AppColors.white, AppColors.neutral200);
-    final dueColor = red
-        ? AppColors.red600
-        : amber
-            ? AppColors.amber600
-            : AppColors.neutral500;
+    final status = done
+        ? CardStatus.completed
+        : red
+            ? CardStatus.overdue
+            : amber
+                ? CardStatus.dueToday
+                : CardStatus.upcoming;
     String short(String d) => formatReadableDate(d, language).replaceFirst(RegExp(r',? \d{4}$'), '');
 
     final w = work;
     final String title;
-    final IconData catIcon;
-    final String catLabel;
-    final CategoryConfig cfg;
+    final Widget kindChip;
     final String sowLabel;
     final String dueText;
     final String? subline;
@@ -76,10 +81,8 @@ class OwnerWorkCard extends StatelessWidget {
       case PlanWork():
         final r = w.record;
         final vax = vaxCategoryStyle(r.category);
-        cfg = categoryConfig(TaskCategory.vaccination);
         title = r.name;
-        catIcon = vax.icon;
-        catLabel = context.t(vax.labelKey);
+        kindChip = KindChip(category: TaskCategory.vaccination, icon: vax.icon, labelKey: vax.labelKey);
         sowLabel = r.type == VaccinationRecord.typePiglet
             ? '${w.sow.tagId} · ${context.t('vaxPigletViewLabel')}'
             : w.sow.tagId;
@@ -104,12 +107,11 @@ class OwnerWorkCard extends StatelessWidget {
             : null;
         canToggle = w.writable && !busy && (done || w.notBefore == null);
         if (!done && w.writable) {
-          action = FilledButton.icon(
+          action = FooterButton(
             key: Key('workMarkDone-${r.id}'),
             onPressed: canToggle ? onTogglePlan : null,
-            icon: const Icon(Icons.check_circle_rounded, size: 16),
-            label: Text(context.t('markDone')),
-            style: _primary,
+            icon: Icons.check_circle_rounded,
+            label: context.t('markDone'),
           );
           if (w.notBefore != null) {
             note = context.t('vaxCompletableFromLabel', {'date': formatDate(w.notBefore)});
@@ -117,10 +119,8 @@ class OwnerWorkCard extends StatelessWidget {
         }
       case HeatWork():
         final h = w.heat;
-        cfg = categoryConfig(TaskCategory.heatCheck);
         title = context.t(h.round == 1 ? 'heatRowFirst' : 'heatRowSecond');
-        catIcon = cfg.icon;
-        catLabel = context.t(cfg.labelKey);
+        kindChip = const KindChip(category: TaskCategory.heatCheck);
         sowLabel = h.sowNumber;
         final range = context.t('workCheckAnyDay', {'from': short(h.from), 'to': short(h.to)});
         dueText = done
@@ -135,12 +135,11 @@ class OwnerWorkCard extends StatelessWidget {
         canToggle = canRecord && !busy;
         if (!done) {
           if (canRecord) {
-            action = FilledButton.icon(
+            action = FooterButton(
               key: Key('workRecordHeat-${h.breedingId}'),
               onPressed: busy ? null : onRecordHeat,
-              icon: const Icon(Icons.fact_check_rounded, size: 16),
-              label: Text(context.t('recordHeatCheck')),
-              style: _primary,
+              icon: Icons.fact_check_rounded,
+              label: context.t('recordHeatCheck'),
             );
           } else {
             note = context.t('heatCalRecordFrom', {'date': short(h.from)});
@@ -195,6 +194,7 @@ class OwnerWorkCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    StatusPill(status: status),
                     // A heat check: ✏️ only — it goes away by itself once recorded.
                     if (w is HeatWork && !done && onEditHeat != null)
                       _IconAction(
@@ -218,95 +218,46 @@ class OwnerWorkCard extends StatelessWidget {
                     ],
                   ],
                 ),
+                // Line 1: kind + sow.
+                const SizedBox(height: 10),
+                Wrap(spacing: 6, runSpacing: 6, children: [kindChip, SowTag(label: sowLabel)]),
+                // Line 2: when — calm grey (the status pill says if it's late).
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Icon(Icons.calendar_today_outlined, size: 13, color: dueColor),
+                    const Icon(Icons.calendar_today_outlined, size: 13, color: AppColors.neutral500),
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
                         dueText,
                         key: const Key('workDueLine'),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: red || amber ? FontWeight.w500 : FontWeight.w400,
-                          color: dueColor,
-                        ),
+                        style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    _Chip(label: catLabel, icon: catIcon, foreground: cfg.foreground, background: cfg.background, border: cfg.border),
-                    _Chip(
-                      label: sowLabel,
-                      foreground: const Color(0xFFEC4899),
-                      background: const Color(0xFFFDF2F8),
-                      border: const Color(0xFFF9A8D4),
-                    ),
-                  ],
-                ),
                 if (subline != null) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Text(subline, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
                 ],
-                if (action != null) ...[const SizedBox(height: 10), action],
+                // Line 3: a short note.
                 if (note != null) ...[
                   const SizedBox(height: 6),
                   Text(note, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
                 ],
+                // Footer: one button left, the page link right.
+                CardFooter(
+                  action: action,
+                  link: onOpen != null && !(w is HeatWork && done)
+                      ? FooterLink(
+                          key: Key('workOpen-${w.id}'),
+                          label: context.t(w is HeatWork ? 'openInGestation' : 'openInVaxCare'),
+                          onTap: onOpen!,
+                        )
+                      : null,
+                ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-final ButtonStyle _primary = FilledButton.styleFrom(
-  backgroundColor: AppColors.emerald600,
-  visualDensity: VisualDensity.compact,
-  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-);
-
-class _Chip extends StatelessWidget {
-  const _Chip({
-    required this.label,
-    required this.foreground,
-    required this.background,
-    required this.border,
-    this.icon,
-  });
-
-  final String label;
-  final IconData? icon;
-  final Color foreground;
-  final Color background;
-  final Color border;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 12, color: foreground),
-            const SizedBox(width: 4),
-          ],
-          Flexible(
-            child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: foreground)),
           ),
         ],
       ),

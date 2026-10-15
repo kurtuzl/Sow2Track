@@ -11,7 +11,6 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/snack.dart';
 import '../../../shared/widgets/time_field.dart';
 import '../../../state/my_task_controller.dart';
-import '../../../core/task_categories.dart';
 import '../../../tasks/widgets/task_form_fields.dart';
 import '../../../shared/widgets/form_notes.dart';
 
@@ -47,7 +46,8 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
   late final TextEditingController _description =
       TextEditingController(text: widget.task.description);
 
-  late TaskCategory _category = widget.task.category;
+  // A task keeps its kind (a farm task stays a Farm Task).
+  late final TaskCategory _category = widget.task.category;
   late String? _sowId = widget.task.sowId;
   late String _dueDate = widget.task.dueDate;
   late String _dueTime =
@@ -102,7 +102,7 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
             enabled: !_saving,
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(
-                hintText: context.t('taskTitleExamplePlaceholder')),
+                hintText: context.t('farmTaskTitlePlaceholder')),
             validator: (v) => (v == null || v.trim().isEmpty)
                 ? context.tRead('taskTitleRequired')
                 : null,
@@ -141,15 +141,6 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 16),
-          TaskFormLabel(context.t('categoryLabel')),
-          const SizedBox(height: 6),
-          TaskCategoryDropdown(
-            value: _category,
-            enabled: !_saving,
-            categories: ordinaryTaskCategories,
-            onChanged: (v) => setState(() => _category = v),
           ),
           const SizedBox(height: 16),
           TaskFormLabel(context.t('relatedSowLabel'), optional: true),

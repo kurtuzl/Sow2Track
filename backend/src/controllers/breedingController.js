@@ -486,7 +486,7 @@ const getMyBreedings = async (req, res) => {
     const { rows } = await pool.query(
       `SELECT ${SELECT_COLUMNS} FROM breedings
        WHERE farm_id = $1
-         AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2)
+         AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived)
        ORDER BY created_at DESC`,
       [caretaker.farm_id, caretaker.id]
     );

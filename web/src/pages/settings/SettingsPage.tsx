@@ -16,7 +16,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
-  Tractor,
+  Sprout,
   Trash2,
   User,
 } from 'lucide-react'
@@ -25,6 +25,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { useFarm } from '../../hooks/useFarm'
 import { friendlyAuthError } from '../../lib/authErrors'
 import { generateConfirmationCode } from '../../lib/confirmationCode'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { AddFarmModal } from '../../components/farms/AddFarmModal'
 import { EditFarmModal } from '../../components/farms/EditFarmModal'
 import { AccountSettingsModal } from '../../components/settings/AccountSettingsModal'
@@ -291,7 +292,7 @@ export function SettingsPage() {
                     } ${isArchived ? 'opacity-50' : ''}`}
                   >
                     <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50">
-                      <Tractor className="size-5 text-emerald-600" />
+                      <Sprout className="size-5 text-emerald-600" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
@@ -514,104 +515,57 @@ export function SettingsPage() {
       )}
 
       {archivingId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-amber-100">
-                <AlertCircle className="size-5 text-amber-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">
-                  {t('archiveThisFarmTitle')}
-                </h3>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  {t('archiveFarmDescription')}
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setArchivingId(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleArchive}
-                disabled={busy}
-                className="flex-1 rounded-xl bg-amber-600 py-3 font-semibold text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('archive')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={AlertCircle}
+          tone="amber"
+          title={t('archiveThisFarmTitle')}
+          message={t('archiveFarmDescription')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('archive')}
+          busy={busy}
+          onCancel={() => setArchivingId(null)}
+          onConfirm={handleArchive}
+        />
       )}
 
       {deletingId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="size-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">
-                  {t('deleteThisFarmTitle')}
-                </h3>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  {t('deleteFarmLongWarning')}
-                </p>
-              </div>
+        <ConfirmDialog
+          icon={Trash2}
+          title={t('deleteThisFarmTitle')}
+          message={t('deleteFarmLongWarning')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('deleteFarm')}
+          busy={busy}
+          confirmDisabled={!codeMatches}
+          onCancel={closeDeleteDialog}
+          onConfirm={handleDelete}
+        >
+          <div className="mt-4 rounded-xl bg-neutral-50 p-4">
+            <p className="mb-2 text-sm font-medium text-neutral-700">
+              {t('deleteFarmConfirmPrompt')}
+            </p>
+            <div
+              aria-hidden="true"
+              className="mb-3 select-none rounded-lg border border-dashed border-neutral-300 bg-white py-2 text-center font-mono text-xl font-bold tracking-[0.3em] text-neutral-900"
+            >
+              {deleteCode}
             </div>
-
-            <div className="mb-4 rounded-xl bg-neutral-50 p-4">
-              <p className="mb-2 text-sm font-medium text-neutral-700">
-                {t('deleteFarmConfirmPrompt')}
-              </p>
-              <div
-                aria-hidden="true"
-                className="mb-3 select-none rounded-lg border border-dashed border-neutral-300 bg-white py-2 text-center font-mono text-xl font-bold tracking-[0.3em] text-neutral-900"
-              >
-                {deleteCode}
-              </div>
-              <label htmlFor="farm-delete-code" className="sr-only">
-                {t('confirmationCodeLabel')}
-              </label>
-              <input
-                id="farm-delete-code"
-                type="text"
-                value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value)}
-                placeholder={t('enterCodePlaceholder')}
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-center font-mono uppercase tracking-widest text-neutral-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-              />
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={closeDeleteDialog}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={busy || !codeMatches}
-                className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {t('deleteFarm')}
-              </button>
-            </div>
+            <label htmlFor="farm-delete-code" className="sr-only">
+              {t('confirmationCodeLabel')}
+            </label>
+            <input
+              id="farm-delete-code"
+              type="text"
+              value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value)}
+              placeholder={t('enterCodePlaceholder')}
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-center font-mono uppercase tracking-widest text-neutral-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            />
           </div>
-        </div>
+        </ConfirmDialog>
       )}
     </div>
   )

@@ -93,12 +93,6 @@ describe('Sows in Gestation — filter by who records the farrowing', () => {
   })
 })
 
-async function openAwaiting() {
-  renderPage()
-  fireEvent.click(await screen.findByTestId('gestation-tab-awaiting'))
-  return screen.getByTestId('awaiting-section')
-}
-
 beforeEach(() => {
   vi.mocked(sowsApi.sowApi.list).mockReset().mockResolvedValue([])
   vi.mocked(boarsApi.boarApi.list).mockReset().mockResolvedValue([])
@@ -111,18 +105,21 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-describe('GestationPage — view tabs: Sows in Gestation | Awaiting Confirmation', () => {
-  it('shows both tabs with counts; Sows in Gestation is the default view', async () => {
+describe('GestationPage — one switch: In Gestation | Awaiting Check | Needs Rebreeding', () => {
+  it('three choices with a dot and a count, same as Health; In Gestation is the default', async () => {
     renderPage()
     const tabs = await screen.findByTestId('gestation-view-tabs')
-    const [gestationTab, awaitingTab] = within(tabs).getAllByRole('tab')
-    expect(gestationTab.textContent).toBe(`${en.sowsInGestation}1`)
-    expect(awaitingTab.textContent).toBe(`${en.awaitingConfirmation}3`)
+    // Same pill switch as Health / Sows & Boars (grey track, white when picked).
+    expect(tabs.className).toContain('bg-neutral-100')
+    const [gestationTab, awaitingTab, rebreedTab] = within(tabs).getAllByRole('tab')
+    expect(gestationTab.textContent).toBe(`${en.inGestation} (1)`)
+    expect(awaitingTab.textContent).toBe(`${en.awaitingCheckGroup} (1)`)
+    expect(rebreedTab.textContent).toBe(`${en.needsRebreedingGroup} (2)`)
     expect(gestationTab.getAttribute('aria-selected')).toBe('true')
+    expect(gestationTab.className).toContain('bg-white')
     expect(screen.getByTestId('gestation-section')).toBeTruthy()
     expect(screen.getByText('SOW-c1')).toBeTruthy()
     expect(screen.queryByTestId('awaiting-section')).toBeNull()
-    expect(screen.queryByText('SOW-u1')).toBeNull()
   })
 
   it('Sows in Gestation: nearest farrowing on top, overdue first — whatever order the server sends', async () => {
@@ -140,11 +137,11 @@ describe('GestationPage — view tabs: Sows in Gestation | Awaiting Confirmation
     expect(order).toEqual(['SOW-c-late', 'SOW-c-near', 'SOW-c-mid', 'SOW-c-new'])
   })
 
-  it('Sows in Gestation cards: 2 per row at most, even heights, Farrowed at the bottom', async () => {
+  it('Sows in Gestation cards: same width as Sows & Boars (3 per row on wide screens), even heights, Farrowed at the bottom', async () => {
     renderPage()
     const grid = await screen.findByTestId('gestation-grid')
-    expect(grid.className).toContain('xl:grid-cols-2')
-    expect(grid.className).not.toContain('grid-cols-3')
+    expect(grid.className).toContain('md:grid-cols-2')
+    expect(grid.className).toContain('xl:grid-cols-3')
     // Stretch (no items-start) so cards in a row share one height.
     expect(grid.className).not.toContain('items-start')
     const card = within(grid).getAllByTestId('gestation-card')[0]
@@ -155,75 +152,80 @@ describe('GestationPage — view tabs: Sows in Gestation | Awaiting Confirmation
     expect(within(card).getByTestId('farrowing-countdown-pill').className).toContain('whitespace-nowrap')
   })
 
-  it('switching to Awaiting Confirmation hides the gestation list', async () => {
-    const section = await openAwaiting()
+  it('Awaiting Check: only breedings waiting for her check, with its own hint', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByTestId('gestation-tab-awaiting'))
+    const section = screen.getByTestId('awaiting-section')
     expect(screen.getByTestId('gestation-tab-awaiting').getAttribute('aria-selected')).toBe('true')
-    expect(within(section).getByText(en.awaitingSectionHint)).toBeTruthy()
-    expect(screen.queryByTestId('gestation-section')).toBeNull()
-    expect(screen.queryByText('SOW-c1')).toBeNull()
-  })
-
-  it('an empty Awaiting tab says so', async () => {
-    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([breeding('c1', 'confirmed', 30)])
-    const section = await openAwaiting()
-    expect(within(section).getByText(en.awaitingEmpty)).toBeTruthy()
-    expect(screen.queryByTestId('awaiting-filter')).toBeNull()
-  })
-})
-
-describe('GestationPage — Awaiting: Awaiting Check | Needs Rebreeding chips', () => {
-  async function openNeedsRebreeding() {
-    await openAwaiting()
-    fireEvent.click(screen.getByTestId('awaiting-chip-needs-rebreeding'))
-    return screen.getByTestId('awaiting-group-needs-rebreeding')
-  }
-
-  it('chips are ordered Awaiting Check, then Needs Rebreeding, with counts; Awaiting Check is selected first', async () => {
-    await openAwaiting()
-    const chips = within(screen.getByTestId('awaiting-filter')).getAllByRole('button')
-    expect(chips.map((c) => c.textContent)).toEqual([
-      `${en.awaitingCheckGroup}(1)`,
-      `${en.needsRebreedingGroup}(2)`,
-    ])
-    expect(screen.getByTestId('awaiting-chip-awaiting-check').getAttribute('aria-pressed')).toBe('true')
-    const group = screen.getByTestId('awaiting-group-awaiting-check')
-    expect(within(group).getByText('SOW-p1')).toBeTruthy()
+    expect(within(section).getByText(en.awaitingCheckHint)).toBeTruthy()
+    expect(within(screen.getByTestId('awaiting-group-awaiting-check')).getByText('SOW-p1')).toBeTruthy()
     expect(screen.queryByText('SOW-u1')).toBeNull()
+    expect(screen.queryByTestId('gestation-section')).toBeNull()
+    // Cards keep their own height (grid items-start).
+    expect(screen.getByTestId('awaiting-group-awaiting-check').className).toContain('items-start')
+    expect(screen.queryByTestId('card-heat-chip')).toBeNull()
   })
 
-  it('Needs Rebreeding shows only unsuccessful breedings', async () => {
-    const group = await openNeedsRebreeding()
+  it('Needs Rebreeding: only unsuccessful breedings, bred longest ago first, with the return-to-heat chip', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByTestId('gestation-tab-rebreed'))
+    const group = screen.getByTestId('awaiting-group-needs-rebreeding')
+    expect(screen.getByText(en.needsRebreedingHint)).toBeTruthy()
     expect(within(group).getByText('SOW-u1')).toBeTruthy()
     expect(within(group).getByText('SOW-u2')).toBeTruthy()
     expect(screen.queryByText('SOW-p1')).toBeNull()
-  })
-
-  it('defaults to Needs Rebreeding when nothing awaits a check; an empty chip says so', async () => {
-    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([breeding('u1', 'unsuccessful', 2)])
-    await openAwaiting()
-    expect(screen.getByTestId('awaiting-chip-needs-rebreeding').getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByText('SOW-u1')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('awaiting-chip-awaiting-check'))
-    expect(screen.getByText(en.awaitingGroupEmpty)).toBeTruthy()
-  })
-
-  it('cards keep their own height (grid items-start)', async () => {
-    await openAwaiting()
-    expect(screen.getByTestId('awaiting-group-awaiting-check').className).toContain('items-start')
-  })
-
-  it('unsuccessful cards show the return-to-heat chip (bred longest ago first); pending cards do not', async () => {
-    await openNeedsRebreeding()
     expect(screen.getAllByTestId('card-heat-chip').map((c) => c.textContent)).toEqual([
       `Day 20 · ${en.heatChipWindow}`,
       `Day 2 · ${en.heatChipBefore}`,
     ])
-    fireEvent.click(screen.getByTestId('awaiting-chip-awaiting-check'))
-    expect(screen.queryByTestId('card-heat-chip')).toBeNull()
+  })
+
+  it('an empty list says so', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([breeding('c1', 'confirmed', 30)])
+    renderPage()
+    fireEvent.click(await screen.findByTestId('gestation-tab-rebreed'))
+    expect(within(screen.getByTestId('awaiting-section')).getByText(en.awaitingGroupEmpty)).toBeTruthy()
+  })
+
+  it('Near Farrowing / Overdue stat cards show just those sows; tap again (or Show all) for all', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      breeding('c-near', 'confirmed', 110), // 4 days left
+      breeding('c-late', 'confirmed', 120), // overdue
+      breeding('c-mid', 'confirmed', 50),
+      breeding('p1', 'pending', 5),
+    ])
+    renderPage()
+    // From another list, a stat card brings you back to In Gestation.
+    fireEvent.click(await screen.findByTestId('gestation-tab-awaiting'))
+    fireEvent.click(screen.getByTestId('gestation-stat-near'))
+    expect(screen.getByTestId('gestation-tab-gestation').getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByTestId('gestation-stat-near').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('SOW-c-near')).toBeTruthy()
+    expect(screen.queryByText('SOW-c-late')).toBeNull()
+    expect(screen.getByTestId('due-filter-note').textContent).toContain(en.showingNearFarrowing)
+
+    fireEvent.click(screen.getByTestId('gestation-stat-overdue'))
+    expect(screen.getByText('SOW-c-late')).toBeTruthy()
+    expect(screen.queryByText('SOW-c-near')).toBeNull()
+    fireEvent.click(screen.getByTestId('gestation-stat-overdue'))
+    expect(screen.getByText('SOW-c-near')).toBeTruthy()
+    expect(screen.getByText('SOW-c-mid')).toBeTruthy()
+
+    fireEvent.click(screen.getByTestId('gestation-stat-near'))
+    fireEvent.click(screen.getByTestId('due-filter-clear'))
+    expect(screen.getByText('SOW-c-late')).toBeTruthy()
+    expect(screen.queryByTestId('due-filter-note')).toBeNull()
+  })
+
+  it('Who farrows chips only show when the farm has a caretaker', async () => {
+    renderPage()
+    await screen.findByTestId('gestation-section')
+    expect(screen.queryByTestId('farrow-filter')).toBeNull()
   })
 
   it('Rebreed opens a modal instead of expanding the card; Cancel closes it', async () => {
-    await openNeedsRebreeding()
+    renderPage()
+    fireEvent.click(await screen.findByTestId('gestation-tab-rebreed'))
     fireEvent.click(within(screen.getByTestId('pending-card-u1')).getByRole('button', { name: en.rebreedSow }))
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByText('SOW-u1 · Landrace')).toBeTruthy()

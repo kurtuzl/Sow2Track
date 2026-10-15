@@ -394,13 +394,13 @@ Future<void> _answerAllNormal(WidgetTester tester) async {
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  testWidgets('a Health Assessment task appears in the normal Tasks list, with an "Open Assessment" cue', (tester) async {
+  testWidgets('a Health Assessment task appears in the normal Tasks list, with a "Do health assessment" cue', (tester) async {
     await _pump(tester, const CaretakerTasksScreen(), tasks: [_task(), _task(id: 't2', title: 'Clean pen', category: 'cleaning', action: null)]);
 
     expect(find.text('Health Assessment - AYUN'), findsOneWidget);
     expect(find.text('Clean pen'), findsOneWidget);
-    expect(find.text('Health Monitoring'), findsWidgets);
-    expect(find.text('Open Assessment'), findsOneWidget); // only on the HA task
+    expect(find.text('Health Assessment'), findsWidgets);
+    expect(find.text('Do health assessment'), findsOneWidget); // only on the HA task
   });
 
   testWidgets('tapping its circle opens the EXISTING assessment for the correct sow — never ticks it', (tester) async {

@@ -8,6 +8,7 @@ import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/vaccination_record.dart';
+import '../../shared/widgets/card_info_row.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/vaccination_controller.dart';
@@ -63,52 +64,13 @@ class FarrowingDayPlanLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (plan.isEmpty) return const SizedBox.shrink();
-    return Padding(
+    // The row's label already says it's for farrowing day.
+    return CardInfoRow(
       key: const Key('farrowingDayPlanLine'),
-      padding: const EdgeInsets.only(top: 10),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppColors.pink50,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.pink100),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Icon(
-              Icons.vaccines_rounded,
-              size: 18,
-              color: AppColors.pink700,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    context.t('farrowingDayPlanTitle'),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.pink700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${plan.map((r) => r.name).join(', ')} · '
-                    '${context.t('vaxOnFarrowingDay')}',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: AppColors.neutral800,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      icon: Icons.vaccines_rounded,
+      iconColor: AppColors.pink500,
+      label: context.t('farrowingDayPlanTitle'),
+      value: plan.map((r) => r.name).join(', '),
     );
   }
 }
@@ -273,10 +235,9 @@ class PenTransferLine extends StatelessWidget {
       breeding.expectedFarrowingDate,
       todayString(),
     );
-    final date = context.fmtDate(s.target);
-    final before = s.daysBeforeFarrowing;
-    // One plain sentence + one detail line, a single date; the button is
-    // usable from the move day (7 days before farrowing).
+    // Short dates ("Dec 25") — the card's due date has no year either.
+    String short(String d) => context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+    final date = short(s.target);
     final view = s.state == PenTransferState.done
         ? 'done'
         : s.state == PenTransferState.overdue
@@ -285,176 +246,56 @@ class PenTransferLine extends StatelessWidget {
         ? 'today'
         : 'upcoming';
     final head = switch (view) {
-      'done' => context.t('penHeadDone'),
-      'overdue' when s.overdueDays == 1 => context.t('penHeadOverdueOne'),
-      'overdue' => context.t('penHeadOverdue', {'n': s.overdueDays}),
-      'today' => context.t('penHeadToday'),
-      _ => context.t('penHeadUpcoming', {'date': date}),
+      'done' => context.t('penRowDone', {'date': short(record.completedDate ?? s.target)}),
+      'overdue' when s.overdueDays == 1 => context.t('penRowLateOne', {'date': date}),
+      'overdue' => context.t('penRowLate', {'n': s.overdueDays, 'date': date}),
+      'today' => context.t('penRowToday'),
+      _ when s.daysUntil == 1 => context.t('penRowTomorrow', {'date': date}),
+      _ => context.t('penRowUpcoming', {'date': date, 'n': s.daysUntil}),
     };
-    final sub = switch (view) {
-      'done' => context.t('penSubDone', {
-        'date': context.fmtDate(record.completedDate),
-      }),
-      'overdue' => context.t('penSubOverdue', {'date': date}),
-      'today' => context.t('penSubToday', {'date': date, 'before': before}),
-      _ when s.daysUntil == 1 => context.t('penSubUpcomingTomorrow', {
-        'before': before,
-      }),
-      _ => context.t('penSubUpcoming', {'n': s.daysUntil, 'before': before}),
-    };
-    final (bg, border, accent, headColor) = switch (view) {
-      'done' => (
-        AppColors.emerald50,
-        AppColors.emerald200,
-        AppColors.emerald600,
-        AppColors.emerald700,
-      ),
-      'today' => (
-        AppColors.amber50,
-        AppColors.amber200,
-        AppColors.amber700,
-        AppColors.amber700,
-      ),
-      'overdue' => (
-        AppColors.red50,
-        AppColors.red200,
-        AppColors.red600,
-        AppColors.red600,
-      ),
-      _ => (
-        AppColors.neutral50,
-        AppColors.neutral200,
-        AppColors.neutral500,
-        AppColors.neutral900,
-      ),
+    final (iconColor, headColor) = switch (view) {
+      'done' => (AppColors.emerald600, AppColors.emerald700),
+      'today' => (AppColors.amber600, AppColors.amber700),
+      'overdue' => (AppColors.red600, AppColors.red700),
+      _ => (AppColors.neutral400, AppColors.neutral900),
     };
     final busy = controller.busyId == record.id;
 
-    return Padding(
+    // One row on the card's list. "Mark as moved" shows from the move day
+    // (7 days before farrowing) — no locked button for weeks; the row
+    // already says which day.
+    return CardInfoRow(
       key: const Key('penTransferLine'),
-      padding: const EdgeInsets.only(top: 10),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: border),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: const BoxDecoration(
-                color: AppColors.white,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                view == 'done' ? Icons.check_rounded : Icons.home_work_rounded,
-                size: 17,
-                color: accent,
-              ),
+      icon: view == 'done' ? Icons.check_rounded : Icons.home_work_rounded,
+      iconColor: iconColor,
+      label: context.t('penRowLabel'),
+      value: head,
+      valueKey: const Key('penTransferHead'),
+      valueColor: headColor,
+      trailing: view == 'done'
+          // Undo right on the card — fixes an accidental "Mark as moved".
+          ? CardRowButton(
+              key: const Key('penTransferUndo'),
+              label: context.t('penUndo'),
+              tone: CardRowButtonTone.grey,
+              onPressed: busy ? null : () => _undoMoved(context, record),
+            )
+          // Always there, so you know where it is: light grey until the
+          // move day (a tap only says from when), solid green from then.
+          : CardRowButton(
+              key: const Key('penTransferMarkMoved'),
+              label: context.t('penTransferMarkMoved'),
+              tone: s.canMarkMoved ? CardRowButtonTone.filled : CardRowButtonTone.muted,
+              onPressed: busy
+                  ? null
+                  : s.canMarkMoved
+                      ? () => _markMoved(context, record)
+                      : () => showSnack(
+                            context,
+                            context.tRead('penMoveTooEarly', {'date': date, 'before': s.daysBeforeFarrowing}),
+                            tone: SnackTone.info,
+                          ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    head,
-                    key: const Key('penTransferHead'),
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: headColor,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    sub,
-                    key: const Key('penTransferSub'),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.neutral600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // The button always says what it does; until the move day it's
-            // greyed out with a lock (the headline says which day).
-            if (view != 'done') ...[
-              const SizedBox(width: 8),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  SizedBox(
-                    height: 36,
-                    child: ElevatedButton.icon(
-                      key: const Key('penTransferMarkMoved'),
-                      onPressed: busy || !s.canMarkMoved
-                          ? null
-                          : () => _markMoved(context, record),
-                      style: ElevatedButton.styleFrom(
-                        // The app's buttons are full-width by default
-                        // (Size.fromHeight); inside this row that means an
-                        // infinite width, which stopped the whole list from
-                        // laying out. Size it to its content instead.
-                        minimumSize: const Size(0, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        textStyle: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      icon: busy
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              s.canMarkMoved
-                                  ? Icons.check_rounded
-                                  : Icons.lock_outline_rounded,
-                              size: 16,
-                            ),
-                      label: Text(context.t('penTransferMarkMoved')),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            // Undo right on the card — fixes an accidental "Mark as moved".
-            if (view == 'done') ...[
-              const SizedBox(width: 8),
-              SizedBox(
-                height: 36,
-                child: OutlinedButton.icon(
-                  key: const Key('penTransferUndo'),
-                  onPressed: busy ? null : () => _undoMoved(context, record),
-                  icon: const Icon(Icons.undo_rounded, size: 16),
-                  label: Text(context.t('penUndo')),
-                  style: OutlinedButton.styleFrom(
-                    // Content width, not the app's full-width default (in
-                    // this row that would be infinite — see Mark as moved).
-                    minimumSize: const Size(0, 36),
-                    foregroundColor: AppColors.neutral700,
-                    backgroundColor: AppColors.white,
-                    side: const BorderSide(color: AppColors.neutral200),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }

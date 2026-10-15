@@ -4,6 +4,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/state/boar_controller.dart';
+import 'package:mobile/services/boar_api.dart';
+import 'package:mobile/models/boar.dart';
 import 'package:provider/provider.dart';
 
 import 'package:mobile/core/api_client.dart';
@@ -137,6 +140,12 @@ class _CaretakerApi extends CaretakerApi {
   Future<List<Caretaker>> list() async => [Caretaker.fromJson({'id': 'c1', 'name': 'Kurtaker', 'status': 'active'})];
 }
 
+class _BoarApi extends BoarApi {
+  _BoarApi() : super(_client());
+  @override
+  Future<List<Boar>> list() async => const [];
+}
+
 class _BreedingApi extends BreedingApi {
   _BreedingApi() : super(_client());
   @override
@@ -192,6 +201,7 @@ Future<_VaxApi> _pump(WidgetTester tester, {String? openPlanId}) async {
         ChangeNotifierProvider<BreedingController>.value(
             value: BreedingController(sowApi: _SowApi(), breedingApi: _BreedingApi())),
         ChangeNotifierProvider<VaccinationController>.value(value: VaccinationController(api: vax)),
+        ChangeNotifierProvider<BoarController>.value(value: BoarController(boarApi: _BoarApi(), breedingApi: _BreedingApi())),
         ChangeNotifierProvider<PregnancyCheckController>.value(value: PregnancyCheckController(api: _CheckApi())),
       ],
       child: MaterialApp(
@@ -234,6 +244,25 @@ void main() {
     await tester.tap(find.byKey(const Key('workRecordHeat-b2')));
     await tester.pumpAndSettle();
     expect(find.text('Record heat check · SEP 22'), findsOneWidget);
+  });
+
+  testWidgets('my heat check: Do heat check › opens its page (only her card, the banner); ← comes back to Tasks', (tester) async {
+    await _pump(tester);
+    // A plan gets its own link too.
+    expect(find.byKey(const Key('workOpen-plan-v1')), findsOneWidget);
+    final heatLinks = find.byWidgetPredicate((w) {
+      final k = w.key;
+      return k is ValueKey<String> && k.value.startsWith('workOpen-') && !k.value.startsWith('workOpen-plan');
+    });
+    expect(heatLinks, findsWidgets);
+    await tester.tap(heatLinks.first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('taskBanner')), findsOneWidget);
+    expect(find.textContaining('SEP 22'), findsWidgets);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('taskBanner')), findsNothing);
+    expect(find.byKey(const Key('workRecordHeat-b2')), findsOneWidget);
   });
 
   testWidgets('heat check ✏️: the window is fixed; giving it to her caretaker makes his Heat Check task', (tester) async {

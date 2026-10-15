@@ -87,7 +87,7 @@ void main() {
       expect(e.time, isNull);
     });
 
-    test('a task with category "farrowing" maps to CalCategory.farrowing', () {
+    test('an old task with category "farrowing" reads as General', () {
       final events = buildCalendarEvents(
         breedings: const [],
         tasks: [
@@ -99,7 +99,7 @@ void main() {
         ],
         sows: const [],
       );
-      expect(events.single.category, CalCategory.farrowing);
+      expect(events.single.category, CalCategory.general);
       expect(events.single.type, CalEventType.task);
     });
 
@@ -141,7 +141,8 @@ void main() {
       );
       expect(events.single.title, 'Order feed');
       expect(events.single.sowNumber, isNull);
-      expect(events.single.category, CalCategory.feeding);
+      // Feeding reads as Farm Task.
+      expect(events.single.category, CalCategory.general);
     });
 
     test('completed tasks are excluded', () {
@@ -172,9 +173,10 @@ void main() {
 
   group('calCategoryFromTask', () {
     test('maps every TaskCategory to a CalCategory', () {
-      expect(calCategoryFromTask(TaskCategory.farrowing), CalCategory.farrowing);
-      expect(calCategoryFromTask(TaskCategory.feeding), CalCategory.feeding);
-      expect(calCategoryFromTask(TaskCategory.cleaning), CalCategory.cleaning);
+      expect(calCategoryFromTask(TaskCategory.farrowing), CalCategory.general);
+      // Every everyday job is one kind: Farm Task.
+      expect(calCategoryFromTask(TaskCategory.feeding), CalCategory.general);
+      expect(calCategoryFromTask(TaskCategory.cleaning), CalCategory.general);
       expect(calCategoryFromTask(TaskCategory.healthMonitoring),
           CalCategory.healthMonitoring);
       expect(calCategoryFromTask(TaskCategory.general), CalCategory.general);

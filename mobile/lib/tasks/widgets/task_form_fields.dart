@@ -175,9 +175,14 @@ class SowSingleSelect extends StatelessWidget {
     required this.onChanged,
     this.enabled = true,
     this.stageOf,
+    this.groupFor,
   });
 
   final List<Sow> sows;
+
+  /// A caretaker's task: their sows first under "{name}'s sows", then the
+  /// rest under "Other sows (not {name}'s)" (same as Web).
+  final ({String id, String name})? groupFor;
 
   /// Each sow's stage (In Gestation / Lactating / Open), shown instead of
   /// her saved status when given.
@@ -202,30 +207,56 @@ class SowSingleSelect extends StatelessWidget {
           value: null,
           child: Text(context.t('noSpecificSow')),
         ),
-        for (final sow in sows)
-          DropdownMenuItem<String?>(
-            value: sow.id,
-            // Gestation status shown the same way _SowPickerRow shows it
-            // (SowMultiSelect, above) — the same existing sow.status field,
-            // not a separate source of truth, so this single-sow picker
-            // (used when the Owner creates a task for a Caretaker) and the
-            // multi-sow picker (used for the Owner's own tasks) stay
-            // consistent with each other.
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${sow.tagId} — ${sow.breed.isEmpty ? '—' : sow.breed}',
-                    overflow: TextOverflow.ellipsis,
-                  ),
+        if (groupFor case final g?) ...[
+          // A caretaker's task: their sows first, then the others.
+          for (final (key, label, mine) in [
+            ('mine', context.t('caretakersSowsGroup', {'name': g.name}), true),
+            ('other', context.t('otherSowsGroup', {'name': g.name}), false),
+          ])
+            if (sows.any((s) => (s.assignedTo == g.id) == mine)) ...[
+              DropdownMenuItem<String?>(
+                value: '$_groupHeading$key',
+                enabled: false,
+                child: Text(
+                  label,
+                  key: Key('sowGroup-$key'),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.neutral500),
                 ),
-                const SizedBox(width: 8),
-                _SowStatusText(sow: sow, stage: stageOf?.call(sow.id)),
-              ],
-            ),
-          ),
+              ),
+              for (final sow in sows)
+                if ((sow.assignedTo == g.id) == mine) _item(sow),
+            ],
+        ] else
+          for (final sow in sows) _item(sow),
       ],
       onChanged: enabled ? onChanged : null,
+    );
+  }
+
+  /// A group heading's value (never a real sow id; it can't be picked).
+  static const _groupHeading = '\u0000group-';
+
+  DropdownMenuItem<String?> _item(Sow sow) {
+    return DropdownMenuItem<String?>(
+      value: sow.id,
+      // Gestation status shown the same way _SowPickerRow shows it
+      // (SowMultiSelect, above) — the same existing sow.status field,
+      // not a separate source of truth, so this single-sow picker
+      // (used when the Owner creates a task for a Caretaker) and the
+      // multi-sow picker (used for the Owner's own tasks) stay
+      // consistent with each other.
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${sow.tagId} — ${sow.breed.isEmpty ? '—' : sow.breed}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          _SowStatusText(sow: sow, stage: stageOf?.call(sow.id)),
+        ],
+      ),
     );
   }
 }

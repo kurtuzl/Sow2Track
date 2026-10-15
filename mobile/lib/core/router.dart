@@ -51,7 +51,12 @@ GoRouter createRouter(AuthController auth) {
         path: '/forgot-password',
         builder: (_, _) => const ForgotPasswordScreen(),
       ),
-      GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+      GoRoute(
+        path: '/',
+        builder: (_, state) => HomeScreen(
+          awaitingLaunch: state.extra is AwaitingNotificationLaunch ? state.extra as AwaitingNotificationLaunch : null,
+        ),
+      ),
       GoRoute(
         path: '/sow',
         builder: (_, _) => const SowManagementScreen(),
@@ -86,7 +91,12 @@ GoRouter createRouter(AuthController auth) {
         builder: (context, state) {
           final extra = state.extra;
           return extra is HealthVaccinationLaunch
-              ? SowConditionScreen(key: ObjectKey(extra), care: true, vaxSowId: extra.sowId)
+              ? SowConditionScreen(
+                  key: ObjectKey(extra),
+                  care: true,
+                  vaxSowId: extra.sowId,
+                  vaxRecordId: extra.highlightRecordId,
+                )
               : const SowConditionScreen(care: true);
         },
       ),

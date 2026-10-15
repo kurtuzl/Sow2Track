@@ -405,6 +405,19 @@ class _ProfileCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(caretaker.email, style: const TextStyle(fontSize: 13, color: AppColors.neutral600)),
+                const SizedBox(height: 4),
+                // What they can do, at a glance (the switches below change it).
+                Text(
+                  [
+                    context.t('rulesChecksHealth'),
+                    context.t('rulesMarksCare'),
+                    context.t('rulesPlansCare', {'state': context.t(caretaker.canManageCare ? 'rulesOn' : 'rulesOff')}),
+                    context.t('rulesDecidesPregnancy',
+                        {'state': context.t(caretaker.canDecidePregnancy ? 'rulesOn' : 'rulesOff')}),
+                  ].join(' · '),
+                  key: const Key('caretakerRulesSummary'),
+                  style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral500),
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,

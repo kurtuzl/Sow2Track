@@ -23,7 +23,7 @@ vi.mock('../../lib/api/breedings', async (o) => {
 })
 vi.mock('../../lib/api/sows', async (o) => {
   const a = await o<typeof import('../../lib/api/sows')>()
-  return { ...a, sowApi: { ...a.sowApi, get: vi.fn(), remove: vi.fn(), deleteImpact: vi.fn() } }
+  return { ...a, sowApi: { ...a.sowApi, get: vi.fn(), remove: vi.fn(), deleteImpact: vi.fn(), update: vi.fn() } }
 })
 vi.mock('../../lib/api/boars', async (o) => {
   const a = await o<typeof import('../../lib/api/boars')>()
@@ -125,6 +125,23 @@ describe('Sow details — archiving a pregnant sow', () => {
     renderPage()
     fireEvent.click(await screen.findByRole('button', { name: en.archive }))
     expect(screen.getByTestId('archive-pregnant-warning').textContent).toMatch(/^BELLA is pregnant \(Day \d+\)\. Archiving ends this pregnancy/)
+  })
+
+  it('asks "Why is she leaving?" — Archive waits for an answer, then saves it', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([])
+    vi.mocked(sowsApi.sowApi.update).mockResolvedValue({ ...SOW, archived: true, archiveReason: 'sold' } as Sow)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: en.archive }))
+    expect(screen.getByText(en.archiveWhyTitle)).toBeTruthy()
+    const archive = screen.getByTestId('archive-confirm') as HTMLButtonElement
+    expect(archive.disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('archive-reason-sold'))
+    expect(screen.getByTestId('archive-reason-sold').getAttribute('aria-pressed')).toBe('true')
+    expect(archive.disabled).toBe(false)
+    fireEvent.click(archive)
+    await waitFor(() =>
+      expect(sowsApi.sowApi.update).toHaveBeenCalledWith('s1', { archived: true, archiveReason: 'sold' }),
+    )
   })
 
   it('waiting for her check: says it ends the breeding; not bred: no warning', async () => {

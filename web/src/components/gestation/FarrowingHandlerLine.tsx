@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 import { useLanguage } from '../../hooks/useLanguage'
 import { breedingApi } from '../../lib/api/breedings'
 import type { Breeding, Caretaker } from '../../lib/types'
-import { CaretakerBadge } from './CaretakerBadge'
 
 interface FarrowingSwitchProps {
   breeding: Breeding
@@ -43,20 +42,21 @@ export function FarrowingSwitch({ breeding, assignedTo, caretakers, onChanged }:
   }
 
   return (
-    // White = yours; green = handed to her caretaker (same green as her badge).
+    // One plain row on the card's list (no box): who farrows her, and one
+    // small button. Her caretaker's name is green once it's given to her.
     <div
       data-testid={`farrowing-who-${breeding.id}`}
       data-given={on ? 'caretaker' : 'me'}
-      className={`rounded-xl border px-3 py-2 ${on ? 'border-emerald-300 bg-emerald-50' : 'border-neutral-200 bg-white'}`}
+      className="flex items-center gap-2.5 px-1 py-2"
     >
-      <p className={`text-xs font-semibold ${on ? 'text-emerald-800' : 'text-neutral-600'}`}>{t('farrowingWhoTitle')}</p>
-      <div className="mt-1 flex items-center gap-2">
-        {on && <User aria-hidden="true" className="size-4 flex-shrink-0 text-emerald-700" />}
+      <User aria-hidden="true" className={`size-4 flex-shrink-0 ${on ? 'text-emerald-600' : 'text-neutral-400'}`} />
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-neutral-500">{t('farrowingWhoLabel')}</p>
         <p
           data-testid={`farrowing-who-value-${breeding.id}`}
-          className={`min-w-0 flex-1 text-sm font-semibold ${on ? 'text-emerald-800' : 'text-neutral-900'}`}
+          className={`truncate text-sm font-semibold ${on ? 'text-emerald-700' : 'text-neutral-900'}`}
         >
-          {on && caretaker ? caretaker.name : t('heatWhoNobody')}
+          {on && caretaker ? t('heatWhoHer', { name: caretaker.name }) : t('heatWhoNobody')}
           {!caretaker && (
             <span className="font-normal text-neutral-500">
               {' · '}
@@ -64,25 +64,18 @@ export function FarrowingSwitch({ breeding, assignedTo, caretakers, onChanged }:
             </span>
           )}
         </p>
-        {caretaker && (
-          <button
-            type="button"
-            data-testid={`farrowing-switch-${breeding.id}`}
-            disabled={saving}
-            onClick={() => void toggle()}
-            className={on ? 'flex-shrink-0 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:opacity-60' : 'flex flex-shrink-0 items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60'}
-          >
-            {on ? t('farrowingTakeBack') : t('farrowingGiveTo', { name: caretaker.name })}
-          </button>
-        )}
       </div>
-      {/* Always one note line — so every card's box is the same height. */}
-      <p
-        data-testid={`farrowing-who-note-${breeding.id}`}
-        className={`mt-0.5 text-[11px] ${on ? 'text-emerald-700' : 'text-neutral-500'}`}
-      >
-        {on && caretaker ? t('farrowingGivenNote', { name: caretaker.name }) : t('farrowingMineNote')}
-      </p>
+      {caretaker && (
+        <button
+          type="button"
+          data-testid={`farrowing-switch-${breeding.id}`}
+          disabled={saving}
+          onClick={() => void toggle()}
+          className={`flex-shrink-0 rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-60 ${on ? 'border-neutral-200 text-neutral-600 hover:bg-neutral-50' : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'}`}
+        >
+          {on ? t('farrowingTakeBack') : t('farrowingGiveTo', { name: caretaker.name })}
+        </button>
+      )}
     </div>
   )
 }
@@ -90,13 +83,9 @@ export function FarrowingSwitch({ breeding, assignedTo, caretakers, onChanged }:
 /** On a gestation card: who looks after her (Assigned — set on the Caretaker
  *  page) and the switch for who can record THIS farrowing. */
 export function FarrowingHandlerLine(props: FarrowingSwitchProps) {
-  const assigned = props.caretakers.find((c) => c.id === props.assignedTo) ?? null
   return (
-    <div data-testid={`farrowing-handler-${props.breeding.id}`} className="mt-2 space-y-2">
-      <CaretakerBadge name={assigned?.name ?? null} />
-      <div>
-        <FarrowingSwitch {...props} />
-      </div>
+    <div data-testid={`farrowing-handler-${props.breeding.id}`}>
+      <FarrowingSwitch {...props} />
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { ClipboardCheck } from 'lucide-react'
 import { useState } from 'react'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { DateField } from '../ui/DateField'
@@ -22,6 +23,8 @@ interface HeatCheckModalProps {
   breedingDate: string
   saving: boolean
   onSave: (input: PregnancyCheckInput) => void
+  /** "This completes the heat check task (due Nov 1)" — when she has one. */
+  taskLine?: string | null
 }
 
 const METHODS: [CheckMethod, 'heatMethodBoar' | 'heatMethodBackPressure' | 'heatMethodUltrasound'][] = [
@@ -31,7 +34,7 @@ const METHODS: [CheckMethod, 'heatMethodBoar' | 'heatMethodBackPressure' | 'heat
 ]
 
 /** "Record heat check": how she was checked and what was seen. */
-export function HeatCheckModal({ open, onClose, sowNumber, breedingDate, saving, onSave }: HeatCheckModalProps) {
+export function HeatCheckModal({ open, onClose, sowNumber, breedingDate, saving, onSave, taskLine }: HeatCheckModalProps) {
   const { t } = useLanguage()
   const today = getTodayString()
   const [method, setMethod] = useState<CheckMethod | null>(null)
@@ -89,6 +92,15 @@ export function HeatCheckModal({ open, onClose, sowNumber, breedingDate, saving,
       description={`${sowNumber} · ${t('heatCheckDayLine', { day: dayOf(breedingDate, checkDate || today) })}`}
     >
       <div className="space-y-5 p-6" data-testid="heat-check-form">
+        {taskLine && (
+          <p
+            data-testid="heat-sheet-task-line"
+            className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"
+          >
+            <ClipboardCheck aria-hidden="true" className="size-4 flex-shrink-0" />
+            {taskLine}
+          </p>
+        )}
         <div>
           <p className="mb-2 text-sm font-semibold text-neutral-800">{t('heatCheckHowLabel')}</p>
           <div className="flex flex-wrap gap-2">

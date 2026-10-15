@@ -69,7 +69,7 @@ function GeneralEditTaskModal({
   const [description, setDescription] = useState(task.description)
   const [dueDate, setDueDate] = useState(task.dueDate)
   const [dueTime, setDueTime] = useState(task.dueTime || '09:00')
-  // A task keeps its kind.
+  // A task keeps its kind (a farm task stays a Farm Task).
   const category: TaskCategory = task.category
   const [sowId, setSowId] = useState(task.sowId ?? '')
   const [assignedTo, setAssignedTo] = useState(task.assignedTo ?? '')
@@ -137,8 +137,6 @@ function GeneralEditTaskModal({
             <p className="text-xs text-neutral-500">{t('vaxTaskEditLocked')}</p>
           </div>
         )}
-        {/* A task keeps its kind — no category picker (plain tasks are
-            plain; the others belong to their own pages). */}
 
         <TextField
           label={
@@ -153,7 +151,7 @@ function GeneralEditTaskModal({
             setTitle(e.target.value)
             setErrors((p) => ({ ...p, title: undefined }))
           }}
-          placeholder={t('taskTitleExamplePlaceholder')}
+          placeholder={t('farmTaskTitlePlaceholder')}
         />
 
         <div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { History, Info, PiggyBank, Plus, Syringe } from 'lucide-react'
+import { CalendarCheck, History, Info, PiggyBank, Plus, Syringe, Trash2, UserMinus } from 'lucide-react'
 import { careGroupOf } from '../../../lib/careSummary'
 import { cycleNumbersOf } from '../../../lib/cycles'
 import { toast } from 'sonner'
@@ -44,6 +44,7 @@ import { VaxRecordCard } from './VaxRecordCard'
 import { AddEditVaxRecordModal } from './AddEditVaxRecordModal'
 import { RecommendedScheduleModal } from './RecommendedScheduleModal'
 import { StageNote, StageProgress, VaxSection, VaxSectionFilter, type VaxSectionState } from './VaxStageParts'
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
 
 interface Props {
   sows: Sow[]
@@ -1251,30 +1252,17 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
       {/* Apply Recommended Schedule confirmation — shown before anything is
           created, per explicit requirement. */}
       {applySection && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <h3 className="mb-1 font-semibold text-neutral-900">{t('vaxApplyScheduleConfirmTitle')}</h3>
-            <p className="mb-4 text-sm leading-relaxed text-neutral-500">{t('vaxApplyScheduleConfirmMessage')}</p>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setApplySection(null)}
-                disabled={applyingSchedule}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleApplyRecommendedSchedule}
-                disabled={applyingSchedule}
-                className="flex-1 rounded-xl bg-emerald-600 py-3 font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('vaxApplyScheduleButton')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={CalendarCheck}
+          tone="emerald"
+          title={t('vaxApplyScheduleConfirmTitle')}
+          message={t('vaxApplyScheduleConfirmMessage')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('vaxApplyScheduleButton')}
+          busy={applyingSchedule}
+          onCancel={() => setApplySection(null)}
+          onConfirm={handleApplyRecommendedSchedule}
+        />
       )}
 
       {assigningPlan && assigningCaretaker && (
@@ -1304,73 +1292,45 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
 
       {/* Unassign confirmation — the caretaker's task goes, the plan stays. */}
       {unassigning?.task && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div data-testid="vax-unassign-confirm" className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <h3 className="mb-1 font-semibold text-neutral-900">
-              {t('vaxUnassignConfirmTitle', { name: unassigning.task.assigneeName ?? t('caretakerRoleWord') })}
-            </h3>
-            <p className="mb-4 text-sm leading-relaxed text-neutral-500">
-              {t('vaxUnassignConfirmMessage', {
-                name: unassigning.task.assigneeName ?? t('caretakerRoleWord'),
-                plan: unassigning.name,
-                date: formatDate(unassigning.task.dueDate),
-              })}
-            </p>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setUnassigning(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                data-testid="vax-unassign-confirm-button"
-                onClick={confirmUnassign}
-                disabled={busyId === unassigning.id}
-                className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('vaxUnassign')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={UserMinus}
+          title={t('vaxUnassignConfirmTitle', { name: unassigning.task.assigneeName ?? t('caretakerRoleWord') })}
+          message={t('vaxUnassignConfirmMessage', {
+            name: unassigning.task.assigneeName ?? t('caretakerRoleWord'),
+            plan: unassigning.name,
+            date: formatDate(unassigning.task.dueDate),
+          })}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('vaxUnassign')}
+          testId="vax-unassign-confirm"
+          confirmTestId="vax-unassign-confirm-button"
+          busy={busyId === unassigning.id}
+          onCancel={() => setUnassigning(null)}
+          onConfirm={confirmUnassign}
+        />
       )}
 
       {/* Delete confirmation overlay — same pattern as AssessmentHistoryModal. */}
       {deletingId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <h3 className="mb-1 font-semibold text-neutral-900">{t('deleteRecordConfirmTitle')}</h3>
-            <p className="mb-4 text-sm leading-relaxed text-neutral-500">{t('deleteRecordConfirmMessage')}</p>
-            {deletingTask && (
-              <p
-                data-testid="vax-delete-with-task"
-                className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
-              >
-                {t('vaxDeleteWithTaskMessage', { name: deletingTask.assigneeName ?? t('caretakerRoleWord') })}
-              </p>
-            )}
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setDeletingId(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={confirmDelete}
-                disabled={busyId === deletingId}
-                className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('delete')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={Trash2}
+          title={t('deleteRecordConfirmTitle')}
+          message={t('deleteRecordConfirmMessage')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          busy={busyId === deletingId}
+          onCancel={() => setDeletingId(null)}
+          onConfirm={confirmDelete}
+        >
+          {deletingTask && (
+            <p
+              data-testid="vax-delete-with-task"
+              className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+            >
+              {t('vaxDeleteWithTaskMessage', { name: deletingTask.assigneeName ?? t('caretakerRoleWord') })}
+            </p>
+          )}
+        </ConfirmDialog>
       )}
     </div>
   )

@@ -84,11 +84,11 @@ void main() {
         tester.widget<Material>(find.descendant(of: find.byKey(Key('calendarChip-$key')), matching: find.byType(Material)).first);
 
     expect(chip('feeding').color, AppColors.white);
-    expect(chip('general').color, AppColors.neutral600);
+    expect(chip('general').color, AppColors.cyan600);
     await tester.tap(find.text('Feeding'));
     await tester.pumpAndSettle();
     expect(picked, CalCategory.feeding);
-    expect(chip('feeding').color, AppColors.blue600);
+    expect(chip('feeding').color, AppColors.orange500);
     expect(chip('all').color, AppColors.white);
   });
 
@@ -99,7 +99,7 @@ void main() {
       CalendarTodayButton(onTap: () => tapped = true),
     ])));
     expect(find.text('Expected Farrowing'), findsOneWidget);
-    expect(find.text('Farrowing (Task)'), findsOneWidget);
+    expect(find.text('Farrowing (Task)'), findsNothing);
     await tester.tap(find.byKey(const Key('calendarTodayButton')));
     expect(tapped, isTrue);
   });

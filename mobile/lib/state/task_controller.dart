@@ -158,7 +158,7 @@ class TaskController extends ChangeNotifier {
   /// shared taskStatus() (core/date_utils.dart), also used by the Calendar
   /// screens' own Status display, so "overdue" is defined once.
   bool isOverdue(Task task) =>
-      taskStatus(completed: task.completed, dueDate: task.dueDate) == TaskStatus.overdue;
+      taskStatus(completed: task.completed, dueDate: task.dueDate, dueTime: task.dueTime) == TaskStatus.overdue;
 
   List<Task> get missingTasks => activeTasks.where(isOverdue).toList();
 

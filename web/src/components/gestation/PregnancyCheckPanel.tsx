@@ -18,14 +18,19 @@ import {
   type PregnancyCheckInput,
 } from '../../lib/pregnancyCheck'
 import type { Breeding } from '../../lib/types'
+import { daysBetweenDates } from '../../lib/gestation'
 
+/** The status line's colour, inside the amber box. */
 const TONE = {
-  neutral: 'bg-neutral-50 text-neutral-700',
-  due: 'bg-blue-50 text-blue-800',
-  missed: 'bg-amber-50 text-amber-800',
-  good: 'bg-emerald-50 text-emerald-800',
-  bad: 'bg-red-50 text-red-800',
+  neutral: 'text-amber-800',
+  due: 'text-amber-800',
+  missed: 'text-amber-800',
+  good: 'text-emerald-700',
+  bad: 'text-red-700',
 }
+
+/** The timeline runs from breeding (Day 0) to the decision day. */
+const TIMELINE_DAYS = 46
 
 interface PregnancyCheckPanelProps {
   breeding: Breeding
@@ -40,6 +45,8 @@ interface PregnancyCheckPanelProps {
   onAssign?: () => void
   /** She has an active caretaker — else no "Give to caretaker" button. */
   hasCaretaker?: boolean
+  /** Her caretaker's name — the button says "Give to Kurtaker". */
+  caretakerName?: string | null
   /** Her open Heat Check task (one per sow) — shown instead of Assign. */
   openTask?: OpenHeatTask | null
   /** "Change" on her open task's line — reassign it (caretaker / yourself)
@@ -60,6 +67,7 @@ export function PregnancyCheckPanel({
   remindersOn,
   onAssign,
   hasCaretaker = true,
+  caretakerName = null,
   openTask,
   onChangeTask,
   reminderHour,
@@ -75,9 +83,13 @@ export function PregnancyCheckPanel({
   const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
   const range = (w: { from: string; to: string }) => `${short(w.from)} – ${short(w.to)}`
   const block = recordBlockOf(status)
+  // Her task's due date has passed: say how late (red), no past reminder.
+  const lateDays = openTask && openTask.dueDate < today ? daysBetweenDates(openTask.dueDate, today) : 0
   // The next reminder: her task's (before its time), else the heat check one.
   const reminder = openTask
-    ? t('heatTaskReminderLine', {
+    ? lateDays > 0
+      ? null
+      : t('heatTaskReminderLine', {
         time: formatTimeString12h(openTask.dueTime ?? '09:00'),
         date: short(openTask.dueDate),
       })
@@ -121,36 +133,69 @@ export function PregnancyCheckPanel({
           : 'text-neutral-400'
 
   return (
-    <div data-testid={`pregnancy-check-${breeding.id}`} className="mt-3 rounded-xl border border-neutral-100 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">{t('pregnancyCheckTitle')}</span>
-        <span className="text-xs font-medium text-neutral-500">{t('heatCheckDayLine', { day: status.day })}</span>
-      </div>
-
-      <div className="mt-2 space-y-1.5">
-        {rows.map(({ round, window, status: s }) => (
+    <div data-testid={`pregnancy-check-${breeding.id}`} className="mt-3">
+      {/* One big number — her day — in an amber box, the same look as the
+          Sows & Boars card: what to do now, her two heat check windows on a
+          line (done ✓ green, heat seen red, open now amber) and each one's result. */}
+      <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-3">
+        <div className="flex items-end justify-between gap-3">
+          <p className="text-2xl font-bold text-amber-800">{t('heatCheckDayLine', { day: status.day })}</p>
+          <p className="flex-shrink-0 text-xs font-medium text-neutral-600">
+            {t('sowCardBredOn', { date: short(breeding.breedingDate) })}
+          </p>
+        </div>
+        <p
+          data-testid="pregnancy-check-status"
+          data-phase={status.phase}
+          className={`mt-0.5 text-sm font-medium ${TONE[display.tone]}`}
+        >
+          {t(display.key, {
+            date: short(status.phase === 'before-first' ? status.windows.first.from : status.windows.second.from),
+          })}
+        </p>
+        <div data-testid="heat-timeline" className="relative mt-3 h-4">
+          <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-amber-100" />
+          {rows.map(({ round, status: s }) => {
+            const from = round === 1 ? 18 : 38
+            const to = round === 1 ? 24 : 45
+            const fill =
+              s.kind === 'done'
+                ? s.bad
+                  ? 'bg-red-500'
+                  : 'bg-emerald-500'
+                : s.kind === 'due'
+                  ? 'bg-amber-500'
+                  : s.kind === 'missed'
+                    ? 'border border-red-300 bg-white'
+                    : 'border border-amber-300 bg-white'
+            return (
+              <div
+                key={round}
+                className={`absolute top-1/2 h-3 -translate-y-1/2 rounded-full ${fill}`}
+                style={{ left: `${(from / TIMELINE_DAYS) * 100}%`, width: `${((to - from + 1) / TIMELINE_DAYS) * 100}%` }}
+              />
+            )
+          })}
           <div
-            key={round}
-            data-testid={`heat-row-${round}`}
-            data-kind={s.kind}
-            className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 text-xs"
-          >
-            <span className="font-medium text-neutral-700">{t(round === 1 ? 'heatRowFirst' : 'heatRowSecond')}</span>
-            <span className="whitespace-nowrap text-neutral-500">{range(window)}</span>
-            <span className={`whitespace-nowrap text-right font-medium ${rowClass(s)}`}>{rowText(s)}</span>
-          </div>
-        ))}
+            className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-amber-700 shadow"
+            style={{ left: `${(Math.min(status.day, TIMELINE_DAYS) / TIMELINE_DAYS) * 100}%` }}
+          />
+        </div>
+        <div className="mt-2 space-y-1">
+          {rows.map(({ round, window, status: s }) => (
+            <div
+              key={round}
+              data-testid={`heat-row-${round}`}
+              data-kind={s.kind}
+              className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 text-xs"
+            >
+              <span className="font-medium text-neutral-700">{t(round === 1 ? 'heatRowFirst' : 'heatRowSecond')}</span>
+              <span className="whitespace-nowrap text-neutral-500">{range(window)}</span>
+              <span className={`whitespace-nowrap text-right font-medium ${rowClass(s)}`}>{rowText(s)}</span>
+            </div>
+          ))}
+        </div>
       </div>
-
-      <p
-        data-testid="pregnancy-check-status"
-        data-phase={status.phase}
-        className={`mt-2 rounded-lg px-2.5 py-2 text-xs font-medium ${TONE[display.tone]}`}
-      >
-        {t(display.key, {
-          date: short(status.phase === 'before-first' ? status.windows.first.from : status.windows.second.from),
-        })}
-      </p>
 
       {mine.length > 0 && (
         <ul className="mt-2 space-y-1" data-testid="pregnancy-check-list">
@@ -209,12 +254,16 @@ export function PregnancyCheckPanel({
             {givenToCaretaker && <User aria-hidden="true" className="size-4 flex-shrink-0 text-emerald-700" />}
             <p
               data-testid="heat-open-task"
-              className={`min-w-0 flex-1 text-sm font-semibold ${givenToCaretaker ? 'text-emerald-800' : 'text-neutral-900'}`}
+              data-late={lateDays > 0 ? 'yes' : undefined}
+              className={`min-w-0 flex-1 text-sm font-semibold ${
+                lateDays > 0 ? 'text-red-700' : givenToCaretaker ? 'text-emerald-800' : 'text-neutral-900'
+              }`}
             >
               {openTask
-                ? t('heatWhoLine', {
+                ? t(lateDays > 1 ? 'heatWhoLate' : lateDays === 1 ? 'heatWhoLateOne' : 'heatWhoLine', {
                     name: openTask.assignedTo ? openTask.assigneeName || '—' : t('heatTaskYou'),
                     date: short(openTask.dueDate),
+                    n: lateDays,
                   })
                 : t('heatWhoNobody')}
               {!openTask && !hasCaretaker && (
@@ -244,7 +293,7 @@ export function PregnancyCheckPanel({
                 className="flex flex-shrink-0 items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
               >
                 <UserPlus className="size-3.5" />
-                {t('heatWhoChoose')}
+                {caretakerName ? t('farrowingGiveTo', { name: caretakerName }) : t('heatWhoChoose')}
               </button>
               )
             )}
@@ -296,6 +345,7 @@ export function PregnancyCheckPanel({
           breedingDate={breeding.breedingDate}
           saving={saving}
           onSave={(input) => void save(input)}
+          taskLine={openTask ? t('heatSheetTaskLine', { date: short(openTask.dueDate) }) : null}
         />
       )}
     </div>

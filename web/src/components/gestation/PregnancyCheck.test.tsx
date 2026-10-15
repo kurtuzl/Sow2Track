@@ -192,6 +192,20 @@ describe('Awaiting Check card — pregnancy check', () => {
     expect(screen.getByTestId('heat-who-note').textContent).toBe("It's on Juan's task list")
   })
 
+  it('a late task says so in red ("You · 2 days late (was due …)") and drops its past reminder', () => {
+    const due = toISODate(new Date(parseISODate(getTodayString()).getTime() - 2 * 86400000))
+    renderCard(20, [], {
+      onAssignCheck: vi.fn(),
+      onChangeHeatTask: vi.fn(),
+      openHeatTask: { taskId: 't1', sowId: 's1', assignedTo: null, assigneeName: null, dueDate: due },
+    })
+    const line = screen.getByTestId('heat-open-task')
+    expect(line.textContent?.startsWith('You · 2 days late (was due ')).toBe(true)
+    expect(line.getAttribute('data-late')).toBe('yes')
+    expect(line.className).toContain('text-red-700')
+    expect(screen.queryByTestId('heat-reminder-line')).toBeNull()
+  })
+
   it('her open task (even one given to yourself) has "Change" — reassign it or move its date', () => {
     const onChangeHeatTask = vi.fn()
     renderCard(20, [], {

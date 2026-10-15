@@ -25,6 +25,7 @@ import '../state/vaccination_controller.dart';
 import '../core/care_summary.dart';
 import 'widgets/stage_care_card.dart';
 import 'sheets/edit_sow_sheet.dart';
+import 'widgets/archive_sow_dialog.dart';
 import 'widgets/reproductive_history.dart';
 import '../core/date_utils.dart';
 import '../core/vaccination_timeline.dart';
@@ -104,28 +105,20 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
         .breedings
         .where((b) => b.sowId == sow.id && !b.completed && b.pregnancyStatus != Breeding.statusUnsuccessful)
         .firstOrNull;
-    final String ending;
+    final String? warning;
     if (active == null) {
-      ending = '';
+      warning = null;
     } else if (active.pregnancyStatus == Breeding.statusPending) {
-      ending = '\n\n${context.tRead('archivePendingWarning', {'sow': sow.tagId})}';
+      warning = context.tRead('archivePendingWarning', {'sow': sow.tagId});
     } else {
       final day = context.read<BreedingController>().gestationDay(active);
-      ending = '\n\n${context.tRead('archivePregnantWarning', {'sow': sow.tagId, 'n': day})}';
+      warning = context.tRead('archivePregnantWarning', {'sow': sow.tagId, 'n': day});
     }
-    final ok = await showConfirmDialog(
-      context,
-      icon: Icons.archive_rounded,
-      iconColor: AppColors.amber600,
-      iconBackground: AppColors.amber100,
-      title: context.tRead('archiveSowTitle'),
-      message: context.tRead('archiveSowDescription') + ending,
-      confirmLabel: context.tRead('archive'),
-      confirmColor: AppColors.amber500,
-    );
-    if (!ok || !mounted) return;
+    // "Why is she leaving?" — Archive waits for an answer.
+    final reason = await showArchiveSowDialog(context, warning: warning);
+    if (reason == null || !mounted) return;
     try {
-      await context.read<SowController>().archiveSow(sow.id);
+      await context.read<SowController>().archiveSow(sow.id, reason: reason);
       if (!mounted) return;
       showSnack(context, context.tRead('sowArchivedToast', {'tag': sow.tagId}));
       context.go('/sow');
@@ -544,7 +537,8 @@ class _Header extends StatelessWidget {
                     context.t('thisSowIsArchived') +
                         (sow.archivedAt != null
                             ? ' · ${context.fmtDate(sow.archivedAt!.toIso8601String())}'
-                            : ''),
+                            : '') +
+                        (sow.archiveReason != null ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}' : ''),
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w500,

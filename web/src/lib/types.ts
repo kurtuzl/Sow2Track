@@ -76,6 +76,9 @@ export interface Sow {
   /** Archived sows are hidden from active Sow Management but keep their records. */
   archived?: boolean
   archivedAt?: string | null
+  /** Why she left the farm — null when not archived, or archived before
+   *  this was asked. */
+  archiveReason?: ArchiveReason | null
   /** A `Caretaker.id` this sow is assigned to, or null/absent when unassigned.
    *  Mirrors `Task.assignedTo`. Only an active caretaker may hold this. */
   assignedTo?: string | null
@@ -92,6 +95,9 @@ export interface SowRegistrationInput {
 }
 
 /** Partial sow edit — used by the Edit Sow modal and the Archive/Restore actions. */
+/** Why a sow left the farm (asked when she's archived). */
+export type ArchiveReason = 'sold' | 'culled' | 'died' | 'other'
+
 export interface SowUpdateInput {
   tagId?: string
   breed?: string
@@ -100,6 +106,8 @@ export interface SowUpdateInput {
   /** Pass `null` to clear a previously-set value. */
   previousGestationDays?: number | null
   archived?: boolean
+  /** With `archived: true` — why she's leaving. */
+  archiveReason?: ArchiveReason
   /** Pass a `Caretaker.id` to assign, or `null` to unassign. */
   assignedTo?: string | null
 }

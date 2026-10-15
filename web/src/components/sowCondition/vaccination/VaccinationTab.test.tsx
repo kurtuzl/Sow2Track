@@ -516,7 +516,7 @@ describe('VaccinationTab — Edit / Delete', () => {
     fireEvent.click(within(card).getByRole('button', { name: translations.en.delete }))
 
     const confirmHeading = await screen.findByText(translations.en.deleteRecordConfirmTitle)
-    const dialog = confirmHeading.closest('div')!.parentElement as HTMLElement
+    const dialog = confirmHeading.closest('[role="dialog"]') as HTMLElement
     fireEvent.click(within(dialog).getByRole('button', { name: translations.en.delete }))
 
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.remove).toHaveBeenCalledWith('v1'))

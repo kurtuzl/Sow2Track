@@ -27,8 +27,8 @@ import '../../models/caretaker.dart';
 import '../../state/vaccination_controller.dart';
 import '../../state/task_controller.dart';
 import '../../tasks/sheets/edit_task_sheet.dart';
+import 'delete_breeding_flow.dart';
 import 'previous_plan_sheet.dart';
-import 'farrowing_handler_line.dart';
 
 /// Figma `Home.tsx` "Awaiting Confirmation" card: pending → Confirm Pregnant /
 /// Unsuccessful; unsuccessful → Rebreed Sow (inline form).
@@ -168,23 +168,9 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
     }
   }
 
-  Future<void> _delete() async {
-    final ok = await showConfirmDialog(
-      context,
-      icon: Icons.delete_rounded,
-      iconColor: AppColors.red600,
-      iconBackground: AppColors.red100,
-      title: context.tRead('deleteBreedingRecordTitle'),
-      message: context.tRead('deleteBreedingRecordDescription'),
-      confirmLabel: context.tRead('delete'),
-      confirmColor: AppColors.red600,
-    );
-    if (!ok || !mounted) return;
-    await _run(
-      () => context.read<BreedingController>().deleteBreeding(b.id),
-      context.tRead('breedingRecordDeletedShort'),
-    );
-  }
+  /// Quick "Delete?" when nothing is recorded on it (e.g. no heat check
+  /// yet); else the same warning + code as deleting a sow.
+  Future<void> _delete() => deleteBreedingFromCard(context, b);
 
   @override
   Widget build(BuildContext context) {
@@ -195,62 +181,31 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
     final showChecks = checks != null && !_isUnsuccessful && !_breedingInFuture;
     final thisAttempt = checks == null ? const <PregnancyCheck>[] : attemptChecks(checks.checks, b.id, b.breedingDate);
     final suggestion = showChecks ? statusOfChecks(b.breedingDate, thisAttempt, todayString()).suggestion : null;
-    final bannerBg = _isUnsuccessful ? AppColors.red50 : AppColors.amber50;
-    final bannerFg = _isUnsuccessful ? AppColors.red700 : AppColors.amber700;
-    final borderColor =
-        _isUnsuccessful ? AppColors.red200 : AppColors.amber200;
 
+    // Her active caretaker (null: none) — "Give to Kurtaker".
+    final caretakerName = () {
+      final id = c.sows.where((s) => s.id == b.sowId).map((s) => s.assignedTo).firstOrNull;
+      final ct = context.watch<CaretakerController?>()?.byId(id);
+      return ct != null && ct.status == CaretakerStatus.active ? ct.name : null;
+    }();
+
+    // Same look as the Sows & Boars card: a strip in her stage's colour
+    // (amber waiting, red unsuccessful).
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor),
+        border: Border.all(color: AppColors.neutral100),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Status banner
           Container(
+            key: const Key('awaitingCardStrip'),
+            height: 4,
             width: double.infinity,
-            color: bannerBg,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                Icon(
-                  _isUnsuccessful ? Icons.cancel_rounded : Icons.error_rounded,
-                  size: 16,
-                  color: _isUnsuccessful
-                      ? AppColors.red600
-                      : AppColors.amber600,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _isUnsuccessful
-                        ? context.t('breedingUnsuccessful')
-                        : context.t('pendingPregnancyConfirmation'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: bannerFg,
-                    ),
-                  ),
-                ),
-                if (attempts > 1) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    context.t('attemptNumber', {'n': attempts}),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.neutral500,
-                    ),
-                  ),
-                ],
-              ],
-            ),
+            color: _isUnsuccessful ? AppColors.red600 : AppColors.amber500,
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -266,20 +221,40 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                         children: [
                           Text(
                             b.sowNumber,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
+                              fontSize: 18,
                               fontWeight: FontWeight.w600,
                               color: AppColors.neutral900,
                             ),
                           ),
                           Text(
-                            b.breed,
+                            '${b.breed.isEmpty ? '—' : b.breed}'
+                            '${attempts > 1 ? ' · ${context.t('attemptNumber', {'n': attempts})}' : ''}',
+                            key: const Key('awaitingCardSubtitle'),
                             style: const TextStyle(
                               fontSize: 14,
-                              color: AppColors.neutral600,
+                              color: AppColors.neutral500,
                             ),
                           ),
-                          // Who looks after her (same badge as Gestation).
-                          SowCaretakerBadge(breeding: b),
+                          if (_isUnsuccessful)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.cancel_rounded, size: 14, color: AppColors.red600),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      context.t('breedingUnsuccessful'),
+                                      style: const TextStyle(
+                                          fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.red700),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -295,21 +270,27 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Icon(Icons.calendar_today_rounded,
-                        size: 16, color: AppColors.neutral600),
-                    const SizedBox(width: 8),
-                    Text(
-                      context.t('bredOn', {'date': context.fmtDate(b.breedingDate)}),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: AppColors.neutral600,
+                // With the heat check box, the bred date sits in it.
+                if (!showChecks) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(Icons.calendar_today_rounded,
+                          size: 16, color: AppColors.neutral600),
+                      const SizedBox(width: 8),
+                      // Wraps on a small phone instead of running off the edge.
+                      Expanded(
+                        child: Text(
+                          context.t('bredOn', {'date': context.fmtDate(b.breedingDate)}),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: AppColors.neutral600,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
                 if (b.boarId.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
@@ -356,11 +337,8 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                     remindersOn: checks.remindersOn,
                     reminderHour: checks.reminderHour,
                     openTask: checks.openTaskFor(b.sowId),
-                    hasCaretaker: () {
-                      final id = c.sows.where((s) => s.id == b.sowId).map((s) => s.assignedTo).firstOrNull;
-                      final ct = context.watch<CaretakerController?>()?.byId(id);
-                      return ct != null && ct.status == CaretakerStatus.active;
-                    }(),
+                    hasCaretaker: caretakerName != null,
+                    caretakerName: caretakerName,
                     // "Give to caretaker": a Heat Check task for her caretaker.
                     onAssign: () async {
                       await openAssignHeatCheckSheet(

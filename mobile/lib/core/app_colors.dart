@@ -56,6 +56,8 @@ abstract final class AppColors {
   // "Expected Farrowing" breeding events)
   static const Color green50 = Color(0xFFF0FDF4);
   static const Color green100 = Color(0xFFDCFCE7);
+  // Sow tags on task cards (leaf green; same as Web).
+  static const Color green200 = Color(0xFFBBF7D0);
   static const Color green500 = Color(0xFF22C55E);
   static const Color green600 = Color(0xFF16A34A);
   static const Color green700 = Color(0xFF15803D);
@@ -85,6 +87,13 @@ abstract final class AppColors {
   static const Color indigo500 = Color(0xFF6366F1);
   static const Color indigo600 = Color(0xFF4F46E5);
   static const Color indigo700 = Color(0xFF4338CA);
+
+  // Cleaning tasks (water — same as Web's cyan).
+  static const Color cyan50 = Color(0xFFECFEFF);
+  static const Color cyan200 = Color(0xFFA5F3FC);
+  static const Color cyan500 = Color(0xFF06B6D4);
+  static const Color cyan600 = Color(0xFF0891B2);
+  static const Color cyan700 = Color(0xFF0E7490);
   static const Color teal50 = Color(0xFFF0FDFA);
   static const Color teal200 = Color(0xFF99F6E4);
   static const Color teal500 = Color(0xFF14B8A6);

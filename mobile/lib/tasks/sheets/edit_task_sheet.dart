@@ -139,7 +139,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             enabled: !_saving,
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(
-                hintText: context.t('taskTitleExamplePlaceholder')),
+                hintText: context.t('farmTaskTitlePlaceholder')),
             validator: (v) => (v == null || v.trim().isEmpty)
                 ? context.tRead('taskTitleRequired')
                 : null,

@@ -25,6 +25,7 @@ import 'add_edit_vax_record_sheet.dart';
 import 'recommended_schedule_sheet.dart';
 import 'vax_record_card.dart';
 import 'vax_timeline.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 /// "Vaccination, Medication, & Practice" tab on the Owner's Sow Condition
 /// screen — Mobile port of Web's `VaccinationTab`, using the same backend
@@ -41,6 +42,7 @@ class VaccinationTab extends StatefulWidget {
     required this.sows,
     required this.breedings,
     this.initialSowId,
+    this.highlightRecordId,
   });
 
   final List<Sow> sows;
@@ -48,6 +50,9 @@ class VaccinationTab extends StatefulWidget {
 
   /// Opens on this sow (e.g. from Sow Details' care card) when she's listed.
   final String? initialSowId;
+
+  /// This plan, outlined and scrolled into view (opened from Tasks).
+  final String? highlightRecordId;
 
   @override
   State<VaccinationTab> createState() => _VaccinationTabState();
@@ -276,7 +281,11 @@ class _VaccinationTabState extends State<VaccinationTab> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      // The plan to outline (opened from Tasks), for the section lists.
+      VaxHighlight(recordId: widget.highlightRecordId, child: Builder(builder: _buildTab));
+
+  Widget _buildTab(BuildContext context) {
     final vax = context.watch<VaccinationController>();
     // The Owner, or a caretaker with Care Planning: may plan. Otherwise a
     // caretaker marks care done and records care they gave.
@@ -2379,7 +2388,7 @@ class _OtherCare extends StatelessWidget {
           for (final r in records)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: VaxRecordCard(
+              child: VaxHighlight.wrap(context, r.id, VaxRecordCard(
                 key: ValueKey(r.id),
                 record: r,
                 busy: busyId == r.id,
@@ -2388,7 +2397,7 @@ class _OtherCare extends StatelessWidget {
                 onUndo: () => onUndo(r),
                 onEdit: () => onEdit(r),
                 onDelete: () => onDelete(r),
-              ),
+              )),
             ),
           if (canRecordGiven) ...[
             const SizedBox(height: 4),
@@ -2550,4 +2559,22 @@ class _StatusBox extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Which plan to outline on this tab (opened from Tasks) — read by the
+/// section lists without passing it through every widget.
+class VaxHighlight extends InheritedWidget {
+  const VaxHighlight({super.key, required this.recordId, required super.child});
+
+  final String? recordId;
+
+  /// [card] outlined (and scrolled into view) when it's the plan to outline.
+  static Widget wrap(BuildContext context, String id, Widget card) {
+    final wanted = context.dependOnInheritedWidgetOfExactType<VaxHighlight>()?.recordId;
+    if (wanted == null || wanted != id) return card;
+    return HighlightFrame(key: Key('vaxHighlight-$id'), on: true, radius: 12, child: card);
+  }
+
+  @override
+  bool updateShouldNotify(VaxHighlight old) => old.recordId != recordId;
 }

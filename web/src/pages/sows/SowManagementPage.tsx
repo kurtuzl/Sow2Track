@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Archive, Baby, Circle, Clock, PiggyBank, Plus, Search } from 'lucide-react'
+import { Archive, Circle, Clock, Plus, Search } from 'lucide-react'
+import { BoarHeadIcon, SowHeadIcon, SowWithPigletIcon } from '../../components/icons/PigIcons'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { SowCard } from '../../components/sows/SowCard'
@@ -13,6 +14,7 @@ import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { sowListGroupOf, type SowListGroup } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow, VaccinationRecord } from '../../lib/types'
+import { ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
 import { SowRegistrationForm } from './SowRegistrationForm'
 import { BoarRegistrationForm } from './BoarRegistrationForm'
 
@@ -281,7 +283,7 @@ export function SowManagementPage() {
             <div className="flex items-start justify-between gap-2">
               <div className="text-2xl font-bold text-emerald-700">{sowCounts.inGestation}</div>
               <span className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                <PiggyBank className="size-4" aria-hidden="true" />
+                <SowHeadIcon className="size-5" aria-hidden="true" />
               </span>
             </div>
             <div className="mt-1 text-sm font-semibold text-emerald-700">{t('inGestation')}</div>
@@ -301,7 +303,7 @@ export function SowManagementPage() {
             <div className="flex items-start justify-between gap-2">
               <div className="text-2xl font-bold text-pink-700">{sowCounts.lactating}</div>
               <span className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-pink-100 text-pink-600">
-                <Baby className="size-4" aria-hidden="true" />
+                <SowWithPigletIcon className="size-5" aria-hidden="true" />
               </span>
             </div>
             <div className="mt-1 text-sm font-semibold text-pink-700">{t('lactatingSectionTitle')}</div>
@@ -321,7 +323,7 @@ export function SowManagementPage() {
             <div className="flex items-start justify-between gap-2">
               <div className="text-2xl font-bold text-neutral-700">{activeSows.length}</div>
               <span className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-500">
-                <PiggyBank className="size-4" aria-hidden="true" />
+                <SowHeadIcon className="size-5" aria-hidden="true" />
               </span>
             </div>
             <div className="mt-1 text-sm font-semibold text-neutral-700">{t('totalActive')}</div>
@@ -334,7 +336,7 @@ export function SowManagementPage() {
             <div className="flex items-start justify-between gap-2">
               <div className="text-2xl font-bold text-teal-700">{activeBoars.length}</div>
               <span className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-600">
-                <PiggyBank className="size-4" aria-hidden="true" />
+                <BoarHeadIcon className="size-5" aria-hidden="true" />
               </span>
             </div>
             <div className="mt-1 text-sm font-semibold text-teal-700">{t('totalBoars')}</div>
@@ -518,6 +520,7 @@ export function SowManagementPage() {
                         {sow.archivedAt && (
                           <p className="text-xs text-neutral-400">
                             {t('archivedOn', { date: formatDisplayDate(sow.archivedAt, language) })}
+                            {sow.archiveReason ? ` · ${t(ARCHIVE_REASON_KEY[sow.archiveReason])}` : ''}
                           </p>
                         )}
                       </Link>

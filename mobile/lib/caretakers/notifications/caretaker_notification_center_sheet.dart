@@ -12,6 +12,7 @@ import '../settings/caretaker_settings_screen.dart';
 import '../sow_condition/caretaker_health_screen.dart';
 import '../sows/caretaker_sow_detail_screen.dart';
 import '../tasks/caretaker_tasks_screen.dart';
+import '../../sow/widgets/archive_sow_dialog.dart';
 
 /// Phase 10 — Caretaker's own in-app Notification Center. Opens as a bottom
 /// sheet from `CaretakerAppBar`'s bell. Visually and behaviorally matches
@@ -78,6 +79,8 @@ class _CaretakerNotificationCenterSheetState
   }
 
   Widget? _screenFor(AppNotification notification) {
+    // Archived: she's no longer on their list — nothing to open.
+    if (notification.type == AppNotificationType.sowUnassigned && notification.sowArchived) return null;
     switch (notification.type) {
       // The Owner let them record (or took back) a farrowing: that sow's page.
       case AppNotificationType.farrowingHandedOver:
@@ -813,6 +816,16 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.taskUnassigned:
         return context.t('notifTaskUnassignedBody', {'task': notification.taskTitle ?? ''});
       case AppNotificationType.sowUnassigned:
+        // Archived: she left the farm — off their list.
+        if (notification.sowArchived) {
+          final reason = notification.archiveReason;
+          return reason == null
+              ? context.t('notifSowArchivedBody', {'tagId': notification.tagId ?? ''})
+              : context.t('notifSowArchivedReasonBody', {
+                  'tagId': notification.tagId ?? '',
+                  'reason': context.t(archiveReasonKey(reason)),
+                });
+        }
         // Her open tasks went with her — say so, so they aren't missed.
         return notification.movedTasks > 0
             ? context.t('notifSowUnassignedTasksBody', {

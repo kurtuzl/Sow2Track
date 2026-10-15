@@ -13,6 +13,7 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding, VaccinationRecord } from '../../lib/types'
 import { CATEGORY_STYLES } from '../sowCondition/vaccination/categoryStyles'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 
 interface FarrowingResultModalProps {
   breeding: Breeding
@@ -298,32 +299,17 @@ export function FarrowingResultModal({
         )}
 
         {bigLitterAsk && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-            <div
-              role="alertdialog"
-              data-testid="big-litter-check"
-              className="w-full max-w-sm rounded-2xl bg-white p-6 text-left shadow-xl"
-            >
-              <h3 className="mb-1 font-semibold text-neutral-900">{t('bigLitterTitle', { n: total })}</h3>
-              <p className="mb-4 text-sm leading-relaxed text-neutral-500">{t('bigLitterBody')}</p>
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setBigLitterAsk(false)}
-                  className="flex-1 rounded-xl border border-neutral-300 py-2.5 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-                >
-                  {t('cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSubmit(null, true)}
-                  className="flex-1 rounded-xl bg-emerald-600 py-2.5 font-semibold text-white transition-colors hover:bg-emerald-700"
-                >
-                  {t('saveAnyway')}
-                </button>
-              </div>
-            </div>
-          </div>
+          <ConfirmDialog
+            icon={AlertCircle}
+            tone="amber"
+            testId="big-litter-check"
+            title={t('bigLitterTitle', { n: total })}
+            message={t('bigLitterBody')}
+            cancelLabel={t('cancel')}
+            confirmLabel={t('saveAnyway')}
+            onCancel={() => setBigLitterAsk(false)}
+            onConfirm={() => void handleSubmit(null, true)}
+          />
         )}
 
         <ModalFooter>

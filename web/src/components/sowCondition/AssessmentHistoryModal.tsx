@@ -37,6 +37,7 @@ import {
 } from '../../lib/assessmentRules'
 import { AssessmentChecklist } from './AssessmentChecklist'
 import { AssessmentPhotos } from './AssessmentPhotos'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 
 interface Props {
   /** Her cycle — null for a never-bred sow's (Open-stage) assessments. */
@@ -652,40 +653,16 @@ export function AssessmentHistoryModal({
 
       {/* Delete confirmation overlay */}
       {deletingId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="size-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">
-                  {t('deleteThisAssessmentTitle')}
-                </h3>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  {t('deleteAssessmentWarning')}
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setDeletingId(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => confirmDelete(deletingId)}
-                disabled={busy}
-                className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('delete')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={Trash2}
+          title={t('deleteThisAssessmentTitle')}
+          message={t('deleteAssessmentWarning')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          busy={busy}
+          onCancel={() => setDeletingId(null)}
+          onConfirm={() => confirmDelete(deletingId)}
+        />
       )}
     </div>
   )

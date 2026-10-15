@@ -61,7 +61,7 @@ const listOpenHeatCheckTasks = async (farmId, caretakerId = null, exec = pool) =
      LEFT JOIN caretakers c ON c.id = t.assigned_to
      LEFT JOIN users u ON u.uid = c.caretaker_uid
      WHERE t.farm_id = $1 AND t.action = 'heat_check' AND NOT t.completed
-       AND ($2::text IS NULL OR t.sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2))`,
+       AND ($2::text IS NULL OR t.sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived))`,
     [farmId, caretakerId]
   );
   return rows.map((r) => ({

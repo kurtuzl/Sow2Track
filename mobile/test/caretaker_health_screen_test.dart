@@ -36,7 +36,11 @@ Future<String?> _token() async => 'test-token';
 
 String _inDays(int n) => dateString(parseDate(todayString())!.add(Duration(days: n)));
 
+/// The Owner's Care Planning switch for this caretaker (tests flip it).
+bool _canManageCare = false;
+
 Caretaker _caretaker() => Caretaker.fromJson({
+      'canManageCare': _canManageCare,
       'id': 'c1',
       'ownerId': 'owner-1',
       'email': 'me@farm.com',
@@ -245,14 +249,33 @@ void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
   group('Caretaker Health page', () {
-    testWidgets('is titled "Health" — Health Risk Assessment only, no tabs; never says "Sow Condition"', (tester) async {
+    testWidgets('is titled "Health Assessment" — Health Risk Assessment only, no tabs; never says "Sow Condition"', (tester) async {
       await _pump(tester,
           sows: [_sow('s1', 'S-001')], breedings: [_breeding('b1', 's1', 'S-001')]);
 
-      expect(find.text('Health'), findsOneWidget);
+      expect(find.text('Health Assessment'), findsWidgets);
       // Vaccination, Medication & Practice is its own menu item now.
       expect(find.text('Vaccination, Medication, & Practice'), findsNothing);
       expect(find.textContaining('Sow Condition'), findsNothing);
+    });
+
+    testWidgets('Health: one line — they can check their sows any time', (tester) async {
+      await _pump(tester, sows: [_sow('s1', 'S-001')], breedings: [_breeding('b1', 's1', 'S-001')]);
+      expect(find.text('You can check your sows any time. The owner is notified.'), findsOneWidget);
+    });
+
+    testWidgets('Care, planning off: the owner plans; they mark it done or record care given', (tester) async {
+      await _pump(tester,
+          sows: [_sow('s1', 'S-001')], breedings: [_breeding('b1', 's1', 'S-001')], screen: const CaretakerHealthScreen(care: true));
+      expect(find.text('The owner plans care. You can mark it done, or record care you gave.'), findsOneWidget);
+    });
+
+    testWidgets('Care, planning on: they can plan care too', (tester) async {
+      _canManageCare = true;
+      addTearDown(() => _canManageCare = false);
+      await _pump(tester,
+          sows: [_sow('s1', 'S-001')], breedings: [_breeding('b1', 's1', 'S-001')], screen: const CaretakerHealthScreen(care: true));
+      expect(find.text('You can plan care for your sows too.'), findsOneWidget);
     });
 
     testWidgets('drawer has its own "Vaccination & Care" item, next to Health', (tester) async {
@@ -263,17 +286,17 @@ void main() {
       await tester.pumpAndSettle();
       final drawer = find.byType(Drawer);
       expect(find.descendant(of: drawer, matching: find.text('Vaccination & Care')), findsOneWidget);
-      expect(find.descendant(of: drawer, matching: find.text('Health')), findsOneWidget);
+      expect(find.descendant(of: drawer, matching: find.text('Health Assessment')), findsOneWidget);
     });
 
-    testWidgets('drawer item reads "Health" / "Health monitoring" and is active here', (tester) async {
+    testWidgets('drawer item reads "Health Assessment" / "Health monitoring" and is active here', (tester) async {
       await _pump(tester);
 
       await tester.tap(find.byIcon(Icons.menu).first);
       await tester.pumpAndSettle();
 
       final drawer = find.byType(Drawer);
-      expect(find.descendant(of: drawer, matching: find.text('Health')), findsOneWidget);
+      expect(find.descendant(of: drawer, matching: find.text('Health Assessment')), findsOneWidget);
       expect(find.descendant(of: drawer, matching: find.text('Health monitoring')), findsOneWidget);
       expect(find.descendant(of: drawer, matching: find.textContaining('Sow Condition')), findsNothing);
     });

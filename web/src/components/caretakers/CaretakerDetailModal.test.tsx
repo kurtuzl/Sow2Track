@@ -155,6 +155,18 @@ describe('CaretakerDetailModal — Responsibilities (Sow Assignment, no Farrowin
     expect((screen.getByTestId('care-planning-switch') as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('says what they can do at a glance, and follows the two switches', () => {
+    renderModal()
+    expect(screen.getByTestId('caretaker-rules-summary').textContent).toBe(
+      'Checks health any time · Marks care done · Plans care: Off · Decides pregnancy: Off',
+    )
+    cleanup()
+    renderModal({ canManageCare: true, canDecidePregnancy: true })
+    expect(screen.getByTestId('caretaker-rules-summary').textContent).toBe(
+      'Checks health any time · Marks care done · Plans care: On · Decides pregnancy: On',
+    )
+  })
+
   it('states that Task Assignment is independent from Sow Assignment', () => {
     renderModal()
     expect(screen.getByText(translations.en.tasksIndependentNote)).toBeTruthy()

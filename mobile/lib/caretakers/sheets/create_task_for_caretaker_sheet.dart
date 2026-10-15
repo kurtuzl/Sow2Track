@@ -347,7 +347,9 @@ class _CreateTaskForCaretakerFormState
             enabled: !_saving,
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(
-              hintText: context.t('taskTitlePlaceholder'),
+              hintText: context.t(widget.plan == null && widget.healthSow == null
+                  ? 'farmTaskTitlePlaceholder'
+                  : 'taskTitlePlaceholder'),
             ),
             // A Health Assessment task may leave the title blank — it then
             // defaults to "Health Assessment - <sow tag>".
@@ -444,13 +446,25 @@ class _CreateTaskForCaretakerFormState
           else ...[
             TaskFormLabel(context.t('relatedSowLabel'), optional: true),
             const SizedBox(height: 6),
+            // This caretaker's sows first, then the others (they can still
+            // do a farm task on any sow).
             SowSingleSelect(
               sows: sows,
               value: _sowId,
               enabled: !_saving,
               stageOf: stageOf,
+              groupFor: (id: widget.caretaker.id, name: widget.caretaker.name),
               onChanged: (v) => setState(() => _sowId = v),
             ),
+            if (sows.where((s) => s.id == _sowId).firstOrNull case final picked?
+                when picked.assignedTo != widget.caretaker.id) ...[
+              const SizedBox(height: 8),
+              FieldNote(
+                key: const Key('taskNotTheirSow'),
+                tone: NoteTone.info,
+                text: context.t('notTheirSowNote', {'sow': picked.tagId, 'name': widget.caretaker.name}),
+              ),
+            ],
           ],
           if (_healthTaskError != null) ...[
             const SizedBox(height: 6),

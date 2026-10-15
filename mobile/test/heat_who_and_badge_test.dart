@@ -9,7 +9,6 @@ import 'package:provider/provider.dart';
 import 'package:mobile/core/app_colors.dart';
 import 'package:mobile/core/date_utils.dart';
 import 'package:mobile/core/pregnancy_check.dart';
-import 'package:mobile/home/widgets/farrowing_handler_line.dart';
 import 'package:mobile/models/breeding.dart';
 import 'package:mobile/pregnancy_check/pregnancy_check_panel.dart';
 import 'package:mobile/state/auth_controller.dart';
@@ -102,10 +101,4 @@ void main() {
     expect(find.text("It's on Kurtaker's task list"), findsOneWidget);
   });
 
-  testWidgets('caretaker badge: her caretaker by name, or "No caretaker yet"', (tester) async {
-    await _pump(tester, const CaretakerBadge(name: 'Kurtaker'));
-    expect(find.text('Caretaker: Kurtaker'), findsOneWidget);
-    await _pump(tester, const CaretakerBadge(name: null));
-    expect(find.text('No caretaker yet'), findsOneWidget);
-  });
 }

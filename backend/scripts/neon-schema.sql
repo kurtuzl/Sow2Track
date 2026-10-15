@@ -151,6 +151,8 @@ CREATE TABLE sows (
   manual_previous_gestation_days INTEGER,
   archived                       BOOLEAN NOT NULL DEFAULT false,
   archived_at                    TIMESTAMPTZ,
+  -- Why she left the farm, asked when archiving; NULL = not archived / not asked.
+  archive_reason                 TEXT CHECK (archive_reason IS NULL OR archive_reason IN ('sold', 'culled', 'died', 'other')),
   assigned_to                    TEXT REFERENCES caretakers(id) ON DELETE SET NULL,
   created_at                     TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at                     TIMESTAMPTZ NOT NULL DEFAULT now()

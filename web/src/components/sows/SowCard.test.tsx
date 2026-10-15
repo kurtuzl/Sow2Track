@@ -44,7 +44,8 @@ afterEach(cleanup)
 describe('SowCard', () => {
   it('pregnant: big "N days to farrow", due date, bar; litters under her name', () => {
     renderCard([breeding({ pregnancyStatus: 'confirmed' })])
-    expect(screen.getByTestId('sow-card-subtitle').textContent).toBe('Landrace · No litters yet')
+    // Only what's recorded — never "First-time mother".
+    expect(screen.getByTestId('sow-card-subtitle').textContent).toBe('Landrace · No farrowings recorded')
     const stage = screen.getByTestId('sow-card-stage')
     expect(stage.textContent).toContain('Day 10 of 114')
     // One big number: "104 days to farrow" (her due date beside it).
@@ -57,16 +58,19 @@ describe('SowCard', () => {
       breeding({ id: 'b0', completed: true, pregnancyStatus: 'confirmed', farrowingDate: '2026-05-01' }),
       breeding({ pregnancyStatus: 'confirmed' }),
     ])
-    expect(screen.getByTestId('sow-card-subtitle').textContent).toBe('Landrace · 1 litter')
-    expect(screen.getByTestId('sow-card-history').textContent).toBe(
-      'Last farrowed May 1, 2026 (115 days) · 69 kg · Added Aug 28, 2026',
-    )
+    expect(screen.getByTestId('sow-card-subtitle').textContent).toBe('Landrace · 1 farrowing')
+    // Small facts with icons: last farrowed, weight, registered.
+    expect(screen.getAllByTestId('sow-card-history-fact').map((f) => f.textContent)).toEqual([
+      'Last farrowed May 1, 2026',
+      '69 kg',
+      'Registered Aug 28, 2026',
+    ])
   })
 
   it('no weight, no litters: just when she was added — no "Not recorded" / "No previous record"', () => {
     renderCard([], { ...SOW, weight: '', previousGestationDays: null } as unknown as Sow)
     const history = screen.getByTestId('sow-card-history').textContent
-    expect(history).toBe('Added Aug 28, 2026')
+    expect(history).toBe('Registered Aug 28, 2026')
     expect(history).not.toContain(en.notRecorded)
   })
 

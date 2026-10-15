@@ -1,16 +1,16 @@
+import type { ComponentType } from 'react'
 import {
   Activity,
   ClipboardCheck,
   ClipboardList,
   Droplets,
-  Heart,
-  PiggyBank,
+  Hand,
+  Pill,
   Syringe,
-  Thermometer,
   Wheat,
-  type LucideIcon,
 } from 'lucide-react'
-import { getManilaToday, parseISODate } from './dates'
+import { SowHeadIcon } from '../components/icons/PigIcons'
+import { getManilaNow, getManilaToday, parseISODate, toISODate } from './dates'
 import type { Task, TaskCategory, VaccinationCategory } from './types'
 import type { TranslationKey } from './i18n/translations'
 
@@ -23,16 +23,22 @@ import type { TranslationKey } from './i18n/translations'
  */
 export interface CategoryConfig {
   labelKey: TranslationKey
-  Icon: LucideIcon
+  /** Lucide icon, or the app's own sow head. */
+  Icon: ComponentType<{ className?: string }>
   /** Icon/text color on calendar chips and the sidebar. */
   textClass: string
   /** Background for calendar chips, sidebar rows, and modal header. */
   bgClass: string
   /** Legend/filter-dot color. */
   dotClass: string
+  /** A soft border in the same colour as the text (calendar items). */
+  borderClass: string
   /** Task card category pill (Tasks.tsx). */
   badgeClass: string
 }
+
+// Colours by kind of work: Heat Check yellow, Health Assessment green,
+// Care pink, Expected Farrowing green (same as gestation), Farm Task cyan. Red stays for Missed / Overdue.
 
 /**
  * Breeding-derived calendar events use this pseudo-category — distinct from
@@ -42,70 +48,77 @@ export interface CategoryConfig {
  */
 const EXPECTED_FARROWING_CONFIG: CategoryConfig = {
   labelKey: 'expectedFarrowingTitle',
-  Icon: PiggyBank,
+  Icon: SowHeadIcon,
   textClass: 'text-emerald-700',
   bgClass: 'bg-emerald-50',
   dotClass: 'bg-emerald-500',
-  badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  borderClass: 'border-emerald-200',
+  badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200'
 }
 
 const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
   farrowing: {
     labelKey: 'categoryFarrowing',
-    Icon: PiggyBank,
-    textClass: 'text-orange-600',
-    bgClass: 'bg-orange-50',
-    dotClass: 'bg-orange-500',
-    badgeClass: 'bg-orange-50 text-orange-700 border-orange-200',
+    Icon: ClipboardList,
+    textClass: 'text-blue-700',
+    bgClass: 'bg-blue-50',
+    dotClass: 'bg-blue-500',
+    borderClass: 'border-blue-200',
+    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200'
   },
   feeding: {
     labelKey: 'categoryFeeding',
     Icon: Wheat,
-    textClass: 'text-blue-600',
-    bgClass: 'bg-blue-50',
-    dotClass: 'bg-blue-500',
-    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
+    textClass: 'text-orange-700',
+    bgClass: 'bg-orange-50',
+    dotClass: 'bg-orange-500',
+    borderClass: 'border-orange-200',
+    badgeClass: 'bg-orange-50 text-orange-700 border-orange-200'
   },
   cleaning: {
     labelKey: 'categoryCleaning',
     Icon: Droplets,
-    textClass: 'text-purple-600',
-    bgClass: 'bg-purple-50',
-    dotClass: 'bg-purple-500',
-    badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
+    textClass: 'text-cyan-700',
+    bgClass: 'bg-cyan-50',
+    dotClass: 'bg-cyan-500',
+    borderClass: 'border-cyan-200',
+    badgeClass: 'bg-cyan-50 text-cyan-700 border-cyan-200'
   },
   'health-monitoring': {
     labelKey: 'categoryHealthMonitoring',
-    Icon: Thermometer,
-    textClass: 'text-amber-600',
-    bgClass: 'bg-amber-50',
-    dotClass: 'bg-amber-400',
-    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+    Icon: Activity,
+    textClass: 'text-emerald-800',
+    bgClass: 'bg-emerald-100',
+    dotClass: 'bg-emerald-700',
+    borderClass: 'border-emerald-300',
+    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300'
   },
   vaccination: {
     labelKey: 'categoryVaccination',
     Icon: Syringe,
-    textClass: 'text-pink-600',
+    textClass: 'text-pink-700',
     bgClass: 'bg-pink-50',
     dotClass: 'bg-pink-500',
-    badgeClass: 'bg-pink-50 text-pink-700 border-pink-200',
+    borderClass: 'border-pink-200',
+    badgeClass: 'bg-pink-50 text-pink-700 border-pink-200'
   },
-  // Indigo: calm and its own colour — red is kept for Missed / Overdue only.
   'heat-check': {
     labelKey: 'categoryHeatCheck',
     Icon: ClipboardCheck,
-    textClass: 'text-indigo-700',
-    bgClass: 'bg-indigo-50',
-    dotClass: 'bg-indigo-500',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    textClass: 'text-amber-700',
+    bgClass: 'bg-amber-50',
+    dotClass: 'bg-amber-400',
+    borderClass: 'border-amber-200',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200'
   },
   general: {
     labelKey: 'categoryGeneral',
     Icon: ClipboardList,
-    textClass: 'text-neutral-500',
-    bgClass: 'bg-neutral-100',
-    dotClass: 'bg-neutral-400',
-    badgeClass: 'bg-neutral-100 text-neutral-600 border-neutral-200',
+    textClass: 'text-blue-700',
+    bgClass: 'bg-blue-50',
+    dotClass: 'bg-blue-500',
+    borderClass: 'border-blue-200',
+    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200'
   },
 }
 
@@ -117,15 +130,16 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
  * `categoryStyles.ts` (the Health page's own icons).
  */
 const VACCINATION_TONE = {
-  textClass: 'text-pink-600',
+  textClass: 'text-pink-700',
   bgClass: 'bg-pink-50',
   dotClass: 'bg-pink-500',
-  badgeClass: 'bg-pink-50 text-pink-700 border-pink-200',
+  borderClass: 'border-pink-200',
+  badgeClass: 'bg-pink-50 text-pink-700 border-pink-200'
 }
 const VACCINATION_CATEGORY_CONFIG: Record<VaccinationCategory, CategoryConfig> = {
   vaccine: { labelKey: 'vaccineCategory', Icon: Syringe, ...VACCINATION_TONE },
-  medication: { labelKey: 'medicationCategory', Icon: Heart, ...VACCINATION_TONE },
-  practice: { labelKey: 'practiceCategory', Icon: Activity, ...VACCINATION_TONE },
+  medication: { labelKey: 'medicationCategory', Icon: Pill, ...VACCINATION_TONE },
+  practice: { labelKey: 'practiceCategory', Icon: Hand, ...VACCINATION_TONE },
 }
 
 const VACCINATION_CATEGORIES = new Set<string>(['vaccine', 'medication', 'practice'])
@@ -139,15 +153,24 @@ export function calendarCategoryOf(category: string | undefined | null): string 
 export type TaskStatus = 'completed' | 'overdue' | 'upcoming'
 
 /**
- * The single shared "is this task overdue" definition — due date before
- * today's Manila calendar date, and not completed — used by both the Tasks
- * page and the Calendar page so the two never compute it differently. Takes
- * a `Pick` rather than a full `Task` so callers (e.g. the Calendar's own
+ * The single shared "is this task overdue" definition — not completed, and
+ * its due date is before today's Manila date, or it's today and its due
+ * time has passed (a task with no time is late only once the day is over).
+ * Used by the Tasks, Calendar and Dashboard pages so they never compute it
+ * differently. Takes a `Pick` so callers (e.g. the Calendar's own
  * `CalEvent` shape) don't need every Task field just to check this.
  */
-export function taskStatus(task: Pick<Task, 'completed' | 'dueDate'>): TaskStatus {
+export function taskStatus(
+  task: Pick<Task, 'completed' | 'dueDate'> & { dueTime?: string | null },
+): TaskStatus {
   if (task.completed) return 'completed'
-  return parseISODate(task.dueDate).getTime() < getManilaToday().getTime() ? 'overdue' : 'upcoming'
+  if (parseISODate(task.dueDate).getTime() < getManilaToday().getTime()) return 'overdue'
+  const now = getManilaNow()
+  if (task.dueTime && task.dueDate === toISODate(now)) {
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    if (task.dueTime.slice(0, 5) < hhmm) return 'overdue'
+  }
+  return 'upcoming'
 }
 
 /**
@@ -202,18 +225,42 @@ export function categoryConfig(category: string | undefined | null): CategoryCon
   if (category && VACCINATION_CATEGORIES.has(category)) {
     return VACCINATION_CATEGORY_CONFIG[category as VaccinationCategory]
   }
-  return CATEGORY_CONFIG[category as TaskCategory] ?? CATEGORY_CONFIG.general
+  // Every everyday job — General, Cleaning and the old kinds (Feeding,
+  // Farrowing) — is one kind: Farm Task (saved data is unchanged).
+  if (workKindOf(category) === 'farm') return FARM_TASK_CONFIG
+  return CATEGORY_CONFIG[category as TaskCategory] ?? FARM_TASK_CONFIG
 }
 
-/** `<select>` options for the Create/Edit Task forms, in Figma's order. */
-export const TASK_CATEGORY_OPTIONS: { value: TaskCategory; labelKey: TranslationKey }[] = [
-  { value: 'general', labelKey: 'categoryGeneral' },
-  { value: 'feeding', labelKey: 'categoryFeeding' },
-  { value: 'cleaning', labelKey: 'categoryCleaning' },
-  { value: 'health-monitoring', labelKey: 'categoryHealthMonitoring' },
-  { value: 'farrowing', labelKey: 'categoryFarrowing' },
-  { value: 'vaccination', labelKey: 'categoryVaccination' },
-  { value: 'heat-check', labelKey: 'categoryHeatCheck' },
+/** Farm Task: cleaning, repairs, pests, supplies, moving sows… one kind,
+ *  in cyan. New ones are saved as 'general'. */
+const FARM_TASK_CONFIG: CategoryConfig = {
+  labelKey: 'kindFarmTask',
+  Icon: ClipboardList,
+  textClass: 'text-cyan-700',
+  bgClass: 'bg-cyan-50',
+  dotClass: 'bg-cyan-500',
+  borderClass: 'border-cyan-200',
+  badgeClass: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+}
+
+/** Tasks / Calendar "kind of work" filter groups. */
+export type WorkKindKey = 'farm' | 'health-monitoring' | 'heat-check' | 'vaccination'
+
+/** Which "kind of work" a task or calendar item belongs to. Everything
+ *  that isn't a check or care — General, Cleaning and the old kinds
+ *  (Feeding, Farrowing) — is "Farm tasks". */
+export function workKindOf(category: string | undefined | null): WorkKindKey {
+  const c = calendarCategoryOf(category)
+  if (c === 'health-monitoring' || c === 'heat-check' || c === 'vaccination') return c
+  return 'farm'
+}
+
+/** The Tasks page's kind filter, in this order. */
+export const TASK_FILTER_OPTIONS: { value: WorkKindKey; labelKey: TranslationKey }[] = [
+  { value: 'farm', labelKey: 'kindFarmTasks' },
+  { value: 'health-monitoring', labelKey: 'kindHealthCheck' },
+  { value: 'heat-check', labelKey: 'kindHeatCheck' },
+  { value: 'vaccination', labelKey: 'navCare' },
 ]
 
 /**
@@ -222,69 +269,51 @@ export const TASK_CATEGORY_OPTIONS: { value: TaskCategory; labelKey: Translation
  * "vaccination" tab covers every planned vaccine / medication / practice
  * (see `calendarCategoryOf`).
  */
-export type CalendarFilterKey = 'all' | 'expected-farrowing' | TaskCategory
+export type CalendarFilterKey = 'all' | 'expected-farrowing' | WorkKindKey
 
-/** Calendar page filter tabs, in Figma's original order ("All", "Expected
- *  Farrowing", then task categories) — the last being Vaccination,
- *  Medication & Practice. */
+/** Calendar "Kind of work": All, Expected Farrowing, Heat Check, Health
+ *  Assessment, Care, Farm Tasks (General, Cleaning and the old kinds — each item
+ *  keeps its own small label). */
 export const CALENDAR_FILTER_TABS: { key: CalendarFilterKey; labelKey: TranslationKey }[] = [
   { key: 'all', labelKey: 'filterAll' },
   { key: 'expected-farrowing', labelKey: 'expectedFarrowingTitle' },
-  ...TASK_CATEGORY_OPTIONS.map((option) => ({ key: option.value, labelKey: option.labelKey })),
+  { key: 'heat-check', labelKey: 'kindHeatCheck' },
+  { key: 'health-monitoring', labelKey: 'kindHealthCheck' },
+  { key: 'vaccination', labelKey: 'kindCare' },
+  { key: 'farm', labelKey: 'kindFarmTasks' },
 ]
 
-/** Filter-tab pill classes, mirroring Figma's `getTabClasses`. */
+/** Filter chip classes: white with a soft border in the kind's colour; the
+ *  chosen one fills with it. "All" is the app's green. */
 export function tabClasses(key: CalendarFilterKey, active: boolean): string {
   if (active) {
     switch (key) {
-      case 'all':
-      case 'expected-farrowing':
-        return 'bg-emerald-600 text-white border-emerald-600'
-      case 'feeding':
-        return 'bg-blue-600 text-white border-blue-600'
-      case 'cleaning':
-        return 'bg-purple-600 text-white border-purple-600'
-      case 'health-monitoring':
+      case 'heat-check':
         return 'bg-amber-500 text-white border-amber-500'
-      case 'farrowing':
-        return 'bg-orange-500 text-white border-orange-500'
+      case 'health-monitoring':
+        return 'bg-emerald-700 text-white border-emerald-700'
       case 'vaccination':
         return 'bg-pink-600 text-white border-pink-600'
-      case 'heat-check':
-        return 'bg-indigo-600 text-white border-indigo-600'
+      case 'expected-farrowing':
+        return 'bg-emerald-600 text-white border-emerald-600'
+      case 'farm':
+        return 'bg-cyan-600 text-white border-cyan-600'
       default:
-        return 'bg-neutral-600 text-white border-neutral-600'
+        return 'bg-emerald-600 text-white border-emerald-600'
     }
   }
   switch (key) {
-    case 'expected-farrowing':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-    case 'feeding':
-      return 'bg-blue-50 text-blue-600 border-blue-200 hover:bg-blue-100'
-    case 'cleaning':
-      return 'bg-purple-50 text-purple-600 border-purple-200 hover:bg-purple-100'
-    case 'health-monitoring':
-      return 'bg-amber-50 text-amber-600 border-amber-200 hover:bg-amber-100'
-    case 'farrowing':
-      return 'bg-orange-50 text-orange-600 border-orange-200 hover:bg-orange-100'
-    case 'vaccination':
-      return 'bg-pink-50 text-pink-600 border-pink-200 hover:bg-pink-100'
     case 'heat-check':
-      return 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+      return 'bg-white text-neutral-700 border-amber-200 hover:bg-amber-50'
+    case 'health-monitoring':
+      return 'bg-white text-neutral-700 border-emerald-300 hover:bg-emerald-50'
+    case 'vaccination':
+      return 'bg-white text-neutral-700 border-pink-200 hover:bg-pink-50'
+    case 'expected-farrowing':
+      return 'bg-white text-neutral-700 border-emerald-200 hover:bg-emerald-50'
+    case 'farm':
+      return 'bg-white text-neutral-700 border-cyan-200 hover:bg-cyan-50'
     default:
-      return 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50'
+      return 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
   }
 }
-
-/** Calendar page legend (top-right of the header), in Figma's order, with
- *  Vaccination, Medication & Practice appended. */
-export const CALENDAR_LEGEND: { labelKey: TranslationKey; dotClass: string }[] = [
-  { labelKey: 'expectedFarrowingTitle', dotClass: 'bg-emerald-500' },
-  { labelKey: 'categoryFeeding', dotClass: 'bg-blue-500' },
-  { labelKey: 'categoryCleaning', dotClass: 'bg-purple-500' },
-  { labelKey: 'categoryHealthMonitoring', dotClass: 'bg-amber-400' },
-  { labelKey: 'farrowingTaskLegend', dotClass: 'bg-orange-500' },
-  { labelKey: 'categoryVaccination', dotClass: 'bg-pink-500' },
-  { labelKey: 'categoryHeatCheck', dotClass: 'bg-indigo-500' },
-  { labelKey: 'categoryGeneral', dotClass: 'bg-neutral-400' },
-]

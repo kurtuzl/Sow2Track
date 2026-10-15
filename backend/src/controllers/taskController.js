@@ -1150,7 +1150,7 @@ const getMyTasks = async (req, res) => {
          AND (
            assigned_to = $2
            OR (assigned_to IS NULL AND (action IS NULL OR action NOT IN ('health_assessment', 'heat_check'))
-               AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2))
+               AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived))
          )`,
       [caretaker.farm_id, caretaker.id]
     );

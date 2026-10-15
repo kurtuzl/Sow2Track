@@ -324,22 +324,19 @@ void main() {
 
     String headText(WidgetTester tester) =>
         tester.widget<Text>(find.byKey(const Key('penTransferHead'))).data!;
-    String subText(WidgetTester tester) =>
-        tester.widget<Text>(find.byKey(const Key('penTransferSub'))).data!;
+    // Short dates on the row ("Oct 18") — like the card's due date.
+    String short(String d) => formatReadableDate(d, 'en').replaceFirst(RegExp(r',? \d{4}$'), '');
 
     testWidgets(
-      'on the day: "Move to farrowing pen today", Mark as moved completes it',
+      'on the day: "Move her today", Mark as moved completes it',
       (tester) async {
         // Expected farrowing in 7 days → today is the pen-transfer day.
         final efd = vaxAddDays(todayString(), 7);
         await _pump(tester, [
           pen(date: vaxAddDays(efd, -7)),
         ], breeding: _breedingDueIn(7));
-        expect(headText(tester), _en('penHeadToday'));
-        expect(
-          subText(tester),
-          '${formatReadableDate(todayString(), 'en')} · 7 days before farrowing',
-        );
+        expect(headText(tester), _en('penRowToday'));
+        expect(find.text(_en('penRowLabel')), findsOneWidget);
 
         // A tap only asks first — Cancel saves nothing.
         await tester.tap(find.byKey(const Key('penTransferMarkMoved')));
@@ -355,13 +352,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(_lastVaxApi.completedId, 'pen');
         expect(find.byKey(const Key('penTransferMarkMoved')), findsNothing);
-        expect(headText(tester), _en('penHeadDone'));
+        expect(headText(tester), 'Moved ${short(todayString())}');
 
         // Undo right on the card.
         await tester.tap(find.byKey(const Key('penTransferUndo')));
         await tester.pumpAndSettle();
         expect(_lastVaxApi.undoneId, 'pen');
-        expect(headText(tester), _en('penHeadToday'));
+        expect(headText(tester), _en('penRowToday'));
       },
     );
 
@@ -369,12 +366,12 @@ void main() {
       "with the app's real theme (full-width buttons): the pen line still lays out — "
       'its buttons size to their text instead of stopping the whole list',
       (tester) async {
-        final efd = vaxAddDays(todayString(), 10);
+        final efd = vaxAddDays(todayString(), 5);
         // Overdue (Mark as moved) …
         await _pump(
           tester,
           [pen(date: vaxAddDays(efd, -7))],
-          breeding: _breedingDueIn(10),
+          breeding: _breedingDueIn(5),
           theme: Sow2TrackTheme.light(),
         );
         expect(tester.takeException(), isNull);
@@ -393,7 +390,7 @@ void main() {
         await _pump(
           tester,
           [pen(date: vaxAddDays(efd, -7), done: true)],
-          breeding: _breedingDueIn(10),
+          breeding: _breedingDueIn(5),
           theme: Sow2TrackTheme.light(),
         );
         expect(tester.takeException(), isNull);
@@ -404,45 +401,29 @@ void main() {
       },
     );
 
-    testWidgets('3 days before the day: still greyed out — no early move', (
+    testWidgets('3 days before the day: Mark as moved only says from when — no early move', (
       tester,
     ) async {
       final efd = vaxAddDays(todayString(), 10);
       final target = vaxAddDays(efd, -7);
       await _pump(tester, [pen(date: target)], breeding: _breedingDueIn(10));
-      expect(
-        headText(tester),
-        'Move to farrowing pen on ${formatReadableDate(target, 'en')}',
-      );
-      final button = tester.widget<ElevatedButton>(
-        find.byKey(const Key('penTransferMarkMoved')),
-      );
-      expect(button.onPressed, isNull);
+      expect(headText(tester), 'Move her ${short(target)} · in 3 days');
+      await tester.tap(find.byKey(const Key('penTransferMarkMoved')));
+      await tester.pump();
+      expect(find.text(_en('penConfirmTitle')), findsNothing);
+      expect(find.textContaining('You can mark her as moved from ${short(target)}'), findsOneWidget);
+      expect(_lastVaxApi.completedId, isNull);
     });
 
-    testWidgets('far ahead: one sentence, one date; button greyed out', (
+    testWidgets('far ahead: one short row with the day; the button is there, light grey', (
       tester,
     ) async {
       final efd = vaxAddDays(todayString(), 30);
       final target = vaxAddDays(efd, -7);
       await _pump(tester, [pen(date: target)], breeding: _breedingDueIn(30));
-      expect(
-        headText(tester),
-        'Move to farrowing pen on ${formatReadableDate(target, 'en')}',
-      );
-      expect(subText(tester), 'In 23 days · 7 days before farrowing');
-      final button = tester.widget<ElevatedButton>(
-        find.byKey(const Key('penTransferMarkMoved')),
-      );
-      expect(button.onPressed, isNull);
-      // The button always says what it does; the headline says which day.
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('penTransferMarkMoved')),
-          matching: find.text(_en('penTransferMarkMoved')),
-        ),
-        findsOneWidget,
-      );
+      expect(headText(tester), 'Move her ${short(target)} · in 23 days');
+      // Always there (light grey), so you know where it is.
+      expect(find.byKey(const Key('penTransferMarkMoved')), findsOneWidget);
     });
 
     testWidgets('no pen-transfer plan: no line', (tester) async {

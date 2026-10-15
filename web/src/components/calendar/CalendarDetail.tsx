@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { X, type LucideIcon } from 'lucide-react'
 
 /**
@@ -24,7 +24,7 @@ export function CalendarDetail({
   footerNote,
   onClose,
 }: {
-  icon: LucideIcon
+  icon: ComponentType<{ className?: string }>
   iconClass: string
   iconBg: string
   title: string

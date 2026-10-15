@@ -402,7 +402,7 @@ const getMyRecords = async (req, res) => {
 
     const { rows } = await pool.query(
       `SELECT ${SELECT_COLUMNS} FROM vaccination_records
-       WHERE farm_id = $1 AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2)
+       WHERE farm_id = $1 AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived)
        ORDER BY scheduled_date ASC NULLS LAST, created_at ASC`,
       [caretaker.farm_id, caretaker.id]
     );

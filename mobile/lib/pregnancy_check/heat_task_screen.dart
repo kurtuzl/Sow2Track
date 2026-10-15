@@ -1,0 +1,195 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../caretakers/home/widgets/caretaker_pregnancy_check_card.dart';
+import '../core/app_colors.dart';
+import '../core/date_utils.dart';
+import '../core/home_focus.dart';
+import '../core/pregnancy_check.dart';
+import '../home/widgets/awaiting_confirmation_card.dart';
+import '../i18n/t.dart';
+import '../models/breeding.dart';
+import '../models/notification.dart';
+import '../models/task.dart';
+import '../shared/widgets/task_banner.dart';
+import '../state/breeding_controller.dart';
+import '../state/my_home_controller.dart';
+import '../state/pregnancy_check_controller.dart';
+
+/// Opened from a Heat Check task — or the Owner's own heat check on Tasks —
+/// the same flow as a Health check task: ONLY that sow's card, the green
+/// banner on top ("Recording a heat check completes this task"), and "View
+/// all sows ›", which goes to Awaiting Check itself with her card outlined.
+/// ← (top-left) goes back where you came from. After her check is recorded
+/// the banner says "✓ Task done".
+class HeatTaskScreen extends StatefulWidget {
+  const HeatTaskScreen({
+    super.key,
+    required this.sowId,
+    required this.title,
+    required this.when,
+    required this.caretaker,
+    this.taskId,
+    this.round,
+  });
+
+  /// From a Heat Check task.
+  factory HeatTaskScreen.forTask({Key? key, required Task task, required bool caretaker}) => HeatTaskScreen(
+        key: key,
+        sowId: task.sowId!,
+        title: task.title,
+        when: [
+          formatDate(task.dueDate),
+          if (task.dueTime.isNotEmpty) formatTimeString12h(task.dueTime),
+        ].join(' · '),
+        taskId: task.id,
+        caretaker: caretaker,
+      );
+
+  final String sowId;
+  final String title;
+
+  /// "Nov 1, 2026 · 6:00 AM" (a task) or "Nov 1 – Nov 7" (a window).
+  final String when;
+
+  /// The caretaker's side (their own cards and /mine data).
+  final bool caretaker;
+
+  /// The Heat Check task it's for: done once that task is gone.
+  final String? taskId;
+
+  /// The Owner's own heat check (no task): which window (1st / 2nd) — done
+  /// once that window's check is recorded.
+  final int? round;
+
+  @override
+  State<HeatTaskScreen> createState() => _HeatTaskScreenState();
+}
+
+class _HeatTaskScreenState extends State<HeatTaskScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Fresh: her checks, and whether the task is still open.
+      _checks(listen: false)?.ensureLoaded(force: true);
+      if (widget.caretaker) {
+        context.read<MyHomeController?>()?.load(silent: true);
+      } else {
+        context.read<BreedingController?>()?.load();
+      }
+    });
+  }
+
+  PregnancyCheckController? _checks({bool listen = true}) {
+    try {
+      if (widget.caretaker) {
+        return listen ? context.watch<MyPregnancyCheckController>() : context.read<MyPregnancyCheckController>();
+      }
+      return listen ? context.watch<PregnancyCheckController>() : context.read<PregnancyCheckController>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  /// Awaiting Check itself (Home), with her card outlined.
+  void _viewAll() {
+    if (widget.caretaker) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      caretakerHomeFocus.value = HomeFocusRequest(widget.sowId);
+    } else {
+      context.go('/', extra: AwaitingNotificationLaunch(highlightSowId: widget.sowId));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final checks = _checks();
+    final waiting = widget.caretaker
+        ? (context.watch<MyHomeController?>()?.waitingBreedings ?? const <Breeding>[])
+        : (context.watch<BreedingController?>()?.pendingBreedings ?? const <Breeding>[])
+            .where((b) => b.pregnancyStatus == Breeding.statusPending)
+            .toList();
+    final hers = waiting.where((b) => b.sowId == widget.sowId).firstOrNull;
+
+    final status = hers == null || checks == null
+        ? null
+        : statusOfChecks(
+            hers.breedingDate,
+            attemptChecks(checks.checks, hers.id, hers.breedingDate),
+            todayString(),
+          );
+    final bool done;
+    if (checks == null || !checks.initialised) {
+      done = false;
+    } else if (widget.taskId != null) {
+      done = checks.openTaskFor(widget.sowId)?.taskId != widget.taskId;
+    } else {
+      final rows = status == null ? const <CheckRow>[] : checkRowsOf(status, attemptChecks(checks.checks, hers!.id, hers.breedingDate));
+      final i = (widget.round ?? 1) - 1;
+      done = hers == null || (i < rows.length && rows[i].kind == 'done');
+    }
+    // Before her first window: say from when she can be checked.
+    String? extra;
+    if (!done && status != null) {
+      final block = recordBlockOf(status);
+      if (block != null && block.key == 'recordAvailableFrom' && block.date != null) {
+        extra = context.t('heatTaskBannerFrom', {'date': context.fmtDate(block.date)});
+      }
+    }
+
+    return Scaffold(
+      backgroundColor: AppColors.neutral50,
+      appBar: AppBar(
+        title: Text(context.t('awaitingCheckGroup')),
+        backgroundColor: AppColors.white,
+        foregroundColor: AppColors.neutral900,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              key: const Key('heatTaskViewAll'),
+              onPressed: _viewAll,
+              style: TextButton.styleFrom(foregroundColor: AppColors.emerald700),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(context.t('viewAllSows')),
+                  const Icon(Icons.chevron_right_rounded, size: 18),
+                ],
+              ),
+            ),
+          ),
+          TaskBanner(
+            title: widget.title,
+            when: widget.when,
+            hint: context.t(widget.taskId != null ? 'heatTaskBannerHint' : 'heatWorkBannerHint'),
+            extra: extra,
+            done: done,
+          ),
+          const SizedBox(height: 12),
+          if (hers == null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Text(
+                context.t('awaitingGroupEmpty'),
+                key: const Key('heatTaskEmpty'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+              ),
+            )
+          else
+            widget.caretaker
+                ? CaretakerPregnancyCheckCard(key: ValueKey('heatTaskCard-${hers.id}'), breeding: hers)
+                : AwaitingConfirmationCard(key: ValueKey('heatTaskCard-${hers.id}'), breeding: hers),
+        ],
+      ),
+    );
+  }
+}

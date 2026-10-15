@@ -5,6 +5,7 @@ import { Modal, ModalFooter } from '../ui/Modal'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Caretaker } from '../../lib/types'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 
 type Step = 'review' | 'confirm_approve' | 'confirm_decline'
 
@@ -67,81 +68,32 @@ export function LeaveRequestReviewModal({
 
   if (step === 'confirm_approve') {
     return (
-      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-        <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-          <div className="mb-5 flex items-start gap-3">
-            <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100">
-              <Check className="size-5 text-emerald-600" />
-            </div>
-            <div>
-              <h3 className="mb-1 font-semibold text-neutral-900">
-                {t('confirmApproveLeaveTitle')}
-              </h3>
-              <p className="text-sm leading-relaxed text-neutral-500">
-                {t('confirmApproveLeaveBody', { name: caretaker.name })}
-              </p>
-            </div>
-          </div>
-          <div className="flex gap-3">
-            <button
-              type="button"
-              onClick={() => setStep('review')}
-              disabled={submitting}
-              className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {t('cancel')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleApprove()}
-              disabled={submitting}
-              className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {t('approveButton')}
-            </button>
-          </div>
-        </div>
-      </div>
+      <ConfirmDialog
+        icon={Check}
+        tone="emerald"
+        title={t('confirmApproveLeaveTitle')}
+        message={t('confirmApproveLeaveBody', { name: caretaker.name })}
+        cancelLabel={t('cancel')}
+        confirmLabel={t('approveButton')}
+        busy={submitting}
+        onCancel={() => setStep('review')}
+        onConfirm={() => void handleApprove()}
+      />
     )
   }
 
   if (step === 'confirm_decline') {
     return (
-      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-        <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-          <div className="mb-5 flex items-start gap-3">
-            <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-              <X className="size-5 text-red-600" />
-            </div>
-            <div>
-              <h3 className="mb-1 font-semibold text-neutral-900">
-                {t('confirmDeclineLeaveTitle')}
-              </h3>
-              <p className="text-sm leading-relaxed text-neutral-500">
-                {t('confirmDeclineLeaveBody')}
-              </p>
-            </div>
-          </div>
-          <div className="flex gap-3">
-            <button
-              type="button"
-              onClick={() => setStep('review')}
-              disabled={submitting}
-              className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {t('cancel')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleDecline()}
-              disabled={submitting}
-              className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {t('declineButton')}
-            </button>
-          </div>
-        </div>
-      </div>
+      <ConfirmDialog
+        icon={X}
+        title={t('confirmDeclineLeaveTitle')}
+        message={t('confirmDeclineLeaveBody')}
+        cancelLabel={t('cancel')}
+        confirmLabel={t('declineButton')}
+        busy={submitting}
+        onCancel={() => setStep('review')}
+        onConfirm={() => void handleDecline()}
+      />
     )
   }
 

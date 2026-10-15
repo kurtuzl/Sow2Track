@@ -21,6 +21,7 @@ import { gestationDay, gestationProgress } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Boar, Breeding } from '../../lib/types'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 
 // Pink sow badge from the Figma Make `BoarDetails.tsx` (`SOW_BADGE`).
 const SOW_BADGE =
@@ -645,40 +646,17 @@ export function BoarDetailsPage() {
       )}
 
       {showArchiveConfirm && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-amber-100">
-                <Archive className="size-5 text-amber-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">
-                  {t('archiveBoarTitle')}
-                </h3>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  {t('archiveBoarDescription')}
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setShowArchiveConfirm(false)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleArchive}
-                disabled={busy}
-                className="flex-1 rounded-xl bg-amber-500 py-3 font-semibold text-white transition-colors hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('archive')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={Archive}
+          tone="amber"
+          title={t('archiveBoarTitle')}
+          message={t('archiveBoarDescription')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('archive')}
+          busy={busy}
+          onCancel={() => setShowArchiveConfirm(false)}
+          onConfirm={handleArchive}
+        />
       )}
 
       {showDeleteUsed && (
@@ -701,40 +679,16 @@ export function BoarDetailsPage() {
       )}
 
       {showDeleteConfirm && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="size-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">
-                  {t('deleteBoarTitle')}
-                </h3>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  {t('deleteBoarPermanentWarning')}
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm(false)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={busy}
-                className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('delete')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={Trash2}
+          title={t('deleteBoarTitle')}
+          message={t('deleteBoarPermanentWarning')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          busy={busy}
+          onCancel={() => setShowDeleteConfirm(false)}
+          onConfirm={handleDelete}
+        />
       )}
     </div>
   )

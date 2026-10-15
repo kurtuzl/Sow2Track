@@ -122,7 +122,7 @@ void main() {
 
   // ── Overdue gestation card (Caretaker Home) ────────────────────────────
 
-  testWidgets('overdue pregnancy: "Overdue · 18 days" pill, 100% bar, capped "114 of 114 days" / "Week 17 of 17"',
+  testWidgets('overdue pregnancy: "18 days late" in the big box, 100% bar, capped "114 of 114 days · Week 17 of 17"',
       (tester) async {
     await tester.pumpWidget(_app(CaretakerGestationCard(
       breeding: _breeding(breedingDate: _plusDays(-132)),
@@ -132,11 +132,12 @@ void main() {
       latestAssessment: null,
       onFarrowed: () {},
     )));
-    expect(find.text('Overdue · 18 days'), findsOneWidget);
-    expect(find.text('-18 days'), findsNothing);
+    // Same look as the Owner's card: one big number in a red box.
+    expect(find.byKey(const Key('gestationCardMain')), findsOneWidget);
+    expect(find.textContaining('18 days late', findRichText: true), findsOneWidget);
+    expect(find.textContaining('-18', findRichText: true), findsNothing);
     expect(find.text('100%'), findsOneWidget);
-    expect(find.text('114 of 114 days'), findsOneWidget);
-    expect(find.text('Week 17 of 17'), findsOneWidget);
+    expect(find.text('114 of 114 days · Week 17 of 17'), findsOneWidget);
     expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, 1.0);
   });
 

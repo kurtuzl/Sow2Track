@@ -7,12 +7,16 @@ import '../../models/sow.dart';
 import '../../models/vaccination_record.dart';
 import '../../core/care_summary.dart';
 import 'stage_care_card.dart';
+import '../../shared/widgets/card_facts.dart';
+import '../../shared/widgets/pig_icons.dart';
 import 'care_plan_overview_sheet.dart';
 import '../../state/vaccination_controller.dart';
 import '../../core/date_utils.dart';
+import '../../core/parity.dart';
 import '../../core/pregnancy_check.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../shared/widgets/sow_stage_chip.dart';
+import 'archive_sow_dialog.dart';
 
 /// The sow card on Sow Management — the same card for the Owner's list and
 /// the Caretaker's (their own assigned sows), and the same as Web's
@@ -232,9 +236,8 @@ class SowListCard extends StatelessWidget {
       );
     }
 
-    final litters = totalFarrowings == 0
-        ? context.t('sowCardNoLitters')
-        : context.t(totalFarrowings == 1 ? 'sowCardOneLitter' : 'sowCardManyLitters', {'n': totalFarrowings});
+    // How many times she has given birth, in plain words.
+    final litters = parityLabel(context, totalFarrowings);
 
     return InkWell(
       onTap: onTap,
@@ -263,7 +266,7 @@ class SowListCard extends StatelessWidget {
                         width: 40,
                         height: 40,
                         decoration: BoxDecoration(color: tone.badgeBg, shape: BoxShape.circle),
-                        child: Icon(Icons.savings_rounded, size: 20, color: tone.badgeFg),
+                        child: Center(child: PigIcon(PigIconKind.sow, size: 24, color: tone.badgeFg)),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -318,24 +321,26 @@ class SowListCard extends StatelessWidget {
                       ),
                     ),
                   ],
-                  // 3. Her history — one small grey line; empty facts left out.
+                  // 3. Her facts at the foot — small icons; empty ones left out.
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Divider(height: 1, color: AppColors.neutral100),
                   ),
-                  Text(
-                    [
-                      if (lastFarrowingDate != null)
-                        context.t('sowCardLastFarrowed', {'date': context.fmtDate(lastFarrowingDate)}) +
-                            (sow.previousGestationDays != null
-                                ? ' (${context.t('daysLeftShort', {'n': sow.previousGestationDays!})})'
-                                : ''),
-                      if (sow.weight.isNotEmpty) '${sow.weight} kg',
-                      if (sow.createdAt != null)
-                        context.t('sowCardAdded', {'date': context.fmtDate(sow.createdAt!.toIso8601String())}),
-                    ].join(' · '),
+                  CardFacts(
                     key: const Key('sowCardHistory'),
-                    style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral500),
+                    facts: [
+                      if (lastFarrowingDate != null)
+                        (
+                          Icons.child_friendly_outlined,
+                          context.t('sowCardLastFarrowed', {'date': context.fmtDate(lastFarrowingDate)}),
+                        ),
+                      if (sow.weight.isNotEmpty) (Icons.monitor_weight_outlined, '${sow.weight} kg'),
+                      if (sow.createdAt != null)
+                        (
+                          Icons.event_available_outlined,
+                          context.t('sowCardRegistered', {'date': context.fmtDate(sow.createdAt!.toIso8601String())}),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -630,7 +635,8 @@ class ArchivedSowCard extends StatelessWidget {
               if (archivedAt != null) ...[
                 const SizedBox(height: 8),
                 Text(
-                  context.t('archivedOn', {'date': context.fmtDate(archivedAt.toIso8601String())}),
+                  context.t('archivedOn', {'date': context.fmtDate(archivedAt.toIso8601String())}) +
+                      (sow.archiveReason != null ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}' : ''),
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.neutral400,

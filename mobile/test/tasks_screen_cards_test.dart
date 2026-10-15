@@ -38,7 +38,8 @@ Task _task(String id, String dueDate, {bool completed = false, String category =
       'category': category,
       'sowId': null,
       'dueDate': dueDate,
-      'dueTime': '09:00',
+      // Today's task: late in the day, so it's still Due Today (not yet Overdue).
+      'dueTime': dueDate == todayString() ? '23:59' : '09:00',
       'completed': completed,
       'completedAt': completed ? '2026-10-08T01:00:00.000Z' : null,
       'completedByName': completed ? 'Kurt' : null,
@@ -121,25 +122,26 @@ void main() {
     expect(_card('done'), findsNothing);
   });
 
-  testWidgets('Overdue is red, Due Today is amber, Upcoming is neutral — with the Figma due-line prefixes', (tester) async {
+  testWidgets('Overdue is red, Due Today is amber, Upcoming is neutral — a status pill beside the title; the date stays calm', (tester) async {
     await _pump(tester);
 
     expect(_border(tester, 'over'), AppColors.red200);
     expect(_dueDateIn(tester, 'over').data, 'Jan 1, 2000');
-    expect(_dueDateIn(tester, 'over').style!.color, AppColors.red600);
+    expect(find.descendant(of: _card('over'), matching: find.text('Overdue')), findsOneWidget);
+    expect(_dueDateIn(tester, 'over').style!.color, AppColors.neutral500);
 
     expect(_border(tester, 'today'), AppColors.amber200);
     expect(_dueDateIn(tester, 'today').data, 'Today');
-    expect(_dueDateIn(tester, 'today').style!.color, AppColors.amber600);
+    expect(find.descendant(of: _card('today'), matching: find.text('Due Today')), findsOneWidget);
 
     expect(_border(tester, 'later'), AppColors.neutral200);
     expect(_decoration(tester, 'later').color, AppColors.white);
     expect(_dueDateIn(tester, 'later').data, 'Jan 1, 2099');
     expect(_dueDateIn(tester, 'later').style!.color, AppColors.neutral500);
 
-    // Figma: no chip for the default General category; other categories keep theirs.
-    expect(find.descendant(of: _card('over'), matching: find.text('General')), findsNothing);
-    expect(find.descendant(of: _card('later'), matching: find.text('Cleaning')), findsOneWidget);
+    // Every card shows its kind — General and Cleaning both read as Farm Task.
+    expect(find.descendant(of: _card('over'), matching: find.text('Farm Task')), findsOneWidget);
+    expect(find.descendant(of: _card('later'), matching: find.text('Farm Task')), findsOneWidget);
   });
 
   testWidgets('Completed tab: a subtle green card (no fade) with the notes box and completed-by row', (tester) async {
@@ -275,7 +277,7 @@ void main() {
     await _pump(tester);
     final dropdown = find.byKey(const Key('taskCategoryDropdown'));
     BoxDecoration deco() => tester.widget<Container>(dropdown).decoration! as BoxDecoration;
-    expect(find.descendant(of: dropdown, matching: find.text('All Categories')), findsOneWidget);
+    expect(find.descendant(of: dropdown, matching: find.text('All kinds of work')), findsOneWidget);
     expect(find.descendant(of: dropdown, matching: find.byIcon(Icons.expand_more_rounded)), findsOneWidget);
     expect(find.descendant(of: dropdown, matching: find.byIcon(Icons.filter_list_rounded)), findsOneWidget);
     expect(deco().borderRadius, BorderRadius.circular(12));
@@ -283,9 +285,11 @@ void main() {
 
     await tester.tap(dropdown);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Cleaning').last);
+    // Kind of work: Farm tasks takes General and Cleaning; Health check has none here.
+    expect(find.text('Farm Tasks'), findsWidgets);
+    await tester.tap(find.text('Health Assessment').last);
     await tester.pumpAndSettle();
-    expect(shownIds(), ['later']);
+    expect(shownIds(), <String>[]);
     expect((deco().border! as Border).top.color, AppColors.emerald200);
   });
 }

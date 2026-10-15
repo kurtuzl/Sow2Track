@@ -40,10 +40,13 @@ function renderLine(breeding: Breeding, assignedTo: string | null, onChanged = v
 describe('FarrowingHandlerLine — "Who will farrow her?"', () => {
   it('You by default; "Give to Kurtaker" hands this farrowing to her caretaker', async () => {
     const onChanged = renderLine(AUG31, 'c1')
-    expect(screen.getByTestId('farrowing-handler-b1').textContent).toContain('Caretaker: Kurtaker')
-    expect(screen.getByTestId('farrowing-who-b1').textContent).toContain('Who will farrow her?')
+    // No separate caretaker badge — the box itself names her.
+    expect(screen.getByTestId('farrowing-handler-b1').textContent).not.toContain('Caretaker: Kurtaker')
+    // One plain row on the card's list — no box, no extra note line.
+    expect(screen.getByTestId('farrowing-who-b1').textContent).toContain('Farrows her')
     expect(screen.getByTestId('farrowing-who-value-b1').textContent).toBe('You')
-    expect(screen.getByTestId('farrowing-who-b1').className).toContain('bg-white')
+    expect(screen.getByTestId('farrowing-who-b1').className).not.toContain('border')
+    expect(screen.queryByTestId('farrowing-who-note-b1')).toBeNull()
     const button = screen.getByTestId('farrowing-switch-b1')
     expect(button.textContent).toBe('Give to Kurtaker')
     fireEvent.click(button)
@@ -53,11 +56,10 @@ describe('FarrowingHandlerLine — "Who will farrow her?"', () => {
 
   it('handed over: "Kurtaker · Take back" makes it yours again', async () => {
     renderLine({ ...AUG31, farrowingCaretakerId: 'c1' }, 'c1')
-    expect(screen.getByTestId('farrowing-who-value-b1').textContent).toBe('Kurtaker')
-    // Green box = handed to her caretaker, with what it means.
+    expect(screen.getByTestId('farrowing-who-value-b1').textContent).toBe('Kurtaker (her caretaker)')
+    // Her name in green = handed to her caretaker.
     expect(screen.getByTestId('farrowing-who-b1').getAttribute('data-given')).toBe('caretaker')
-    expect(screen.getByTestId('farrowing-who-b1').className).toContain('bg-emerald-50')
-    expect(screen.getByTestId('farrowing-who-note-b1').textContent).toBe('Kurtaker gets the farrowing reminders')
+    expect(screen.getByTestId('farrowing-who-value-b1').className).toContain('text-emerald-700')
     const button = screen.getByTestId('farrowing-switch-b1')
     expect(button.textContent).toBe('Take back')
     fireEvent.click(button)

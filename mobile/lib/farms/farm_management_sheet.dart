@@ -57,7 +57,7 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
           onCancel: () => setState(() => _view = _View.list),
           onSave: (data) async {
             final farms = context.read<FarmController>();
-            final messenger = ScaffoldMessenger.of(context);
+            final overlay = Overlay.of(context, rootOverlay: true);
             await farms.createFarm(
               name: data.name,
               location: data.location,
@@ -65,11 +65,7 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
               description: data.description,
             );
             if (!context.mounted) return;
-            messenger.showSnackBar(
-              SnackBar(
-                  content: Text(
-                      context.tRead('farmCreatedSuccess', {'name': data.name}))),
-            );
+            showSnackIn(overlay, context.tRead('farmCreatedSuccess', {'name': data.name}));
             setState(() => _view = _View.list);
           },
         );
@@ -89,7 +85,7 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
           }),
           onSave: (data) async {
             final farms = context.read<FarmController>();
-            final messenger = ScaffoldMessenger.of(context);
+            final overlay = Overlay.of(context, rootOverlay: true);
             await farms.updateFarm(
               farm.id,
               name: data.name,
@@ -98,9 +94,7 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
               description: data.description,
             );
             if (!context.mounted) return;
-            messenger.showSnackBar(
-              SnackBar(content: Text(context.tRead('farmUpdatedSuccess'))),
-            );
+            showSnackIn(overlay, context.tRead('farmUpdatedSuccess'));
             setState(() {
               _editing = null;
               _view = _View.list;
@@ -159,15 +153,15 @@ class _FarmListView extends StatelessWidget {
   final ValueChanged<Farm> onEdit;
 
   Future<void> _switch(BuildContext context, Farm farm) async {
-    final messenger = ScaffoldMessenger.of(context);
+    final overlay = Overlay.of(context, rootOverlay: true);
     final nav = Navigator.of(context);
     final switchedMessage = context.tRead('switchedToFarm', {'name': farm.name});
     try {
       await context.read<FarmController>().switchFarm(farm.id);
       nav.pop();
-      messenger.showSnackBar(SnackBar(content: Text(switchedMessage)));
+      showSnackIn(overlay, switchedMessage);
     } catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(describeError(error))));
+      showSnackIn(overlay, describeError(error), tone: SnackTone.error);
     }
   }
 
@@ -388,7 +382,7 @@ class _ActiveFarmCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  Icons.agriculture_rounded,
+                  Icons.grass_rounded,
                   size: 20,
                   color: isCurrent ? AppColors.emerald700 : AppColors.neutral500,
                 ),
@@ -1100,7 +1094,7 @@ class _SheetHeader extends StatelessWidget {
               color: AppColors.emerald100,
               borderRadius: BorderRadius.circular(iconRadius),
             ),
-            child: Icon(Icons.agriculture_rounded,
+            child: Icon(Icons.grass_rounded,
                 size: iconSize * 0.45, color: AppColors.emerald700),
           ),
           const SizedBox(width: 12),

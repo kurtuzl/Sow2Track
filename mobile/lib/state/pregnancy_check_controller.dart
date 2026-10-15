@@ -48,6 +48,10 @@ class PregnancyCheckController extends ChangeNotifier {
   }
 
   bool _initialised = false;
+
+  /// The checks and open tasks have loaded (until then, who has her heat
+  /// check isn't known yet).
+  bool get initialised => _initialised;
   bool _loading = false;
   // Tried at least once — a failed load isn't retried on every rebuild.
   bool _attempted = false;

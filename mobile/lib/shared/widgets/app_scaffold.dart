@@ -10,6 +10,7 @@ import '../../state/auth_controller.dart';
 import '../../state/farm_controller.dart';
 import '../../state/notification_controller.dart';
 import 'app_logo.dart';
+import 'snack.dart';
 
 /// The prototype's app chrome (`Layout.tsx`): a thin white top bar
 /// (hamburger · centred logo + "Sow2Track" · bell + badge) and a left drawer
@@ -24,6 +25,7 @@ class AppScaffold extends StatelessWidget {
     required this.currentRoute,
     required this.body,
     this.floatingActionButton,
+    this.showBack = false,
   });
 
   final String currentRoute;
@@ -33,9 +35,14 @@ class AppScaffold extends StatelessWidget {
   /// "New Breeding").
   final Widget? floatingActionButton;
 
+  /// ← instead of the menu (a page opened from a task).
+  final bool showBack;
+
   @override
   Widget build(BuildContext context) {
-    final farmId = context.select<FarmController, String?>((c) => c.currentFarmId);
+    final farmId = context.select<FarmController, String?>(
+      (c) => c.currentFarmId,
+    );
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
@@ -46,12 +53,23 @@ class AppScaffold extends StatelessWidget {
         scrolledUnderElevation: 0,
         centerTitle: true,
         titleSpacing: 0,
-        leading: Builder(
-          builder: (context) => IconButton(
-            icon: const Icon(Icons.menu, color: AppColors.neutral700),
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
+        leading: showBack
+            // Opened from a task: back where you came from.
+            ? IconButton(
+                key: const Key('appBarBack'),
+                icon: const Icon(
+                  Icons.arrow_back_rounded,
+                  color: AppColors.neutral700,
+                ),
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.of(context).maybePop(),
+              )
+            : Builder(
+                builder: (context) => IconButton(
+                  icon: const Icon(Icons.menu, color: AppColors.neutral700),
+                  onPressed: () => Scaffold.of(context).openDrawer(),
+                ),
+              ),
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -87,15 +105,19 @@ class _NotificationBell extends StatelessWidget {
   Widget build(BuildContext context) {
     // Phase 4 — real unread count from the Notification Center (replaces the
     // Phase 1 "near-farrowing + overdue gestations" placeholder heuristic).
-    final count = context.select<NotificationController, int>((c) => c.unreadCount);
+    final count = context.select<NotificationController, int>(
+      (c) => c.unreadCount,
+    );
 
     return Stack(
       alignment: Alignment.center,
       children: [
         IconButton(
           onPressed: () => openNotificationCenterSheet(context),
-          icon: const Icon(Icons.notifications_rounded,
-              color: AppColors.neutral700),
+          icon: const Icon(
+            Icons.notifications_rounded,
+            color: AppColors.neutral700,
+          ),
         ),
         if (count > 0)
           Positioned(
@@ -182,7 +204,7 @@ class _AppDrawerState extends State<_AppDrawer> {
     ),
     _NavDestination(
       icon: Icons.monitor_heart_rounded,
-      // Nav label matches the page's own title ("Health") — the Caretaker
+      // Nav label matches the page's own title ("Health Assessment") — the Caretaker
       // drawer uses the same key.
       labelKey: 'healthPageTitle',
       route: '/sow-condition',
@@ -213,16 +235,15 @@ class _AppDrawerState extends State<_AppDrawer> {
   ];
 
   Future<void> _switch(String farmId) async {
-    final messenger = ScaffoldMessenger.of(context);
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final failed = context.tRead('couldNotSwitchFarms');
     try {
       await context.read<FarmController>().switchFarm(farmId);
       if (!mounted) return;
       Navigator.of(context).pop(); // close drawer; stay on the current screen
-      messenger.showSnackBar(SnackBar(content: Text(context.tRead('farmSwitched'))));
+      showSnackIn(overlay, context.tRead('farmSwitched'));
     } catch (_) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(context.tRead('couldNotSwitchFarms'))),
-      );
+      showSnackIn(overlay, failed, tone: SnackTone.error);
     }
   }
 
@@ -239,8 +260,9 @@ class _AppDrawerState extends State<_AppDrawer> {
   // separate, later, deferred phase, so nothing here is ever reachable by a
   // Caretaker account. Otherwise both rows navigate like any other row.
   Widget _buildDrawerRow(_NavDestination d, bool isOwner) {
-    final enabled =
-        (d.route == '/settings' || d.route == '/caretaker') ? isOwner : d.enabled;
+    final enabled = (d.route == '/settings' || d.route == '/caretaker')
+        ? isOwner
+        : d.enabled;
     return _DrawerRow(
       destination: d,
       enabled: enabled,
@@ -255,17 +277,17 @@ class _AppDrawerState extends State<_AppDrawer> {
   Future<void> _showFarmPicker(FarmController farm) async {
     final button =
         _farmPillKey.currentContext?.findRenderObject() as RenderBox?;
-    final overlay = Navigator.of(context)
-        .overlay
-        ?.context
-        .findRenderObject() as RenderBox?;
+    final overlay =
+        Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
     if (button == null || overlay == null) return;
 
     final position = RelativeRect.fromRect(
       Rect.fromPoints(
         button.localToGlobal(Offset.zero, ancestor: overlay),
-        button.localToGlobal(button.size.bottomRight(Offset.zero),
-            ancestor: overlay),
+        button.localToGlobal(
+          button.size.bottomRight(Offset.zero),
+          ancestor: overlay,
+        ),
       ),
       Offset.zero & overlay.size,
     );
@@ -361,8 +383,8 @@ class _AppDrawerState extends State<_AppDrawer> {
     final name = (user?.displayName?.trim().isNotEmpty ?? false)
         ? user!.displayName!.trim()
         : (profile?.displayName.trim().isNotEmpty ?? false)
-            ? profile!.displayName.trim()
-            : (user?.email?.split('@').first ?? 'User');
+        ? profile!.displayName.trim()
+        : (user?.email?.split('@').first ?? 'User');
     final roleLabel =
         profile?.role ?? (auth.roleLoading ? context.t('loadingEllipsis') : '');
     final isOwner = auth.isOwner;
@@ -407,7 +429,10 @@ class _AppDrawerState extends State<_AppDrawer> {
                             const SizedBox(height: 4),
                             Text(
                               roleLabel,
-                              style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: AppColors.neutral500,
+                              ),
                             ),
                           ],
                         ],
@@ -416,7 +441,11 @@ class _AppDrawerState extends State<_AppDrawer> {
                     const SizedBox(width: 8),
                     GestureDetector(
                       onTap: () => Navigator.of(context).pop(),
-                      child: const Icon(Icons.close, size: 20, color: AppColors.neutral400),
+                      child: const Icon(
+                        Icons.close,
+                        size: 20,
+                        color: AppColors.neutral400,
+                      ),
                     ),
                   ],
                 ),
@@ -436,7 +465,9 @@ class _AppDrawerState extends State<_AppDrawer> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: _FarmSwitcherPill(
                 key: _farmPillKey,
-                label: farm.currentFarm?.name ?? context.t('selectFarmPlaceholder'),
+                label:
+                    farm.currentFarm?.name ??
+                    context.t('selectFarmPlaceholder'),
                 expanded: _farmExpanded,
                 onTap: () => _showFarmPicker(farm),
               ),
@@ -455,8 +486,7 @@ class _AppDrawerState extends State<_AppDrawer> {
             child: Container(
               width: double.infinity,
               decoration: const BoxDecoration(
-                border:
-                    Border(top: BorderSide(color: AppColors.neutral200)),
+                border: Border(top: BorderSide(color: AppColors.neutral200)),
               ),
               padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
               child: InkWell(
@@ -466,11 +496,17 @@ class _AppDrawerState extends State<_AppDrawer> {
                   context.read<AuthController>().signOut();
                 },
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
                   child: Row(
                     children: [
-                      const Icon(Icons.logout, size: 22, color: AppColors.red600),
+                      const Icon(
+                        Icons.logout,
+                        size: 22,
+                        color: AppColors.red600,
+                      ),
                       const SizedBox(width: 14),
                       Text(
                         context.t('logoutLabel'),
@@ -507,7 +543,10 @@ class _DrawerAvatar extends StatelessWidget {
       width: 44,
       height: 44,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(color: AppColors.emerald600, shape: BoxShape.circle),
+      decoration: const BoxDecoration(
+        color: AppColors.emerald600,
+        shape: BoxShape.circle,
+      ),
       child: Text(
         initial,
         style: const TextStyle(
@@ -547,7 +586,11 @@ class _FarmSwitcherPill extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const Icon(Icons.location_on_rounded, size: 16, color: AppColors.emerald600),
+            const Icon(
+              Icons.location_on_rounded,
+              size: 16,
+              color: AppColors.emerald600,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -563,8 +606,11 @@ class _FarmSwitcherPill extends StatelessWidget {
             AnimatedRotation(
               turns: expanded ? 0.5 : 0,
               duration: const Duration(milliseconds: 200),
-              child: const Icon(Icons.keyboard_arrow_down,
-                  size: 18, color: AppColors.neutral400),
+              child: const Icon(
+                Icons.keyboard_arrow_down,
+                size: 18,
+                color: AppColors.neutral400,
+              ),
             ),
           ],
         ),
@@ -611,13 +657,20 @@ class _DrawerRow extends StatelessWidget {
               children: [
                 Text(
                   context.t(destination.labelKey),
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: textColor),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: textColor,
+                  ),
                 ),
                 if (destination.subtitleKey != null) ...[
                   const SizedBox(height: 2),
                   Text(
                     context.t(destination.subtitleKey!),
-                    style: TextStyle(fontSize: 11, color: textColor.withValues(alpha: 0.75)),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: textColor.withValues(alpha: 0.75),
+                    ),
                   ),
                 ],
               ],
@@ -627,7 +680,10 @@ class _DrawerRow extends StatelessWidget {
             Container(
               width: 6,
               height: 6,
-              decoration: const BoxDecoration(color: AppColors.emerald500, shape: BoxShape.circle),
+              decoration: const BoxDecoration(
+                color: AppColors.emerald500,
+                shape: BoxShape.circle,
+              ),
             ),
         ],
       ),

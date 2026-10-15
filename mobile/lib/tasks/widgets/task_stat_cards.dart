@@ -8,9 +8,13 @@ import '../../models/task.dart';
 /// Which stat card is selected (its filter is the current one), if any.
 enum TaskStat { dueToday, overdue, upcoming, completed }
 
-/// Not completed and due on today's date — the Due Today tab and stat card on
-/// the Owner and Caretaker Tasks screens.
-bool isTaskDueToday(Task t) => !t.completed && t.dueDate == todayString();
+/// Not completed, due on today's date, and its time hasn't passed yet (then
+/// it's Overdue) — the Due Today tab and stat card on the Owner and
+/// Caretaker Tasks screens.
+bool isTaskDueToday(Task t) =>
+    !t.completed &&
+    t.dueDate == todayString() &&
+    taskStatus(completed: false, dueDate: t.dueDate, dueTime: t.dueTime) != TaskStatus.overdue;
 
 /// Not completed and due after today — the Upcoming tab / stat card / card
 /// state. Every active task is exactly one of overdue (before today), due

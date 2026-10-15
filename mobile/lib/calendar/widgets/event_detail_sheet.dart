@@ -97,7 +97,7 @@ Future<void> openTaskDetailSheet(
   final dueTime = task.dueTime.trim();
   // Shared with TaskController/MyTaskController's own isOverdue() (see
   // core/date_utils.dart) — not a separate calculation.
-  final raw = taskStatus(completed: task.completed, dueDate: task.dueDate);
+  final raw = taskStatus(completed: task.completed, dueDate: task.dueDate, dueTime: task.dueTime);
   // A late heat check task with her window still open isn't overdue yet.
   final stillTime = raw == TaskStatus.overdue && heatOpenUntil != null;
   final when = '${formatDate(task.dueDate)}${dueTime.isNotEmpty ? ' · ${formatTimeString12h(dueTime)}' : ''}';

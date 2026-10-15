@@ -188,7 +188,7 @@ const listMyChecks = async (req, res) => {
     }
     const { rows } = await pool.query(
       `SELECT ${CHECK_COLUMNS} FROM pregnancy_checks
-       WHERE farm_id = $1 AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2)
+       WHERE farm_id = $1 AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived)
        ORDER BY check_date, created_at`,
       [caretaker.farm_id, caretaker.id]
     );

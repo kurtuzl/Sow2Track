@@ -61,7 +61,8 @@ Task _task(String id, String dueDate, {bool completed = false}) => Task.fromJson
       'category': 'general',
       'sowId': null,
       'dueDate': dueDate,
-      'dueTime': '09:00',
+      // Today's task: late in the day, so it's still Due Today (not yet Overdue).
+      'dueTime': dueDate == todayString() ? '23:59' : '09:00',
       'completed': completed,
       'completedAt': completed ? '2026-10-08T01:00:00.000Z' : null,
       'completedByName': completed ? 'Maria' : null,
@@ -266,7 +267,7 @@ void main() {
     await pumpTasks(tester);
     final dropdown = find.byKey(const Key('taskCategoryDropdown'));
     BoxDecoration deco() => tester.widget<Container>(dropdown).decoration! as BoxDecoration;
-    expect(find.descendant(of: dropdown, matching: find.text('All Categories')), findsOneWidget);
+    expect(find.descendant(of: dropdown, matching: find.text('All kinds of work')), findsOneWidget);
     expect(find.descendant(of: dropdown, matching: find.byIcon(Icons.expand_more_rounded)), findsOneWidget);
     expect(find.descendant(of: dropdown, matching: find.byIcon(Icons.filter_list_rounded)), findsOneWidget);
     expect(deco().borderRadius, BorderRadius.circular(12));
@@ -274,7 +275,9 @@ void main() {
 
     await tester.tap(dropdown);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Cleaning').last);
+    // Kind of work: Farm tasks takes General and Cleaning; Health check has none here.
+    expect(find.text('Farm Tasks'), findsWidgets);
+    await tester.tap(find.text('Health Assessment').last);
     await tester.pumpAndSettle();
     expect(shownIds(), <String>[]);
     expect((deco().border! as Border).top.color, AppColors.emerald200);

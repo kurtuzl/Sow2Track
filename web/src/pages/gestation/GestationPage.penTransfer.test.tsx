@@ -110,6 +110,6 @@ describe('GestationPage — Confirm Pregnancy shows the farrowing pen plan', () 
 
     fireEvent.click(screen.getByTestId('gestation-tab-gestation'))
     const line = await screen.findByTestId('gestation-card-pen-transfer')
-    expect(within(line).getByTestId('pen-transfer-head').textContent).toMatch(/^Move to farrowing pen on /)
+    expect(within(line).getByTestId('pen-transfer-head').textContent).toMatch(/^Move her /)
   })
 })

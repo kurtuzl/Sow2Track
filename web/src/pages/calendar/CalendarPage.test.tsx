@@ -417,7 +417,7 @@ describe('CalendarPage — filtering', () => {
     expect(screen.queryByRole('button', { name: translations.en.medicationCategory })).toBeNull()
     expect(screen.queryByRole('button', { name: translations.en.practiceCategory })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: translations.en.categoryVaccination }))
+    fireEvent.click(screen.getByRole('button', { name: translations.en.kindCare }))
     expect(screen.getAllByText('E. coli Vaccine').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Deworming').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Transfer to Farrowing Pen').length).toBeGreaterThan(0)
@@ -425,7 +425,7 @@ describe('CalendarPage — filtering', () => {
 
   it('another tab hides them', async () => {
     await renderWithThreeCategories()
-    fireEvent.click(screen.getByRole('button', { name: translations.en.categoryFeeding }))
+    fireEvent.click(screen.getByRole('button', { name: translations.en.kindFarmTasks }))
     expect(screen.queryByText('E. coli Vaccine')).not.toBeTruthy()
     expect(screen.queryByText('Deworming')).not.toBeTruthy()
   })
@@ -992,7 +992,7 @@ describe('CalendarPage — vaccination lifecycle rules in the detail modal', () 
 })
 
 describe('Heat check windows — one bar over the days, listed once', () => {
-  it('a bred sow waiting: one indigo bar across her window; Upcoming lists it once', async () => {
+  it('a bred sow waiting: one yellow bar across her window; Upcoming lists it once', async () => {
     const bred = addDaysToDate(TODAY, -20) // window: Day 18–24 = 2 days ago … 4 days ahead
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
       breeding({
@@ -1011,7 +1011,7 @@ describe('Heat check windows — one bar over the days, listed once', () => {
     // Each piece is the same bar (same window) — not seven separate items.
     const pieces = screen.getAllByTestId(/^heat-bar-b1-1-/)
     expect(pieces.length).toBeLessThanOrEqual(7)
-    expect(pieces[0].className).toContain('indigo')
+    expect(pieces[0].className).toContain('amber')
     // Upcoming: each window once (1st, and the 2nd later) — not every day.
     const panel = screen.getByTestId('upcoming-panel')
     expect(within(panel).getAllByText(/1st heat check · Check any day/).length).toBe(1)

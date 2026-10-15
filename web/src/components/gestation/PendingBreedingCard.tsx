@@ -1,6 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
 import {
-  AlertCircle,
   Calendar,
   CalendarCheck,
   CheckCircle2,
@@ -96,6 +95,8 @@ interface PendingBreedingCardProps {
   reminderHour?: number
   /** "Caretaker: … · Change" under her name (Owner). */
   caretakerSlot?: ReactNode
+  /** Her active caretaker's name — "Give to Kurtaker" (null: none). */
+  caretakerName?: string | null
 }
 
 // "Awaiting Confirmation" card from the Figma Make "Sow in Gestation" page:
@@ -119,6 +120,7 @@ export function PendingBreedingCard({
   openHeatTask,
   reminderHour,
   caretakerSlot,
+  caretakerName = null,
 }: PendingBreedingCardProps) {
   const { t, language } = useLanguage()
   const isUnsuccessful = breeding.pregnancyStatus === 'unsuccessful'
@@ -182,41 +184,30 @@ export function PendingBreedingCard({
     <>
       <div
         data-testid={`pending-card-${breeding.id}`}
-        className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${
-          isUnsuccessful ? 'border-red-200' : 'border-amber-200'
-        }`}
+        className="relative overflow-hidden rounded-2xl border border-neutral-100 bg-white shadow-sm"
       >
-        {/* Status banner */}
-        <div
-          className={`flex items-center gap-2 px-4 py-2 ${
-            isUnsuccessful ? 'bg-red-50' : 'bg-amber-50'
-          }`}
-        >
-          {isUnsuccessful ? (
-            <XCircle className="size-4 flex-shrink-0 text-red-600" />
-          ) : (
-            <AlertCircle className="size-4 flex-shrink-0 text-amber-600" />
-          )}
-          <span
-            className={`text-xs font-semibold ${
-              isUnsuccessful ? 'text-red-700' : 'text-amber-700'
-            }`}
-          >
-            {isUnsuccessful ? t('breedingUnsuccessful') : t('pendingPregnancyConfirmation')}
-          </span>
-          {attempts > 1 && (
-            <span className="ml-auto text-xs text-neutral-500">
-              {t('attemptNumber', { n: attempts })}
-            </span>
-          )}
-        </div>
+        {/* Same look as the Sows & Boars card: a strip in her stage's colour
+            (amber waiting, red unsuccessful). */}
+        <span
+          aria-hidden="true"
+          className={`absolute inset-x-0 top-0 h-1 ${isUnsuccessful ? 'bg-red-500' : 'bg-amber-400'}`}
+        />
 
         {/* Sow info */}
-        <div className="px-4 pb-2 pt-3">
-          <div className="flex items-start justify-between">
+        <div className="px-4 pb-2 pt-5">
+          <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="font-semibold text-neutral-900">{breeding.sowNumber}</h3>
-              <p className="text-sm text-neutral-600">{breeding.breed || '—'}</p>
+              <h3 className="truncate text-lg font-semibold text-neutral-900">{breeding.sowNumber}</h3>
+              <p data-testid="pending-card-subtitle" className="truncate text-sm text-neutral-500">
+                {breeding.breed || '—'}
+                {attempts > 1 && <> · {t('attemptNumber', { n: attempts })}</>}
+              </p>
+              {isUnsuccessful && (
+                <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-red-700">
+                  <XCircle className="size-3.5" />
+                  {t('breedingUnsuccessful')}
+                </p>
+              )}
               {caretakerSlot}
             </div>
             <div className="flex gap-1">
@@ -240,10 +231,13 @@ export function PendingBreedingCard({
           </div>
 
           <div className="mt-2 space-y-1">
-            <div className="flex items-center gap-2 text-sm text-neutral-600">
-              <Calendar className="size-4" />
-              <span>{t('bredOn', { date: formatDisplayDate(breeding.breedingDate, language) })}</span>
-            </div>
+            {/* With the heat check box, the bred date sits in it. */}
+            {!(showChecks && onRecordCheck) && (
+              <div className="flex items-center gap-2 text-sm text-neutral-600">
+                <Calendar className="size-4" />
+                <span>{t('bredOn', { date: formatDisplayDate(breeding.breedingDate, language) })}</span>
+              </div>
+            )}
             {breeding.boarId && (
               <div className="text-sm text-neutral-500">
                 {t('boarLabel', { name: currentBoarLabel })}
@@ -259,6 +253,7 @@ export function PendingBreedingCard({
                 remindersOn={remindersOn}
                 onAssign={onAssignCheck}
                 hasCaretaker={hasCaretaker}
+                caretakerName={caretakerName}
                 openTask={openHeatTask}
                 onChangeTask={onChangeHeatTask}
                 reminderHour={reminderHour}

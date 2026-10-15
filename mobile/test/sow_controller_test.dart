@@ -111,9 +111,11 @@ class _FakeSowApi extends SowApi {
     int? previousGestationDays,
     bool clearPreviousGestationDays = false,
     bool? archived,
+    String? archiveReason,
     Object? assignedTo = _unset,
   }) async {
     updates.add({
+      'archiveReason': archiveReason,
       'id': id,
       'tagId': tagId,
       'breed': breed,
@@ -245,8 +247,9 @@ void main() {
     final c = SowController(sowApi: api, breedingApi: _FakeBreedingApi(const []));
     await c.load();
 
-    await c.archiveSow('1');
+    await c.archiveSow('1', reason: 'sold');
     expect(api.updates.last['archived'], isTrue);
+    expect(api.updates.last['archiveReason'], 'sold');
     expect(c.archivedSows.single.id, '1');
 
     await c.restoreSow('1');

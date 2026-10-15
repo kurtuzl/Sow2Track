@@ -228,7 +228,7 @@ void main() {
     // Her due date (here already past) in the big line: "N days late".
     expect(find.textContaining(RegExp(r'\d+ days late — not farrowed yet'), findRichText: true), findsOneWidget);
     expect(find.text('Due Apr 25'), findsOneWidget);
-    expect(find.textContaining('No litters yet'), findsOneWidget);
+    expect(find.textContaining('No farrowings recorded'), findsOneWidget);
     expect(find.byKey(const Key('sowCardHistory')), findsOneWidget);
     expect(find.textContaining('Total Farrowings', findRichText: true), findsNothing);
   });

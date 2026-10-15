@@ -646,12 +646,15 @@ class _GestationRecordField extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                   ),
                   const SizedBox(width: 4),
-                  Text(
-                    context.t('hasPreviousGestation'),
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.neutral700,
+                  // Wraps on a narrow phone instead of running off the edge.
+                  Expanded(
+                    child: Text(
+                      context.t('hasPreviousGestation'),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.neutral700,
+                      ),
                     ),
                   ),
                 ],

@@ -47,7 +47,7 @@ class MonthGrid extends StatelessWidget {
   /// and a small ✓ marks the day instead (tap it to see them in the list).
   final bool Function(int day)? doneForDay;
 
-  /// True when [day] is inside an open heat check window — a short indigo
+  /// True when [day] is inside an open heat check window — a short yellow
   /// line under the date (the window is listed once when a day is tapped).
   final bool Function(int day)? heatForDay;
 
@@ -144,7 +144,7 @@ class _DayCell extends StatelessWidget {
   /// The day had completed tasks — shown as a tiny ✓ after the dots.
   final bool done;
 
-  /// Inside an open heat check window: a short indigo line under the date.
+  /// Inside an open heat check window: a short yellow line under the date.
   final bool heat;
   final VoidCallback? onTap;
 
@@ -189,7 +189,7 @@ class _DayCell extends StatelessWidget {
               width: 22,
               height: 3,
               decoration: BoxDecoration(
-                color: heat ? (isToday ? AppColors.white : AppColors.indigo500) : Colors.transparent,
+                color: heat ? (isToday ? AppColors.white : AppColors.amber500) : Colors.transparent,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),

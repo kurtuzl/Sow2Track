@@ -10,6 +10,7 @@ import '../core/vaccination_timeline.dart';
 import '../i18n/t.dart';
 import '../models/boar.dart';
 import '../models/breeding.dart';
+import '../shared/widgets/pig_icons.dart';
 import '../models/notification.dart' show HealthVaccinationLaunch;
 import '../models/sow.dart';
 import '../models/vaccination_record.dart';
@@ -591,6 +592,7 @@ class _BoarsSection extends StatelessWidget {
                   widthFactor: 0.5,
                   child: SowStatCard(
                     icon: Icons.fitness_center,
+                    pig: PigIconKind.boar,
                     label: context.t('totalBoars'),
                     value: c.activeBoars.length,
                     caption: context.t('allActiveBoarsCaption'),

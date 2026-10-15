@@ -105,10 +105,10 @@ void main() {
     expect(find.text('Only the Owner can farrow this sow.'), findsOneWidget);
   });
 
-  testWidgets('caretaker: handed to them → "You farrow this sow" + Farrowed', (tester) async {
+  testWidgets('caretaker: handed to them → Farrowed (the card row "Farrows her" says You)', (tester) async {
     await pumpCaretaker(tester, _breeding(handler: 'c1'));
-    expect(find.text('You farrow this sow'), findsOneWidget);
     expect(find.byKey(const Key('caretakerFarrowed')), findsOneWidget);
+    expect(find.byKey(const Key('caretakerFarrowedLocked')), findsNothing);
   });
 
   testWidgets('caretaker: handed to someone else → no Farrowed', (tester) async {
@@ -131,9 +131,10 @@ void main() {
       child: MaterialApp(home: Scaffold(body: FarrowingHandlerLine(breeding: _breeding()))),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Caretaker: Kurtaker'), findsOneWidget);
-    // "Who will farrow her?" — You by default, with "Give to Kurtaker".
-    expect(find.text('Who will farrow her?'), findsOneWidget);
+    // No separate caretaker badge — the box names her.
+    expect(find.text('Caretaker: Kurtaker'), findsNothing);
+    // "Farrows her" row — You by default, with "Give to Kurtaker".
+    expect(find.text('Farrows her'), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('farrowingWhoValue-b1'))).data, 'You');
     expect(find.text('Give to Kurtaker'), findsOneWidget);
   });

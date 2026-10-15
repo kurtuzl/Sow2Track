@@ -111,8 +111,7 @@ describe('Awaiting card — Change a caretaker\'s heat check task', () => {
         </LanguageContext.Provider>
       </MemoryRouter>,
     )
-    // Her caretaker, and who checks her.
-    expect((await screen.findByTestId('caretaker-badge')).textContent).toBe('Caretaker: Kurtaker')
+    // Who checks her (no separate caretaker badge any more).
     expect((await screen.findByTestId('heat-open-task')).textContent).toMatch(/^Kurtaker · by /)
 
     fireEvent.click(screen.getByTestId('change-heat-task'))

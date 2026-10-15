@@ -17,7 +17,6 @@ import '../../state/my_task_controller.dart';
 import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
 import '../sow_condition/caretaker_health_screen.dart';
-import '../sows/caretaker_sow_detail_screen.dart';
 import '../widgets/not_joined_farm_view.dart';
 import 'sheets/complete_task_sheet.dart';
 import 'sheets/create_my_task_sheet.dart';
@@ -25,6 +24,7 @@ import 'sheets/edit_my_task_sheet.dart';
 import '../../tasks/widgets/task_category_dropdown.dart';
 import '../../tasks/widgets/task_stat_cards.dart';
 import 'widgets/caretaker_task_card.dart';
+import '../../pregnancy_check/heat_task_screen.dart';
 
 enum _Filter { all, dueToday, missing, upcoming, completed }
 
@@ -44,13 +44,10 @@ _Filter _filterFor(TaskStat s) => switch (s) {
       TaskStat.completed => _Filter.completed,
     };
 
-/// Category dropdown options — same set as Owner's `tasks_screen.dart`
-/// (`All Categories` first).
-List<({String labelKey, TaskCategory? value})> _categoryOptions() => [
-      (labelKey: 'allCategories', value: null),
-      for (final category in taskCategoryOrder)
-        (labelKey: categoryConfig(category).labelKey, value: category),
-    ];
+/// Kind dropdown options: All · Farm tasks · Health check · Heat check ·
+/// Vaccination & Care (same as Web). Farm tasks = General, Cleaning and the
+/// old kinds.
+List<({String labelKey, TaskCategory? value})> _categoryOptions() => taskKindFilterOptions;
 
 /// Caretaker Tasks — Figma Make `pages/Tasks.tsx`'s caretaker branch. Real
 /// data via `GET /api/tasks/mine` and its `/complete`/`reopen` actions
@@ -176,6 +173,22 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
     });
   }
 
+  /// Back from a task's page: that task card, outlined and in view (the same
+  /// as after tapping a notification).
+  void _flashTask(String id) {
+    setState(() => _highlightedTaskId = id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final targetContext = _highlightedTaskKey.currentContext;
+      if (targetContext != null) {
+        Scrollable.ensureVisible(targetContext, duration: const Duration(milliseconds: 400), alignment: 0.3);
+      }
+    });
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (mounted) setState(() => _highlightedTaskId = null);
+    });
+  }
+
   Future<void> _create() async {
     final created = await openCreateMyTaskSheet(context);
     if (created == null || !mounted) return;
@@ -210,14 +223,17 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
   /// already-completed task is a direct toggle, matching Figma's own
   /// fall-through behavior for un-completing.
   Future<void> _toggle(MyTaskController c, Task task) async {
-    // Heat Check task: never ticked — her page, where the check is recorded
-    // (recording completes the task). Undo (completed) is the usual toggle;
-    // it removes that check too.
+    // Heat Check task: never ticked — Awaiting Check showing only her card,
+    // with the task banner (the same flow as a Health check task); recording
+    // completes it. Undo (completed) is the usual toggle; it removes that
+    // check too.
     if (task.isHeatCheck && !task.completed) {
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => CaretakerSowDetailScreen(sowId: task.sowId!)),
+        MaterialPageRoute(builder: (_) => HeatTaskScreen.forTask(task: task, caretaker: true)),
       );
-      if (mounted) await c.load(silent: true);
+      if (!mounted) return;
+      await c.load(silent: true);
+      _flashTask(task.id);
       return;
     }
     // Health Assessment task: the circle never ticks it. Pending → open the
@@ -229,7 +245,9 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
         await Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => CaretakerHealthScreen(task: task)),
         );
-        if (mounted) await c.load(silent: true);
+        if (!mounted) return;
+        await c.load(silent: true);
+        _flashTask(task.id);
         return;
       }
       final ok = await showConfirmDialog(
@@ -312,7 +330,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
     if (_categoryFilter == null) return byStatus;
     return [
       for (final t in byStatus)
-        if (t.category == _categoryFilter) t,
+        if (workKindOf(t.category) == _categoryFilter) t,
     ];
   }
 

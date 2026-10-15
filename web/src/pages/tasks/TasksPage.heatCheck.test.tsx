@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { TasksPage } from './TasksPage'
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
@@ -57,8 +57,14 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+/** Shows where the page went and what it carried. */
+function GestationProbe() {
+  const state = useLocation().state as { view?: string; heatTask?: { id: string; sowId: string } } | null
+  return <p data-testid="probe">{`${state?.view}:${state?.heatTask?.id}:${state?.heatTask?.sowId}`}</p>
+}
+
 describe('Tasks page — Do heat check', () => {
-  it('opens the record form for that sow, right here', async () => {
+  it('opens Awaiting Check for that sow with the task (same flow as a health check task)', async () => {
     render(
       <MemoryRouter initialEntries={['/tasks']}>
         <LanguageContext.Provider
@@ -71,12 +77,14 @@ describe('Tasks page — Do heat check', () => {
             },
           }}
         >
-          <TasksPage />
+          <Routes>
+            <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/gestation" element={<GestationProbe />} />
+          </Routes>
         </LanguageContext.Provider>
       </MemoryRouter>,
     )
     fireEvent.click(await screen.findByTestId('task-do-heat-check-t1'))
-    expect(await screen.findByTestId('heat-check-form')).toBeTruthy()
-    expect(screen.getByText(/^SEP 22 · Day 20/)).toBeTruthy()
+    expect((await screen.findByTestId('probe')).textContent).toBe('awaiting:t1:s1')
   })
 })

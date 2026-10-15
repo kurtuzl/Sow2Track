@@ -69,7 +69,7 @@ function renderPage() {
 beforeEach(() => {
   vi.mocked(tasksApi.taskApi.list).mockReset().mockResolvedValue([
     task('over', '2000-01-01'),
-    task('today', getTodayString()),
+    task('today', getTodayString(), { dueTime: '23:59' }),
     task('later', '2099-01-01'),
     task('done', '2000-01-02', {
       completed: true,
@@ -86,23 +86,25 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('Tasks page — card status styling (Figma)', () => {
-  it('Overdue is red, Due Today is amber, Upcoming is neutral — with the Figma due-line prefixes', async () => {
+  it('Overdue is red, Due Today is amber, Upcoming is neutral — a status pill beside the title; the date line stays calm', async () => {
     renderPage()
     await screen.findByText('Task over')
 
     expect(card('over').className).toContain('border-red-200')
     expect(card('over').className).toContain('bg-red-50/30')
-    expect(within(card('over')).getByTestId('task-due-line').className).toContain('text-red-600')
+    expect(within(card('over')).getByTestId('status-pill').textContent).toBe(en.overdueBadge)
+    expect(within(card('over')).getByTestId('task-due-line').className).toContain('text-neutral-500')
     expect(within(card('over')).getByTestId('task-due-date').textContent).toBe('Jan 1, 2000')
 
     expect(card('today').className).toContain('border-amber-200')
     expect(card('today').className).toContain('bg-amber-50/30')
-    expect(within(card('today')).getByTestId('task-due-line').className).toContain('text-amber-600')
+    expect(within(card('today')).getByTestId('status-pill').textContent).toBe(en.filterDueToday)
     expect(within(card('today')).getByTestId('task-due-date').textContent).toBe(en.dueDateToday)
 
     expect(card('later').className).toContain('border-neutral-200')
     expect(card('later').className).not.toMatch(/red-|amber-|emerald-50/)
-    expect(within(card('later')).getByTestId('task-due-line').className).toContain('text-neutral-500')
+    expect(within(card('later')).queryByTestId('status-pill')).toBeNull()
+    expect(within(card('later')).getByTestId('kind-chip').textContent).toBe(en.kindFarmTask)
     expect(within(card('later')).getByTestId('task-due-date').textContent).toBe('Jan 1, 2099')
   })
 
@@ -402,10 +404,12 @@ describe('TasksPage header — status filter row + full-width category dropdown 
     expect(select.className).toContain('w-full')
   })
 
-  it('category dropdown: rounded, subtle border, filter icon + chevron; a chosen category filters and highlights it', async () => {
+  it('kind dropdown: All · Farm tasks · Health check · Heat check · Vaccination & Care; Farm tasks takes General, Cleaning and old kinds', async () => {
     vi.mocked(tasksApi.taskApi.list).mockResolvedValue([
-      task('over', '2000-01-01'),
+      task('over', '2000-01-01', { category: 'health-monitoring' }),
       task('clean', '2099-01-01', { category: 'cleaning' }),
+      task('feed', '2099-01-02', { category: 'feeding' }),
+      task('gen', '2099-01-03', { category: 'general' }),
     ])
     renderPage()
     await screen.findByText('Task over')
@@ -415,9 +419,18 @@ describe('TasksPage header — status filter row + full-width category dropdown 
     expect(select.className).toContain('appearance-none')
     expect(select.className).toContain('border-neutral-200')
     expect(screen.getByTestId('task-category-icon').getAttribute('class')).toContain('text-neutral-400')
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      en.allKinds,
+      en.kindFarmTasks,
+      en.kindHealthCheck,
+      en.kindHeatCheck,
+      en.navCare,
+    ])
 
-    fireEvent.change(select, { target: { value: 'cleaning' } })
+    fireEvent.change(select, { target: { value: 'farm' } })
     expect(screen.getByText('Task clean')).toBeTruthy()
+    expect(screen.getByText('Task feed')).toBeTruthy()
+    expect(screen.getByText('Task gen')).toBeTruthy()
     expect(screen.queryByText('Task over')).toBeNull()
     expect(select.className).toContain('border-emerald-200')
     expect(screen.getByTestId('task-category-icon').getAttribute('class')).toContain('text-emerald-600')
@@ -461,7 +474,7 @@ describe("Tasks page — the Owner's own recheck (Health Assessment task)", () =
     renderWithRoutes()
     fireEvent.click(await screen.findByTestId('task-do-assessment-rc'))
     const state = JSON.parse((await screen.findByTestId('sow-condition-state')).textContent || '{}')
-    expect(state).toEqual({ sowId: 's1', assessTaskId: 'rc' })
+    expect(state).toEqual({ sowId: 's1', assessTaskId: 'rc', fromTasks: true })
   })
 
   it('ticking it while the sow can be assessed goes to her assessment instead of an error', async () => {

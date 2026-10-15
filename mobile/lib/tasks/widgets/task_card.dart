@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
-import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
 import 'task_due_line.dart';
 import 'vax_plan_task.dart';
+import 'task_card_parts.dart';
 
 /// One task row on the Tasks screen — Figma Make `Tasks.tsx` card (same
 /// design as Web's Tasks page). Checkbox toggles complete/reopen; edit is
@@ -64,7 +64,6 @@ class TaskCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cfg = categoryConfig(task.category);
     final completed = task.completed;
     final showRed = !completed && overdue;
     final dueToday = !completed && !overdue && task.dueDate == todayString();
@@ -80,26 +79,22 @@ class TaskCard extends StatelessWidget {
                 // Upcoming: plain white, neutral gray border (same as Web).
                 : (AppColors.white, AppColors.neutral200);
 
+    final status = completed
+        ? CardStatus.completed
+        : showRed
+            ? CardStatus.overdue
+            : dueToday
+                ? CardStatus.dueToday
+                : CardStatus.upcoming;
+
+    // Line 1: kind (every card has one), the plan, the sow, who.
     final chips = <Widget>[
+      KindChip(category: task.category),
       // A task for a planned vaccine / medicine / practice.
       if (task.vaccinationRecord != null) VaxPlanTaskChip(plan: task.vaccinationRecord!),
-      // Figma: no chip for the default General category.
-      if (task.category != TaskCategory.general)
-        _Chip(
-          label: context.t(cfg.labelKey),
-          foreground: cfg.foreground,
-          background: cfg.background,
-          border: cfg.border,
-        ),
-      if (sow != null)
-        _Chip(
-          label: sow!.tagId,
-          foreground: const Color(0xFFEC4899),
-          background: const Color(0xFFFDF2F8),
-          border: const Color(0xFFF9A8D4),
-        ),
+      if (sow != null) SowTag(label: sow!.tagId),
       if (assignmentSummary != null)
-        _Chip(
+        CardChip(
           label: assignmentSummary!,
           icon: Icons.person_outline,
           foreground: AppColors.teal700,
@@ -165,6 +160,7 @@ class TaskCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    StatusPill(status: status),
                     const SizedBox(width: 4),
                     // Figma `Tasks.tsx`: `flex gap-1 flex-shrink-0` — the edit + delete
                     // actions sit side by side at the card's top-right. Edit is hidden
@@ -204,52 +200,15 @@ class TaskCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                const SizedBox(height: 10),
+                Wrap(spacing: 6, runSpacing: 6, children: chips),
+                // Line 2: when — calm grey (the status pill says if it's late).
                 const SizedBox(height: 8),
-                TaskDueLine(
-                  task: task,
-                  emphasized: showRed || dueToday,
-                  color: showRed
-                      ? AppColors.red600
-                      : dueToday
-                          ? AppColors.amber600
-                          : AppColors.neutral500,
-                ),
-                if (chips.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Wrap(spacing: 6, runSpacing: 6, children: chips),
-                ],
-                if (!completed && onDoAssessment != null) ...[
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    key: Key('taskDoAssessment-${task.id}'),
-                    onPressed: busy ? null : onDoAssessment,
-                    icon: const Icon(Icons.medical_services_outlined, size: 16),
-                    label: Text(context.t('doAssessmentButton')),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.emerald600,
-                      visualDensity: VisualDensity.compact,
-                      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-                if (!completed && onDoHeatCheck != null) ...[
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    key: Key('taskDoHeatCheck-${task.id}'),
-                    onPressed: busy ? null : onDoHeatCheck,
-                    icon: const Icon(Icons.assignment_turned_in_outlined, size: 16),
-                    label: Text(context.t('doHeatCheckButton')),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.emerald600,
-                      visualDensity: VisualDensity.compact,
-                      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
+                TaskDueLine(task: task, emphasized: false, color: AppColors.neutral500),
                 if (!completed && notNeeded)
                   Padding(
                     key: Key('taskNotNeeded-${task.id}'),
-                    padding: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsets.only(top: 8),
                     child: Text(context.t('taskNotNeeded'),
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral500)),
                   ),
@@ -286,6 +245,25 @@ class TaskCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                // Footer: the one thing to do.
+                if (!completed)
+                  CardFooter(
+                    action: onDoAssessment != null
+                        ? FooterButton(
+                            key: Key('taskDoAssessment-${task.id}'),
+                            icon: Icons.medical_services_outlined,
+                            label: context.t('doAssessmentButton'),
+                            onPressed: busy ? null : onDoAssessment,
+                          )
+                        : onDoHeatCheck != null
+                            ? FooterButton(
+                                key: Key('taskDoHeatCheck-${task.id}'),
+                                icon: Icons.assignment_turned_in_outlined,
+                                label: context.t('doHeatCheckButton'),
+                                onPressed: busy ? null : onDoHeatCheck,
+                              )
+                            : null,
+                  ),
                 if (completed && completionSummary.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -306,53 +284,6 @@ class TaskCard extends StatelessWidget {
                     ),
                   ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({
-    required this.label,
-    required this.foreground,
-    required this.background,
-    required this.border,
-    this.icon,
-  });
-
-  final String label;
-  final IconData? icon;
-  final Color foreground;
-  final Color background;
-  final Color border;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 12, color: foreground),
-            const SizedBox(width: 4),
-          ],
-          Flexible(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: foreground,
-              ),
             ),
           ),
         ],

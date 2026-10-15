@@ -3,7 +3,7 @@
 // so no button fails with a surprise after the click.
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { BreedingFormModal } from '../gestation/BreedingFormModal'
 import { EditBreedingModal } from '../gestation/EditBreedingModal'
@@ -37,6 +37,9 @@ vi.mock('../../lib/api/breedings', async (o) => {
   const a = await o<typeof import('../../lib/api/breedings')>()
   return { ...a, breedingApi: { ...a.breedingApi, list: vi.fn(), create: vi.fn(), remove: vi.fn() } }
 })
+vi.mock('../../lib/api/healthAssessments', () => ({
+  healthAssessmentApi: { list: vi.fn(async () => [{ id: 'h1', breedingId: 'b1' }]) },
+}))
 vi.mock('../../lib/api/pregnancyChecks', () => ({
   pregnancyCheckApi: { list: vi.fn(async () => []), overview: vi.fn(async () => ({ checks: [], openTasks: [] })), record: vi.fn(), remove: vi.fn() },
 }))
@@ -163,8 +166,8 @@ describe('Vaccination & Care — Assign to caretaker', () => {
   })
 })
 
-describe('Delete breeding — care marked done', () => {
-  it('the delete window says so up front and Delete waits', async () => {
+describe('Delete breeding — she has records on it', () => {
+  it('same warning + code as deleting a sow: what goes, she is pregnant, Pregnancy lost instead', async () => {
     vi.mocked(sowsApi.sowApi.list).mockResolvedValue([{ id: 's1', tagId: 'AYUNS', archived: false } as Sow])
     vi.mocked(breedingsApi.breedingApi.list).mockReset().mockResolvedValue([breeding({ expectedFarrowingDate: addDaysToDate(today, 30), breedingDate: addDaysToDate(today, -84) })])
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockReset().mockResolvedValue([
@@ -172,8 +175,62 @@ describe('Delete breeding — care marked done', () => {
     ])
     withLanguage(<GestationPage />)
     fireEvent.click(await screen.findByRole('button', { name: en.deleteBreeding }))
-    expect((await screen.findByTestId('delete-blocked-note')).textContent).toBe(en.deleteBlockedDoneCare)
-    expect((screen.getByRole('button', { name: en.delete }) as HTMLButtonElement).disabled).toBe(true)
+    const dialog = await screen.findByTestId('delete-with-code')
+    expect(dialog.textContent).toContain(t('deleteBreedingCodeTitle', { sow: breeding().sowNumber }))
+    // What goes: the breeding, her health check, the care done on it.
+    const items = screen.getAllByTestId('delete-items')[0].textContent
+    expect(items).toContain(t('deleteLineHealthChecks', { n: 1 }))
+    expect(items).toContain(t('deleteLineCareRecords', { n: 1 }))
+    expect(dialog.textContent).toContain(t('deletePregnantNote', { day: 84 }))
+    // Delete waits for the code.
+    expect((screen.getByTestId('delete-with-code-confirm') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('archive-instead').textContent).toBe(en.pregnancyLostInstead)
+    fireEvent.click(screen.getByTestId('archive-instead'))
+    expect(screen.queryByTestId('delete-with-code')).toBeNull()
+  })
+})
+
+describe('Delete breeding — nothing recorded', () => {
+  it('waiting for her check: a quick Delete that says which one and what else goes', async () => {
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([{ id: 's9', tagId: 'FOR TEST', breed: 'Landrace', archived: false } as Sow])
+    vi.mocked(boarsApi.boarApi.list).mockResolvedValue([{ id: 'boar1', boarNumber: 'BRAHH' } as Boar])
+    vi.mocked(breedingsApi.breedingApi.list).mockReset().mockResolvedValue([
+      breeding({ id: 'b9', sowId: 's9', sowNumber: 'FOR TEST', boarId: 'boar1', pregnancyStatus: 'pending', breedingDate: addDaysToDate(today, -1), expectedFarrowingDate: addDaysToDate(today, 113) }),
+    ])
+    vi.mocked(breedingsApi.breedingApi.remove).mockResolvedValue(undefined)
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockReset().mockResolvedValue([])
+    withLanguage(<GestationPage />)
+    fireEvent.click(await screen.findByTestId('gestation-tab-awaiting'))
+    fireEvent.click(await screen.findByRole('button', { name: en.deleteBreeding }))
+    const dialog = await screen.findByTestId('delete-breeding-quick')
+    // Which one: sow · breed, bred on / boar, where she is now.
+    const summary = within(dialog).getByTestId('delete-summary').textContent
+    expect(summary).toContain('FOR TEST · Landrace')
+    expect(summary).toContain(t('deleteSummaryBred', { date: fmt(addDaysToDate(today, -1)), boar: 'BRAHH' }))
+    expect(summary).toContain(t('deleteSummaryWaiting', { n: 1 }))
+    // What else goes — a light note, no code.
+    const also = within(dialog).getByTestId('delete-also').textContent
+    expect(also).toContain(en.deleteAlsoHeatMine)
+    expect(also).toContain(en.deleteAlsoHeatReminders)
+    expect(also).toContain(en.deleteBackToOpen)
+    expect(screen.queryByTestId('delete-with-code')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: en.delete }))
+    await waitFor(() => expect(breedingsApi.breedingApi.remove).toHaveBeenCalledWith('b9', { withRecords: true }))
+  })
+
+  it('confirmed pregnant: always the warning + code, even with nothing recorded', async () => {
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([{ id: 's8', tagId: 'OCT 2', archived: false } as Sow])
+    vi.mocked(breedingsApi.breedingApi.list).mockReset().mockResolvedValue([
+      breeding({ id: 'b8', sowId: 's8', sowNumber: 'OCT 2', breedingDate: addDaysToDate(today, -13), expectedFarrowingDate: addDaysToDate(today, 101) }),
+    ])
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockReset().mockResolvedValue([])
+    withLanguage(<GestationPage />)
+    fireEvent.click(await screen.findByRole('button', { name: en.deleteBreeding }))
+    const dialog = await screen.findByTestId('delete-with-code')
+    expect(within(dialog).getByTestId('delete-summary').textContent).toContain(
+      t('deleteSummaryPregnant', { n: 13, date: fmt(addDaysToDate(today, 101)) }),
+    )
+    expect(screen.queryByTestId('delete-breeding-quick')).toBeNull()
   })
 })
 

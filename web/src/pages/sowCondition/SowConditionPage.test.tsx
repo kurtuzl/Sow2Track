@@ -113,8 +113,14 @@ describe('Health and Vaccination & Care are separate pages', () => {
   })
 })
 
-describe('Health — "Do Assessment" from a task', () => {
-  it("opens that sow's assessment form, ready to complete the task", async () => {
+describe('Health — "Do health check" from a task', () => {
+  it('only her card with the green task banner; "Do health check" on her card opens the form', async () => {
+    vi.mocked(tasksApi.taskApi.listCaretakerManagement).mockResolvedValueOnce([
+      {
+        id: 't1', title: 'Health check - AYUN', description: '', category: 'health-monitoring', action: 'health_assessment',
+        sowId: 's1', dueDate: '2099-01-01', dueTime: '08:00', completed: false, assignedTo: 'c1', createdAt: '',
+      },
+    ] as never)
     vi.mocked(sowsApi.sowApi.list).mockResolvedValue([
       { id: 's1', tagId: 'AYUN', breed: 'Landrace', weight: '', status: 'In Gestation', notes: '', archived: false, assignedTo: 'c1', createdAt: '' },
     ] as never)
@@ -135,6 +141,12 @@ describe('Health — "Do Assessment" from a task', () => {
       },
     ] as never)
     renderPage({ pathname: '/sow-condition', state: { sowId: 's1', assessTaskId: 't1' } })
+    const banner = await screen.findByTestId('task-banner')
+    expect(banner.textContent).toContain('Task: Health check - AYUN')
+    expect(banner.textContent).toContain(translations.en.healthTaskBannerHint)
+    // The form waits for "Do health check" (not opened by itself).
+    expect(screen.queryByText(translations.en.healthAssessmentTitle)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: translations.en.doAssessmentButton }))
     expect(await screen.findByText(translations.en.healthAssessmentTitle)).toBeTruthy()
   })
 })
@@ -165,7 +177,7 @@ describe('Health — a caretaker task pending on the sow', () => {
     expect(value.textContent).toBe('Oct 12, 2026 · Kurtaker')
     expect(screen.getByTestId('plan-check-s1').textContent).toBe(translations.en.changeLink)
     fireEvent.click(screen.getByRole('button', { name: translations.en.startAssessment }))
-    expect(await screen.findByText(translations.en.healthAssessmentTitle)).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 2, name: translations.en.healthAssessmentTitle })).toBeTruthy()
   })
 })
 

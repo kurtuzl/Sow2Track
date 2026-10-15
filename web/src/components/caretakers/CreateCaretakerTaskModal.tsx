@@ -228,7 +228,7 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
             setTitle(e.target.value)
             setErrors((p) => ({ ...p, title: undefined }))
           }}
-          placeholder={t('taskTitlePlaceholder')}
+          placeholder={t(preset ? 'taskTitlePlaceholder' : 'farmTaskTitlePlaceholder')}
         />
         )}
 
@@ -349,16 +349,37 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
               ) : (
                 <option value="">{t('noSpecificSow')}</option>
               )}
-              {!healthAssessment && activeSows.map((sow) => (
-                <option key={sow.id} value={sow.id}>
-                  {sow.tagId} — {sow.breed || '—'} ·{' '}
-                  {stageOf(sow.id)
-                    ? t(sowStageLabelKey(stageOf(sow.id)!))
-                    : t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
-                </option>
-              ))}
+              {/* A plain task: this caretaker's sows first, then the others
+                  (they can still do a farm task on any sow). */}
+              {!healthAssessment &&
+                (['mine', 'other'] as const).map((group) => {
+                  const list = activeSows.filter((s) => (s.assignedTo === caretaker.id) === (group === 'mine'))
+                  if (list.length === 0) return null
+                  return (
+                    <optgroup
+                      key={group}
+                      label={t(group === 'mine' ? 'caretakersSowsGroup' : 'otherSowsGroup', { name: caretaker.name })}
+                    >
+                      {list.map((sow) => (
+                        <option key={sow.id} value={sow.id}>
+                          {sow.tagId} — {sow.breed || '—'} ·{' '}
+                          {stageOf(sow.id)
+                            ? t(sowStageLabelKey(stageOf(sow.id)!))
+                            : t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                })}
             </select>
             {errors.sow && <p role="alert" className="mt-1.5 text-xs text-red-600">{errors.sow}</p>}
+            {!healthAssessment && liveSow && liveSow.assignedTo !== caretaker.id && (
+              <div className="mt-2">
+                <FieldNote tone="info" testId="task-not-their-sow">
+                  {t('notTheirSowNote', { sow: liveSow.tagId, name: caretaker.name })}
+                </FieldNote>
+              </div>
+            )}
           </div>
         )}
 

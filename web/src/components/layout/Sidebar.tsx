@@ -14,7 +14,7 @@ import {
   PiggyBank,
   Plus,
   Settings,
-  Tractor,
+  Sprout,
   Users,
   type LucideIcon,
   Syringe,
@@ -146,7 +146,7 @@ function FarmSwitcher() {
               }}
               className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-neutral-600 transition-colors hover:bg-neutral-50"
             >
-              <Tractor className="size-3.5 flex-shrink-0 text-neutral-400" />
+              <Sprout className="size-3.5 flex-shrink-0 text-neutral-400" />
               <span>{t('manageFarms')}</span>
             </button>
           </div>

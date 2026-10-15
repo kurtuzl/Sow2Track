@@ -84,27 +84,45 @@ class _CaretakerPregnancyCheckCardState extends State<CaretakerPregnancyCheckCar
       openTask: checks.openTaskFor(b.sowId),
       busy: _busy,
       onRecord: (input) => _record(checks, input),
+      // "Who will check her for heat?" from their side.
+      viewerCaretakerId: context.watch<MyCaretakerController?>()?.record?.id ?? '',
+      openTaskKnown: checks.initialised,
       onConfirm: canDecide ? () => _decide(checks, confirmed: true) : null,
       onUnsuccessful: canDecide ? () => _decide(checks, confirmed: false) : null,
     );
     if (!widget.showSow) return panel;
+    // Same look as the Owner's Awaiting Check card: an amber strip, her name
+    // and breed, then the heat check box (with her bred date in it).
     return Container(
       key: Key('caretakerWaitingCard-${b.id}'),
-      padding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.amber200),
+        border: Border.all(color: AppColors.neutral100),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(b.sowNumber, style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.neutral900)),
-          Text(
-            '${b.breed.isEmpty ? '—' : b.breed} · ${context.t('bredOn', {'date': context.fmtDate(b.breedingDate)})}',
-            style: const TextStyle(fontSize: 13, color: AppColors.neutral600),
+          Container(height: 4, color: AppColors.amber500),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  b.sowNumber,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                ),
+                Text(
+                  b.breed.isEmpty ? '—' : b.breed,
+                  style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+                ),
+                panel,
+              ],
+            ),
           ),
-          panel,
         ],
       ),
     );

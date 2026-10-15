@@ -8,7 +8,7 @@ import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/caretaker.dart';
-import '../../shared/widgets/section_header.dart';
+import '../../home/widgets/gestation_lists.dart';
 import '../../state/my_caretaker_controller.dart';
 import '../../core/pregnancy_check.dart';
 import '../../state/pregnancy_check_controller.dart';
@@ -22,6 +22,8 @@ import 'widgets/caretaker_gestation_card.dart';
 import 'widgets/caretaker_pregnancy_check_card.dart';
 import 'widgets/caretaker_hero.dart';
 import '../../shared/widgets/manila_clock.dart';
+import '../../core/home_focus.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 /// Caretaker Home — a personalized dashboard that visually matches the Owner
 /// Flutter Home (`home/home_screen.dart`): white app bar with branding + bell
@@ -49,11 +51,14 @@ class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
       // A not-yet-active caretaker has no farm to load data for — this
       // would just 404 (see NotJoinedFarmView, shown instead below).
       final isActive =
-          context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
+          context.read<MyCaretakerController>().record?.status ==
+          CaretakerStatus.active;
       if (!isActive) return;
       context.read<MyHomeController>().load();
       // Preload the caretaker's own tasks (used by the Tasks screen).
       context.read<MyTaskController>().load();
+      // Fresh heat checks and who has each one (the Owner may have changed it).
+      context.read<MyPregnancyCheckController?>()?.ensureLoaded(force: true);
     });
   }
 
@@ -74,8 +79,38 @@ class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
   }
 }
 
-class _ActiveHome extends StatelessWidget {
+class _ActiveHome extends StatefulWidget {
   const _ActiveHome();
+
+  @override
+  State<_ActiveHome> createState() => _ActiveHomeState();
+}
+
+class _ActiveHomeState extends State<_ActiveHome> {
+  /// The stat cards' Near Farrowing / Overdue filter (same as the Owner's).
+  DueFilter _due = DueFilter.all;
+
+  /// Set when a stat card is tapped: the list switches to In Gestation.
+  int _statTaps = 0;
+
+  /// The lists below the header — a stat card scrolls them into view.
+  final _listKey = GlobalKey();
+
+  void _onStat(DueFilter tapped) {
+    setState(() {
+      _due = tapped == DueFilter.all || tapped == _due ? DueFilter.all : tapped;
+      _statTaps++;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final listContext = _listKey.currentContext;
+      if (listContext == null || !listContext.mounted) return;
+      Scrollable.ensureVisible(
+        listContext,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -85,18 +120,33 @@ class _ActiveHome extends StatelessWidget {
       onRefresh: () => Future.wait([
         c.load(silent: true),
         context.read<MyTaskController>().load(silent: true),
+        context.read<MyPregnancyCheckController?>()?.ensureLoaded(force: true) ?? Future.value(),
         // Picks up the Owner's switches (Care Planning, Decide Pregnancy).
-        context.read<MyCaretakerController?>()?.refreshSilently() ?? Future.value(),
+        context.read<MyCaretakerController?>()?.refreshSilently() ??
+            Future.value(),
       ]),
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
           // Only the header's clock ticks — the cards below never rebuild
           // for it (a whole-screen rebuild every second left ghost frames).
-          ManilaClock(builder: (_, now) => CaretakerHero(now: now, controller: c)),
+          ManilaClock(
+            builder: (_, now) => CaretakerHero(
+              now: now,
+              controller: c,
+              dueFilter: _due,
+              onStat: _onStat,
+            ),
+          ),
           Padding(
+            key: _listKey,
             padding: const EdgeInsets.all(24),
-            child: _Body(controller: c),
+            child: _Body(
+              controller: c,
+              dueFilter: _due,
+              statTaps: _statTaps,
+              onDueFilterChanged: (d) => setState(() => _due = d),
+            ),
           ),
         ],
       ),
@@ -105,9 +155,19 @@ class _ActiveHome extends StatelessWidget {
 }
 
 class _Body extends StatefulWidget {
-  const _Body({required this.controller});
+  const _Body({
+    required this.controller,
+    required this.dueFilter,
+    required this.statTaps,
+    required this.onDueFilterChanged,
+  });
 
   final MyHomeController controller;
+  final DueFilter dueFilter;
+
+  /// Goes up on each stat card tap — the list shows In Gestation then.
+  final int statTaps;
+  final ValueChanged<DueFilter> onDueFilterChanged;
 
   @override
   State<_Body> createState() => _BodyState();
@@ -124,6 +184,42 @@ class _BodyState extends State<_Body> {
   String _farrowFilter = 'all';
 
   MyHomeController get c => widget.controller;
+
+  /// "View all sows" from a heat check task: Awaiting Check, her card
+  /// outlined.
+  HomeFocusRequest? _highlight;
+
+  @override
+  void initState() {
+    super.initState();
+    caretakerHomeFocus.addListener(_onFocus);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onFocus());
+  }
+
+  @override
+  void dispose() {
+    caretakerHomeFocus.removeListener(_onFocus);
+    super.dispose();
+  }
+
+  void _onFocus() {
+    final request = caretakerHomeFocus.value;
+    if (request == null || !mounted) return;
+    caretakerHomeFocus.value = null;
+    // Never come back to Home with the menu open.
+    Scaffold.maybeOf(context)?.closeDrawer();
+    setState(() {
+      _awaiting = true;
+      _highlight = request;
+    });
+  }
+
+  @override
+  void didUpdateWidget(_Body oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A stat card filters In Gestation, so show it.
+    if (widget.statTaps != oldWidget.statTaps) _awaiting = false;
+  }
 
   Future<void> _openFarrowing(BuildContext context, Breeding breeding) =>
       openCaretakerFarrowingResultSheet(context, breeding);
@@ -149,56 +245,14 @@ class _BodyState extends State<_Body> {
         attemptChecks(checks?.checks ?? const [], b.id, b.breedingDate),
         today,
       ).phase;
-      return const {'first-due', 'second-due', 'first-missed', 'second-missed'}.contains(phase);
+      return const {
+        'first-due',
+        'second-due',
+        'first-missed',
+        'second-missed',
+      }.contains(phase);
     });
     final showAwaiting = waiting.isNotEmpty && (_awaiting ?? needsCheck);
-
-    Widget tab(bool awaiting, String label, int count, {bool dot = false}) {
-      final on = showAwaiting == awaiting;
-      return Expanded(
-        child: InkWell(
-          key: Key(awaiting ? 'homeTabAwaiting' : 'homeTabGestation'),
-          onTap: () => setState(() => _awaiting = awaiting),
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-            decoration: BoxDecoration(
-              color: on ? AppColors.emerald600 : AppColors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: on ? AppColors.emerald600 : AppColors.neutral200),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: Text(
-                    '$label ($count)',
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: on ? AppColors.white : AppColors.neutral700,
-                    ),
-                  ),
-                ),
-                if (dot) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    key: const Key('homeAwaitingDot'),
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: on ? AppColors.white : AppColors.amber500,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      );
-    }
 
     // Personalized dashboard: the stat cards (hero), then their sows — in
     // gestation, or waiting for the pregnancy check — scoped server-side to
@@ -213,78 +267,202 @@ class _BodyState extends State<_Body> {
             onRetry: c.load,
           )
         else ...[
+          // One switch, same as the Owner's (and Health): a dot and a count.
+          // Awaiting Check gets a small amber dot when a heat check is due now.
           if (waiting.isNotEmpty) ...[
-            Row(
-              children: [
-                tab(false, context.t('sowsInGestation'), confirmed.length),
-                const SizedBox(width: 8),
-                tab(true, context.t('awaitingCheckGroup'), waiting.length, dot: needsCheck),
-              ],
+            Container(
+              key: const Key('caretakerViewTabs'),
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: AppColors.neutral100,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: GestationViewTab(
+                        key: const Key('homeTabGestation'),
+                        label: context.t('inGestation'),
+                        count: confirmed.length,
+                        dot: AppColors.emerald600,
+                        active: !showAwaiting,
+                        onTap: () => setState(() => _awaiting = false),
+                      ),
+                    ),
+                    Expanded(
+                      child: GestationViewTab(
+                        key: const Key('homeTabAwaiting'),
+                        label: context.t('awaitingCheckGroup'),
+                        count: waiting.length,
+                        dot: AppColors.amber500,
+                        active: showAwaiting,
+                        alert: needsCheck,
+                        alertKey: const Key('homeAwaitingDot'),
+                        onTap: () => setState(() => _awaiting = true),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 16),
           ] else ...[
-            SectionHeader(context.t('sowsInGestation')),
+            Text(
+              context.t('sowsInGestation'),
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: AppColors.neutral900,
+              ),
+            ),
             const SizedBox(height: 12),
           ],
           if (showAwaiting)
             for (final breeding in waiting) ...[
-              CaretakerPregnancyCheckCard(breeding: breeding),
+              HighlightFrame(
+                key: breeding.sowId == _highlight?.sowId ? ObjectKey(_highlight) : null,
+                on: breeding.sowId == _highlight?.sowId,
+                child: CaretakerPregnancyCheckCard(breeding: breeding),
+              ),
               const SizedBox(height: 12),
             ]
           else if (confirmed.isEmpty)
             const _EmptyAssignedSows()
           else ...[
-            Builder(builder: (context) {
-              final me = context.watch<MyCaretakerController?>()?.record?.id;
-              bool mine(Breeding b) => me != null && b.farrowingCaretakerId == me;
-              final mineCount = confirmed.where(mine).length;
-              final shown = [
-                for (final b in confirmed)
-                  if (_farrowFilter == 'all' || (_farrowFilter == 'mine') == mine(b)) b,
-              ];
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Wrap(
-                    key: const Key('caretakerFarrowFilter'),
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final (key, label) in [
-                        ('all', '${context.t('filterAll')} (${confirmed.length})'),
-                        ('mine', context.t('youRecordGroup', {'n': mineCount})),
-                        ('owner', context.t('ownerRecordsGroup', {'n': confirmed.length - mineCount})),
-                      ])
-                        ChoiceChip(
-                          key: Key('caretakerFarrowFilter-$key'),
-                          label: Text(label),
-                          selected: _farrowFilter == key,
-                          showCheckmark: false,
-                          selectedColor: AppColors.emerald600,
-                          labelStyle: TextStyle(
-                            fontSize: 12,
+            Builder(
+              builder: (context) {
+                final me = context.watch<MyCaretakerController?>()?.record?.id;
+                bool mine(Breeding b) =>
+                    me != null && b.farrowingCaretakerId == me;
+                final mineCount = confirmed.where(mine).length;
+                final due = widget.dueFilter;
+                final shown = [
+                  for (final b in confirmed)
+                    if ((_farrowFilter == 'all' ||
+                            (_farrowFilter == 'mine') == mine(b)) &&
+                        switch (due) {
+                          DueFilter.all => true,
+                          DueFilter.near =>
+                            c.daysRemaining(b) >= 0 && c.daysRemaining(b) <= 7,
+                          DueFilter.overdue => c.daysRemaining(b) < 0,
+                        })
+                      b,
+                ];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Who farrows — same light chips as the Owner's.
+                    Wrap(
+                      key: const Key('caretakerFarrowFilter'),
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          context.t('whoFarrowsLabel').toUpperCase(),
+                          style: const TextStyle(
+                            fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: _farrowFilter == key ? AppColors.white : AppColors.neutral700,
+                            letterSpacing: 0.5,
+                            color: AppColors.neutral400,
                           ),
-                          onSelected: (_) => setState(() => _farrowFilter = key),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  for (final breeding in shown) ...[
-                    CaretakerGestationCard(
-                      breeding: breeding,
-                      daysRemaining: c.daysRemaining(breeding),
-                      gestationDay: c.gestationDay(breeding),
-                      progressPercent: c.progressPercent(breeding),
-                      latestAssessment: c.latestAssessment(breeding.id),
-                      onFarrowed: () => _openFarrowing(context, breeding),
+                        for (final (key, label) in [
+                          (
+                            'all',
+                            '${context.t('filterAll')} (${confirmed.length})',
+                          ),
+                          (
+                            'mine',
+                            context.t('youRecordGroup', {'n': mineCount}),
+                          ),
+                          (
+                            'owner',
+                            context.t('ownerRecordsGroup', {
+                              'n': confirmed.length - mineCount,
+                            }),
+                          ),
+                        ])
+                          SoftFilterChip(
+                            key: Key('caretakerFarrowFilter-$key'),
+                            label: label,
+                            active: _farrowFilter == key,
+                            onTap: () => setState(() => _farrowFilter = key),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 12),
+                    // From a stat card: say what's shown, with a way back.
+                    if (due != DueFilter.all) ...[
+                      Wrap(
+                        key: const Key('dueFilterNote'),
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        children: [
+                          Text(
+                            context.t(
+                              due == DueFilter.near
+                                  ? 'showingNearFarrowing'
+                                  : 'showingOverdue',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AppColors.neutral600,
+                            ),
+                          ),
+                          GestureDetector(
+                            key: const Key('dueFilterClear'),
+                            onTap: () =>
+                                widget.onDueFilterChanged(DueFilter.all),
+                            child: Text(
+                              context.t('showAllSows'),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.emerald700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (shown.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 24,
+                          horizontal: 16,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppColors.neutral200),
+                        ),
+                        child: Text(
+                          context.t('awaitingGroupEmpty'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: AppColors.neutral500,
+                          ),
+                        ),
+                      ),
+                    for (final breeding in shown) ...[
+                      CaretakerGestationCard(
+                        breeding: breeding,
+                        daysRemaining: c.daysRemaining(breeding),
+                        gestationDay: c.gestationDay(breeding),
+                        progressPercent: c.progressPercent(breeding),
+                        latestAssessment: c.latestAssessment(breeding.id),
+                        onFarrowed: () => _openFarrowing(context, breeding),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                   ],
-                ],
-              );
-            }),
+                );
+              },
+            ),
           ],
         ],
       ],
@@ -306,7 +484,11 @@ class _EmptyAssignedSows extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(Icons.savings_rounded, size: 64, color: AppColors.neutral300),
+          const Icon(
+            Icons.savings_rounded,
+            size: 64,
+            color: AppColors.neutral300,
+          ),
           const SizedBox(height: 16),
           Text(
             context.t('noSowsAssignedTitle'),
@@ -353,7 +535,10 @@ class _ErrorBox extends StatelessWidget {
               style: const TextStyle(color: AppColors.red700),
             ),
             const SizedBox(height: 12),
-            OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
+            OutlinedButton(
+              onPressed: onRetry,
+              child: Text(context.t('tryAgain')),
+            ),
           ],
         ),
       ),

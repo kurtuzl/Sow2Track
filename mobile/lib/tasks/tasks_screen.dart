@@ -33,6 +33,7 @@ import 'widgets/owner_work_card.dart';
 import 'widgets/task_card.dart';
 import 'widgets/task_category_dropdown.dart';
 import 'widgets/task_stat_cards.dart';
+import '../pregnancy_check/heat_task_screen.dart';
 
 enum _Filter { all, dueToday, missing, upcoming, completed }
 
@@ -52,12 +53,10 @@ _Filter _filterFor(TaskStat s) => switch (s) {
       TaskStat.completed => _Filter.completed,
     };
 
-/// Category dropdown options — Figma `Tasks.tsx` (`All Categories` first).
-List<({String labelKey, TaskCategory? value})> _categoryOptions() => [
-      (labelKey: 'allCategories', value: null),
-      for (final category in taskCategoryOrder)
-        (labelKey: categoryConfig(category).labelKey, value: category),
-    ];
+/// Kind dropdown options: All · Farm tasks · Health check · Heat check ·
+/// Vaccination & Care (same as Web). Farm tasks = General, Cleaning and the
+/// old kinds.
+List<({String labelKey, TaskCategory? value})> _categoryOptions() => taskKindFilterOptions;
 
 /// Tasks — Figma Make `pages/Tasks.tsx`. Real data via `GET /api/tasks` and the
 /// `/:id/{complete,reopen}` + `PATCH` + `DELETE` actions (Owner-only backend).
@@ -276,22 +275,63 @@ class _TasksScreenState extends State<TasksScreen> {
     return heatCheckTaskNotNeeded(task, b != null && b.initialised ? b.breedings : null);
   }
 
-  /// Record her check right here — for THIS sow (same as Web). Falls back to
-  /// Home's Awaiting list when her breeding isn't loaded.
-  void _doHeatCheck(Task task) {
-    final b = context.read<BreedingController?>();
-    final breeding = b?.breedings
-        .where((x) => x.sowId == task.sowId && !x.completed && x.pregnancyStatus == Breeding.statusPending)
-        .firstOrNull;
-    if (breeding == null || context.read<PregnancyCheckController?>() == null) {
-      context.go('/');
-      return;
-    }
-    _recordHeat(context.read<TaskController>(), breeding);
+  /// Awaiting Check showing only her card, with the task banner — the same
+  /// flow as a Health check task (and Web). Recording completes the task.
+  Future<void> _doHeatCheck(Task task) async {
+    final tasks = context.read<TaskController>();
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => HeatTaskScreen.forTask(task: task, caretaker: false)),
+    );
+    if (!mounted) return;
+    await tasks.load(silent: true);
+    _flashTask(task.id);
   }
 
-  void _doAssessment(Task task) =>
-      context.push('/sow-condition', extra: HealthTaskLaunch(sowId: task.sowId!, taskId: task.id));
+  Future<void> _doAssessment(Task task) async {
+    final tasks = context.read<TaskController>();
+    await context.push('/sow-condition', extra: HealthTaskLaunch(sowId: task.sowId!, taskId: task.id));
+    if (!mounted) return;
+    await tasks.load(silent: true);
+    _flashTask(task.id);
+  }
+
+  /// My own heat check → its page (only her card, the banner); my own plan →
+  /// her Vaccination & Care page with it outlined. Back → the card outlined.
+  Future<void> _openWork(OwnerWork w) async {
+    if (w is HeatWork) {
+      final h = w.heat;
+      String short(String d) => formatDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => HeatTaskScreen(
+          sowId: h.sowId,
+          title: '${context.tRead(h.round == 1 ? 'heatRowFirst' : 'heatRowSecond')} · ${h.sowNumber}',
+          when: '${short(h.from)} – ${short(h.to)}',
+          round: h.round,
+          caretaker: false,
+        ),
+      ));
+    } else if (w is PlanWork) {
+      await context.push('/care', extra: HealthVaccinationLaunch(sowId: w.sow.id, highlightRecordId: w.record.id));
+    }
+    if (!mounted) return;
+    _flashTask(w.id);
+  }
+
+  /// Back from a task's page: that task card, outlined and in view (the same
+  /// as after tapping a notification).
+  void _flashTask(String id) {
+    setState(() => _highlightedTaskId = id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final targetContext = _highlightedTaskKey.currentContext;
+      if (targetContext != null) {
+        Scrollable.ensureVisible(targetContext, duration: const Duration(milliseconds: 400), alignment: 0.3);
+      }
+    });
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (mounted) setState(() => _highlightedTaskId = null);
+    });
+  }
 
   Future<void> _toggle(TaskController c, Task task) async {
     if (_needsAssessment(task)) {
@@ -434,7 +474,7 @@ class _TasksScreenState extends State<TasksScreen> {
     if (_categoryFilter == null) return byStatus;
     return [
       for (final t in byStatus)
-        if (t.category == _categoryFilter) t,
+        if (workKindOf(t.category) == _categoryFilter) t,
     ];
   }
 
@@ -485,7 +525,17 @@ class _TasksScreenState extends State<TasksScreen> {
   void _setFilter(_Filter f) => setState(() => _filter = f);
 
   Widget _body(TaskController c, List<OwnerWork> allWork) {
-    if (!c.initialised && c.status == TaskLoadStatus.loading) {
+    // My own work (plans, heat checks) loads alongside the tasks — wait for
+    // it the first time, so the list shows once, complete (no counts jumping
+    // and cards moving a moment later). A failed load doesn't hold it up.
+    final plans = context.watch<VaccinationController?>();
+    final breedings = context.watch<BreedingController?>();
+    final workPending = (plans != null && !plans.initialised && plans.status != VaxLoadStatus.error) ||
+        (breedings != null && !breedings.initialised && breedings.error == null) ||
+        (breedings != null &&
+            !c.caretakerManagementInitialised &&
+            c.caretakerManagementStatus != TaskLoadStatus.error);
+    if ((!c.initialised && c.status == TaskLoadStatus.loading) || (workPending && c.status != TaskLoadStatus.error)) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 64),
         child: Center(child: CircularProgressIndicator()),
@@ -624,6 +674,7 @@ class _TasksScreenState extends State<TasksScreen> {
                 onRecordHeat: () {
                   if (w is HeatWork) _recordHeat(c, w.breeding);
                 },
+                onOpen: () => _openWork(w),
                   ),
                 ),
               ),

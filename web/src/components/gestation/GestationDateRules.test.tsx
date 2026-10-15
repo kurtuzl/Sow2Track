@@ -84,16 +84,16 @@ describe('gestation helpers', () => {
 })
 
 describe('GestationCard — overdue pregnancy', () => {
-  it('shows "Overdue · 18 days", a 100% bar and capped "114 of 114 days" / "Week 17 of 17"', () => {
+  it('shows "18 days late", a 100% bar and capped "114 of 114 days · Week 17 of 17"', () => {
     renderWithLang(<GestationCard breeding={breeding()} onEdit={vi.fn()} onDelete={vi.fn()} onFarrowed={vi.fn()} />)
-    expect(screen.getByText('Overdue · 18 days')).toBeTruthy()
+    expect(screen.getByTestId('farrowing-countdown-pill').textContent).toBe('18 days late — not farrowed yet')
     expect(screen.getByText('100%')).toBeTruthy()
-    expect(screen.getByText('114 of 114 days')).toBeTruthy()
-    expect(screen.getByText('Week 17 of 17')).toBeTruthy()
-    expect(screen.queryByText('132 of 114 days')).toBeNull()
+    const main = screen.getByTestId('gestation-card-main').textContent
+    expect(main).toContain('114 of 114 days · Week 17 of 17')
+    expect(main).not.toContain('132 of 114 days')
   })
 
-  it('the caretaker line gets its own full-width row, not squeezed beside the days-left pill', () => {
+  it('"Who will farrow her?" is the first row of the list right after the big number', () => {
     renderWithLang(
       <GestationCard
         breeding={breeding({ breedingDate: plusDays(-30), expectedFarrowingDate: plusDays(84) })}
@@ -105,8 +105,10 @@ describe('GestationCard — overdue pregnancy', () => {
     )
     const row = screen.getByTestId('gestation-card-caretaker')
     expect(row.textContent).toBe('switch-line')
-    // A direct child of the card — not inside the header next to the pill.
-    expect(row.parentElement).toBe(screen.getByTestId('gestation-card'))
+    // Not in the header next to the pill: first row of the list after the big number.
+    const rows = screen.getByTestId('gestation-card-rows')
+    expect(rows.firstElementChild).toBe(row)
+    expect(rows.previousElementSibling).toBe(screen.getByTestId('gestation-card-main'))
   })
 
   it('a normal pregnancy still shows days left and the real day', () => {
@@ -118,8 +120,11 @@ describe('GestationCard — overdue pregnancy', () => {
         onFarrowed={vi.fn()}
       />,
     )
-    expect(screen.getByText('84 days left')).toBeTruthy()
-    expect(screen.getByText('30 of 114 days')).toBeTruthy()
+    // One big number (same as the Sows & Boars card) and her real day.
+    expect(screen.getByTestId('farrowing-countdown-pill').textContent).toBe('84 days to farrow')
+    expect(screen.getByTestId('gestation-card-main').textContent).toContain('30 of 114 days')
+    // Breed only — her farrowings are on her sow card.
+    expect(screen.getByTestId('gestation-card-subtitle').textContent).toBe('Landrace')
   })
 })
 

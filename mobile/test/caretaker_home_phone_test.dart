@@ -126,9 +126,9 @@ Future<void> _pump(
   List<Sow> sows = const [],
   List<Breeding> breedings = const [],
   List<Task> tasks = const [],
+  Size size = const Size(390, 844),
 }) async {
-  // Tall surface so the whole (lazily built) ListView is on screen.
-  tester.view.physicalSize = const Size(1170, 2532);
+  tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
 
@@ -188,5 +188,71 @@ void main() {
     FlutterError.onError = old;
     expect(errors, isEmpty);
     expect(find.byKey(const Key('homeTabAwaiting')), findsOneWidget);
+  });
+
+  for (final size in [const Size(360, 640), const Size(393, 852)]) {
+    testWidgets('${size.width.toInt()} dp: same card as the Owner — one big number, "Farrows her" row, no errors',
+        (tester) async {
+      final errors = <FlutterErrorDetails>[];
+      final old = FlutterError.onError;
+      FlutterError.onError = (d) => errors.add(d);
+      await _pump(tester,
+          size: size,
+          sows: [_sow('s1', 'SEP 21 - ASSIGN TO KURTAKER LONG NAME'), _sow('s2', 'AYUNS')],
+          breedings: [
+            _breeding('b1', 's1', 'SEP 21 - ASSIGN TO KURTAKER LONG NAME', farrowsInDays: 78),
+            _breeding('b2', 's2', 'AYUNS', farrowsInDays: 5),
+          ]);
+      for (final t in ['SEP 21 - ASSIGN TO KURTAKER LONG NAME', 'AYUNS']) {
+        await tester.scrollUntilVisible(find.text(t), 300, scrollable: find.byType(Scrollable).first);
+      }
+      FlutterError.onError = old;
+      expect(errors, isEmpty);
+      expect(find.byKey(const Key('gestationCardMain')), findsWidgets);
+      expect(find.text('The farm owner'), findsWidgets);
+      expect(find.text('You farrow this sow'), findsNothing);
+    });
+  }
+
+  testWidgets('tapping Overdue shows just those sows and scrolls the list into view', (tester) async {
+    await _pump(tester,
+        size: const Size(360, 640),
+        sows: [_sow('s1', 'LATE'), _sow('s2', 'OK1'), _sow('s3', 'OK2')],
+        breedings: [
+          _breeding('b1', 's1', 'LATE', farrowsInDays: -3),
+          _breeding('b2', 's2', 'OK1', farrowsInDays: 40),
+          _breeding('b3', 's3', 'OK2', farrowsInDays: 60),
+        ]);
+    final scrollable = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    expect(scrollable.position.pixels, 0);
+    await tester.tap(find.byKey(const Key('caretakerStat-overdue')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(scrollable.position.pixels, greaterThan(0));
+    expect(find.text('LATE'), findsOneWidget);
+    expect(find.text('OK1'), findsNothing);
+    await tester.tap(find.byKey(const Key('dueFilterClear')));
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.scrollUntilVisible(find.text('OK1'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('OK1'), findsOneWidget);
+  });
+
+  testWidgets('the menu, used on Home, closes — coming back to Home never shows it open', (tester) async {
+    await _pump(tester, sows: [_sow('s1', 'AYUN')], breedings: [_breeding('b1', 's1', 'AYUN', farrowsInDays: 60)]);
+    final scaffold = tester.firstState<ScaffoldState>(find.byType(Scaffold));
+    scaffold.openDrawer();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(scaffold.isDrawerOpen, isTrue);
+    await tester.tap(find.text('Tasks').last);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // Home (under Tasks) has no menu left open.
+    expect(scaffold.isDrawerOpen, isFalse);
   });
 }

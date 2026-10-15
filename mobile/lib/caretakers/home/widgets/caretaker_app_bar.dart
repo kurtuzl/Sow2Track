@@ -9,7 +9,10 @@ import 'caretaker_notification_bell.dart';
 /// elevation, centred Sow2Track branding, notification bell, and now a
 /// hamburger that opens the Caretaker's own `CaretakerDrawer`.
 class CaretakerAppBar extends StatelessWidget implements PreferredSizeWidget {
-  const CaretakerAppBar({super.key});
+  const CaretakerAppBar({super.key, this.showBack = false});
+
+  /// ← instead of the menu (a page opened from a task).
+  final bool showBack;
 
   @override
   Widget build(BuildContext context) {
@@ -20,12 +23,23 @@ class CaretakerAppBar extends StatelessWidget implements PreferredSizeWidget {
       scrolledUnderElevation: 0,
       centerTitle: true,
       titleSpacing: 0,
-      leading: Builder(
-        builder: (context) => IconButton(
-          icon: const Icon(Icons.menu, color: AppColors.neutral700),
-          onPressed: () => Scaffold.of(context).openDrawer(),
-        ),
-      ),
+      leading: showBack
+          // Opened from a task: back where you came from.
+          ? IconButton(
+              key: const Key('appBarBack'),
+              icon: const Icon(
+                Icons.arrow_back_rounded,
+                color: AppColors.neutral700,
+              ),
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: () => Navigator.of(context).maybePop(),
+            )
+          : Builder(
+              builder: (context) => IconButton(
+                icon: const Icon(Icons.menu, color: AppColors.neutral700),
+                onPressed: () => Scaffold.of(context).openDrawer(),
+              ),
+            ),
       title: const Row(
         mainAxisSize: MainAxisSize.min,
         children: [

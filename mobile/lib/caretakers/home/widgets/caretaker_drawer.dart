@@ -47,6 +47,9 @@ class CaretakerDrawer extends StatelessWidget {
   /// never grows past depth 2, so re-opening the drawer from Calendar and
   /// picking Tasks can never leave a stale Calendar screen underneath.
   static void _goTo(BuildContext context, Widget? screen) {
+    // Close the menu first: picked on Home, "back to Home" alone would stop
+    // right away and leave it open underneath the next page.
+    if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) Navigator.of(context).pop();
     Navigator.of(context).popUntil((route) => route.isFirst);
     if (screen != null) {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
@@ -213,7 +216,7 @@ class CaretakerDrawer extends StatelessWidget {
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
                     icon: Icons.monitor_heart_rounded,
-                    // "Health" — same label as the Owner nav item and the
+                    // "Health Assessment" — same label as the Owner nav item and the
                     // page's own title; subtitle "Health monitoring".
                     labelKey: 'healthPageTitle',
                     subtitleKey: 'sowConditionSubtitle',

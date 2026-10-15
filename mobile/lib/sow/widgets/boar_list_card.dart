@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../models/boar.dart';
+import '../../shared/widgets/card_facts.dart';
+import '../../shared/widgets/pig_icons.dart';
 import '../../state/boar_controller.dart';
 
 /// Active-herd card on the Sow & Boar Management "Boars" tab — Figma
@@ -38,8 +40,9 @@ class BoarListCard extends StatelessWidget {
       }
     }
     final history = [
-      if (boar.weight.isNotEmpty) '${boar.weight} kg',
-      if (boar.registrationDate != null) context.t('sowCardAdded', {'date': context.fmtDate(boar.registrationDate!)}),
+      if (boar.weight.isNotEmpty) (Icons.monitor_weight_outlined, '${boar.weight} kg'),
+      if (boar.registrationDate != null)
+        (Icons.event_available_outlined, context.t('sowCardRegistered', {'date': context.fmtDate(boar.registrationDate!)})),
     ];
 
     return InkWell(
@@ -74,7 +77,7 @@ class BoarListCard extends StatelessWidget {
                   width: 40,
                   height: 40,
                   decoration: const BoxDecoration(color: AppColors.neutral100, shape: BoxShape.circle),
-                  child: const Icon(Icons.savings_rounded, size: 20, color: AppColors.neutral700),
+                  child: const Center(child: PigIcon(PigIconKind.boar, size: 24, color: AppColors.neutral700)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -183,16 +186,12 @@ class BoarListCard extends StatelessWidget {
                 style: const TextStyle(fontSize: 13, color: AppColors.neutral700),
               ),
             ],
-            // One small grey line at the foot — empty facts left out.
+            // His facts at the foot — small icons; empty ones left out.
             if (history.isNotEmpty) ...[
               const SizedBox(height: 12),
               const Divider(height: 1, color: AppColors.neutral100),
               const SizedBox(height: 12),
-              Text(
-                history.join(' · '),
-                key: const Key('boarCardHistory'),
-                style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-              ),
+              CardFacts(key: const Key('boarCardHistory'), facts: history),
             ],
           ],
               ),

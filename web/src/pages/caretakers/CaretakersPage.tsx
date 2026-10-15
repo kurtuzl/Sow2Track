@@ -24,6 +24,7 @@ import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
 import { getManilaToday } from '../../lib/dates'
 import type { AppNotification, Breeding, Caretaker, HealthAssessment, Sow, Task } from '../../lib/types'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 
 /**
  * Owner-side Caretaker management (Figma `CaretakerManagement` screen, Owner
@@ -498,77 +499,29 @@ export function CaretakersPage() {
       )}
 
       {cancelingId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="size-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">
-                  {t('cancelInvitationTitle')}
-                </h3>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  {t('cancelInvitationBody')}
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setCancelingId(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCancelInvite()}
-                disabled={busyId === cancelingId}
-                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={Trash2}
+          title={t('cancelInvitationTitle')}
+          message={t('cancelInvitationBody')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('confirm')}
+          busy={busyId === cancelingId}
+          onCancel={() => setCancelingId(null)}
+          onConfirm={() => void handleCancelInvite()}
+        />
       )}
 
       {removingId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="size-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">
-                  {t('removeCaretakerTitle')}
-                </h3>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  {t('removeCaretakerBody')}
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setRemovingId(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleRemove()}
-                disabled={busyId === removingId}
-                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('delete')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={Trash2}
+          title={t('removeCaretakerTitle')}
+          message={t('removeCaretakerBody')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          busy={busyId === removingId}
+          onCancel={() => setRemovingId(null)}
+          onConfirm={() => void handleRemove()}
+        />
       )}
     </div>
   )

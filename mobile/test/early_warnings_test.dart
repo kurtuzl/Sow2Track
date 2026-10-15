@@ -11,6 +11,7 @@ import 'package:mobile/breeding/sheets/farrowing_result_sheet.dart';
 import 'package:mobile/core/api_client.dart';
 import 'package:mobile/core/date_utils.dart';
 import 'package:mobile/core/theme.dart';
+import 'package:mobile/home/widgets/delete_breeding_flow.dart';
 import 'package:mobile/home/widgets/gestation_card.dart';
 import 'package:mobile/i18n/translations.dart';
 import 'package:mobile/models/boar.dart';
@@ -190,7 +191,7 @@ void main() {
     expect(tester.widget<ElevatedButton>(add).onPressed, isNull);
   });
 
-  testWidgets('Delete breeding with care marked done: says so up front — no Delete offered', (tester) async {
+  testWidgets('Delete breeding with care marked done: same warning + code as a sow, Pregnancy lost instead', (tester) async {
     final b = _breeding(bredDaysAgo: 90);
     final done = VaccinationRecord.fromJson({
       'id': 'pen',
@@ -206,9 +207,53 @@ void main() {
     await _pump(tester, [b], (_) => GestationCard(breeding: b, showDelete: true), records: [done]);
     await tester.tap(find.byTooltip(_en('delete')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('deleteBlockedDialog')), findsOneWidget);
-    expect(find.text(_en('deleteBlockedDoneCare')), findsOneWidget);
-    expect(find.widgetWithText(ElevatedButton, _en('delete')), findsNothing);
+    expect(find.byKey(const Key('deleteWithCode')), findsOneWidget);
+    // What goes (the care done on it) — Delete waits for the code.
+    expect(find.textContaining(_en('deleteLineCareRecords').replaceAll('{n}', '1')), findsOneWidget);
+    expect(tester.widget<ElevatedButton>(find.byKey(const Key('deleteWithCodeConfirm'))).onPressed, isNull);
+    expect(find.text(_en('pregnancyLostInstead')), findsOneWidget);
+  });
+
+  testWidgets('Delete, waiting for her check, nothing recorded: quick Delete with which one and what else goes (360 dp)',
+      (tester) async {
+    tester.view.physicalSize = const Size(360 * 3, 740 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final pending = Breeding.fromJson({
+      'id': 'b9',
+      'sowId': 's1',
+      'sowNumber': 'FOR TEST',
+      'breed': 'Landrace',
+      'breedingDate': _plusDays(-3),
+      'gestationDays': 114,
+      'expectedFarrowingDate': _plusDays(111),
+      'boarId': '',
+      'notes': '',
+      'pregnancyStatus': 'pending',
+      'breedingAttempts': const [],
+      'completed': false,
+      'ownerId': 'owner-1',
+    });
+    await _pump(tester, [pending], _opener((context) => deleteBreedingFromCard(context, pending)));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('deleteBreedingQuick')), findsOneWidget);
+    expect(find.byKey(const Key('deleteWithCode')), findsNothing);
+    expect(find.text('FOR TEST · Landrace'), findsOneWidget);
+    expect(find.text(_en('deleteSummaryWaiting').replaceAll('{n}', '3')), findsOneWidget);
+    expect(find.textContaining(_en('deleteAlsoHeatMine')), findsOneWidget);
+    expect(find.text(_en('deleteBackToOpen')), findsOneWidget);
+  });
+
+  testWidgets('Delete, confirmed pregnant with nothing recorded: still the warning + code', (tester) async {
+    final b = _breeding(bredDaysAgo: 13);
+    await _pump(tester, [b], _opener((context) => deleteBreedingFromCard(context, b)));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('deleteWithCode')), findsOneWidget);
+    expect(find.byKey(const Key('deleteSummary')), findsOneWidget);
+    expect(find.text(_en('pregnancyLostInstead')), findsOneWidget);
   });
 
   testWidgets('Edit Breeding: says from when she can be bred (her last farrowing), up front', (tester) async {

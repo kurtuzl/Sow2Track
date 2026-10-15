@@ -1,7 +1,7 @@
 // Caretaker Tasks card — same Figma design as the Owner card: Overdue (red),
 // Due Today (amber), Completed (green, no fade), Upcoming (neutral), the
 // readable due line (date / Today / Tomorrow + time + relative hint), the completed card's notes box +
-// completed-by row, the teal "Assigned by" chip, and no General chip.
+// completed-by row, the teal "Assigned by" chip, and its Farm Task chip.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,34 +73,36 @@ Text _dueDate(WidgetTester tester) => tester.widget<Text>(find.byKey(const Key('
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  testWidgets('Overdue: red card and red due date', (tester) async {
+  testWidgets('Overdue: red card, an Overdue pill; the date stays calm', (tester) async {
     await _pump(tester, _task('over', '2000-01-01'), overdue: true);
     expect(_border(tester, 'over'), AppColors.red200);
     expect(_dueDate(tester).data, 'Jan 1, 2000');
-    expect(_dueDate(tester).style!.color, AppColors.red600);
+    expect(find.descendant(of: find.byKey(const Key('statusPill')), matching: find.text('Overdue')), findsOneWidget);
+    expect(_dueDate(tester).style!.color, AppColors.neutral500);
   });
 
-  testWidgets('Due Today: amber card and an amber "Today"', (tester) async {
+  testWidgets('Due Today: amber card and a Due Today pill', (tester) async {
     await _pump(tester, _task('today', todayString()));
     expect(_border(tester, 'today'), AppColors.amber200);
     expect(_dueDate(tester).data, 'Today');
-    expect(_dueDate(tester).style!.color, AppColors.amber600);
+    expect(find.descendant(of: find.byKey(const Key('statusPill')), matching: find.text('Due Today')), findsOneWidget);
   });
 
-  testWidgets('Upcoming: neutral white card, no status prefix; General chip hidden, teal Assigned-by chip', (tester) async {
+  testWidgets('Upcoming: neutral white card, no status pill; a Farm Task chip, teal Assigned-by chip', (tester) async {
     await _pump(tester, _task('later', '2099-01-01'));
     expect(_border(tester, 'later'), AppColors.neutral200);
     expect(_deco(tester, 'later').color, AppColors.white);
     expect(_dueDate(tester).data, 'Jan 1, 2099');
     expect(_dueDate(tester).style!.color, AppColors.neutral500);
-    expect(find.text('General'), findsNothing);
+    expect(find.byKey(const Key('statusPill')), findsNothing);
+    expect(find.text('Farm Task'), findsOneWidget);
     expect(find.text('Assigned by Kurt'), findsOneWidget);
     expect(find.byIcon(Icons.person_outline), findsOneWidget);
   });
 
-  testWidgets('a non-General category keeps its chip', (tester) async {
+  testWidgets('an old Cleaning task reads as Farm Task', (tester) async {
     await _pump(tester, _task('clean', '2099-01-01', category: 'cleaning'));
-    expect(find.text('Cleaning'), findsOneWidget);
+    expect(find.text('Farm Task'), findsOneWidget);
   });
 
   testWidgets('Completed: subtle green card (no fade) with the notes box and completed-by row', (tester) async {
@@ -151,13 +153,13 @@ void main() {
 
   // ── Card hierarchy ───────────────────────────────────────────────────
 
-  testWidgets('hierarchy: title, then the due line on its own row, then the chips', (tester) async {
+  testWidgets('hierarchy: title, then the chips, then the due line on its own row', (tester) async {
     await _pump(tester, _task('clean', '2099-01-01', category: 'cleaning'));
     final title = find.text('Task clean');
     final due = find.byKey(const Key('taskDueLine'));
-    final chip = find.text('Cleaning');
-    expect(tester.getTopLeft(due).dy, greaterThan(tester.getBottomLeft(title).dy));
-    expect(tester.getTopLeft(chip).dy, greaterThan(tester.getBottomLeft(due).dy));
+    final chip = find.text('Farm Task');
+    expect(tester.getTopLeft(chip).dy, greaterThan(tester.getBottomLeft(title).dy));
+    expect(tester.getTopLeft(due).dy, greaterThan(tester.getBottomLeft(chip).dy));
     // The due line is no longer packed into the chip Wrap.
     expect(find.ancestor(of: due, matching: find.byType(Wrap)), findsNothing);
     final t = tester.widget<Text>(title);
@@ -165,10 +167,10 @@ void main() {
     expect(t.style!.fontWeight, FontWeight.w600);
   });
 
-  testWidgets('no chips: no empty chip row under the due line', (tester) async {
+  testWidgets('a plain task still shows its kind (Farm Task) — every card has the same rows', (tester) async {
     await _pump(tester, _task('plain', '2099-01-01', createdBy: 'ct-uid'));
-    // General category, no sow, created by this Caretaker → nothing to chip.
-    expect(find.byType(Wrap), findsOneWidget); // only the due line's own Wrap
+    expect(find.byKey(const Key('kindChip')), findsOneWidget);
+    expect(find.text('Farm Task'), findsOneWidget);
   });
 
   testWidgets('long titles and descriptions stay compact at phone width', (tester) async {

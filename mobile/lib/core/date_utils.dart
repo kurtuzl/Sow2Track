@@ -55,17 +55,24 @@ String formatTimeString12h(String? value) {
 
 enum TaskStatus { completed, overdue, upcoming }
 
-/// The single shared "is this task overdue" definition — due date before
-/// today's Manila calendar date, and not completed — used by `TaskController`
-/// / `MyTaskController` (which both delegate their own `isOverdue` to this)
-/// and the Calendar screens, so the three never compute it differently.
-TaskStatus taskStatus({required bool completed, required String dueDate}) {
+/// The single shared "is this task overdue" definition — not completed, and
+/// its due date is before today's Manila date, or it's today and its due
+/// time ([dueTime], `HH:mm`) has passed (no time: late only once the day is
+/// over). Used by `TaskController` / `MyTaskController` (which both
+/// delegate their own `isOverdue` to this) and the Calendar screens, so they
+/// never compute it differently. Same as Web.
+TaskStatus taskStatus({required bool completed, required String dueDate, String? dueTime}) {
   if (completed) return TaskStatus.completed;
   final due = parseDate(dueDate);
   if (due == null) return TaskStatus.upcoming;
   final now = nowInManila();
   final today = DateTime(now.year, now.month, now.day);
-  return due.isBefore(today) ? TaskStatus.overdue : TaskStatus.upcoming;
+  if (due.isBefore(today)) return TaskStatus.overdue;
+  if (dueTime != null && dueTime.length >= 5 && due == today) {
+    final hhmm = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    if (dueTime.substring(0, 5).compareTo(hhmm) < 0) return TaskStatus.overdue;
+  }
+  return TaskStatus.upcoming;
 }
 
 // Used only when completedAt is missing — every completion path

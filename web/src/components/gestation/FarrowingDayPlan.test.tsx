@@ -79,7 +79,6 @@ describe('Sow in Gestation card', () => {
     const line = screen.getByTestId('gestation-card-farrowing-plan')
     expect(line.textContent).toContain(en.farrowingDayPlanTitle)
     expect(line.textContent).toContain('Antibiotic Injection')
-    expect(line.textContent).toContain(en.vaxOnFarrowingDay)
   })
 
   it('stays exactly as before when nothing is planned', () => {
@@ -175,29 +174,35 @@ describe('Sow in Gestation card — Transfer to Farrowing Pen', () => {
     )
     return {
       head: screen.getByTestId('pen-transfer-head').textContent,
-      sub: screen.getByTestId('pen-transfer-sub').textContent,
       button: screen.queryByTestId('pen-transfer-mark-moved'),
     }
   }
   afterEach(() => vi.useRealTimers())
 
-  it('before the day: one sentence, one date; "Mark as moved" greyed out', () => {
+  it('before the day: one short row with the day; "Mark as moved" is there but light grey and saves nothing', () => {
     at('2026-12-22')
-    const c = card()
-    expect(c.head).toBe('Move to farrowing pen on Dec 25, 2026')
-    expect(c.sub).toBe('In 3 days · 7 days before farrowing')
+    const onMarkMoved = vi.fn()
+    const c = card(pen(), onMarkMoved)
+    expect(screen.getByTestId('gestation-card-pen-transfer').textContent).toContain(en.penRowLabel)
+    expect(c.head).toBe('Move her Dec 25 · in 3 days')
     const button = c.button as HTMLButtonElement
-    expect(button.disabled).toBe(true)
-    // The button always says what it does; the headline says which day.
     expect(button.textContent).toBe(en.penTransferMarkMoved)
+    expect(button.getAttribute('data-ready')).toBe('no')
+    expect(button.className).toContain('text-neutral-400')
+    // A tap only says from when — no confirmation, nothing saved.
+    fireEvent.click(button)
+    expect(screen.queryByTestId('pen-transfer-confirm')).toBeNull()
+    expect(onMarkMoved).not.toHaveBeenCalled()
+    cleanup()
+    at('2026-12-24')
+    expect(card().head).toBe('Move her tomorrow, Dec 25')
   })
 
-  it('on the day: "Move to farrowing pen today"; Mark as moved asks first, then saves', () => {
+  it('on the day: "Move her today"; Mark as moved asks first, then saves', () => {
     at('2026-12-25')
     const onMarkMoved = vi.fn()
     const c = card(pen(), onMarkMoved)
-    expect(c.head).toBe(en.penHeadToday)
-    expect(c.sub).toBe('Dec 25, 2026 · 7 days before farrowing')
+    expect(c.head).toBe(en.penRowToday)
     const button = c.button as HTMLButtonElement
     expect(button.disabled).toBe(false)
     expect(button.textContent).toBe(en.penTransferMarkMoved)
@@ -214,19 +219,17 @@ describe('Sow in Gestation card — Transfer to Farrowing Pen', () => {
     expect(onMarkMoved).toHaveBeenCalledTimes(1)
   })
 
-  it('after the day: "— N days late" / "Was due …"', () => {
+  it('after the day: "N days late — was due …"', () => {
     at('2026-12-27')
     const c = card()
-    expect(c.head).toBe('Move to farrowing pen — 2 days late')
-    expect(c.sub).toBe('Was due Dec 25, 2026')
+    expect(c.head).toBe('2 days late — was due Dec 25')
     expect(c.button).toBeTruthy()
   })
 
-  it('done: "Moved to farrowing pen · On {date}" with Undo; not planned: no line at all', () => {
+  it('done: "Moved {date}" with Undo; not planned: no line at all', () => {
     const onUndoMoved = vi.fn()
     const c = card(pen({ completed: true, completedDate: '2026-12-24' }), vi.fn(), onUndoMoved)
-    expect(c.head).toBe(en.penHeadDone)
-    expect(c.sub).toBe('On Dec 24, 2026')
+    expect(c.head).toBe('Moved Dec 24')
     expect(c.button).toBeNull()
     fireEvent.click(screen.getByTestId('pen-transfer-undo'))
     expect(onUndoMoved).toHaveBeenCalledTimes(1)

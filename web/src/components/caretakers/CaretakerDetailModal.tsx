@@ -26,13 +26,14 @@ import { AssignedSowsTabs } from './AssignedSowsTabs'
 import { taskApi } from '../../lib/api/tasks'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { formatDate, formatLongDate, formatTime12h, formatTimeString12h, getManilaToday, toISODate } from '../../lib/dates'
-import { sortByCompletedDesc } from '../../lib/taskCategories'
+import { sortByCompletedDesc, taskStatus } from '../../lib/taskCategories'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding, Caretaker, Sow, Task } from '../../lib/types'
 import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
 import { canBeAssessed } from '../../lib/taskSowEligibility'
 import { useSowStages } from '../../hooks/useSowStages'
 import { VaxPlanTaskChip } from '../tasks/VaxPlanTaskPicker'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 
 interface Props {
   caretaker: Caretaker
@@ -135,15 +136,13 @@ export function CaretakerDetailModal({
   const today = getManilaToday()
   const todayISO = toISODate(today)
 
-  function isOverdue(dueDate: string): boolean {
-    const d = new Date(`${dueDate}T00:00:00`)
-    return d < today
-  }
+  // Late = past its day, or today with its time passed (shared rule).
+  const isOverdue = (task: Task) => taskStatus(task) === 'overdue'
 
   // Overdue tasks get their own section above Active Tasks, so a task never
   // shows up in both lists at once.
-  const overdueTasks = activeTasksAll.filter((t2) => isOverdue(t2.dueDate))
-  const activeTasks = activeTasksAll.filter((t2) => !isOverdue(t2.dueDate))
+  const overdueTasks = activeTasksAll.filter((t2) => isOverdue(t2))
+  const activeTasks = activeTasksAll.filter((t2) => !isOverdue(t2))
 
   function scrollToOverdue() {
     overdueSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -437,6 +436,15 @@ export function CaretakerDetailModal({
                 <div className="min-w-0">
                   <h3 className="text-lg font-bold leading-tight text-neutral-900">{caretaker.name}</h3>
                   <p className="text-sm text-neutral-500">{caretaker.email}</p>
+                  {/* What they can do, at a glance (the switches below change it). */}
+                  <p data-testid="caretaker-rules-summary" className="mt-1 text-xs text-neutral-500">
+                    {[
+                      t('rulesChecksHealth'),
+                      t('rulesMarksCare'),
+                      t('rulesPlansCare', { state: t(caretaker.canManageCare ? 'rulesOn' : 'rulesOff') }),
+                      t('rulesDecidesPregnancy', { state: t(caretaker.canDecidePregnancy ? 'rulesOn' : 'rulesOff') }),
+                    ].join(' · ')}
+                  </p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-xs">
                     <span className="flex items-center gap-1 font-semibold text-emerald-600">
                       <span className="size-1.5 rounded-full bg-emerald-500" />
@@ -687,36 +695,17 @@ export function CaretakerDetailModal({
       )}
 
       {deletingTaskId && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-start gap-3">
-              <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="size-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="mb-1 font-semibold text-neutral-900">{t('deleteThisTaskTitle')}</h3>
-                <p className="text-sm leading-relaxed text-neutral-500">{t('deleteTaskWarning')}</p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setDeletingTaskId(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDeleteTask()}
-                disabled={busyTaskId === deletingTaskId}
-                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('delete')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          icon={Trash2}
+          layer={70}
+          title={t('deleteThisTaskTitle')}
+          message={t('deleteTaskWarning')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          busy={busyTaskId === deletingTaskId}
+          onCancel={() => setDeletingTaskId(null)}
+          onConfirm={() => void handleDeleteTask()}
+        />
       )}
     </>
   )

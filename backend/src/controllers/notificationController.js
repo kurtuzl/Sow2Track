@@ -845,7 +845,7 @@ const getMyNotifications = async (req, res) => {
       const settings = await loadNotificationSettings(req.user.uid);
 
       const { rows: sowRows } = await pool.query(
-        `SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2`,
+        `SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived`,
         [caretaker.farmId, caretaker.id]
       );
       const assignedSowIds = new Set(sowRows.map((r) => r.id));

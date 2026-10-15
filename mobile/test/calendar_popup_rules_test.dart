@@ -17,12 +17,17 @@ import 'test_helpers/fake_auth.dart';
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  test('each calendar category has its own colour: vaccine pink, heat check indigo (red only for missed), farrowing task orange', () {
+  test('each kind has its own colour: care pink, heat check yellow, health assessment deep green, expected farrowing green, farm task cyan (red only for missed)', () {
     expect(calCategoryConfig(CalCategory.vaccination).dot, AppColors.pink500);
-    expect(calCategoryConfig(CalCategory.heatCheck).dot, AppColors.indigo500);
-    expect(calCategoryConfig(CalCategory.farrowing).dot, AppColors.orange500);
-    final dots = {for (final c in CalCategory.values) calCategoryConfig(c).dot};
-    expect(dots.length, CalCategory.values.length);
+    expect(calCategoryConfig(CalCategory.heatCheck).dot, AppColors.amber500);
+    expect(calCategoryConfig(CalCategory.healthMonitoring).dot, AppColors.emerald700);
+    expect(calCategoryConfig(CalCategory.expectedFarrowing).dot, AppColors.emerald500);
+    expect(calCategoryConfig(CalCategory.general).dot, AppColors.cyan500);
+    // Farrowing / Feeding / Cleaning tasks read as Farm Task; every kind shown has its own.
+    const merged = {CalCategory.farrowing, CalCategory.feeding, CalCategory.cleaning};
+    final kinds = [for (final c in CalCategory.values) if (!merged.contains(c)) c];
+    final dots = {for (final c in kinds) calCategoryConfig(c).dot};
+    expect(dots.length, kinds.length);
   });
 
   test("a Health Assessment task: the Owner may keep it (no caretaker) for any sow; a caretaker only their own", () {

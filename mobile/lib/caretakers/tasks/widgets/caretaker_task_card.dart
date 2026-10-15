@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../../core/app_colors.dart';
 import '../../../core/date_utils.dart';
-import '../../../core/task_categories.dart';
 import '../../../i18n/t.dart';
 import '../../../models/sow.dart';
 import '../../../models/task.dart';
+import '../../../tasks/widgets/task_card_parts.dart';
 import '../../../tasks/widgets/task_due_line.dart';
 import '../../../tasks/widgets/vax_plan_task.dart';
 
@@ -86,7 +86,6 @@ class CaretakerTaskCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cfg = categoryConfig(task.category);
     final completed = task.completed;
     final showRed = !completed && overdue;
     final dueToday = !completed && !overdue && task.dueDate == todayString();
@@ -104,26 +103,22 @@ class CaretakerTaskCard extends StatelessWidget {
                 // Upcoming: plain white, neutral gray border (same as Web).
                 : (AppColors.white, AppColors.neutral200);
 
+    final status = completed
+        ? CardStatus.completed
+        : showRed
+            ? CardStatus.overdue
+            : dueToday
+                ? CardStatus.dueToday
+                : CardStatus.upcoming;
+
+    // Line 1: kind (every card has one), the plan, the sow, who.
     final chips = <Widget>[
+      KindChip(category: task.category),
       // A task for a planned vaccine / medicine / practice.
       if (task.vaccinationRecord != null) VaxPlanTaskChip(plan: task.vaccinationRecord!),
-      // Figma: no chip for the default General category.
-      if (task.category != TaskCategory.general)
-        _Chip(
-          label: context.t(cfg.labelKey),
-          foreground: cfg.foreground,
-          background: cfg.background,
-          border: cfg.border,
-        ),
-      if (sow != null)
-        _Chip(
-          label: sow!.tagId,
-          foreground: const Color(0xFFEC4899),
-          background: const Color(0xFFFDF2F8),
-          border: const Color(0xFFF9A8D4),
-        ),
+      if (sow != null) SowTag(label: sow!.tagId),
       if (assignedByOwner)
-        _Chip(
+        CardChip(
           label: ownerName != null
               ? context.t('assignedByOwnerLabel', {'name': ownerName!})
               : context.t('assignedStatLabel'),
@@ -190,6 +185,7 @@ class CaretakerTaskCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    StatusPill(status: status),
                     if (hasActions) ...[
                       const SizedBox(width: 4),
                       Row(
@@ -225,20 +221,11 @@ class CaretakerTaskCard extends StatelessWidget {
                     style: const TextStyle(fontSize: 13, height: 1.35, color: AppColors.neutral600),
                   ),
                 ],
+                const SizedBox(height: 10),
+                Wrap(spacing: 6, runSpacing: 6, children: chips),
+                // Line 2: when — calm grey (the status pill says if it's late).
                 const SizedBox(height: 8),
-                TaskDueLine(
-                  task: task,
-                  emphasized: showRed || dueToday,
-                  color: showRed
-                      ? AppColors.red600
-                      : dueToday
-                          ? AppColors.amber600
-                          : AppColors.neutral500,
-                ),
-                if (chips.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Wrap(spacing: 6, runSpacing: 6, children: chips),
-                ],
+                TaskDueLine(task: task, emphasized: false, color: AppColors.neutral500),
                 if (completed && (task.completionNotes ?? '').trim().isNotEmpty)
                   Container(
                     key: const Key('taskCompletionNotes'),
@@ -285,61 +272,23 @@ class CaretakerTaskCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                // Heat Check task — the circle opens her page to record it.
-                if (task.isHeatCheck && !completed) ...[
-                  const SizedBox(height: 8),
-                  InkWell(
-                    key: Key('caretakerDoHeatCheck-${task.id}'),
-                    onTap: busy ? null : onToggle,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.assignment_turned_in_outlined, size: 16, color: AppColors.emerald700),
-                          const SizedBox(width: 4),
-                          Text(
-                            context.t('doHeatCheckButton'),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.emerald700,
-                            ),
+                // Footer: one button — record her heat check, or assess her
+                // (same as the circle).
+                if (!completed && (task.isHeatCheck || task.isHealthAssessment))
+                  CardFooter(
+                    action: task.isHeatCheck
+                        ? FooterButton(
+                            key: Key('caretakerDoHeatCheck-${task.id}'),
+                            icon: Icons.assignment_turned_in_outlined,
+                            label: context.t('doHeatCheckButton'),
+                            onPressed: busy ? null : onToggle,
+                          )
+                        : FooterButton(
+                            icon: Icons.medical_services_outlined,
+                            label: context.t('openAssessmentLabel'),
+                            onPressed: busy ? null : onToggle,
                           ),
-                        ],
-                      ),
-                    ),
                   ),
-                ],
-                // Health Assessment task — same card, plus a subtle cue that
-                // the circle opens the sow's assessment instead of ticking it.
-                if (task.isHealthAssessment && !completed) ...[
-                  const SizedBox(height: 8),
-                  InkWell(
-                    onTap: busy ? null : onToggle,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.health_and_safety_rounded, size: 16, color: AppColors.emerald700),
-                          const SizedBox(width: 4),
-                          Text(
-                            context.t('openAssessmentLabel'),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.emerald700,
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right_rounded, size: 16, color: AppColors.emerald700),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
@@ -382,49 +331,6 @@ class _IconButton extends StatelessWidget {
             child: Icon(icon, size: 16, color: AppColors.neutral400),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({
-    required this.label,
-    required this.foreground,
-    required this.background,
-    required this.border,
-    this.icon,
-  });
-
-  final String label;
-  final IconData? icon;
-  final Color foreground;
-  final Color background;
-  final Color border;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 12, color: foreground),
-            const SizedBox(width: 4),
-          ],
-          Flexible(
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: foreground),
-            ),
-          ),
-        ],
       ),
     );
   }

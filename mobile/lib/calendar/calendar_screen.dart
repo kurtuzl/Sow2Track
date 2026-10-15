@@ -117,21 +117,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   List<({String label, CalCategory? value})> _filterOptions(BuildContext context) => [
-        (label: context.t('filterAll'), value: null),
-        (
-          label: context.t('expectedFarrowingTitle'),
-          value: CalCategory.expectedFarrowing
-        ),
-        (label: context.t(calCategoryConfig(CalCategory.general).labelKey), value: CalCategory.general),
-        (label: context.t(calCategoryConfig(CalCategory.feeding).labelKey), value: CalCategory.feeding),
-        (label: context.t(calCategoryConfig(CalCategory.cleaning).labelKey), value: CalCategory.cleaning),
-        (
-          label: context.t(calCategoryConfig(CalCategory.healthMonitoring).labelKey),
-          value: CalCategory.healthMonitoring
-        ),
-        (label: context.t(calCategoryConfig(CalCategory.farrowing).labelKey), value: CalCategory.farrowing),
-        (label: context.t(calCategoryConfig(CalCategory.vaccination).labelKey), value: CalCategory.vaccination),
-        (label: context.t(calCategoryConfig(CalCategory.heatCheck).labelKey), value: CalCategory.heatCheck),
+        for (final o in calendarKindOptions) (label: context.t(o.labelKey), value: o.value),
       ];
 
   @override
@@ -218,7 +204,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final categoryLabel = switch (_filter) {
       null => null,
       CalCategory.expectedFarrowing => context.t('expectedFarrowingTitle'),
-      final f => context.t(calCategoryConfig(f).labelKey),
+      final f => context.t(calKindLabelKey(f)),
     };
 
     final heading = selectedDate != null
@@ -229,7 +215,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
             null => context.t('allEvents'),
             CalCategory.expectedFarrowing => context.t('expectedFarrowingTitle'),
             final f => context.t('categoryEventsHeading',
-                {'category': context.t(calCategoryConfig(f).labelKey)}),
+                {'category': context.t(calKindLabelKey(f))}),
           };
 
     return AppScaffold(

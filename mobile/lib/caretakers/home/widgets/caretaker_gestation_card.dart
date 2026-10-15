@@ -1,28 +1,23 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/app_colors.dart';
-import '../../../core/gestation.dart';
 import '../../../i18n/t.dart';
 import '../../../models/breeding.dart';
 import '../../../models/health_assessment.dart';
-import '../../../shared/widgets/pill.dart';
+import '../../../home/widgets/gestation_card.dart';
+import '../../../shared/widgets/card_info_row.dart';
 import '../../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../../state/vaccination_controller.dart';
 import 'caretaker_farrowing_action.dart';
 
-/// A confirmed-gestation card for the Caretaker Home — visually matches the
-/// Owner `GestationCard` (`home/widgets/gestation_card.dart`) exactly, minus
-/// every Owner-only control (no Edit/Delete, no "Assigned to" row). No
-/// risk-status row: Caretaker Sow Condition is a later, deferred phase, and
-/// Owner's card has no such row either.
+/// A confirmed-gestation card for the Caretaker Home — the same look as the
+/// Owner's `GestationCard`: a strip in her countdown's colour, one big
+/// number, then short rows (who farrows her, the farrowing pen, the
+/// farrowing day plan, notes). No Owner-only controls (Edit / Delete,
+/// handing the farrowing over, Pregnancy lost).
 ///
-/// The "Farrowed" action (Figma `SowGestationCard.tsx`'s `canFarrow` button:
-/// full-width, `bg-blue-50`/`text-blue-700`/`rounded-xl`, positioned last) —
-/// always shown: every card this widget renders is, by construction, for one
-/// of this caretaker's own assigned sows (`MyHomeController` only ever loads
-/// `GET /api/breedings/mine`), and Sow Assignment alone makes the caretaker
-/// responsible for that sow's farrowing (no separate permission). The
-/// backend independently re-verifies the assignment on every submit
+/// "Farrowed" works only when the Owner gave THIS farrowing to them
+/// (`CaretakerFarrowingAction`); the backend re-verifies it on every submit
 /// (`POST /api/breedings/mine/:id/farrow`).
 class CaretakerGestationCard extends StatelessWidget {
   const CaretakerGestationCard({
@@ -44,191 +39,77 @@ class CaretakerGestationCard extends StatelessWidget {
   /// Called when "Farrowed" is tapped.
   final VoidCallback onFarrowed;
 
-  ({Color fg, Color bg}) _daysPill(int daysRemaining) {
-    if (daysRemaining <= 7) return (fg: AppColors.red600, bg: AppColors.red50);
-    if (daysRemaining <= 14) {
-      return (fg: AppColors.orange600, bg: AppColors.orange50);
-    }
-    return (fg: AppColors.emerald600, bg: AppColors.emerald50);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final pill = _daysPill(daysRemaining);
-
+    final mine = CaretakerFarrowingAction.isMine(context, breeding);
     return Container(
-      padding: const EdgeInsets.all(16),
+      key: Key('caretakerGestationCard-${breeding.id}'),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.neutral100),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      breeding.sowNumber,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.neutral900,
-                      ),
-                    ),
-                    Text(
-                      breeding.breed,
-                      style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
-                    ),
-                  ],
+          Container(height: 4, color: gestationTone(daysRemaining).strip),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  breeding.sowNumber,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.neutral900),
                 ),
-              ),
-              Pill(
-                text: farrowingCountdownText(context.t, daysRemaining),
-                foreground: pill.fg,
-                background: pill.bg,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Icon(Icons.calendar_today_rounded, size: 16, color: AppColors.neutral600),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  context.t('expectedShort', {'date': context.fmtDate(breeding.expectedFarrowingDate)}),
-                  style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
+                Text(
+                  breeding.breed.isEmpty ? '—' : breeding.breed,
+                  style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              const Icon(Icons.trending_up, size: 16, color: AppColors.neutral600),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  context.t('dayOfGestation', {'day': gestationDay}),
-                  style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
+                const SizedBox(height: 10),
+                GestationMainBox(
+                  breeding: breeding,
+                  daysRemaining: daysRemaining,
+                  gestationDay: gestationDay,
+                  progressPercent: progressPercent,
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    context.t('gestationProgress'),
-                    style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
-                  ),
-                  Text(
-                    '$progressPercent%',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.emerald600,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  value: progressPercent / 100,
-                  minHeight: 8,
-                  backgroundColor: AppColors.neutral200,
-                  valueColor: const AlwaysStoppedAnimation<Color>(AppColors.emerald600),
+                const SizedBox(height: 8),
+                // Who farrows her — the Owner decides; no button here.
+                CardInfoRow(
+                  key: const Key('caretakerFarrowsHer'),
+                  icon: Icons.person_outline_rounded,
+                  iconColor: mine ? AppColors.emerald600 : AppColors.neutral400,
+                  label: context.t('farrowingWhoLabel'),
+                  value: context.t(mine ? 'heatWhoNobody' : 'heatWhoOwner'),
+                  valueColor: mine ? AppColors.emerald700 : AppColors.neutral900,
                 ),
-              ),
-              const SizedBox(height: 4),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    context.t(
-                        'dayOfTotalDays', {
-                      'day': cappedGestationDay(gestationDay, breeding.gestationDays),
-                      'total': breeding.gestationDays,
-                    }),
-                    style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                PenTransferLine(
+                  vax: watchVaxController<MyVaccinationController>(context),
+                  breeding: breeding,
+                ),
+                FarrowingDayPlanLine(
+                  plan: farrowingDayPlanFrom(
+                    watchVaxController<MyVaccinationController>(context),
+                    breeding.id,
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.emerald50,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      context.t('weekOfTotalWeeks', {
-                        'week': gestationWeek(cappedGestationDay(gestationDay, breeding.gestationDays)),
-                        'total': totalGestationWeeks(breeding.gestationDays),
-                      }),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.emerald700,
-                      ),
-                    ),
+                ),
+                if (breeding.notes.isNotEmpty)
+                  CardInfoRow(
+                    icon: Icons.sticky_note_2_outlined,
+                    iconColor: AppColors.blue500,
+                    label: context.t('notes'),
+                    value: breeding.notes,
+                    valueWeight: FontWeight.w400,
+                    valueColor: AppColors.neutral800,
                   ),
-                ],
-              ),
-            ],
-          ),
-          if (breeding.notes.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.blue50,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    context.t('notes'),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.blue900,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    breeding.notes,
-                    style: const TextStyle(fontSize: 14, color: AppColors.blue800),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          PenTransferLine(
-            vax: watchVaxController<MyVaccinationController>(context),
-            breeding: breeding,
-          ),
-          FarrowingDayPlanLine(
-            plan: farrowingDayPlanFrom(
-              watchVaxController<MyVaccinationController>(context),
-              breeding.id,
+                const SizedBox(height: 12),
+                // Farrowed only when the Owner handed this farrowing to them.
+                CaretakerFarrowingAction(breeding: breeding, onFarrowed: onFarrowed),
+              ],
             ),
           ),
-          const SizedBox(height: 12),
-          // Farrowed only when the Owner handed this farrowing to them.
-          CaretakerFarrowingAction(breeding: breeding, onFarrowed: onFarrowed),
         ],
       ),
     );

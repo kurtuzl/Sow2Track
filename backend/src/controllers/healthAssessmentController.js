@@ -482,7 +482,7 @@ const getMyHealthAssessments = async (req, res) => {
     const { rows } = await pool.query(
       `SELECT ${LIST_COLUMNS} FROM health_assessments
        WHERE farm_id = $1 AND undone_at IS NULL
-         AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2)
+         AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived)
        ORDER BY assessment_date DESC, created_at DESC`,
       [caretaker.farm_id, caretaker.id]
     );

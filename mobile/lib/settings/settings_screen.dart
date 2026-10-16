@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../shared/widgets/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
@@ -63,13 +65,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
-                icon: Icons.person_rounded,
+                icon: Lucide.user,
                 label: context.t('accountSettingsRowLabel'),
                 description: context.t('accountSettingsRowDesc'),
                 onTap: () => openAccountSettingsSheet(context),
               ),
               _SettingsRowSpec(
-                icon: Icons.lock_rounded,
+                icon: Lucide.lock,
                 label: context.t('changePassword'),
                 description: context.t('changePasswordRowDesc'),
                 onTap: () => openChangePasswordSheet(context),
@@ -82,13 +84,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
-                icon: Icons.language_rounded,
+                icon: Lucide.languages,
                 label: context.t('languageSettings'),
                 description: context.t('languageSettingsRowDesc'),
                 onTap: () => openLanguageSettingsSheet(context),
               ),
               _SettingsRowSpec(
-                icon: Icons.notifications_rounded,
+                icon: Lucide.bell,
                 label: context.t('notificationSettingsRowLabel'),
                 description: context.t('notificationSettingsRowDesc'),
                 onTap: () => openNotificationSettingsSheet(context),
@@ -101,7 +103,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
-                icon: Icons.location_on_rounded,
+                icon: Lucide.mapPin,
                 label: context.t('farmManagementTitle'),
                 description: context.t('farmManagementRowDesc'),
                 onTap: () => openFarmManagementSheet(context),
@@ -114,13 +116,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
-                icon: Icons.help_rounded,
+                icon: Lucide.circleQuestionMark,
                 label: context.t('helpSupportRowLabel'),
                 description: context.t('helpSupportRowDesc'),
                 onTap: () => openHelpSupportSheet(context),
               ),
               _SettingsRowSpec(
-                icon: Icons.info_rounded,
+                icon: Lucide.info,
                 label: context.t('aboutRowLabel'),
                 description: context.t('aboutRowDesc'),
                 onTap: () => openAboutSheet(context),
@@ -133,7 +135,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
-                icon: Icons.logout,
+                icon: Lucide.logOut,
                 label: context.t('logOut'),
                 description: context.t('signOutOfAccount'),
                 danger: true,
@@ -175,7 +177,7 @@ class _SettingsRowSpec {
     this.danger = false,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String label;
   final String description;
   final VoidCallback onTap;
@@ -228,7 +230,7 @@ class _SettingsRow extends StatelessWidget {
               height: 40,
               decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
               alignment: Alignment.center,
-              child: Icon(spec.icon, size: 20, color: iconFg),
+              child: LucideIcon(spec.icon, size: 20, color: iconFg),
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -252,7 +254,7 @@ class _SettingsRow extends StatelessWidget {
               ),
             ),
             if (!spec.danger)
-              const Icon(Icons.chevron_right,
+              const LucideIcon(Lucide.chevronRight,
                   size: 20, color: AppColors.neutral400),
           ],
         ),

@@ -44,7 +44,8 @@ class SowStatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border),
+        // Same as Web: a 2px border in the card's soft colour.
+        border: Border.all(color: border, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -77,7 +78,8 @@ class SowStatCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             caption,
-            style: TextStyle(fontSize: 12, color: soft),
+            // Grey caption, same as Web.
+            style: const TextStyle(fontSize: 12, height: 1.35, color: AppColors.neutral500),
           ),
         ],
       ),
@@ -129,9 +131,9 @@ class SowStatCards extends StatelessWidget {
             value: lactating!,
             caption: context.t('nursingPigletsCaption'),
             background: AppColors.pink50,
-            border: AppColors.pink100,
+            border: AppColors.pink200,
             strong: AppColors.pink700,
-            soft: AppColors.pink700,
+            soft: AppColors.pink600,
           );
     final openCard = SowStatCard(
       key: const Key('sowStatOpen'),
@@ -169,7 +171,7 @@ class SowStatCards extends StatelessWidget {
       background: AppColors.amber50,
       border: AppColors.amber200,
       strong: AppColors.amber700,
-      soft: AppColors.amber700,
+      soft: AppColors.amber600,
     );
     return Column(
       children: [

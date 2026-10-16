@@ -68,11 +68,11 @@ export const breedingApi: BreedingApi = {
     return res.breeding
   },
   async update(id, patch) {
-    const res = await apiRequest<{ breeding: Breeding }>(`/api/breedings/${id}`, {
+    const res = await apiRequest<{ breeding: Breeding; moved?: Breeding['moved'] }>(`/api/breedings/${id}`, {
       method: 'PATCH',
       body: patch,
     })
-    return res.breeding
+    return res.moved ? { ...res.breeding, moved: res.moved } : res.breeding
   },
   async confirm(id) {
     const res = await apiRequest<{ breeding: Breeding }>(
@@ -110,7 +110,7 @@ export const breedingApi: BreedingApi = {
     return res.breeding
   },
   async updateFarrowing(id, input) {
-    const res = await apiRequest<{ breeding: Breeding }>(`/api/breedings/${id}`, {
+    const res = await apiRequest<{ breeding: Breeding; moved?: Breeding['moved'] }>(`/api/breedings/${id}`, {
       method: 'PATCH',
       body: {
         farrowingDate: input.farrowingDate,

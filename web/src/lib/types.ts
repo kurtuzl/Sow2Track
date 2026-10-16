@@ -196,7 +196,16 @@ export interface FarrowedBy {
  * breedingDate + gestationDays and is authoritative from the backend; the web
  * app recomputes it locally only for the live form preview.
  */
+/** What moved with an edit (only on an edit's response). */
+export interface BreedingEditMoved {
+  plans: number
+  heatTasks: number
+  days: number
+}
+
 export interface Breeding {
+  /** Only on an edit's response: what moved with it. */
+  moved?: BreedingEditMoved
   id: string
   sowId: string
   sowNumber: string

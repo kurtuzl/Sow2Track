@@ -7,6 +7,7 @@ import '../../core/errors.dart';
 import '../../core/gestation.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
+import '../../models/vaccination_record.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/form_notes.dart';
@@ -14,6 +15,13 @@ import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
 import '../../state/breeding_controller.dart';
+import '../../core/edit_consequences.dart';
+import '../../shared/widgets/confirm_dialog.dart';
+import '../../sow_condition/vaccination/farrowing_day_plan.dart'
+    show watchVaxController;
+import '../../state/pregnancy_check_controller.dart';
+import '../../state/vaccination_controller.dart';
+import '../widgets/edit_consequences_notes.dart';
 
 const _standardGestationDays = 114;
 
@@ -37,11 +45,13 @@ class _EditBreedingForm extends StatefulWidget {
 
 class _EditBreedingFormState extends State<_EditBreedingForm> {
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _notes =
-      TextEditingController(text: widget.breeding.notes);
+  late final TextEditingController _notes = TextEditingController(
+    text: widget.breeding.notes,
+  );
   late String _breedingDate = widget.breeding.breedingDate;
-  late String? _boarId =
-      widget.breeding.boarId.isEmpty ? null : widget.breeding.boarId;
+  late String? _boarId = widget.breeding.boarId.isEmpty
+      ? null
+      : widget.breeding.boarId;
   bool _saving = false;
 
   // Gestation Days is fixed — not user-editable here. A breeding keeps
@@ -52,7 +62,11 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
   /// Her last farrowing on another cycle (an active breeding only), or null.
   String? _otherLastFarrowing(BuildContext context) {
     if (widget.breeding.completed) return null;
-    final others = context.read<BreedingController>().breedings.where((b) => b.id != widget.breeding.id).toList();
+    final others = context
+        .read<BreedingController>()
+        .breedings
+        .where((b) => b.id != widget.breeding.id)
+        .toList();
     return lastFarrowingOf(others, widget.breeding.sowId);
   }
 
@@ -108,24 +122,66 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
     super.dispose();
   }
 
+  /// What a corrected date changes (null when nothing does).
+  BreedingEditPreview? _preview(BuildContext context, {bool listen = true}) {
+    if (_breedingDate == widget.breeding.breedingDate || _dateTooEarly(context)) {
+      return null;
+    }
+    final vax = listen
+        ? watchVaxController<VaccinationController>(context)
+        : null;
+    if (vax != null) _records = vax.records;
+    final checks = listen
+        ? context.watch<PregnancyCheckController?>()
+        : context.read<PregnancyCheckController?>();
+    return breedingEditPreview(
+      breeding: widget.breeding,
+      newBreedingDate: _breedingDate,
+      records: vax?.records ?? _records,
+      checks: checks?.checks ?? const [],
+      openHeatTasks: checks?.openTasks ?? const [],
+      today: todayString(),
+    );
+  }
+
+  /// Care records (kept for the check on Save).
+  List<VaccinationRecord> _records = const [];
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     if (_boarId == null) {
       showSnack(context, context.tRead('selectBoarError'), isError: true);
       return;
     }
+    // Something to look at (amber): ask once.
+    if (_preview(context, listen: false)?.warns ?? false) {
+      final ok = await showConfirmDialog(
+        context,
+        icon: Icons.warning_amber_rounded,
+        iconColor: AppColors.amber600,
+        iconBackground: AppColors.amber100,
+        title: context.tRead('editSaveAnywayTitle'),
+        message: context.tRead('editSaveAnywayBody'),
+        confirmLabel: context.tRead('saveAnyway'),
+        confirmColor: AppColors.amber600,
+      );
+      if (!ok || !mounted) return;
+    }
     setState(() => _saving = true);
     try {
-      await context.read<BreedingController>().updateBreeding(
-            widget.breeding.id,
-            breedingDate: _breedingDate,
-            gestationDays: _gestationDays,
-            boarId: _boarId,
-            notes: _notes.text.trim(),
-          );
+      final moved = await context.read<BreedingController>().updateBreeding(
+        widget.breeding.id,
+        breedingDate: _breedingDate,
+        gestationDays: _gestationDays,
+        boarId: _boarId,
+        notes: _notes.text.trim(),
+      );
       if (!mounted) return;
       Navigator.of(context).pop();
-      showSnack(context, context.tRead('breedingUpdatedMessage'));
+      showSnack(
+        context,
+        movedSnack(context, moved) ?? context.tRead('breedingUpdatedMessage'),
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -184,6 +240,8 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
             maxDate: _latestBreedingDate,
             onChanged: (v) => setState(() => _breedingDate = v),
           ),
+          // What a corrected date changes — before saving.
+          BreedingEditNotes(preview: _preview(context)),
           // Why the date can't go earlier — said up front (red if it does).
           if (_canBreedFrom(context) != null) ...[
             const SizedBox(height: 8),
@@ -218,7 +276,10 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
                 if (_gestationDays == _standardGestationDays)
                   Text(
                     context.t('standard'),
-                    style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.neutral500,
+                    ),
                   ),
               ],
             ),
@@ -237,7 +298,10 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
               ),
               child: Text(
                 context.t('noBoarsRegisteredYet'),
-                style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.neutral500,
+                ),
               ),
             )
           else
@@ -261,13 +325,17 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
             controller: _notes,
             enabled: !_saving,
             maxLines: 3,
-            decoration: InputDecoration(hintText: context.t('notesPlaceholder')),
+            decoration: InputDecoration(
+              hintText: context.t('notesPlaceholder'),
+            ),
           ),
           const SizedBox(height: 24),
           PrimaryButton(
             label: context.t('updateBreeding'),
             loading: _saving,
-            onPressed: options.isEmpty || _dateTooEarly(context) ? null : _submit,
+            onPressed: options.isEmpty || _dateTooEarly(context)
+                ? null
+                : _submit,
           ),
         ],
       ),
@@ -286,13 +354,11 @@ class _Label extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          text,
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
-        ),
-      );
+    alignment: Alignment.centerLeft,
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.bodyMedium
+          ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+    ),
+  );
 }

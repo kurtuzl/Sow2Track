@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../shared/widgets/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/date_utils.dart';
@@ -53,7 +55,7 @@ class TaskDueLine extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.calendar_today_outlined, size: 13, color: color),
+            LucideIcon(Lucide.calendarDays, size: 13, color: color),
             const SizedBox(width: 4),
             Text(dateText, key: const Key('taskDueDate'), style: style),
           ],
@@ -63,7 +65,7 @@ class TaskDueLine extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.schedule, size: 13, color: color),
+              LucideIcon(Lucide.clock, size: 13, color: color),
               const SizedBox(width: 4),
               Text(formatTimeString12h(task.dueTime), key: const Key('taskDueTime'), style: style),
             ],

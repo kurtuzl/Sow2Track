@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../shared/widgets/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -25,11 +27,15 @@ class OwnerWorkCard extends StatelessWidget {
     required this.onRecordHeat,
     this.onEditHeat,
     this.onOpen,
+    this.onRecordDone,
   });
 
   /// The link at the bottom: a heat check → its page (only her card, the
   /// banner); a plan → her Vaccination & Care page with it outlined.
   final VoidCallback? onOpen;
+
+  /// A plan from a cycle that ended: record it as done (asks the day).
+  final VoidCallback? onRecordDone;
 
   final OwnerWork work;
   final bool busy;
@@ -51,6 +57,7 @@ class OwnerWorkCard extends StatelessWidget {
     final done = work.state == WorkState.completed;
     final red = work.state == WorkState.overdue;
     final amber = work.state == WorkState.dueToday;
+    final ended = work.state == WorkState.ended;
     Color tint(Color c) => Color.alphaBlend(c.withValues(alpha: 0.3), AppColors.white);
     final (Color background, Color borderColor) = done
         ? (tint(AppColors.emerald50), AppColors.emerald100)
@@ -58,6 +65,8 @@ class OwnerWorkCard extends StatelessWidget {
             ? (tint(AppColors.red50), AppColors.red200)
             : amber
                 ? (tint(AppColors.amber50), AppColors.amber200)
+                : ended
+                ? (AppColors.neutral50, AppColors.neutral200)
                 : (AppColors.white, AppColors.neutral200);
     final status = done
         ? CardStatus.completed
@@ -65,6 +74,8 @@ class OwnerWorkCard extends StatelessWidget {
             ? CardStatus.overdue
             : amber
                 ? CardStatus.dueToday
+                : ended
+                ? CardStatus.ended
                 : CardStatus.upcoming;
     String short(String d) => formatReadableDate(d, language).replaceFirst(RegExp(r',? \d{4}$'), '');
 
@@ -82,7 +93,7 @@ class OwnerWorkCard extends StatelessWidget {
         final r = w.record;
         final vax = vaxCategoryStyle(r.category);
         title = r.name;
-        kindChip = KindChip(category: TaskCategory.vaccination, icon: vax.icon, labelKey: vax.labelKey);
+        kindChip = KindChip(category: TaskCategory.vaccination, icon: vax.glyph, labelKey: vax.labelKey);
         sowLabel = r.type == VaccinationRecord.typePiglet
             ? '${w.sow.tagId} · ${context.t('vaxPigletViewLabel')}'
             : w.sow.tagId;
@@ -106,11 +117,18 @@ class OwnerWorkCard extends StatelessWidget {
                 : context.t('completedOnDateLabel', {'date': formatDate(r.completedDate)}))
             : null;
         canToggle = w.writable && !busy && (done || w.notBefore == null);
-        if (!done && w.writable) {
+        if (ended && onRecordDone != null) {
+          action = FooterButton(
+            key: Key('workRecordDone-${r.id}'),
+            onPressed: busy ? null : onRecordDone,
+            icon: Lucide.circleCheck,
+            label: context.t('vaxRecordAsDone'),
+          );
+        } else if (!done && w.writable) {
           action = FooterButton(
             key: Key('workMarkDone-${r.id}'),
             onPressed: canToggle ? onTogglePlan : null,
-            icon: Icons.check_circle_rounded,
+            icon: Lucide.circleCheck,
             label: context.t('markDone'),
           );
           if (w.notBefore != null) {
@@ -138,7 +156,7 @@ class OwnerWorkCard extends StatelessWidget {
             action = FooterButton(
               key: Key('workRecordHeat-${h.breedingId}'),
               onPressed: busy ? null : onRecordHeat,
-              icon: Icons.fact_check_rounded,
+              icon: Lucide.clipboardCheck,
               label: context.t('recordHeatCheck'),
             );
           } else {
@@ -165,8 +183,8 @@ class OwnerWorkCard extends StatelessWidget {
             child: InkWell(
               onTap: canToggle ? (w is PlanWork ? onTogglePlan : onRecordHeat) : null,
               customBorder: const CircleBorder(),
-              child: Icon(
-                done ? Icons.check_circle : Icons.circle_outlined,
+              child: LucideIcon(
+                done ? Lucide.circleCheck : Lucide.circle,
                 size: 24,
                 color: done ? AppColors.emerald600 : AppColors.neutral300,
               ),
@@ -199,19 +217,19 @@ class OwnerWorkCard extends StatelessWidget {
                     if (w is HeatWork && !done && onEditHeat != null)
                       _IconAction(
                         key: Key('workEditHeat-${w.heat.breedingId}-${w.heat.round}'),
-                        icon: Icons.edit_rounded,
+                        icon: Lucide.squarePen,
                         tooltip: context.t('edit'),
                         onTap: busy ? null : onEditHeat,
                       ),
                     if (showEdit) ...[
                       _IconAction(
-                        icon: Icons.edit_rounded,
+                        icon: Lucide.squarePen,
                         tooltip: context.t('edit'),
                         onTap: busy ? null : onEditPlan,
                       ),
                       const SizedBox(width: 4),
                       _IconAction(
-                        icon: Icons.delete_rounded,
+                        icon: Lucide.trash2,
                         tooltip: context.t('delete'),
                         onTap: busy ? null : onDeletePlan,
                       ),
@@ -225,7 +243,7 @@ class OwnerWorkCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    const Icon(Icons.calendar_today_outlined, size: 13, color: AppColors.neutral500),
+                    const LucideIcon(Lucide.calendarDays, size: 13, color: AppColors.neutral500),
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
@@ -268,7 +286,7 @@ class OwnerWorkCard extends StatelessWidget {
 class _IconAction extends StatelessWidget {
   const _IconAction({super.key, required this.icon, required this.tooltip, required this.onTap});
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String tooltip;
   final VoidCallback? onTap;
 
@@ -281,7 +299,7 @@ class _IconAction extends StatelessWidget {
         customBorder: const CircleBorder(),
         child: Padding(
           padding: const EdgeInsets.all(6),
-          child: Icon(icon, size: 16, color: AppColors.neutral400),
+          child: LucideIcon(icon, size: 16, color: AppColors.neutral400),
         ),
       ),
     );

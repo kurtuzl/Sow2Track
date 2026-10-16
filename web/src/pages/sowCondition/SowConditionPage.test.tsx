@@ -100,8 +100,8 @@ describe('Health and Vaccination & Care are separate pages', () => {
 
   it('Vaccination & Care: its own page with the vaccination, medication & practice planner', async () => {
     renderPage('/care')
-    expect(await screen.findByRole('heading', { name: translations.en.vaccinationMedicationTabLabel })).toBeTruthy()
-    expect(screen.getByText(translations.en.vaccinationMedicationSubtitle)).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: translations.en.navCare })).toBeTruthy()
+    expect(screen.getByText(translations.en.navCareSubtitle)).toBeTruthy()
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
     // None of Health's risk filters here.
     expect(screen.queryByText(translations.en.needsAttentionFilter)).toBeNull()
@@ -109,7 +109,7 @@ describe('Health and Vaccination & Care are separate pages', () => {
 
   it('an old link to the former Vaccination tab opens Vaccination & Care instead', async () => {
     renderPage({ pathname: '/sow-condition', state: { tab: 'vaccination', vaxSowId: 's1' } })
-    expect(await screen.findByRole('heading', { name: translations.en.vaccinationMedicationTabLabel })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: translations.en.navCare })).toBeTruthy()
   })
 })
 

@@ -158,7 +158,8 @@ export function VaxSection({
     <section data-testid={testId} data-state={state} className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-center gap-3 px-4 py-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <h3 className="text-sm font-bold text-neutral-900">{title}</h3>
+          {/* The section tab above already shows its name. */}
+          <h3 className="sr-only">{title}</h3>
           <span data-testid={`${testId}-badge`} className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
             {t(badge.key)}
           </span>

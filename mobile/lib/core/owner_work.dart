@@ -12,7 +12,9 @@ import 'vaccination_timeline.dart';
 /// everything they have to do is in one place. Built from the plans and
 /// windows the Calendar already uses — nothing is stored twice. Same as
 /// Web's `lib/ownerWork.ts`.
-enum WorkState { overdue, dueToday, upcoming, completed }
+/// [ended]: her own care from a cycle that ended when she was bred again —
+/// kept on Tasks until her litter's weaning, only to "Record as done".
+enum WorkState { overdue, dueToday, upcoming, completed, ended }
 
 sealed class OwnerWork {
   const OwnerWork({required this.id, required this.date, required this.state, required this.doneKey});
@@ -68,10 +70,22 @@ class HeatWork extends OwnerWork {
 /// Same rule as the Calendar and Web: only her current cycle's plan can be
 /// changed.
 bool planWritable(VaccinationRecord r, List<Breeding> breedings, String today) {
-  final life = sowLifecycleOf([for (final b in breedings) if (b.sowId == r.sowId) b], today);
+  final hers = [for (final b in breedings) if (b.sowId == r.sowId) b];
+  // Her last litter's piglet care stays open until weaning, even after she
+  // is bred again.
+  if (r.type == VaccinationRecord.typePiglet && litterOf(hers, today)?.id == r.breedingId) return true;
+  final life = sowLifecycleOf(hers, today);
   return (life.status == SowLifecycle.lactating ||
           (life.status == SowLifecycle.gestation && r.type == VaccinationRecord.typeSow)) &&
       life.breeding?.id == r.breedingId;
+}
+
+/// Her own (sow) care left open when she was bred again while nursing: kept
+/// on Tasks until her litter's weaning, only to "Record as done". Same as Web.
+bool endedUntilWeaning(VaccinationRecord r, List<Breeding> breedings, String today) {
+  if (r.completed || r.type != VaccinationRecord.typeSow || (r.scheduledDate ?? '').isEmpty) return false;
+  final litter = litterOf([for (final b in breedings) if (b.sowId == r.sowId) b], today);
+  return litter != null && litter.id == r.breedingId && !planWritable(r, breedings, today);
 }
 
 /// The date a plan's timing is counted from (her farrowing, else expected).
@@ -104,7 +118,8 @@ List<PlanWork> ownerPlanWork(
     if (sow == null) continue;
     if (isMissedBeforeFarrowing(r, breedings.where((b) => b.id == r.breedingId).firstOrNull)) continue;
     final writable = planWritable(r, breedings, today);
-    if (!r.completed && !writable) continue;
+    final ended = !writable && endedUntilWeaning(r, breedings, today);
+    if (!r.completed && !writable && !ended) continue;
     final ref = planRefDate(r, breedings);
     final from = r.completed
         ? null
@@ -112,7 +127,11 @@ List<PlanWork> ownerPlanWork(
     out.add(PlanWork(
       id: 'plan-${r.id}',
       date: date,
-      state: r.completed ? WorkState.completed : _dateState(date, today),
+      state: r.completed
+          ? WorkState.completed
+          : ended
+          ? WorkState.ended
+          : _dateState(date, today),
       doneKey: r.completedDate ?? '',
       record: r,
       sow: sow,

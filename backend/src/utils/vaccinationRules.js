@@ -12,7 +12,9 @@
 //   - "none" — open, awaiting a pregnancy check, unsuccessful, or past
 //     weaning. Her records are view-only.
 // Only the cycle the sow is CURRENTLY in (gestation or lactating) is ever
-// writable; every other cycle's records are view-only.
+// writable; every other cycle's records are view-only — except the piglet
+// care of her last litter, which stays open until weaning (Day 37) even when
+// she is bred again before that (her piglets still need it).
 
 const { manilaToday, isRealDate, readableDate } = require("./gestation");
 const { syncLinkedTaskDueDates } = require("./vaccinationRecordTasks");
@@ -81,21 +83,22 @@ const slotSpan = (cols, key) => {
  */
 const sowStatusOf = (breedings, today = manilaToday()) => {
   const list = Array.isArray(breedings) ? breedings : [];
+  // Her last litter while it is still nursing (≤ 37 days) — its piglet care
+  // stays open even if she is bred again.
+  const farrowed = list
+    .filter((b) => b.completed && b.farrowing_date)
+    .sort((a, b) => b.farrowing_date.localeCompare(a.farrowing_date))[0];
+  const age = farrowed ? daysBetween(farrowed.farrowing_date, today) : -1;
+  const litter = farrowed && age >= 0 && age <= LACTATION_WINDOW_DAYS ? farrowed : null;
   const active = list.find((b) => !b.completed);
   if (active) {
     // Rebred (or awaiting a check): never lactating any more.
     return active.pregnancy_status === "confirmed"
-      ? { status: "gestation", breeding: active }
-      : { status: "none", breeding: active };
+      ? { status: "gestation", breeding: active, litter }
+      : { status: "none", breeding: active, litter };
   }
-  const farrowed = list
-    .filter((b) => b.completed && b.farrowing_date)
-    .sort((a, b) => b.farrowing_date.localeCompare(a.farrowing_date))[0];
-  if (farrowed) {
-    const age = daysBetween(farrowed.farrowing_date, today);
-    if (age >= 0 && age <= LACTATION_WINDOW_DAYS) return { status: "lactating", breeding: farrowed };
-  }
-  return { status: "none", breeding: null };
+  if (litter) return { status: "lactating", breeding: litter, litter };
+  return { status: "none", breeding: null, litter: null };
 };
 
 const VIEW_ONLY_MESSAGE =
@@ -107,6 +110,11 @@ const VIEW_ONLY_MESSAGE =
  * date the record's timing columns are measured from.
  */
 const writableCycle = ({ type, breedingId }, state) => {
+  // Her last litter's piglet care stays open until weaning, even after she is
+  // bred again.
+  if (type === "piglet" && breedingId && state.litter && state.litter.id === breedingId) {
+    return { refDate: state.litter.farrowing_date, status: "lactating" };
+  }
   if (!breedingId || !state.breeding || state.breeding.id !== breedingId) {
     return { error: VIEW_ONLY_MESSAGE };
   }
@@ -276,14 +284,15 @@ const autoPlanPenTransfer = async (exec, breeding, today = manilaToday()) => {
  * their place in their window. Run inside the breeding-update transaction.
  */
 const shiftBeforeFarrowingDates = async (exec, breedingId, days) => {
-  if (!days) return;
-  await exec.query(
+  if (!days) return 0;
+  const result = await exec.query(
     `UPDATE vaccination_records SET scheduled_date = scheduled_date + $2::int, updated_at = now()
      WHERE breeding_id = $1 AND type = 'sow' AND NOT completed AND scheduled_date IS NOT NULL
        AND timing_key = ANY($3)`,
     [breedingId, days, SOW_COLS.filter((c) => c.offset < 0).map((c) => c.key)]
   );
   await syncLinkedTaskDueDates(exec, { breedingId });
+  return result.rowCount ?? 0;
 };
 
 /** Earliest date a record may be marked done: its column's window start,

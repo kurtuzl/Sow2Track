@@ -51,8 +51,8 @@ export function CarePage() {
   return (
     <div className="min-h-full bg-neutral-50">
       <div className="border-b border-neutral-200 bg-white px-8 pb-5 pt-6">
-        <h1 className="mb-1 text-2xl font-bold text-neutral-900">{t('vaccinationMedicationTabLabel')}</h1>
-        <p className="text-sm text-neutral-500">{t('vaccinationMedicationSubtitle')}</p>
+        <h1 className="mb-1 text-2xl font-bold text-neutral-900">{t('navCare')}</h1>
+        <p className="text-sm text-neutral-500">{t('navCareSubtitle')}</p>
       </div>
 
       {status === 'loading' && (

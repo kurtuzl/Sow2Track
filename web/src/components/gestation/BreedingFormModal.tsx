@@ -1,5 +1,5 @@
-import { AlertCircle } from 'lucide-react'
-import { useId, useState, type FormEvent } from 'react'
+import { AlertCircle, CalendarDays } from 'lucide-react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
@@ -7,11 +7,15 @@ import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
+import { addDaysToDate, daysBetween, LACTATION_WINDOW_DAYS } from '../../lib/vaccinationTimeline'
 import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate, lastFarrowingOf, nursingDayOf } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow } from '../../lib/types'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { litterCareOnBreeding } from '../../lib/litterCare'
+import type { VaccinationRecord } from '../../lib/types'
 
 const SELECT_CLASS =
   'block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
@@ -54,6 +58,67 @@ export function BreedingFormModal({
   const canBreedFrom = lastFarrowing ? expectedFarrowingDate(lastFarrowing, 1) : null
   const dateTooEarly = Boolean(canBreedFrom && breedingDate && breedingDate < canBreedFrom)
   const nursingNow = pickedSow && breedingDate && !dateTooEarly ? nursingDayOf(breedings, pickedSow.id, breedingDate) : null
+  // The usual time to breed her again: Day 25–35 after farrowing.
+  const usualFrom = lastFarrowing ? formatDisplayDate(addDaysToDate(lastFarrowing, 25), language) : ''
+  const usualTo = lastFarrowing ? formatDisplayDate(addDaysToDate(lastFarrowing, 35), language) : ''
+  const today = getTodayString()
+  const stillNursingToday = Boolean(lastFarrowing && daysBetween(lastFarrowing, today) <= LACTATION_WINDOW_DAYS)
+  /** The note under Breeding Date: a date too early (the only hard rule), or
+   *  — no date yet — when it usually makes sense to breed her. */
+  const dateNote = !pickedSow || !canBreedFrom || !lastFarrowing
+    ? null
+    : dateTooEarly
+      ? t('breedDateMustBeAfter', {
+          date: formatDisplayDate(lastFarrowing, language),
+          from: formatDisplayDate(canBreedFrom, language),
+        })
+      : !breedingDate
+        ? stillNursingToday
+          ? `${t(lastFarrowing === today ? 'breedFarrowedToday' : lastFarrowing === addDaysToDate(today, -1) ? 'breedFarrowedYesterday' : 'breedFarrowedOn', {
+              sow: pickedSow.tagId,
+              date: formatDisplayDate(lastFarrowing, language),
+            })} ${t(
+              // The earliest date isn't here yet (she farrowed today):
+              // breeding dates can't be in the future.
+              canBreedFrom > today ? 'breedUsualWindowFuture' : 'breedUsualWindow',
+              { from: usualFrom, to: usualTo, earliest: formatDisplayDate(canBreedFrom, language) },
+            )}`
+          : t('canBreedFrom', {
+              sow: pickedSow.tagId,
+              date: formatDisplayDate(lastFarrowing, language),
+              from: formatDisplayDate(canBreedFrom, language),
+            })
+        : null
+  // Her last litter still nursing on that date (≤ 37 days): what care is
+  // still open — said before saving, never blocking.
+  const [vaxRecords, setVaxRecords] = useState<VaccinationRecord[] | null>(null)
+  const nursingLitter =
+    pickedSow && breedingDate && !dateTooEarly
+      ? litterCareOnBreeding(breedings, vaxRecords ?? [], pickedSow.id, breedingDate)
+      : null
+  const wantsCare = Boolean(nursingLitter) && vaxRecords === null
+  useEffect(() => {
+    if (!wantsCare) return
+    let alive = true
+    Promise.resolve()
+      .then(() => vaccinationRecordApi.list())
+      .then((list) => alive && setVaxRecords(list ?? []))
+      .catch(() => alive && setVaxRecords([]))
+    return () => {
+      alive = false
+    }
+  }, [wantsCare])
+  const careLines = nursingLitter && (nursingLitter.pigletOpen > 0 || nursingLitter.sowOpen > 0) && (
+    <div data-testid="breed-open-care" className="mt-2 space-y-1">
+      <p className="font-semibold">{t('breedIfNow')}</p>
+      <ul className="list-disc space-y-0.5 pl-5">
+        {nursingLitter.pigletOpen > 0 && (
+          <li>{t('breedPigletCareOpen', { date: formatDisplayDate(nursingLitter.weaning, language), n: nursingLitter.pigletOpen })}</li>
+        )}
+        {nursingLitter.sowOpen > 0 && <li>{t('breedSowCareCloses', { n: nursingLitter.sowOpen })}</li>}
+      </ul>
+    </div>
+  )
   const missing = [
     ...(sowId ? [] : [t('sow')]),
     ...(breedingDate ? [] : [t('breedingDate')]),
@@ -145,7 +210,12 @@ export function BreedingFormModal({
           tone="amber"
           testId="nursing-warning"
           title={t('nursingWarnTitle', { sow: nursingSow?.tagId ?? '' })}
-          message={t('nursingWarnBody', { n: nursingDay })}
+          message={
+            <>
+              {t('nursingWarnBody', { n: nursingDay, from: usualFrom, to: usualTo })}
+              {careLines}
+            </>
+          }
           cancelLabel={t('cancel')}
           confirmLabel={t('breedAnyway')}
           onCancel={() => setNursingDay(null)}
@@ -182,26 +252,46 @@ export function BreedingFormModal({
           )}
         </div>
 
-        <DateField
-          label={t('breedingDate')}
-          required
-          value={breedingDate}
-          onChange={setBreedingDate}
-          maxDate={getTodayString()}
-          minDate={canBreedFrom ?? undefined}
-        />
-        {pickedSow && canBreedFrom && lastFarrowing && (dateTooEarly || !breedingDate) && (
-          <FieldNote tone={dateTooEarly ? 'error' : 'info'} testId="breeding-date-note">
-            {t('canBreedFrom', {
-              sow: pickedSow.tagId,
-              date: formatDisplayDate(lastFarrowing, language),
-              from: formatDisplayDate(canBreedFrom, language),
-            })}
+        {/* She farrowed today: no date can be right yet (on/before her
+            farrowing, or in the future) — say from when, not an empty calendar. */}
+        {canBreedFrom && canBreedFrom > getTodayString() ? (
+          <div>
+            <span className="mb-1.5 block text-sm font-medium text-neutral-700">{t('breedingDate')}</span>
+            <div
+              data-testid="breeding-date-unavailable"
+              aria-disabled="true"
+              className="flex items-center justify-between rounded-xl border border-neutral-200 bg-neutral-100 px-4 py-3 text-sm text-neutral-500"
+            >
+              {t('breedDateAvailableFrom', { date: formatDisplayDate(canBreedFrom, language) })}
+              <CalendarDays className="size-4 text-neutral-400" aria-hidden="true" />
+            </div>
+          </div>
+        ) : (
+          <DateField
+            label={t('breedingDate')}
+            required
+            value={breedingDate}
+            onChange={setBreedingDate}
+            maxDate={getTodayString()}
+            minDate={canBreedFrom ?? undefined}
+          />
+        )}
+        {dateNote && (
+          <FieldNote tone={dateTooEarly ? 'error' : stillNursingToday ? 'tip' : 'info'} testId="breeding-date-note">
+            {dateNote}
           </FieldNote>
         )}
         {nursingNow !== null && (
           <FieldNote tone="warn" testId="nursing-note">
-            {t('nursingWarnBody', { n: nursingNow })}
+            {t('nursingWarnBody', { n: nursingNow, from: usualFrom, to: usualTo })}
+            {careLines}
+          </FieldNote>
+        )}
+        {/* Day 21–37: a normal time to breed again — only a calm note, when
+            her litter still has care open. */}
+        {nursingNow === null && careLines && (
+          <FieldNote tone="tip" testId="litter-care-note">
+            {careLines}
           </FieldNote>
         )}
 

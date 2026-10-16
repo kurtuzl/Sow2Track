@@ -5,6 +5,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -232,7 +233,7 @@ void main() {
 
   testWidgets('ticking it goes to the assessment instead of completing it', (tester) async {
     final (api, launched) = await _pumpTasks(tester);
-    final circle = find.descendant(of: find.byKey(const Key('taskCard-rc')), matching: find.byIcon(Icons.circle_outlined));
+    final circle = find.descendant(of: find.byKey(const Key('taskCard-rc')), matching: find.byWidgetPredicate((w) => w is LucideIcon && w.glyph == Lucide.circle));
     await _tap(tester, circle);
     expect(launched, hasLength(1));
     expect(api.completes, 0);

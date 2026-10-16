@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/lucide_icons.dart';
+
 import '../../core/app_colors.dart';
 
 /// The one layout every Calendar detail sheet uses (task, care plan, heat
@@ -24,7 +26,7 @@ class CalDetail extends StatelessWidget {
     this.footerNote,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final Color foreground;
   final Color background;
 
@@ -57,7 +59,7 @@ class CalDetail extends StatelessWidget {
               height: 40,
               alignment: Alignment.center,
               decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12)),
-              child: Icon(icon, size: 20, color: foreground),
+              child: LucideIcon(icon, size: 20, color: foreground),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -185,7 +187,7 @@ class CalStatusChip extends StatelessWidget {
 
   final CalTone tone;
   final String label;
-  final IconData? icon;
+  final LucideGlyph? icon;
 
   /// A key for the label (tests).
   final Key? labelKey;
@@ -209,7 +211,7 @@ class CalStatusChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 5)],
+          if (icon != null) ...[LucideIcon(icon!, size: 14, color: fg), const SizedBox(width: 5)],
           Flexible(
             child: Text(label, key: labelKey, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg)),
           ),

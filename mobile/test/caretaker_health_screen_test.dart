@@ -280,7 +280,7 @@ void main() {
 
     testWidgets('drawer has its own "Vaccination & Care" item, next to Health', (tester) async {
       await _pump(tester, screen: const CaretakerHealthScreen(care: true));
-      expect(find.text('Vaccination, Medication, & Practice'), findsOneWidget); // page title
+      expect(find.text('Vaccination & Care'), findsOneWidget); // page title (same name as the menu)
 
       await tester.tap(find.byIcon(Icons.menu).first);
       await tester.pumpAndSettle();

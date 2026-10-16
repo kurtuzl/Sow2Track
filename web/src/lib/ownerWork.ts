@@ -5,7 +5,7 @@ import type { Breeding, Sow, Task, VaccinationRecord } from './types'
 import {
   completableFromOf,
   isMissedBeforeFarrowing,
-  sowLifecycleOf,
+  litterOf, sowLifecycleOf,
 } from './vaccinationTimeline'
 
 /**
@@ -16,7 +16,9 @@ import {
  * Calendar already uses — nothing is stored twice. Same as Mobile's
  * `ownerWork`.
  */
-export type WorkState = 'overdue' | 'due-today' | 'upcoming' | 'completed'
+/** 'ended': her own care from a cycle that ended when she was bred again —
+ *  kept on Tasks until her litter's weaning, only to "Record as done". */
+export type WorkState = 'overdue' | 'due-today' | 'upcoming' | 'completed' | 'ended'
 
 export interface PlanWork {
   kind: 'plan'
@@ -48,11 +50,24 @@ export type OwnerWork = PlanWork | HeatWork
 
 /** Same rule as the Calendar: only her current cycle's plan can be changed. */
 export function planWritable(record: VaccinationRecord, breedings: Breeding[], today: string): boolean {
-  const life = sowLifecycleOf(breedings.filter((b) => b.sowId === record.sowId), today)
+  const hers = breedings.filter((b) => b.sowId === record.sowId)
+  const life = sowLifecycleOf(hers, today)
+  // Her last litter's piglet care stays open until weaning, even after she
+  // is bred again.
+  if (record.type === 'piglet' && litterOf(hers, today)?.id === record.breedingId) return true
   return (
     (life.status === 'lactating' || (life.status === 'gestation' && record.type === 'sow')) &&
     life.breeding?.id === record.breedingId
   )
+}
+
+/** Her own (sow) care left open when she was bred again while nursing: kept
+ *  on Tasks until her litter's weaning, only to "Record as done". */
+export function endedUntilWeaning(record: VaccinationRecord, breedings: Breeding[], today: string): boolean {
+  if (record.completed || record.type !== 'sow' || !record.scheduledDate) return false
+  const hers = breedings.filter((b) => b.sowId === record.sowId)
+  const litter = litterOf(hers, today)
+  return Boolean(litter) && litter!.id === record.breedingId && !planWritable(record, breedings, today)
 }
 
 /** The date its timing is counted from (her farrowing, else expected). */
@@ -81,7 +96,8 @@ export function ownerPlanWork(
     if (!sow) continue
     if (isMissedBeforeFarrowing(record, breedings.find((b) => b.id === record.breedingId))) continue
     const writable = planWritable(record, breedings, today)
-    if (!record.completed && !writable) continue
+    const ended = !writable && endedUntilWeaning(record, breedings, today)
+    if (!record.completed && !writable && !ended) continue
     const from = record.completed ? null : completableFromOf(record, planRefDate(record, breedings))
     out.push({
       kind: 'plan',
@@ -89,7 +105,7 @@ export function ownerPlanWork(
       record,
       sow,
       date: record.scheduledDate,
-      state: record.completed ? 'completed' : dateState(record.scheduledDate, today),
+      state: record.completed ? 'completed' : ended ? 'ended' : dateState(record.scheduledDate, today),
       writable,
       notBefore: from && from > today ? from : null,
       doneKey: record.completedDate ?? '',

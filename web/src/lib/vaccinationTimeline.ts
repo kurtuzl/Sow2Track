@@ -54,9 +54,11 @@ export function vaxRecordStatus(
     awaitingFarrowing?: boolean
     /** A before-farrowing plan she never reached. */
     missed?: boolean
+    /** Not done, and its cycle has ended: history, not a to-do. */
+    ended?: boolean
   },
 ): VaxStatus {
-  const { today, completableFrom = null, awaitingFarrowing = false, missed = false } = opts
+  const { today, completableFrom = null, awaitingFarrowing = false, missed = false, ended = false } = opts
   if (record.completed) {
     return {
       kind: 'done',
@@ -66,6 +68,7 @@ export function vaxRecordStatus(
     }
   }
   if (missed) return { kind: 'missed', label: { key: 'vaxMissedStatus' }, canDoEarly: false, blockedReason: null }
+  if (ended) return { kind: 'missed', label: { key: 'vaxNotDoneCycleEnded' }, canDoEarly: false, blockedReason: null }
   if (awaitingFarrowing) {
     return {
       kind: 'waiting',
@@ -452,6 +455,16 @@ interface FarrowedBreeding {
  *  date — never for a sow mid-gestation or with no breeding history at all. */
 export function canUsePigletView(mostRecentFarrowing: FarrowedBreeding | null): boolean {
   return Boolean(mostRecentFarrowing?.completed && mostRecentFarrowing.farrowingDate)
+}
+
+/** Her last litter while it is still nursing (farrowed ≤ 37 days ago) —
+ *  even if she has been bred again. Its piglet care stays open until weaning
+ *  (same rule as the server). */
+export function litterOf<B extends LifecycleBreeding>(breedings: B[], today: string): B | null {
+  const farrowed = mostRecentFarrowingOf(breedings.filter((b) => b.completed && b.farrowingDate) as (B & FarrowedBreeding)[])
+  if (!farrowed?.farrowingDate) return null
+  const age = daysBetween(farrowed.farrowingDate, today)
+  return age >= 0 && age <= LACTATION_WINDOW_DAYS ? farrowed : null
 }
 
 /** Most recent completed breeding with a farrowing date, or null. Breedings

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../../shared/widgets/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_colors.dart';
@@ -126,7 +128,7 @@ class CaretakerDrawer extends StatelessWidget {
                     const SizedBox(width: 8),
                     GestureDetector(
                       onTap: () => Navigator.of(context).pop(),
-                      child: const Icon(Icons.close, size: 20, color: AppColors.neutral400),
+                      child: const LucideIcon(Lucide.x, size: 20, color: AppColors.neutral400),
                     ),
                   ],
                 ),
@@ -154,7 +156,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.location_on_rounded, size: 16, color: AppColors.emerald600),
+                    const LucideIcon(Lucide.mapPin, size: 16, color: AppColors.emerald600),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -177,7 +179,7 @@ class CaretakerDrawer extends StatelessWidget {
               children: [
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.home_rounded,
+                    icon: Lucide.house,
                     labelKey: 'caretakerNavHome',
                     subtitleKey: 'myAssignedSowsTitle',
                   ),
@@ -187,7 +189,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.savings_rounded,
+                    icon: Lucide.piggyBank,
                     labelKey: 'navSowManagement',
                     subtitleKey: 'navSowManagementSubtitle',
                   ),
@@ -197,7 +199,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.calendar_today_rounded,
+                    icon: Lucide.calendar,
                     labelKey: 'navCalendar',
                   ),
                   enabled: true,
@@ -206,7 +208,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.check_box_rounded,
+                    icon: Lucide.squareCheckBig,
                     labelKey: 'navTasks',
                   ),
                   enabled: true,
@@ -215,7 +217,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.monitor_heart_rounded,
+                    icon: Lucide.activity,
                     // "Health Assessment" — same label as the Owner nav item and the
                     // page's own title; subtitle "Health monitoring".
                     labelKey: 'healthPageTitle',
@@ -227,7 +229,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.vaccines_rounded,
+                    icon: Lucide.syringe,
                     labelKey: 'navCare',
                     subtitleKey: 'navCareSubtitle',
                   ),
@@ -237,7 +239,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Icons.settings_rounded,
+                    icon: Lucide.settings,
                     labelKey: 'navSettings',
                   ),
                   enabled: true,
@@ -266,7 +268,7 @@ class CaretakerDrawer extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   child: Row(
                     children: [
-                      const Icon(Icons.logout, size: 22, color: AppColors.red600),
+                      const LucideIcon(Lucide.logOut, size: 22, color: AppColors.red600),
                       const SizedBox(width: 14),
                       Text(
                         context.t('logoutLabel'),
@@ -324,7 +326,7 @@ class _CaretakerNavItem {
     this.subtitleKey,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String labelKey;
   final String? subtitleKey;
 }
@@ -358,7 +360,7 @@ class _CaretakerDrawerRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(item.icon, size: 22, color: iconColor),
+          LucideIcon(item.icon, size: 22, color: iconColor),
           const SizedBox(width: 14),
           Expanded(
             child: Column(

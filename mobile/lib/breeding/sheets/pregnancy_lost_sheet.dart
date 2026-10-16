@@ -28,7 +28,13 @@ Future<void> openPregnancyLostSheet(BuildContext context, Breeding breeding) {
 
 // How a confirmed pregnancy is found to have failed (RRL [30]); "Other"
 // needs a short note.
-const _choices = ['returned-to-heat', 'aborted', 'negative-scan', 'not-farrowed', 'other'];
+const _choices = [
+  'returned-to-heat',
+  'aborted',
+  'negative-scan',
+  'not-farrowed',
+  'other',
+];
 const _noteMax = 200;
 
 class _PregnancyLostForm extends StatefulWidget {
@@ -53,9 +59,11 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
   }
 
   /// "Didn't farrow by her due date" — only from her due date.
-  bool get _beforeDue => _lostDate.compareTo(widget.breeding.expectedFarrowingDate) < 0;
+  bool get _beforeDue =>
+      _lostDate.compareTo(widget.breeding.expectedFarrowingDate) < 0;
   bool get _blocked =>
-      (_reason == 'other' && _note.text.trim().isEmpty) || (_reason == 'not-farrowed' && _beforeDue);
+      (_reason == 'other' && _note.text.trim().isEmpty) ||
+      (_reason == 'not-farrowed' && _beforeDue);
 
   Future<void> _save() async {
     final reason = _reason;
@@ -64,17 +72,22 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
     final vax = readVaxController<VaccinationController>(context);
     try {
       await context.read<BreedingController>().markLost(
-            widget.breeding.id,
-            lostDate: _lostDate,
-            reason: reason,
-            note: reason == 'other' ? _note.text.trim() : null,
-          );
+        widget.breeding.id,
+        lostDate: _lostDate,
+        reason: reason,
+        note: reason == 'other' ? _note.text.trim() : null,
+      );
       // Her open plans for this pregnancy are gone.
       await vax?.load(silent: true);
-      if (vax != null && vax is! MyVaccinationController) await vax.loadPreviousPlans();
+      if (vax != null && vax is! MyVaccinationController) {
+        await vax.loadPreviousPlans();
+      }
       if (!mounted) return;
       Navigator.of(context).pop();
-      showSnack(context, context.tRead('pregnancyLostToast', {'sow': widget.breeding.sowNumber}));
+      showSnack(
+        context,
+        context.tRead('pregnancyLostToast', {'sow': widget.breeding.sowNumber}),
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -126,9 +139,14 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
                   subtitle: value == 'not-farrowed' && _beforeDue
                       ? Text(
                           context.t('lostNotFarrowedFrom', {
-                            'date': context.fmtDate(widget.breeding.expectedFarrowingDate),
+                            'date': context.fmtDate(
+                              widget.breeding.expectedFarrowingDate,
+                            ),
                           }),
-                          style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.neutral400,
+                          ),
                         )
                       : null,
                 ),
@@ -163,8 +181,12 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
             Expanded(
               child: ElevatedButton(
                 key: const Key('pregnancyLostSave'),
-                style: ElevatedButton.styleFrom(backgroundColor: AppColors.red600),
-                onPressed: _saving || _reason == null || _blocked ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.red600,
+                ),
+                onPressed: _saving || _reason == null || _blocked
+                    ? null
+                    : _save,
                 child: Text(context.t('markPregnancyLost')),
               ),
             ),

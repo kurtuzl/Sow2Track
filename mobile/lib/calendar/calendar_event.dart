@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
+import '../shared/widgets/lucide_icons.dart';
 import '../core/date_utils.dart';
+import '../core/owner_work.dart' show planWritable;
 import '../models/breeding.dart';
 import '../models/sow.dart';
 import '../models/task.dart';
@@ -41,6 +43,7 @@ class CalCategoryConfig {
   const CalCategoryConfig({
     required this.labelKey,
     required this.icon,
+    required this.glyph,
     required this.pillBackground,
     required this.pillForeground,
     required this.pillBorder,
@@ -49,6 +52,9 @@ class CalCategoryConfig {
 
   final String labelKey;
   final IconData icon;
+
+  /// The same icon Web shows (Lucide).
+  final LucideGlyph glyph;
   final Color pillBackground;
   final Color pillForeground;
 
@@ -64,6 +70,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.expectedFarrowing: CalCategoryConfig(
     labelKey: 'expectedFarrowingTitle',
     icon: Icons.savings_rounded,
+    glyph: Lucide.clipboardList,
     pillBackground: AppColors.emerald50,
     pillForeground: AppColors.emerald700,
     pillBorder: AppColors.emerald200,
@@ -72,6 +79,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.farrowing: CalCategoryConfig(
     labelKey: 'categoryFarrowing',
     icon: Icons.checklist_rounded,
+    glyph: Lucide.clipboardList,
     pillBackground: AppColors.blue50,
     pillForeground: AppColors.blue700,
     pillBorder: AppColors.blue200,
@@ -80,6 +88,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.feeding: CalCategoryConfig(
     labelKey: 'categoryFeeding',
     icon: Icons.grain_rounded,
+    glyph: Lucide.clipboardList,
     pillBackground: AppColors.orange50,
     pillForeground: AppColors.orange700,
     pillBorder: AppColors.orange200,
@@ -88,6 +97,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.cleaning: CalCategoryConfig(
     labelKey: 'categoryCleaning',
     icon: Icons.water_drop_rounded,
+    glyph: Lucide.clipboardList,
     pillBackground: AppColors.cyan50,
     pillForeground: AppColors.cyan700,
     pillBorder: AppColors.cyan200,
@@ -96,6 +106,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.healthMonitoring: CalCategoryConfig(
     labelKey: 'categoryHealthMonitoring',
     icon: Icons.monitor_heart_rounded,
+    glyph: Lucide.activity,
     pillBackground: AppColors.emerald100,
     pillForeground: AppColors.emerald800,
     pillBorder: AppColors.emerald300,
@@ -104,6 +115,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.vaccination: CalCategoryConfig(
     labelKey: 'categoryVaccination',
     icon: Icons.vaccines_rounded,
+    glyph: Lucide.syringe,
     pillBackground: AppColors.pink50,
     pillForeground: AppColors.pink700,
     pillBorder: AppColors.pink200,
@@ -112,6 +124,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.heatCheck: CalCategoryConfig(
     labelKey: 'categoryHeatCheck',
     icon: Icons.assignment_turned_in_outlined,
+    glyph: Lucide.clipboardCheck,
     pillBackground: AppColors.amber50,
     pillForeground: AppColors.amber700,
     pillBorder: AppColors.amber200,
@@ -121,6 +134,7 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   CalCategory.general: CalCategoryConfig(
     labelKey: 'kindFarmTask',
     icon: Icons.checklist_rounded,
+    glyph: Lucide.clipboardList,
     pillBackground: AppColors.cyan50,
     pillForeground: AppColors.cyan700,
     pillBorder: AppColors.cyan200,
@@ -136,7 +150,7 @@ CalCategoryConfig calCategoryConfig(CalCategory category) =>
 Widget calCategoryIcon(CalCategory category, {double size = 20, Color? color}) =>
     category == CalCategory.expectedFarrowing
         ? PigIcon(PigIconKind.sow, size: size + 2, color: color)
-        : Icon(calCategoryConfig(category).icon, size: size, color: color);
+        : LucideIcon(calCategoryConfig(category).glyph, size: size, color: color);
 
 CalCategory calCategoryFromTask(TaskCategory category) => switch (category) {
       // Old Farrowing tasks read as General (Expected Farrowing is its own).
@@ -287,6 +301,9 @@ List<CalEvent> buildCalendarEvents({
       if (b.id == r.breedingId) breeding = b;
     }
     if (isMissedBeforeFarrowing(r, breeding)) continue;
+    // Open care that can't be done any more (its cycle ended) is history —
+    // on Vaccination & Care, not the calendar.
+    if (!r.completed && (breeding?.completed ?? false) && !planWritable(r, breedings, todayString())) continue;
     shownPlans.add(r.id);
     if (r.completed && !includeCompletedTasks) continue;
     events.add(CalEvent(

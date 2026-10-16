@@ -6,7 +6,9 @@ const {
   shiftBeforeFarrowingDates,
   daysBetween,
   removePigletPlansIfNoLitter,
+  SOW_COLS: VAX_SOW_COLS,
 } = require("../utils/vaccinationRules");
+const AFTER_KEYS = VAX_SOW_COLS.filter((c) => c.offset > 0).map((c) => c.key);
 const { LOST_REASONS, LOST_NOTE_MAX, endPregnancy } = require("../utils/pregnancyLoss");
 const {
   DEFAULT_GESTATION_DAYS,
@@ -708,6 +710,22 @@ const updateBreeding = async (req, res) => {
       const dayError = farrowingDayError(nextBreedingDate, nextFarrowingDate);
       if (dayError) return res.status(400).json({ success: false, message: dayError });
     }
+    // A corrected farrowing date can't reach into her next cycle: it must
+    // be before her next breeding.
+    if (farrowingDateChanged) {
+      const { rows: nextRows } = await pool.query(
+        `SELECT MIN(breeding_date)::text AS next FROM breedings
+         WHERE sow_id = $1 AND id <> $2 AND breeding_date > $3`,
+        [current.sow_id, req.params.id, nextBreedingDate]
+      );
+      const next = nextRows[0]?.next ?? null;
+      if (next && farrowingValue.farrowingDate >= next) {
+        return res.status(400).json({
+          success: false,
+          message: `The farrowing date must be before her next breeding (${readableDate(next)}).`,
+        });
+      }
+    }
     // An active breeding can't be dated on or before her last farrowing.
     if (breedingDateChanged && !current.completed) {
       const lastFarrowing = await latestFarrowingOf(current.sow_id, req.farmId, req.params.id);
@@ -812,6 +830,8 @@ const updateBreeding = async (req, res) => {
         farrowingValue.mummified !== current.mummified);
     const meaningfulChange = meaningfulBreedingEdit || meaningfulFarrowingEdit;
 
+    // What moved with this edit — said back to the Owner and the caretaker.
+    const moved = { plans: 0, heatTasks: 0, days: 0 };
     const saved = await withTransaction(async (client) => {
       const { rows: updatedRows } = await client.query(
         `UPDATE breedings SET ${setClauses.join(", ")} WHERE id = $${values.length} RETURNING ${SELECT_COLUMNS}`,
@@ -823,6 +843,23 @@ const updateBreeding = async (req, res) => {
           `UPDATE pregnancy_checks SET attempt_date = $1 WHERE breeding_id = $2 AND attempt_date = $3`,
           [body.breedingDate, req.params.id, current.breeding_date]
         );
+        const shift = daysBetween(current.breeding_date, body.breedingDate);
+        // Her open Heat Check tasks follow her heat check window.
+        if (!current.completed) {
+          const heat = await client.query(
+            `UPDATE tasks SET due_date = due_date + $2::int, updated_at = now()
+             WHERE sow_id = $1 AND action = 'heat_check' AND NOT completed`,
+            [current.sow_id, shift]
+          );
+          moved.heatTasks = heat.rowCount ?? 0;
+        }
+        // Her health checks on this cycle keep their date; their gestation
+        // day follows the corrected breeding date.
+        await client.query(
+          `UPDATE health_assessments SET gestation_day = gestation_day - $2::int
+           WHERE breeding_id = $1 AND gestation_day IS NOT NULL`,
+          [req.params.id, shift]
+        );
       }
       // A corrected breeding date / gestation length moves the expected
       // farrowing — open before-farrowing plans move with it.
@@ -832,11 +869,13 @@ const updateBreeding = async (req, res) => {
         current.expected_farrowing_date &&
         nextExpectedFarrowing !== current.expected_farrowing_date
       ) {
-        await shiftBeforeFarrowingDates(
-          client,
-          req.params.id,
-          daysBetween(current.expected_farrowing_date, nextExpectedFarrowing)
-        );
+        moved.days = daysBetween(current.expected_farrowing_date, nextExpectedFarrowing);
+        moved.plans = await shiftBeforeFarrowingDates(client, req.params.id, moved.days);
+      }
+      // A farrowed cycle's corrected breeding date changes her real
+      // gestation length — her "previous gestation days" follows.
+      if (breedingDateChanged && current.completed && !isFarrowingEdit) {
+        await syncPreviousGestationDays(client, current.sow_id, req.farmId);
       }
       if (isFarrowingEdit) {
         // A farrowing-record edit can change which cycle is "most recent completed".
@@ -844,6 +883,16 @@ const updateBreeding = async (req, res) => {
         // A corrected farrowing date moves the litter's / after-farrowing
         // vaccination dates with it.
         if (farrowingValue.farrowingDate !== current.farrowing_date) {
+          if (current.farrowing_date && farrowingValue.farrowingDate) {
+            const { rows: openRows } = await client.query(
+              `SELECT COUNT(*)::int AS n FROM vaccination_records
+               WHERE breeding_id = $1 AND NOT completed AND scheduled_date IS NOT NULL
+                 AND (type = 'piglet' OR (type = 'sow' AND timing_key = ANY($2)))`,
+              [req.params.id, AFTER_KEYS]
+            );
+            moved.plans = openRows[0]?.n ?? 0;
+            moved.days = daysBetween(current.farrowing_date, farrowingValue.farrowingDate);
+          }
           await syncVaccinationDatesToFarrowing(client, req.params.id, farrowingValue.farrowingDate);
         }
         await removePigletPlansIfNoLitter(client, req.params.id, farrowingValue.bornAlive);
@@ -869,6 +918,8 @@ const updateBreeding = async (req, res) => {
             breedingId: req.params.id,
             sowNumber: current.sow_number,
             expectedFarrowingDate: saved.expected_farrowing_date,
+            // Her care dates moved with it (days; + later / - earlier).
+            movedDays: moved.plans + moved.heatTasks > 0 ? moved.days || 0 : 0,
           });
         }
       } catch (notifyError) {
@@ -876,7 +927,7 @@ const updateBreeding = async (req, res) => {
       }
     }
 
-    res.json({ success: true, breeding: serializeBreeding(saved) });
+    res.json({ success: true, breeding: serializeBreeding(saved), moved });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to update breeding." });

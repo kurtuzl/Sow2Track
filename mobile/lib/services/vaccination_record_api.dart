@@ -85,6 +85,10 @@ class VaccinationRecordApi {
   Future<VaccinationRecord> complete(String id) =>
       _one(_client.post('$_base/$id/complete'));
 
+  /// "Record as done" on an ended cycle: the day it was actually done.
+  Future<VaccinationRecord> recordDone(String id, String completedDate) =>
+      _one(_client.post('$_base/$id/complete', body: {'completedDate': completedDate}));
+
   Future<VaccinationRecord> undo(String id) =>
       _one(_client.post('$_base/$id/undo'));
 

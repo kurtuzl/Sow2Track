@@ -408,6 +408,7 @@ VaxStatus vaxRecordStatus(
   String? completableFrom,
   bool awaitingFarrowing = false,
   bool missed = false,
+  bool ended = false,
 }) {
   VaxStatus s(
     VaxStatusKind kind,
@@ -433,6 +434,8 @@ VaxStatus vaxRecordStatus(
     );
   }
   if (missed) return s(VaxStatusKind.missed, 'vaxMissedStatus');
+  // Not done, and its cycle has ended: history, not a to-do.
+  if (ended) return s(VaxStatusKind.missed, 'vaxNotDoneCycleEnded');
   if (awaitingFarrowing) {
     return s(
       VaxStatusKind.waiting,
@@ -688,6 +691,16 @@ Breeding? mostRecentFarrowingOf(List<Breeding> breedings) {
     if (latest == null || fd.compareTo(latest.farrowingDate!) > 0) latest = b;
   }
   return latest;
+}
+
+/// Her last litter while it is still nursing (farrowed ≤ 37 days ago) — even
+/// if she has been bred again. Its piglet care stays open until weaning (same
+/// rule as the server and Web).
+Breeding? litterOf(List<Breeding> breedings, String today) {
+  final farrowed = mostRecentFarrowingOf(breedings);
+  if (farrowed == null) return null;
+  final age = vaxDaysBetween(farrowed.farrowingDate!, today);
+  return age >= 0 && age <= lactationWindowDays ? farrowed : null;
 }
 
 /// The Piglet view is only usable once the sow has a recorded farrowing.

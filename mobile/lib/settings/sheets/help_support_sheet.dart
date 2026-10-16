@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/lucide_icons.dart';
+
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
@@ -33,7 +35,7 @@ Future<void> openHelpSupportSheet(BuildContext context) {
         _SectionLabel(context.tRead('contactMethodsTitle')),
         const SizedBox(height: 10),
         _InfoRow(
-          icon: Icons.mail_rounded,
+          icon: Lucide.mail,
           iconBg: AppColors.blue50,
           iconColor: AppColors.blue600,
           label: context.tRead('emailSupportLabel'),
@@ -41,7 +43,7 @@ Future<void> openHelpSupportSheet(BuildContext context) {
         ),
         const SizedBox(height: 10),
         _InfoRow(
-          icon: Icons.phone_rounded,
+          icon: Lucide.phone,
           iconBg: AppColors.emerald50,
           iconColor: AppColors.emerald600,
           label: context.tRead('phoneSupportLabel'),
@@ -51,7 +53,7 @@ Future<void> openHelpSupportSheet(BuildContext context) {
         _SectionLabel(context.tRead('resourcesTitle')),
         const SizedBox(height: 10),
         _InfoRow(
-          icon: Icons.menu_book_rounded,
+          icon: Lucide.book,
           iconBg: AppColors.amber50,
           iconColor: AppColors.amber600,
           label: context.tRead('userGuideLabel'),
@@ -93,7 +95,7 @@ class _InfoRow extends StatelessWidget {
     required this.description,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final Color iconBg;
   final Color iconColor;
   final String label;
@@ -115,7 +117,7 @@ class _InfoRow extends StatelessWidget {
             height: 48,
             decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
             alignment: Alignment.center,
-            child: Icon(icon, size: 24, color: iconColor),
+            child: LucideIcon(icon, size: 24, color: iconColor),
           ),
           const SizedBox(width: 16),
           Expanded(

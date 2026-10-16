@@ -1,0 +1,34 @@
+// Bred again while nursing: her own leftover care stays on Tasks until her
+// litter's weaning, as "ended" (only to Record as done); her piglets' care
+// stays open; after weaning, the leftovers leave Tasks.
+
+import { describe, it, expect } from 'vitest'
+import { ownerPlanWork } from './ownerWork'
+import { addDaysToDate } from './vaccinationTimeline'
+import { getTodayString } from './dates'
+import type { Breeding, Sow, VaccinationRecord } from './types'
+
+const today = getTodayString()
+const sow = { id: 's1', tagId: 'YEANR', archived: false } as Sow
+const litter = (daysAgo: number): Breeding =>
+  ({
+    id: 'bL', sowId: 's1', sowNumber: 'YEANR', breedingDate: addDaysToDate(today, -114 - daysAgo),
+    expectedFarrowingDate: addDaysToDate(today, -daysAgo), farrowingDate: addDaysToDate(today, -daysAgo),
+    pregnancyStatus: 'confirmed', completed: true,
+  }) as Breeding
+const rebred = { id: 'bN', sowId: 's1', breedingDate: addDaysToDate(today, -2), expectedFarrowingDate: addDaysToDate(today, 112), pregnancyStatus: 'pending', completed: false } as Breeding
+const plan = (id: string, type: 'sow' | 'piglet', key: string): VaccinationRecord =>
+  ({ id, sowId: 's1', breedingId: 'bL', type, timingKey: key, name: id, category: 'vaccine', scheduledDate: addDaysToDate(today, -3), completed: false }) as VaccinationRecord
+
+describe('ownerPlanWork after she is bred again while nursing', () => {
+  it('before weaning: her own leftover is "ended"; her piglets\' care is open (overdue)', () => {
+    const work = ownerPlanWork([plan('own', 'sow', '2w-af'), plan('pig', 'piglet', 'd21')], [sow], [litter(20), rebred], today)
+    expect(work.find((w) => w.id === 'plan-own')?.state).toBe('ended')
+    expect(work.find((w) => w.id === 'plan-pig')?.state).toBe('overdue')
+  })
+
+  it('after weaning: both leave Tasks', () => {
+    const work = ownerPlanWork([plan('own', 'sow', '2w-af'), plan('pig', 'piglet', 'd21')], [sow], [litter(40), rebred], today)
+    expect(work).toEqual([])
+  })
+})

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../sow_condition/vaccination/record_done_sheet.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -198,6 +199,23 @@ class _TasksScreenState extends State<TasksScreen> {
         await plans.complete(record);
       }
       if (mounted) showSnack(context, context.tRead(record.completed ? 'recordUndone' : 'recordMarkedDone'));
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(record.id));
+    }
+  }
+
+  /// "Record as done" on her own care from a cycle that ended.
+  Future<void> _recordDone(VaccinationRecord record) async {
+    final plans = context.read<VaccinationController?>();
+    if (plans == null) return;
+    final day = await showRecordDoneSheet(context, record);
+    if (day == null || !mounted) return;
+    setState(() => _busy.add(record.id));
+    try {
+      await plans.recordDone(record, day);
+      if (mounted) showSnack(context, context.tRead('recordMarkedDone'));
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     } finally {
@@ -675,6 +693,7 @@ class _TasksScreenState extends State<TasksScreen> {
                   if (w is HeatWork) _recordHeat(c, w.breeding);
                 },
                 onOpen: () => _openWork(w),
+                onRecordDone: w is PlanWork ? () => _recordDone(w.record) : null,
                   ),
                 ),
               ),

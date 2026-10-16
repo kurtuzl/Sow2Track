@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../shared/widgets/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -145,7 +147,7 @@ class _LanguageOption extends StatelessWidget {
               ),
             ),
             if (selected)
-              const Icon(Icons.check, size: 20, color: AppColors.emerald600),
+              const LucideIcon(Lucide.check, size: 20, color: AppColors.emerald600),
           ],
         ),
       ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/lucide_icons.dart';
+
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
@@ -59,7 +61,7 @@ Future<void> openAboutSheet(BuildContext context) {
         const SizedBox(height: 10),
         Row(
           children: [
-            const Icon(Icons.mail_rounded, size: 18, color: AppColors.emerald600),
+            const LucideIcon(Lucide.mail, size: 18, color: AppColors.emerald600),
             const SizedBox(width: 10),
             Text(
               context.tRead('contactSystemAdministrator'),
@@ -70,7 +72,7 @@ Future<void> openAboutSheet(BuildContext context) {
         const SizedBox(height: 8),
         Row(
           children: [
-            const Icon(Icons.phone_rounded, size: 18, color: AppColors.emerald600),
+            const LucideIcon(Lucide.phone, size: 18, color: AppColors.emerald600),
             const SizedBox(width: 10),
             Text(
               context.tRead('contactSystemAdministrator'),

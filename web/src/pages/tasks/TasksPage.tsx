@@ -53,6 +53,7 @@ import { OwnerWorkCard } from '../../components/tasks/OwnerWorkCard'
 import { HeatWorkEditModal } from '../../components/tasks/HeatWorkEditModal'
 import { AddEditVaxRecordModal } from '../../components/sowCondition/vaccination/AddEditVaxRecordModal'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { RecordDoneModal } from '../../components/sowCondition/vaccination/RecordDoneModal'
 import type { PregnancyCheck } from '../../lib/pregnancyCheck'
 import type { VaccinationRecord } from '../../lib/types'
 import { CardFooter, FooterButton, KindChip, SowTag, StatusPill } from '../../components/tasks/TaskCardParts'
@@ -276,6 +277,23 @@ export function TasksPage() {
         : await vaccinationRecordApi.complete(record.id)
       setPlans((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
       toast.success(updated.completed ? t('recordMarkedDone') : t('recordUndone'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateRecordGeneric'))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  // "Record as done" on her own care from a cycle that ended.
+  const [recordingDone, setRecordingDone] = useState<VaccinationRecord | null>(null)
+  async function recordDone(completedDate: string) {
+    if (!recordingDone) return
+    setBusyId(recordingDone.id)
+    try {
+      const updated = await vaccinationRecordApi.complete(recordingDone.id, { completedDate })
+      setPlans((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      toast.success(t('recordMarkedDone'))
+      setRecordingDone(null)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateRecordGeneric'))
     } finally {
@@ -755,6 +773,7 @@ export function TasksPage() {
                       onDeletePlan={() => w.kind === 'plan' && setDeletingPlan(w.record)}
                       onRecordHeat={() => w.kind === 'heat' && setRecordingHeatFor(w.breeding)}
                       onEditHeat={() => w.kind === 'heat' && setEditingHeat(w)}
+                      onRecordDone={w.kind === 'plan' ? () => setRecordingDone(w.record) : undefined}
                       onOpen={() => openWork(w)}
                     />
                   )
@@ -984,6 +1003,14 @@ export function TasksPage() {
         />
       )}
 
+      {recordingDone && (
+        <RecordDoneModal
+          record={recordingDone}
+          busy={busyId === recordingDone.id}
+          onClose={() => setRecordingDone(null)}
+          onSave={(d) => void recordDone(d)}
+        />
+      )}
       {deletingId && (
         <ConfirmDialog
           icon={Trash2}

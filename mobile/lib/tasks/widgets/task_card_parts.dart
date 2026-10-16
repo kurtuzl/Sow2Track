@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/lucide_icons.dart';
+
 import '../../core/app_colors.dart';
 import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
@@ -28,7 +30,7 @@ class CardChip extends StatelessWidget {
   });
 
   final String label;
-  final IconData? icon;
+  final LucideGlyph? icon;
 
   /// A custom leading picture (the sow head) instead of [icon].
   final Widget? leading;
@@ -49,7 +51,7 @@ class CardChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (leading != null) ...[leading!, const SizedBox(width: 4)]
-          else if (icon != null) ...[Icon(icon, size: 12, color: foreground), const SizedBox(width: 4)],
+          else if (icon != null) ...[LucideIcon(icon!, size: 12, color: foreground), const SizedBox(width: 4)],
           Flexible(
             child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: foreground)),
           ),
@@ -66,7 +68,7 @@ class KindChip extends StatelessWidget {
   final TaskCategory category;
 
   /// A plan's own icon / name (Vaccine / Medication / Practice).
-  final IconData? icon;
+  final LucideGlyph? icon;
   final String? labelKey;
 
   @override
@@ -75,7 +77,7 @@ class KindChip extends StatelessWidget {
     return CardChip(
       key: const Key('kindChip'),
       label: context.t(labelKey ?? cfg.labelKey),
-      icon: icon ?? cfg.icon,
+      icon: icon ?? cfg.glyph,
       foreground: cfg.foreground,
       background: cfg.background,
       border: cfg.border,
@@ -103,7 +105,7 @@ class SowTag extends StatelessWidget {
   }
 }
 
-enum CardStatus { overdue, dueToday, upcoming, completed }
+enum CardStatus { overdue, dueToday, upcoming, completed, ended }
 
 /// Overdue / Due Today / Done, beside the title (Upcoming: nothing).
 class StatusPill extends StatelessWidget {
@@ -117,6 +119,7 @@ class StatusPill extends StatelessWidget {
       CardStatus.overdue => (AppColors.red700, AppColors.red50, AppColors.red200, 'overdue'),
       CardStatus.dueToday => (AppColors.amber700, AppColors.amber50, AppColors.amber200, 'filterDueToday'),
       CardStatus.completed => (AppColors.emerald700, AppColors.emerald50, AppColors.emerald200, 'filterCompleted'),
+      CardStatus.ended => (AppColors.neutral600, AppColors.neutral100, AppColors.neutral200, 'vaxNotDoneCycleEnded'),
       CardStatus.upcoming => null,
     };
     if (s == null) return const SizedBox.shrink();
@@ -164,7 +167,7 @@ class CardFooter extends StatelessWidget {
 class FooterButton extends StatelessWidget {
   const FooterButton({super.key, required this.icon, required this.label, required this.onPressed});
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String label;
   final VoidCallback? onPressed;
 
@@ -172,7 +175,7 @@ class FooterButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return FilledButton.icon(
       onPressed: onPressed,
-      icon: Icon(icon, size: 16),
+      icon: LucideIcon(icon, size: 16),
       label: Text(label),
       style: FilledButton.styleFrom(
         backgroundColor: AppColors.emerald600,
@@ -201,7 +204,7 @@ class FooterLink extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.emerald700)),
-            const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.emerald700),
+            const LucideIcon(Lucide.chevronRight, size: 18, color: AppColors.emerald700),
           ],
         ),
       ),

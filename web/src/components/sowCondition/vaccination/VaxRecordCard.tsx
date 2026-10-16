@@ -25,6 +25,10 @@ interface Props {
   awaitingFarrowing?: boolean
   /** A before-farrowing plan she never reached (the cycle has farrowed). */
   missed?: boolean
+  /** Not done and its cycle has ended: shown grey ("Not done · cycle
+   *  ended"), with "Record as done" for care that was given but never ticked. */
+  ended?: boolean
+  onRecordDone?: () => void
   /** Opens Create Task for this plan (a dated, open plan with no task yet). */
   onAssign?: () => void
   /** Why it can't be assigned yet (e.g. the sow has no caretaker) — shown
@@ -88,6 +92,8 @@ export function VaxRecordCard({
   completableFrom = null,
   awaitingFarrowing = false,
   missed = false,
+  ended = false,
+  onRecordDone,
   onAssign,
   assignBlockedReason,
   onUnassign,
@@ -102,7 +108,7 @@ export function VaxRecordCard({
   }
 
   // The one shared status (same as the Calendar and the sow card).
-  const status = vaxRecordStatus(record, { today, completableFrom, awaitingFarrowing, missed })
+  const status = vaxRecordStatus(record, { today, completableFrom, awaitingFarrowing, missed, ended: ended && !record.completed })
   const notYetCompletable = !record.completed && status.blockedReason !== null
   // A dated, open plan with no task yet can be handed to the sow's caretaker.
   const canAssign =
@@ -126,7 +132,8 @@ export function VaxRecordCard({
     </div>
   )
 
-  const details = open && readOnly && (record.notes || (record.completed && record.completionNotes)) && (
+  const canRecordDone = ended && !record.completed && Boolean(onRecordDone)
+  const details = open && readOnly && (record.notes || (record.completed && record.completionNotes) || canRecordDone) && (
     <div
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
@@ -136,6 +143,18 @@ export function VaxRecordCard({
       {record.notes && <p className="text-xs leading-relaxed text-neutral-600">{record.notes}</p>}
       {record.completed && record.completionNotes && (
         <p className="text-xs leading-relaxed text-neutral-500">{record.completionNotes}</p>
+      )}
+      {canRecordDone && (
+        <button
+          type="button"
+          data-testid="vax-record-done"
+          onClick={onRecordDone}
+          disabled={busy}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white py-2 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <Check className="size-3.5" />
+          {t('vaxRecordAsDone')}
+        </button>
       )}
     </div>
   )

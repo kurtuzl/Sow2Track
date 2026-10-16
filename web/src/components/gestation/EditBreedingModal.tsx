@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
@@ -9,7 +9,15 @@ import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate, lastFarrowingOf } from '../../lib/gestation'
 import { FieldNote } from '../ui/FormNotes'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding } from '../../lib/types'
+import type { Boar, Breeding, VaccinationRecord } from '../../lib/types'
+import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
+import type { OpenHeatTask, PregnancyCheck } from '../../lib/pregnancyCheck'
+import { breedingEditPreview, breedingPreviewWarns } from '../../lib/editConsequences'
+import { BreedingEditNotes } from './EditConsequences'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { AlertCircle } from 'lucide-react'
+import { movedToast } from './movedToast'
 
 const SELECT_CLASS =
   'block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
@@ -75,17 +83,52 @@ export function EditBreedingModal({
       ? breeding.boarId
       : ''
 
+  // What a corrected date changes — said before saving.
+  const [care, setCare] = useState<{ records: VaccinationRecord[]; checks: PregnancyCheck[]; openTasks: OpenHeatTask[] } | null>(null)
+  const dateChanged = Boolean(breedingDate) && breedingDate !== breeding.breedingDate
+  useEffect(() => {
+    if (!dateChanged || care) return
+    let alive = true
+    Promise.all([
+      Promise.resolve().then(() => vaccinationRecordApi.list()).catch(() => []),
+      Promise.resolve().then(() => pregnancyCheckApi.overview()).catch(() => ({ checks: [], openTasks: [] })),
+    ]).then(([records, overview]) => {
+      if (alive) setCare({ records: records ?? [], checks: overview?.checks ?? [], openTasks: overview?.openTasks ?? [] })
+    })
+    return () => {
+      alive = false
+    }
+  }, [dateChanged, care])
+  const preview =
+    dateChanged && !dateTooEarly
+      ? breedingEditPreview({
+          breeding,
+          newBreedingDate: breedingDate,
+          records: care?.records ?? [],
+          checks: care?.checks ?? [],
+          openHeatTasks: care?.openTasks ?? [],
+          today,
+        })
+      : null
+  const [askSave, setAskSave] = useState(false)
+
   const efdPreview =
     breedingDate && /^\d{4}-\d{2}-\d{2}$/.test(breedingDate)
       ? expectedFarrowingDate(breedingDate, gestationDays)
       : breeding.expectedFarrowingDate
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
+  async function handleSubmit(event: FormEvent | null, confirmed = false) {
+    event?.preventDefault()
     if (!boarId) {
       toast.error(t('selectBoarError'))
       return
     }
+    // Something to look at (amber): ask once.
+    if (!confirmed && breedingPreviewWarns(preview)) {
+      setAskSave(true)
+      return
+    }
+    setAskSave(false)
 
     setSubmitting(true)
     try {
@@ -95,7 +138,7 @@ export function EditBreedingModal({
         boarId,
         notes,
       })
-      toast.success(t('breedingUpdatedMessage'))
+      toast.success(movedToast(t, updated.moved) ?? t('breedingUpdatedMessage'))
       onUpdated(updated)
     } catch (error) {
       toast.error(
@@ -108,6 +151,19 @@ export function EditBreedingModal({
 
   return (
     <Modal open onClose={onClose} title={t('editBreedingTitle')}>
+      {askSave && (
+        <ConfirmDialog
+          icon={AlertCircle}
+          tone="amber"
+          testId="edit-save-anyway"
+          title={t('editSaveAnywayTitle')}
+          message={t('editSaveAnywayBody')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('saveAnyway')}
+          onCancel={() => setAskSave(false)}
+          onConfirm={() => void handleSubmit(null, true)}
+        />
+      )}
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
         <div>
           <span className="mb-1.5 block text-sm font-medium text-neutral-700">
@@ -140,6 +196,8 @@ export function EditBreedingModal({
             })}
           </FieldNote>
         )}
+
+        <BreedingEditNotes preview={preview} />
 
         <div>
           <span className="mb-1.5 block text-sm font-medium text-neutral-700">

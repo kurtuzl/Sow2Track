@@ -1,14 +1,18 @@
 import type { ReactNode } from 'react'
+import { Info } from 'lucide-react'
 import { useLanguage } from '../../hooks/useLanguage'
 
 // Early warnings: shown on the form as soon as something is picked or typed,
 // so a button never fails with a surprise. Red = not allowed (the button
-// waits), amber = unusual (it still asks once), grey = good to know.
+// waits), amber = unusual (it still asks once), grey = good to know, soft
+// blue with an ⓘ = helpful guidance (e.g. when it usually makes sense to
+// breed her).
 
 const TONE = {
   error: 'border-red-200 bg-red-50 text-red-700',
   warn: 'border-amber-200 bg-amber-50 text-amber-800',
   info: 'border-neutral-200 bg-neutral-50 text-neutral-600',
+  tip: 'border-blue-200 bg-blue-50 text-blue-800',
 } as const
 
 export function FieldNote({
@@ -21,9 +25,14 @@ export function FieldNote({
   children: ReactNode
 }) {
   return (
-    <p data-testid={testId} data-tone={tone} className={`rounded-lg border px-3 py-2 text-sm leading-relaxed ${TONE[tone]}`}>
-      {children}
-    </p>
+    <div
+      data-testid={testId}
+      data-tone={tone}
+      className={`rounded-lg border px-3 py-2 text-sm leading-relaxed ${TONE[tone]} ${tone === 'tip' ? 'flex gap-2' : ''}`}
+    >
+      {tone === 'tip' && <Info className="mt-0.5 size-4 flex-shrink-0 text-blue-600" aria-hidden="true" />}
+      {tone === 'tip' ? <div className="min-w-0 flex-1">{children}</div> : children}
+    </div>
   )
 }
 

@@ -797,9 +797,29 @@ const updateMyRecord = async (req, res) => {
 // optionally override completedDate/completedBy/completionNotes (mirrors
 // MarkCompleteModal); otherwise defaults to today / the caller's own label.
 // `exec` lets a task completion run it inside its own transaction.
+// "Record as done" on a cycle that has ended: care that was given but never
+// ticked can still be recorded (with its real date) — nothing else changes
+// on a past cycle. Returns the access for it, or null.
+const endedCycleAccess = async (current) => {
+  if (current.completed || !current.breeding_id) return null;
+  const { rows } = await pool.query(
+    `SELECT completed, farrowing_date::text AS farrowing_date,
+       expected_farrowing_date::text AS expected_farrowing_date
+     FROM breedings WHERE id = $1`,
+    [current.breeding_id]
+  );
+  const b = rows[0];
+  if (!b || !b.completed) return null;
+  return { refDate: b.farrowing_date || b.expected_farrowing_date, status: "ended" };
+};
+
 const applyComplete = async (req, current, exec = pool) => {
-  const access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
-  if (access.error) return { error: access.error };
+  let access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
+  if (access.error) {
+    const ended = await endedCycleAccess(current);
+    if (!ended) return { error: access.error };
+    access = ended;
+  }
   const awaitingError = rules.awaitingFarrowingError({ ...recordOf(current), completing: true }, access.status);
   if (awaitingError) return { error: { status: 400, message: awaitingError } };
   const today = manilaToday();
@@ -1107,4 +1127,5 @@ module.exports = {
   serializeRecord,
   // stubbed by tests (no database)
   lifecycle,
+  endedCycleAccess,
 };

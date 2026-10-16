@@ -502,3 +502,48 @@ test("Mark Done — the pen transfer: not before its day (no early move); from 7
   await completeRecord({ ...REQ, params: { id: "v1" }, body: {} }, res);
   assert.equal(res.statusCode, 200);
 });
+
+// ── Her last litter's piglet care after she is bred again ────────────────
+
+test("rebred while her piglets still nurse: their piglet care stays open until weaning; her own care of that cycle doesn't", () => {
+  const litter = { ...farrowed(20), id: "b1" };
+  const rebred = { ...gestation(plus(110)), id: "b2", pregnancy_status: "pending" };
+  const state = rules.sowStatusOf([litter, rebred], TODAY);
+  assert.equal(state.status, "none");
+  assert.equal(state.litter.id, "b1");
+  assert.deepEqual(rules.writableCycle({ type: "piglet", breedingId: "b1" }, state), {
+    refDate: litter.farrowing_date,
+    status: "lactating",
+  });
+  assert.ok(rules.writableCycle({ type: "sow", breedingId: "b1" }, state).error);
+  // Past weaning: nothing of that litter any more.
+  const weaned = rules.sowStatusOf([{ ...farrowed(40), id: "b1" }, rebred], TODAY);
+  assert.equal(weaned.litter, null);
+  assert.ok(rules.writableCycle({ type: "piglet", breedingId: "b1" }, weaned).error);
+});
+
+test("Record as done on an ended cycle: care given but never ticked can still be recorded (with its date)", async () => {
+  withBreedings([{ ...farrowed(60), id: "b1" }]);
+  const calls = queuePool([
+    { rows: [record({ scheduled_date: plus(-50) })] },
+    { rows: [{ completed: true, farrowing_date: plus(-60), expected_farrowing_date: plus(-61) }] },
+    { rows: [record({ completed: true, completed_date: plus(-50) })] },
+  ]);
+  const res = makeRes();
+  await completeRecord({ ...REQ, params: { id: "v1" }, body: { completedDate: plus(-50) } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.find((c) => /UPDATE/.test(c.sql)).params[0], plus(-50));
+});
+
+test("Record as done: never on a cycle that is still running (not ended)", async () => {
+  // Awaiting a pregnancy check: her current cycle isn't over.
+  withBreedings([{ ...gestation(), pregnancy_status: "pending" }]);
+  const calls = queuePool([
+    { rows: [record()] },
+    { rows: [{ completed: false, farrowing_date: null, expected_farrowing_date: plus(20) }] },
+  ]);
+  const res = makeRes();
+  await completeRecord({ ...REQ, params: { id: "v1" }, body: {} }, res);
+  assert.equal(res.statusCode, 409);
+  assert.equal(calls.some((c) => /UPDATE/.test(c.sql)), false);
+});

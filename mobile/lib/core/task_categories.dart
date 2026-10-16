@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/task.dart';
 import 'app_colors.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// Category → colour / icon / label config shared by the Tasks and Calendar
 /// screens. Mirrors the Web `web/src/lib/taskCategories.ts` — colours and
@@ -10,6 +11,7 @@ class CategoryConfig {
   const CategoryConfig({
     required this.labelKey,
     required this.icon,
+    required this.glyph,
     required this.foreground,
     required this.background,
     required this.border,
@@ -19,6 +21,9 @@ class CategoryConfig {
 
   final String labelKey;
   final IconData icon;
+
+  /// The same icon Web shows (Lucide) — what Tasks and the Calendar draw.
+  final LucideGlyph glyph;
 
   /// Icon / text colour on chips and the sidebar.
   final Color foreground;
@@ -44,6 +49,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   TaskCategory.farrowing: CategoryConfig(
     labelKey: 'categoryFarrowing',
     icon: Icons.checklist_rounded,
+    glyph: Lucide.clipboardList,
     foreground: AppColors.blue700,
     background: AppColors.blue50,
     border: AppColors.blue200,
@@ -53,6 +59,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   TaskCategory.feeding: CategoryConfig(
     labelKey: 'categoryFeeding',
     icon: Icons.grain_rounded,
+    glyph: Lucide.clipboardList,
     foreground: AppColors.orange700,
     background: AppColors.orange50,
     border: AppColors.orange200,
@@ -62,6 +69,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   TaskCategory.cleaning: CategoryConfig(
     labelKey: 'categoryCleaning',
     icon: Icons.water_drop_rounded,
+    glyph: Lucide.clipboardList,
     foreground: AppColors.cyan700,
     background: AppColors.cyan50,
     border: AppColors.cyan200,
@@ -72,6 +80,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   TaskCategory.healthMonitoring: CategoryConfig(
     labelKey: 'categoryHealthMonitoring',
     icon: Icons.monitor_heart_rounded,
+    glyph: Lucide.activity,
     foreground: AppColors.emerald800,
     background: AppColors.emerald100,
     border: AppColors.emerald300,
@@ -81,6 +90,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   TaskCategory.vaccination: CategoryConfig(
     labelKey: 'categoryVaccination',
     icon: Icons.vaccines_rounded,
+    glyph: Lucide.syringe,
     foreground: AppColors.pink700,
     background: AppColors.pink50,
     border: AppColors.pink200,
@@ -90,6 +100,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   TaskCategory.heatCheck: CategoryConfig(
     labelKey: 'categoryHeatCheck',
     icon: Icons.assignment_turned_in_outlined,
+    glyph: Lucide.clipboardCheck,
     foreground: AppColors.amber700,
     background: AppColors.amber50,
     border: AppColors.amber200,
@@ -99,6 +110,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   TaskCategory.general: CategoryConfig(
     labelKey: 'categoryGeneral',
     icon: Icons.checklist_rounded,
+    glyph: Lucide.clipboardList,
     foreground: AppColors.blue700,
     background: AppColors.blue50,
     border: AppColors.blue200,
@@ -117,6 +129,7 @@ CategoryConfig categoryConfig(TaskCategory category) =>
 const CategoryConfig _farmTask = CategoryConfig(
   labelKey: 'kindFarmTask',
   icon: Icons.checklist_rounded,
+  glyph: Lucide.clipboardList,
   foreground: AppColors.cyan700,
   background: AppColors.cyan50,
   border: AppColors.cyan200,

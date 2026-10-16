@@ -10,6 +10,8 @@ import 'package:mobile/breeding/sheets/create_breeding_sheet.dart';
 import 'package:mobile/core/api_client.dart';
 import 'package:mobile/core/date_utils.dart';
 import 'package:mobile/core/gestation.dart';
+import 'package:mobile/core/litter_care.dart';
+import 'package:mobile/models/vaccination_record.dart';
 import 'package:mobile/core/theme.dart';
 import 'package:mobile/i18n/translations.dart';
 import 'package:mobile/models/boar.dart';
@@ -160,7 +162,8 @@ void main() {
     expect(find.text(_en('nursingWarnTitle', {'sow': 'AUG 31'})), findsOneWidget);
     // Said on the form already (early), and again in the last check.
     expect(find.byKey(const Key('nursingNote')), findsOneWidget);
-    expect(find.text(_en('nursingWarnBody', {'n': 5})), findsNWidgets(2));
+    expect(find.textContaining('This breeding date is Day 5 after she farrowed.'), findsNWidgets(2));
+    expect(find.textContaining('around Day 25–35 ('), findsNWidgets(2));
     await tester.tap(find.text(_en('cancel')));
     await tester.pumpAndSettle();
     expect(api.creates, 0);
@@ -177,5 +180,31 @@ void main() {
     final api = await _openAndSubmit(tester, [_farrowed('s1', _plusDays(-30))]);
     expect(find.text(_en('nursingWarnTitle', {'sow': 'AUG 31'})), findsNothing);
     expect(api.creates, 1);
+  });
+
+  test('litterCareOnBreeding: piglet care stays open until weaning; her own after-farrowing care closes', () {
+    final litter = _farrowed('s1', _plusDays(-25));
+    VaccinationRecord rec(String id, String type, String? key) => VaccinationRecord.fromJson({
+          'id': id,
+          'sowId': 's1',
+          'breedingId': litter.id,
+          'type': type,
+          'name': id,
+          'category': VaccinationRecord.categoryVaccine,
+          'timingKey': key,
+          'scheduledDate': todayString(),
+          'completed': false,
+        });
+    final records = [
+      rec('p1', VaccinationRecord.typePiglet, 'd21'),
+      rec('p2', VaccinationRecord.typePiglet, 'd24'),
+      rec('s1', VaccinationRecord.typeSow, '4w-af'),
+    ];
+    final care = litterCareOnBreeding([litter], records, 's1', todayString())!;
+    expect(care.pigletOpen, 2);
+    expect(care.sowOpen, 1);
+    expect(care.weaning, _plusDays(12));
+    // Past weaning: nothing to say.
+    expect(litterCareOnBreeding([_farrowed('s1', _plusDays(-40))], records, 's1', todayString()), isNull);
   });
 }

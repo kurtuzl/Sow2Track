@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/lucide_icons.dart';
+
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
@@ -96,7 +98,7 @@ class TaskCard extends StatelessWidget {
       if (assignmentSummary != null)
         CardChip(
           label: assignmentSummary!,
-          icon: Icons.person_outline,
+          icon: Lucide.user,
           foreground: AppColors.teal700,
           background: AppColors.teal50,
           border: AppColors.teal200,
@@ -122,8 +124,8 @@ class TaskCard extends StatelessWidget {
             child: InkWell(
               onTap: busy ? null : onToggle,
               customBorder: const CircleBorder(),
-              child: Icon(
-                completed ? Icons.check_circle : Icons.circle_outlined,
+              child: LucideIcon(
+                completed ? Lucide.circleCheck : Lucide.circle,
                 size: 24,
                 color: completed
                     ? AppColors.emerald600
@@ -170,7 +172,7 @@ class TaskCard extends StatelessWidget {
                       children: [
                         if (!completed) ...[
                           _IconButton(
-                            icon: Icons.edit_rounded,
+                            icon: Lucide.squarePen,
                             tooltip: context.t('editTaskTitle'),
                             tint: AppColors.emerald50,
                             onTap: busy ? null : onEdit,
@@ -178,7 +180,7 @@ class TaskCard extends StatelessWidget {
                           const SizedBox(width: 4),
                         ],
                         _IconButton(
-                          icon: Icons.delete_rounded,
+                          icon: Lucide.trash2,
                           tooltip: context.t('deleteTaskTitle'),
                           tint: AppColors.red50,
                           onTap: busy ? null : onDelete,
@@ -251,14 +253,14 @@ class TaskCard extends StatelessWidget {
                     action: onDoAssessment != null
                         ? FooterButton(
                             key: Key('taskDoAssessment-${task.id}'),
-                            icon: Icons.medical_services_outlined,
+                            icon: Lucide.stethoscope,
                             label: context.t('doAssessmentButton'),
                             onPressed: busy ? null : onDoAssessment,
                           )
                         : onDoHeatCheck != null
                             ? FooterButton(
                                 key: Key('taskDoHeatCheck-${task.id}'),
-                                icon: Icons.assignment_turned_in_outlined,
+                                icon: Lucide.clipboardCheck,
                                 label: context.t('doHeatCheckButton'),
                                 onPressed: busy ? null : onDoHeatCheck,
                               )
@@ -269,7 +271,7 @@ class TaskCard extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 8),
                     child: Row(
                       children: [
-                        const Icon(Icons.person_outline, size: 12, color: AppColors.neutral500),
+                        const LucideIcon(Lucide.user, size: 12, color: AppColors.neutral500),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
@@ -304,7 +306,7 @@ class _IconButton extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String tooltip;
   final Color tint;
   final VoidCallback? onTap;
@@ -324,7 +326,7 @@ class _IconButton extends StatelessWidget {
           hoverColor: tint,
           child: Padding(
             padding: const EdgeInsets.all(6),
-            child: Icon(icon, size: 16, color: AppColors.neutral400),
+            child: LucideIcon(icon, size: 16, color: AppColors.neutral400),
           ),
         ),
       ),

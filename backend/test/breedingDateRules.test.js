@@ -385,3 +385,53 @@ test("updateBreeding — correcting the date of a normally confirmed pregnancy k
   const attempts = JSON.parse(update.params.find((p) => typeof p === "string" && p.startsWith("[")));
   assert.equal(attempts[1].result, "confirmed");
 });
+
+// ── What moves with a corrected breeding / farrowing date ─────────────────
+
+function routePool(route) {
+  pool.query = async (sql, params) => route(sql, params) ?? { rows: [] };
+}
+function routeTransaction(route) {
+  const calls = [];
+  pool.connect = async () => ({
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      return route(sql, params) ?? { rows: [], rowCount: 0 };
+    },
+    release: () => {},
+  });
+  return calls;
+}
+
+test("updateBreeding — a corrected breeding date moves her open Heat Check tasks and health-check days with it; says what moved", async () => {
+  routePool((sql) => (/FROM breedings WHERE id/.test(sql) ? { rows: [ROW] } : null));
+  const tx = routeTransaction((sql) => {
+    if (/UPDATE breedings SET/.test(sql)) return { rows: [{ ...ROW, breeding_date: "2026-01-25", expected_farrowing_date: "2026-05-19" }] };
+    if (/UPDATE tasks SET due_date = due_date/.test(sql)) return { rows: [], rowCount: 2 };
+    if (/UPDATE vaccination_records SET scheduled_date = scheduled_date/.test(sql)) return { rows: [], rowCount: 3 };
+    return null;
+  });
+  const res = makeRes();
+  await updateBreeding({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-01-25" } }, res);
+  assert.equal(res.statusCode, 200);
+  const heat = tx.find((c) => /UPDATE tasks SET due_date = due_date/.test(c.sql));
+  assert.deepEqual(heat.params, ["s1", 5]);
+  const days = tx.find((c) => /UPDATE health_assessments SET gestation_day/.test(c.sql));
+  assert.deepEqual(days.params, ["b1", 5]);
+  assert.deepEqual(res.body.moved, { plans: 3, heatTasks: 2, days: 5 });
+});
+
+test("updateBreeding — 400: a corrected farrowing date can't reach into her next cycle", async () => {
+  const completed = { ...ROW, completed: true, farrowing_date: "2026-05-14" };
+  routePool((sql) => {
+    if (/FROM breedings WHERE id/.test(sql)) return { rows: [completed] };
+    if (/MIN\(breeding_date\)/.test(sql)) return { rows: [{ next: "2026-05-18" }] };
+    return null;
+  });
+  const tx = routeTransaction(() => null);
+  const res = makeRes();
+  await updateBreeding({ params: { id: "b1" }, ...REQ, body: { farrowingDate: "2026-05-20", ...LITTER } }, res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.message, /before her next breeding/);
+  assert.equal(tx.length, 0);
+});

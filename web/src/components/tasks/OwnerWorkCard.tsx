@@ -10,6 +10,7 @@ const STATE_CARD: Record<WorkState, string> = {
   'due-today': 'border-amber-200 bg-amber-50/30 hover:shadow-md',
   upcoming: 'border-neutral-200 bg-white hover:shadow-md',
   completed: 'border-emerald-100 bg-emerald-50/30',
+  ended: 'border-neutral-200 bg-neutral-50 hover:shadow-md',
 }
 
 interface Props {
@@ -28,6 +29,8 @@ interface Props {
   /** The link at the bottom: a heat check → its page (only her card, the
    *  banner); a plan → her Vaccination & Care page with it outlined. */
   onOpen?: () => void
+  /** A plan from a cycle that ended: record it as done (asks the day). */
+  onRecordDone?: () => void
 }
 
 const iconButton = 'rounded-full p-2 text-neutral-400 transition-colors'
@@ -35,7 +38,7 @@ const iconButton = 'rounded-full p-2 text-neutral-400 transition-colors'
 /** One of the Owner's own care items on the Tasks page — a planned vaccine /
  *  medication / practice, or a heat check — laid out like a task card:
  *  title + status, kind + sow, when, a note, then one button and a link. */
-export function OwnerWorkCard({ work, busy, highlighted = false, onTogglePlan, onEditPlan, onDeletePlan, onRecordHeat, onEditHeat, onOpen }: Props) {
+export function OwnerWorkCard({ work, busy, highlighted = false, onTogglePlan, onEditPlan, onDeletePlan, onRecordHeat, onEditHeat, onOpen, onRecordDone }: Props) {
   const { t, language } = useLanguage()
   const card = highlighted ? 'border-emerald-400 bg-emerald-50/60 ring-2 ring-emerald-400 ring-offset-2' : STATE_CARD[work.state]
   const done = work.state === 'completed'
@@ -154,7 +157,16 @@ export function OwnerWorkCard({ work, busy, highlighted = false, onTogglePlan, o
       footer: (
         <CardFooter
           action={
-            !done && work.writable ? (
+            work.state === 'ended' && onRecordDone ? (
+              <FooterButton
+                testId={`work-record-done-${record.id}`}
+                onClick={onRecordDone}
+                disabled={busy}
+                icon={<CheckCircle2 className="size-3.5" />}
+              >
+                {t('vaxRecordAsDone')}
+              </FooterButton>
+            ) : !done && work.writable ? (
               <FooterButton
                 testId={`work-mark-done-${record.id}`}
                 onClick={onTogglePlan}

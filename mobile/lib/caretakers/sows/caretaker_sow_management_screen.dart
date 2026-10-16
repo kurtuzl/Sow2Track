@@ -210,7 +210,8 @@ class _Body extends StatelessWidget {
           _HeaderBand(count: count),
           Container(
             color: AppColors.white,
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+            // A little space under the header line, same as the Owner's page.
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
             child: Column(
               children: [
                 SowStatCards(

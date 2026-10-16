@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/lucide_icons.dart';
+
 import '../../sow_condition/vaccination/vax_record_card.dart';
 import 'package:intl/intl.dart';
 
@@ -184,7 +186,7 @@ class _EventCard extends StatelessWidget {
     // A plan keeps its own type (Vaccine / Medication / Practice) inside the
     // one Vaccination, Medication & Practice category.
     final planType = event.planCategory == null ? null : vaxCategoryStyle(event.planCategory!);
-    final icon = planType?.icon ?? cfg.icon;
+    final icon = planType?.glyph ?? cfg.glyph;
 
     // Same primary/secondary split as Web.
     final primary = event.sowNumber ?? event.title;
@@ -227,9 +229,9 @@ class _EventCard extends StatelessWidget {
                   ),
                   alignment: Alignment.center,
                   child: completed
-                      ? const Icon(Icons.check_circle_outline_rounded, size: 20, color: AppColors.neutral500)
+                      ? const LucideIcon(Lucide.circleCheck, size: 20, color: AppColors.neutral500)
                       : planType != null
-                      ? Icon(icon, size: 20, color: cfg.pillForeground)
+                      ? LucideIcon(icon, size: 20, color: cfg.pillForeground)
                       : calCategoryIcon(event.category, color: cfg.pillForeground),
                 ),
                 const SizedBox(width: 12),
@@ -334,7 +336,7 @@ class _EventCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.neutral300),
+                const LucideIcon(Lucide.chevronRight, size: 20, color: AppColors.neutral300),
               ],
             ),
           ),

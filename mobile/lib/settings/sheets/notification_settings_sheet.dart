@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../shared/widgets/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -222,7 +224,7 @@ class _NotificationSettingsFormState extends State<_NotificationSettingsForm> {
             ),
             child: Row(
               children: [
-                const Icon(Icons.settings_rounded,
+                const LucideIcon(Lucide.settings,
                     size: 20, color: AppColors.neutral600),
                 const SizedBox(width: 12),
                 Expanded(

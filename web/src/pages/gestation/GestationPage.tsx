@@ -172,7 +172,7 @@ export function GestationPage() {
     }
   }
 
-  // Undo an accidental "Mark as moved" — the same Undo as on the Vaccination page.
+  // Undo an accidental "Mark as moved" — the same Undo as on the Vaccination & Care page.
   async function handleUndoMoved(record: VaccinationRecord) {
     setMarkingMovedId(record.id)
     try {

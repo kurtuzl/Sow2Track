@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/lucide_icons.dart';
+
 import '../../../calendar/widgets/cal_detail.dart';
 import '../../../calendar/widgets/event_detail_sheet.dart' show taskWhenAndStatus;
 import '../../../core/task_categories.dart';
@@ -60,7 +62,7 @@ class _CaretakerTaskDetail extends StatelessWidget {
     final sow = relatedSow;
 
     return CalDetail(
-      icon: cfg.icon,
+      icon: cfg.glyph,
       foreground: cfg.foreground,
       background: cfg.background,
       what: sow != null ? '${context.t(cfg.labelKey)} · ${task.title}' : context.t(cfg.labelKey),
@@ -79,12 +81,12 @@ class _CaretakerTaskDetail extends StatelessWidget {
         if (!task.completed)
           ElevatedButton.icon(
             onPressed: onMarkDone,
-            icon: Icon(
+            icon: LucideIcon(
               task.isHealthAssessment
-                  ? Icons.monitor_heart_rounded
+                  ? Lucide.stethoscope
                   : task.isHeatCheck
-                      ? Icons.fact_check_rounded
-                      : Icons.check_circle_rounded,
+                      ? Lucide.clipboardCheck
+                      : Lucide.circleCheck,
               size: 16,
             ),
             // A Health Assessment task is done by assessing; a Heat Check
@@ -99,7 +101,7 @@ class _CaretakerTaskDetail extends StatelessWidget {
         else if (onUndo != null)
           ElevatedButton.icon(
             onPressed: onUndo,
-            icon: const Icon(Icons.replay_rounded, size: 16),
+            icon: const LucideIcon(Lucide.rotateCcw, size: 16),
             label: Text(context.t('reopenTaskButton')),
             style: calUndoStyle(),
           ),

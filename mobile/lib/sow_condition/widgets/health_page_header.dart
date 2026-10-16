@@ -73,7 +73,7 @@ class HealthPageHeader extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            context.t(onAssessment ? 'healthPageTitle' : 'vaccinationMedicationTabLabel'),
+            context.t(onAssessment ? 'healthPageTitle' : 'navCare'),
             style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w700,
@@ -84,7 +84,7 @@ class HealthPageHeader extends StatelessWidget {
           Text(
             context.t(onAssessment
                 ? 'dailyConditionMonitoring'
-                : 'vaccinationMedicationSubtitle'),
+                : 'navCareSubtitle'),
             style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
           ),
           if (withControls) ..._assessmentControls(context),

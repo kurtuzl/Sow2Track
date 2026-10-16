@@ -93,21 +93,30 @@ class BreedingController extends ChangeNotifier {
   /// An archived sow (died, sold) isn't worked on: her breedings stay out of
   /// the lists (archiving ends a pregnancy she was in).
   List<Breeding> get activeBreedings {
-    final archived = {for (final s in _sows) if (s.archived) s.id};
-    return _sorted.where((b) => !b.completed && !archived.contains(b.sowId)).toList();
+    final archived = {
+      for (final s in _sows)
+        if (s.archived) s.id,
+    };
+    return _sorted
+        .where((b) => !b.completed && !archived.contains(b.sowId))
+        .toList();
   }
 
   /// Undefined pregnancyStatus is treated as confirmed (matches Home.tsx).
   List<Breeding> get confirmedBreedings => activeBreedings
-      .where((b) =>
-          b.pregnancyStatus.isEmpty ||
-          b.pregnancyStatus == Breeding.statusConfirmed)
+      .where(
+        (b) =>
+            b.pregnancyStatus.isEmpty ||
+            b.pregnancyStatus == Breeding.statusConfirmed,
+      )
       .toList();
 
   List<Breeding> get pendingBreedings => activeBreedings
-      .where((b) =>
-          b.pregnancyStatus == Breeding.statusPending ||
-          b.pregnancyStatus == Breeding.statusUnsuccessful)
+      .where(
+        (b) =>
+            b.pregnancyStatus == Breeding.statusPending ||
+            b.pregnancyStatus == Breeding.statusUnsuccessful,
+      )
       .toList();
 
   List<Breeding> get farrowedBreedings =>
@@ -135,17 +144,19 @@ class BreedingController extends ChangeNotifier {
   int get inGestationCount => confirmedBreedings.length;
 
   int get nearFarrowingCount => confirmedBreedings.where((b) {
-        final d = daysRemaining(b);
-        return d >= 0 && d <= 7;
-      }).length;
+    final d = daysRemaining(b);
+    return d >= 0 && d <= 7;
+  }).length;
 
   int get overdueCount =>
       confirmedBreedings.where((b) => daysRemaining(b) < 0).length;
 
   /// Sows eligible for a new breeding record (not archived, no active breeding).
   List<Sow> get sowsWithoutActiveBreeding {
-    final busy =
-        _breedings.where((b) => !b.completed).map((b) => b.sowId).toSet();
+    final busy = _breedings
+        .where((b) => !b.completed)
+        .map((b) => b.sowId)
+        .toSet();
     return _sows.where((s) => !s.archived && !busy.contains(s.id)).toList();
   }
 
@@ -165,35 +176,38 @@ class BreedingController extends ChangeNotifier {
     required String boarId,
     int gestationDays = 114,
     String? notes,
-  }) =>
-      _mutate(() async {
-        await breedingApi.create(
-          sowId: sowId,
-          sowNumber: sowNumber,
-          breed: breed,
-          breedingDate: breedingDate,
-          boarId: boarId,
-          gestationDays: gestationDays,
-          notes: notes,
-        );
-      });
+  }) => _mutate(() async {
+    await breedingApi.create(
+      sowId: sowId,
+      sowNumber: sowNumber,
+      breed: breed,
+      breedingDate: breedingDate,
+      boarId: boarId,
+      gestationDays: gestationDays,
+      notes: notes,
+    );
+  });
 
-  Future<void> updateBreeding(
+  /// Returns what moved with it (care plans, heat check tasks, days).
+  Future<({int plans, int heatTasks, int days})?> updateBreeding(
     String id, {
     String? breedingDate,
     int? gestationDays,
     String? boarId,
     String? notes,
-  }) =>
-      _mutate(() async {
-        await breedingApi.update(
-          id,
-          breedingDate: breedingDate,
-          gestationDays: gestationDays,
-          boarId: boarId,
-          notes: notes,
-        );
-      });
+  }) async {
+    breedingApi.lastMoved = null;
+    await _mutate(() async {
+      await breedingApi.update(
+        id,
+        breedingDate: breedingDate,
+        gestationDays: gestationDays,
+        boarId: boarId,
+        notes: notes,
+      );
+    });
+    return breedingApi.lastMoved;
+  }
 
   Future<void> confirmPregnancy(String id) =>
       _mutate(() async => breedingApi.confirmPregnancy(id));
@@ -201,13 +215,28 @@ class BreedingController extends ChangeNotifier {
   Future<void> markUnsuccessful(String id) =>
       _mutate(() async => breedingApi.markUnsuccessful(id));
 
-  Future<void> markLost(String id, {required String lostDate, required String reason, String? note}) =>
-      _mutate(() async => breedingApi.markLost(id, lostDate: lostDate, reason: reason, note: note));
+  Future<void> markLost(
+    String id, {
+    required String lostDate,
+    required String reason,
+    String? note,
+  }) => _mutate(
+    () async => breedingApi.markLost(
+      id,
+      lostDate: lostDate,
+      reason: reason,
+      note: note,
+    ),
+  );
 
-  Future<void> rebreed(String id,
-          {required String breedingDate, String? boarId}) =>
-      _mutate(() async =>
-          breedingApi.rebreed(id, breedingDate: breedingDate, boarId: boarId));
+  Future<void> rebreed(
+    String id, {
+    required String breedingDate,
+    String? boarId,
+  }) => _mutate(
+    () async =>
+        breedingApi.rebreed(id, breedingDate: breedingDate, boarId: boarId),
+  );
 
   Future<void> recordFarrowing(
     String id, {
@@ -234,8 +263,9 @@ class BreedingController extends ChangeNotifier {
     await onFarrowingSynced?.call();
   }
 
-  /// Corrects a recorded farrowing (e.g. a caretaker's mistake).
-  Future<void> updateFarrowing(
+  /// Corrects a recorded farrowing (e.g. a caretaker's mistake). Returns
+  /// what moved with it.
+  Future<({int plans, int heatTasks, int days})?> updateFarrowing(
     String id, {
     required String farrowingDate,
     required int totalBorn,
@@ -244,6 +274,7 @@ class BreedingController extends ChangeNotifier {
     required int mummified,
     String notes = '',
   }) async {
+    breedingApi.lastMoved = null;
     await _mutate(() async {
       await breedingApi.updateFarrowing(
         id,
@@ -255,7 +286,9 @@ class BreedingController extends ChangeNotifier {
         notes: notes,
       );
     });
+    final moved = breedingApi.lastMoved;
     await onFarrowingSynced?.call();
+    return moved;
   }
 
   /// Removes a farrowing recorded by mistake: she goes back to In Gestation
@@ -272,8 +305,12 @@ class BreedingController extends ChangeNotifier {
   }
 
   /// Whether [b] is her latest cycle (not bred again since).
-  bool isLatestCycle(Breeding b) =>
-      !breedings.any((o) => o.sowId == b.sowId && o.id != b.id && o.breedingDate.compareTo(b.breedingDate) > 0);
+  bool isLatestCycle(Breeding b) => !breedings.any(
+    (o) =>
+        o.sowId == b.sowId &&
+        o.id != b.id &&
+        o.breedingDate.compareTo(b.breedingDate) > 0,
+  );
 
   Future<void> deleteBreeding(String id) =>
       _mutate(() => breedingApi.delete(id));

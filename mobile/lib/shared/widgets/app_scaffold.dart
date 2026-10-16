@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../shared/widgets/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -57,8 +59,8 @@ class AppScaffold extends StatelessWidget {
             // Opened from a task: back where you came from.
             ? IconButton(
                 key: const Key('appBarBack'),
-                icon: const Icon(
-                  Icons.arrow_back_rounded,
+                icon: const LucideIcon(
+                  Lucide.arrowLeft,
                   color: AppColors.neutral700,
                 ),
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -66,7 +68,7 @@ class AppScaffold extends StatelessWidget {
               )
             : Builder(
                 builder: (context) => IconButton(
-                  icon: const Icon(Icons.menu, color: AppColors.neutral700),
+                  icon: const LucideIcon(Lucide.menu, color: AppColors.neutral700),
                   onPressed: () => Scaffold.of(context).openDrawer(),
                 ),
               ),
@@ -114,8 +116,8 @@ class _NotificationBell extends StatelessWidget {
       children: [
         IconButton(
           onPressed: () => openNotificationCenterSheet(context),
-          icon: const Icon(
-            Icons.notifications_rounded,
+          icon: const LucideIcon(
+            Lucide.bell,
             color: AppColors.neutral700,
           ),
         ),
@@ -155,7 +157,7 @@ class _NavDestination {
     this.enabled = false,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String labelKey;
   final String route;
   final String? subtitleKey;
@@ -177,33 +179,33 @@ class _AppDrawerState extends State<_AppDrawer> {
 
   static const _destinations = <_NavDestination>[
     _NavDestination(
-      icon: Icons.home_rounded,
+      icon: Lucide.house,
       labelKey: 'navHome',
       route: '/',
       subtitleKey: 'sowsInGestation',
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.savings_rounded,
+      icon: Lucide.piggyBank,
       labelKey: 'navSowBoarManagement',
       route: '/sow',
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.calendar_today_rounded,
+      icon: Lucide.calendar,
       labelKey: 'navCalendar',
       route: '/calendar',
       subtitleKey: 'calendarSubtitle',
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.check_box_rounded,
+      icon: Lucide.squareCheckBig,
       labelKey: 'navTasks',
       route: '/tasks',
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.monitor_heart_rounded,
+      icon: Lucide.activity,
       // Nav label matches the page's own title ("Health Assessment") — the Caretaker
       // drawer uses the same key.
       labelKey: 'healthPageTitle',
@@ -212,14 +214,14 @@ class _AppDrawerState extends State<_AppDrawer> {
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.vaccines_rounded,
+      icon: Lucide.syringe,
       labelKey: 'navCare',
       route: '/care',
       subtitleKey: 'navCareSubtitle',
       enabled: true,
     ),
     _NavDestination(
-      icon: Icons.group_rounded,
+      icon: Lucide.users,
       labelKey: 'navCaretaker',
       route: '/caretaker',
       // Owner-only — enabled state computed dynamically in _buildDrawerRow,
@@ -228,7 +230,7 @@ class _AppDrawerState extends State<_AppDrawer> {
       // deferred phase.
     ),
     _NavDestination(
-      icon: Icons.settings_rounded,
+      icon: Lucide.settings,
       labelKey: 'navSettings',
       route: '/settings',
     ),
@@ -311,13 +313,10 @@ class _AppDrawerState extends State<_AppDrawer> {
             height: 44,
             child: Row(
               children: [
-                Icon(
-                  f.id == currentFarmId ? Icons.check : Icons.circle_outlined,
-                  size: 16,
-                  color: f.id == currentFarmId
-                      ? AppColors.emerald600
-                      : Colors.transparent,
-                ),
+                // The current farm gets a check; the others a blank space (same as Web).
+                f.id == currentFarmId
+                    ? const LucideIcon(Lucide.check, size: 16, color: AppColors.emerald600)
+                    : const SizedBox(width: 16, height: 16),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -343,7 +342,7 @@ class _AppDrawerState extends State<_AppDrawer> {
           height: 44,
           child: Row(
             children: [
-              const Icon(Icons.add, size: 16, color: AppColors.emerald600),
+              const LucideIcon(Lucide.plus, size: 16, color: AppColors.emerald600),
               const SizedBox(width: 12),
               Text(
                 context.tRead('addOrManageFarms'),
@@ -441,8 +440,8 @@ class _AppDrawerState extends State<_AppDrawer> {
                     const SizedBox(width: 8),
                     GestureDetector(
                       onTap: () => Navigator.of(context).pop(),
-                      child: const Icon(
-                        Icons.close,
+                      child: const LucideIcon(
+                        Lucide.x,
                         size: 20,
                         color: AppColors.neutral400,
                       ),
@@ -502,8 +501,8 @@ class _AppDrawerState extends State<_AppDrawer> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(
-                        Icons.logout,
+                      const LucideIcon(
+                        Lucide.logOut,
                         size: 22,
                         color: AppColors.red600,
                       ),
@@ -586,8 +585,8 @@ class _FarmSwitcherPill extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const Icon(
-              Icons.location_on_rounded,
+            const LucideIcon(
+              Lucide.mapPin,
               size: 16,
               color: AppColors.emerald600,
             ),
@@ -606,8 +605,8 @@ class _FarmSwitcherPill extends StatelessWidget {
             AnimatedRotation(
               turns: expanded ? 0.5 : 0,
               duration: const Duration(milliseconds: 200),
-              child: const Icon(
-                Icons.keyboard_arrow_down,
+              child: const LucideIcon(
+                Lucide.chevronDown,
                 size: 18,
                 color: AppColors.neutral400,
               ),
@@ -649,7 +648,7 @@ class _DrawerRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(destination.icon, size: 22, color: iconColor),
+          LucideIcon(destination.icon, size: 22, color: iconColor),
           const SizedBox(width: 14),
           Expanded(
             child: Column(

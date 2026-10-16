@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { AlertCircle, Syringe } from 'lucide-react'
 import { toast } from 'sonner'
 import { Modal, ModalFooter } from '../ui/Modal'
@@ -14,6 +14,10 @@ import type { Breeding, VaccinationRecord } from '../../lib/types'
 import { CATEGORY_STYLES } from '../sowCondition/vaccination/categoryStyles'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { farrowingEditPreview, farrowingPreviewWarns, nextBreedingAfter } from '../../lib/editConsequences'
+import { FarrowingEditNotes } from './EditConsequences'
+import { movedToast } from './movedToast'
 
 interface FarrowingResultModalProps {
   breeding: Breeding
@@ -98,9 +102,43 @@ export function FarrowingResultModal({
   // 26–30 piglets: asked once before saving.
   const [bigLitterAsk, setBigLitterAsk] = useState(false)
 
-  async function handleSubmit(event: FormEvent | null, bigLitterOk = false) {
+  // Editing the farrowing date: what moves with it (said before saving),
+  // and it can't reach into her next cycle.
+  const dateChanged = editMode && Boolean(breeding.farrowingDate) && farrowingDate !== breeding.farrowingDate
+  const [care, setCare] = useState<{ records: VaccinationRecord[]; breedings: Breeding[] } | null>(null)
+  useEffect(() => {
+    if (!dateChanged || care) return
+    let alive = true
+    Promise.all([
+      Promise.resolve().then(() => vaccinationRecordApi.list()).catch(() => []),
+      Promise.resolve().then(() => breedingApi.list()).catch(() => []),
+    ]).then(([records, breedings]) => {
+      if (alive) setCare({ records: records ?? [], breedings: breedings ?? [] })
+    })
+    return () => {
+      alive = false
+    }
+  }, [dateChanged, care])
+  const nextBreeding = dateChanged && care ? nextBreedingAfter(care.breedings, breeding) : null
+  const overlapError =
+    nextBreeding && farrowingDate >= nextBreeding
+      ? t('editNextBreeding', { date: formatDisplayDate(nextBreeding, language) })
+      : null
+  const preview =
+    dateChanged && !dayIssue && !overlapError
+      ? farrowingEditPreview({ breeding, newFarrowingDate: farrowingDate, records: care?.records ?? [], today: getTodayString() })
+      : null
+  const [askSave, setAskSave] = useState(false)
+
+  async function handleSubmit(event: FormEvent | null, bigLitterOk = false, editOk = false) {
     event?.preventDefault()
-    if (limitError) return
+    if (limitError || overlapError) return
+    // Something to look at (amber): ask once.
+    if (!editOk && farrowingPreviewWarns(preview)) {
+      setAskSave(true)
+      return
+    }
+    setAskSave(false)
     if (total > BIG_LITTER && !bigLitterOk) {
       setBigLitterAsk(true)
       return
@@ -130,7 +168,9 @@ export function FarrowingResultModal({
         ? await breedingApi.updateFarrowing(breeding.id, input)
         : await breedingApi.farrow(breeding.id, input)
       toast.success(
-        editMode ? t('farrowingRecordUpdated') : t('farrowingResultSavedSuccess'),
+        editMode
+          ? (movedToast(t, saved.moved) ?? t('farrowingRecordUpdated'))
+          : t('farrowingResultSavedSuccess'),
       )
       if (showPlan && givenIds.length > 0) {
         toast.success(t('farrowingDayPlanDoneToast', { n: givenIds.length }))
@@ -153,6 +193,19 @@ export function FarrowingResultModal({
       title={editMode ? t('editFarrowingRecord') : t('farrowingResult')}
       description={`${breeding.sowNumber}${breeding.breed ? ` · ${breeding.breed}` : ''}`}
     >
+      {askSave && (
+        <ConfirmDialog
+          icon={AlertCircle}
+          tone="amber"
+          testId="edit-save-anyway"
+          title={t('editSaveAnywayTitle')}
+          message={t('editSaveAnywayBody')}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('saveAnyway')}
+          onCancel={() => setAskSave(false)}
+          onConfirm={() => void handleSubmit(null, true, true)}
+        />
+      )}
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
         {lockDateToToday ? (
           <div>
@@ -173,6 +226,12 @@ export function FarrowingResultModal({
             maxDate={getTodayString()}
           />
         )}
+        {overlapError && (
+          <FieldNote tone="error" testId="edit-farrowing-overlap">
+            {overlapError}
+          </FieldNote>
+        )}
+        <FarrowingEditNotes preview={preview} />
 
         <div className="grid grid-cols-2 gap-4">
           <TextField
@@ -326,7 +385,7 @@ export function FarrowingResultModal({
             fullWidth
             size="lg"
             loading={submitting}
-            disabled={Boolean(limitError) || !allEntered || sumMismatch}
+            disabled={Boolean(limitError) || Boolean(overlapError) || !allEntered || sumMismatch}
           >
             {editMode ? t('updateFarrowingRecord') : t('saveFarrowingResult')}
           </Button>

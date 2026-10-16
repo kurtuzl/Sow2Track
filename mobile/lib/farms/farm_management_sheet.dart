@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../shared/widgets/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
@@ -256,7 +258,7 @@ class _FarmListView extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  icon: const Icon(Icons.add, size: 20),
+                  icon: const LucideIcon(Lucide.plus, size: 20),
                   label: Text(context.t('addNewFarm')),
                 ),
                 const SizedBox(height: 20),
@@ -381,8 +383,8 @@ class _ActiveFarmCard extends StatelessWidget {
                   color: isCurrent ? AppColors.emerald100 : AppColors.neutral100,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(
-                  Icons.grass_rounded,
+                child: LucideIcon(
+                  Lucide.sprout,
                   size: 20,
                   color: isCurrent ? AppColors.emerald700 : AppColors.neutral500,
                 ),
@@ -418,7 +420,7 @@ class _ActiveFarmCard extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.check,
+                                const LucideIcon(Lucide.check,
                                     size: 10, color: AppColors.emerald700),
                                 const SizedBox(width: 3),
                                 Text(
@@ -531,7 +533,7 @@ class _ArchivedFarmRow extends StatelessWidget {
                 color: AppColors.neutral200,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(Icons.archive_rounded,
+              child: const LucideIcon(Lucide.archive,
                   size: 16, color: AppColors.neutral500),
             ),
             const SizedBox(width: 12),
@@ -597,7 +599,7 @@ class _FarmActionsMenu extends StatelessWidget {
       child: PopupMenuButton<String>(
         padding: EdgeInsets.zero,
         icon:
-            const Icon(Icons.more_vert, size: 16, color: AppColors.neutral400),
+            const LucideIcon(Lucide.ellipsisVertical, size: 16, color: AppColors.neutral400),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         onSelected: (value) {
           switch (value) {
@@ -614,7 +616,7 @@ class _FarmActionsMenu extends StatelessWidget {
             value: 'edit',
             child: Row(
               children: [
-                const Icon(Icons.edit_rounded,
+                const LucideIcon(Lucide.pencil,
                     size: 18, color: AppColors.neutral700),
                 const SizedBox(width: 12),
                 Text(context.tRead('edit')),
@@ -632,7 +634,7 @@ class _FarmActionsMenu extends StatelessWidget {
                       : AppColors.amber700;
               return Row(
                 children: [
-                  Icon(isArchived ? Icons.restore : Icons.archive_rounded,
+                  LucideIcon(isArchived ? Lucide.rotateCcw : Lucide.archive,
                       size: 18, color: color),
                   const SizedBox(width: 12),
                   Text(
@@ -651,7 +653,7 @@ class _FarmActionsMenu extends StatelessWidget {
             value: 'delete',
             child: Row(
               children: [
-                const Icon(Icons.delete_rounded, size: 18, color: AppColors.red600),
+                const LucideIcon(Lucide.trash2, size: 18, color: AppColors.red600),
                 const SizedBox(width: 12),
                 Text(context.tRead('delete'),
                     style: const TextStyle(color: AppColors.red600)),
@@ -720,7 +722,7 @@ class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
                     color: AppColors.red100,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.delete_rounded,
+                  child: const LucideIcon(Lucide.trash2,
                       size: 20, color: AppColors.red600),
                 ),
                 const SizedBox(width: 12),
@@ -1094,7 +1096,7 @@ class _SheetHeader extends StatelessWidget {
               color: AppColors.emerald100,
               borderRadius: BorderRadius.circular(iconRadius),
             ),
-            child: Icon(Icons.grass_rounded,
+            child: LucideIcon(Lucide.sprout,
                 size: iconSize * 0.45, color: AppColors.emerald700),
           ),
           const SizedBox(width: 12),
@@ -1136,7 +1138,7 @@ class _SheetHeader extends StatelessWidget {
                 color: AppColors.neutral100,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.close, size: 16, color: AppColors.neutral600),
+              child: const LucideIcon(Lucide.x, size: 16, color: AppColors.neutral600),
             ),
           ),
         ],

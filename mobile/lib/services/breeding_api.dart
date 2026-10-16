@@ -25,8 +25,10 @@ class BreedingApi {
     int? gestationDays,
     String? breed,
     String? notes,
-  }) =>
-      _one(_client.post('/api/breedings', body: {
+  }) => _one(
+    _client.post(
+      '/api/breedings',
+      body: {
         'sowId': sowId,
         'sowNumber': sowNumber,
         'breedingDate': breedingDate,
@@ -34,7 +36,9 @@ class BreedingApi {
         'gestationDays': ?gestationDays,
         'breed': ?breed,
         'notes': ?notes,
-      }));
+      },
+    ),
+  );
 
   Future<Breeding> update(
     String id, {
@@ -42,13 +46,17 @@ class BreedingApi {
     int? gestationDays,
     String? boarId,
     String? notes,
-  }) =>
-      _one(_client.patch('/api/breedings/$id', body: {
+  }) => _one(
+    _client.patch(
+      '/api/breedings/$id',
+      body: {
         'breedingDate': ?breedingDate,
         'gestationDays': ?gestationDays,
         'boarId': ?boarId,
         'notes': ?notes,
-      }));
+      },
+    ),
+  );
 
   Future<Breeding> confirmPregnancy(String id) =>
       _one(_client.post('/api/breedings/$id/confirm'));
@@ -58,18 +66,28 @@ class BreedingApi {
 
   /// A confirmed pregnancy lost before farrowing — kept as a failed breeding.
   /// [note]: "other" — what happened, in the Owner's words.
-  Future<Breeding> markLost(String id, {required String lostDate, required String reason, String? note}) =>
-      _one(_client.post('/api/breedings/$id/lost', body: {'lostDate': lostDate, 'reason': reason, 'note': ?note}));
+  Future<Breeding> markLost(
+    String id, {
+    required String lostDate,
+    required String reason,
+    String? note,
+  }) => _one(
+    _client.post(
+      '/api/breedings/$id/lost',
+      body: {'lostDate': lostDate, 'reason': reason, 'note': ?note},
+    ),
+  );
 
   Future<Breeding> rebreed(
     String id, {
     required String breedingDate,
     String? boarId,
-  }) =>
-      _one(_client.post('/api/breedings/$id/rebreed', body: {
-        'breedingDate': breedingDate,
-        'boarId': ?boarId,
-      }));
+  }) => _one(
+    _client.post(
+      '/api/breedings/$id/rebreed',
+      body: {'breedingDate': breedingDate, 'boarId': ?boarId},
+    ),
+  );
 
   Future<Breeding> recordFarrowing(
     String id, {
@@ -80,8 +98,10 @@ class BreedingApi {
     required int mummified,
     String? notes,
     List<String> completeVaccinationIds = const [],
-  }) =>
-      _one(_client.post('/api/breedings/$id/farrow', body: {
+  }) => _one(
+    _client.post(
+      '/api/breedings/$id/farrow',
+      body: {
         'farrowingDate': farrowingDate,
         'totalBorn': totalBorn,
         'bornAlive': bornAlive,
@@ -91,7 +111,9 @@ class BreedingApi {
         // Farrowing-day plan given at farrowing — marked done on that date.
         if (completeVaccinationIds.isNotEmpty)
           'completeVaccinationIds': completeVaccinationIds,
-      }));
+      },
+    ),
+  );
 
   /// Corrects a recorded farrowing (Owner) — same as Web's updateFarrowing.
   Future<Breeding> updateFarrowing(
@@ -102,20 +124,28 @@ class BreedingApi {
     required int stillborn,
     required int mummified,
     String notes = '',
-  }) =>
-      _one(_client.patch('/api/breedings/$id', body: {
+  }) => _one(
+    _client.patch(
+      '/api/breedings/$id',
+      body: {
         'farrowingDate': farrowingDate,
         'totalBorn': totalBorn,
         'bornAlive': bornAlive,
         'stillborn': stillborn,
         'mummified': mummified,
         'farrowingNotes': notes,
-      }));
+      },
+    ),
+  );
 
   /// Hands this pregnancy's farrowing to the sow's caretaker, or takes it
   /// back (null). Same as Web.
-  Future<Breeding> setFarrowingHandler(String id, String? caretakerId) =>
-      _one(_client.post('/api/breedings/$id/farrowing-handler', body: {'caretakerId': caretakerId}));
+  Future<Breeding> setFarrowingHandler(String id, String? caretakerId) => _one(
+    _client.post(
+      '/api/breedings/$id/farrowing-handler',
+      body: {'caretakerId': caretakerId},
+    ),
+  );
 
   Future<Breeding> deleteFarrowingRecord(String id) =>
       _one(_client.delete('/api/breedings/$id/farrow'));
@@ -124,10 +154,22 @@ class BreedingApi {
 
   /// "Delete this cycle" — the Owner typed the code; it goes with its
   /// farrowing, heat checks, health checks and care.
-  Future<void> deleteWithRecords(String id) => _client.delete('/api/breedings/$id?withRecords=true');
+  Future<void> deleteWithRecords(String id) =>
+      _client.delete('/api/breedings/$id?withRecords=true');
+
+  /// What moved with the last edit (care plans, heat check tasks, days).
+  ({int plans, int heatTasks, int days})? lastMoved;
 
   Future<Breeding> _one(Future<dynamic> request) async {
     final data = await request as Map<String, dynamic>;
+    final moved = data['moved'];
+    lastMoved = moved is Map
+        ? (
+            plans: (moved['plans'] as num?)?.toInt() ?? 0,
+            heatTasks: (moved['heatTasks'] as num?)?.toInt() ?? 0,
+            days: (moved['days'] as num?)?.toInt() ?? 0,
+          )
+        : null;
     return Breeding.fromJson(data['breeding'] as Map<String, dynamic>);
   }
 }

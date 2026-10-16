@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/lucide_icons.dart';
+
 import '../../../core/app_colors.dart';
 import '../../../i18n/t.dart';
 import '../../../models/caretaker.dart';
@@ -42,7 +44,7 @@ class FarmMembershipCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.savings_rounded, size: 20, color: AppColors.emerald600),
+              const LucideIcon(Lucide.piggyBank, size: 20, color: AppColors.emerald600),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -81,7 +83,7 @@ class FarmMembershipCard extends StatelessWidget {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.schedule, size: 16, color: AppColors.amber700),
+                      const LucideIcon(Lucide.clock, size: 16, color: AppColors.amber700),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Column(

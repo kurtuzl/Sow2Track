@@ -9,6 +9,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import 'package:mobile/caretakers/sow_condition/caretaker_health_screen.dart';
@@ -338,7 +339,7 @@ Future<void> _tapCircle(WidgetTester tester, String title) async {
   final circle = find.descendant(
     of: card,
     matching: find.byWidgetPredicate(
-      (w) => w is Icon && (w.icon == Icons.circle_outlined || w.icon == Icons.check_circle),
+      (w) => w is LucideIcon && (w.glyph == Lucide.circle || w.glyph == Lucide.circleCheck),
     ),
   );
   await tester.tap(circle.first);

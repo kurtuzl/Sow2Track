@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/lucide_icons.dart';
+
 import '../../../core/app_colors.dart';
 import '../../../core/date_utils.dart';
 import '../../../i18n/t.dart';
@@ -122,7 +124,7 @@ class CaretakerTaskCard extends StatelessWidget {
           label: ownerName != null
               ? context.t('assignedByOwnerLabel', {'name': ownerName!})
               : context.t('assignedStatLabel'),
-          icon: Icons.person_outline,
+          icon: Lucide.user,
           foreground: AppColors.teal700,
           background: AppColors.teal50,
           border: AppColors.teal200,
@@ -151,8 +153,8 @@ class CaretakerTaskCard extends StatelessWidget {
               customBorder: const CircleBorder(),
               child: Opacity(
                 opacity: onToggle == null ? 0.5 : 1,
-                child: Icon(
-                  completed ? Icons.check_circle : Icons.circle_outlined,
+                child: LucideIcon(
+                  completed ? Lucide.circleCheck : Lucide.circle,
                   size: 24,
                   color: completed ? AppColors.emerald600 : AppColors.neutral300,
                 ),
@@ -193,7 +195,7 @@ class CaretakerTaskCard extends StatelessWidget {
                         children: [
                           if (onEdit != null && !completed) ...[
                             _IconButton(
-                              icon: Icons.edit_rounded,
+                              icon: Lucide.squarePen,
                               tooltip: context.t('editTaskTitle'),
                               tint: AppColors.emerald50,
                               onTap: busy ? null : onEdit,
@@ -202,7 +204,7 @@ class CaretakerTaskCard extends StatelessWidget {
                           ],
                           if (onDelete != null)
                             _IconButton(
-                              icon: Icons.delete_rounded,
+                              icon: Lucide.trash2,
                               tooltip: context.t('deleteTaskTitle'),
                               tint: AppColors.red50,
                               onTap: busy ? null : onDelete,
@@ -261,7 +263,7 @@ class CaretakerTaskCard extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 8),
                     child: Row(
                       children: [
-                        const Icon(Icons.person_outline, size: 12, color: AppColors.neutral500),
+                        const LucideIcon(Lucide.user, size: 12, color: AppColors.neutral500),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
@@ -279,12 +281,12 @@ class CaretakerTaskCard extends StatelessWidget {
                     action: task.isHeatCheck
                         ? FooterButton(
                             key: Key('caretakerDoHeatCheck-${task.id}'),
-                            icon: Icons.assignment_turned_in_outlined,
+                            icon: Lucide.clipboardCheck,
                             label: context.t('doHeatCheckButton'),
                             onPressed: busy ? null : onToggle,
                           )
                         : FooterButton(
-                            icon: Icons.medical_services_outlined,
+                            icon: Lucide.stethoscope,
                             label: context.t('openAssessmentLabel'),
                             onPressed: busy ? null : onToggle,
                           ),
@@ -308,7 +310,7 @@ class _IconButton extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String tooltip;
   final Color tint;
   final VoidCallback? onTap;
@@ -328,7 +330,7 @@ class _IconButton extends StatelessWidget {
           hoverColor: tint,
           child: Padding(
             padding: const EdgeInsets.all(6),
-            child: Icon(icon, size: 16, color: AppColors.neutral400),
+            child: LucideIcon(icon, size: 16, color: AppColors.neutral400),
           ),
         ),
       ),

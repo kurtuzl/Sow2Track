@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/lucide_icons.dart';
+
 import '../../core/date_utils.dart';
 import '../../core/heat_calendar.dart';
 import '../../core/pregnancy_check.dart';
@@ -91,18 +93,18 @@ class _HeatWindowDetail extends StatelessWidget {
     final showRecord = waiting && b != null && canRecord && heat.state != 'upcoming';
     return CalDetail(
       key: const Key('calHeatDetail'),
-      icon: cfg.icon,
+      icon: cfg.glyph,
       foreground: cfg.pillForeground,
       background: cfg.pillBackground,
       what: '${context.t(cfg.labelKey)} · $round',
       when: done ? context.fmtDate(heat.date) : '${short(heat.from)} – ${short(heat.to)}',
       status: done
-          ? CalStatusChip(tone: CalTone.done, icon: Icons.check_circle_rounded, label: context.t('filterCompleted'))
+          ? CalStatusChip(tone: CalTone.done, icon: Lucide.circleCheck, label: context.t('filterCompleted'))
           : heat.state == 'missed'
-          ? CalStatusChip(tone: CalTone.overdue, icon: Icons.error_rounded, label: context.t('heatRowMissed'))
+          ? CalStatusChip(tone: CalTone.overdue, icon: Lucide.circleAlert, label: context.t('heatRowMissed'))
           : heat.state == 'due'
-          ? CalStatusChip(tone: CalTone.info, icon: Icons.schedule_rounded, label: context.t('heatRowDue'))
-          : CalStatusChip(tone: CalTone.planned, icon: Icons.schedule_rounded, label: context.t('heatRowUpcoming')),
+          ? CalStatusChip(tone: CalTone.info, icon: Lucide.clock, label: context.t('heatRowDue'))
+          : CalStatusChip(tone: CalTone.planned, icon: Lucide.clock, label: context.t('heatRowUpcoming')),
       rows: [
         CalRow.text(label: context.t('calRowCheck'), value: heatEventLabel(context, heat)),
         if (!done && b != null)
@@ -131,7 +133,7 @@ class _HeatWindowDetail extends StatelessWidget {
               Navigator.of(context).pop();
               openAssignHeatCheckSheet(context, breeding: b, sowCaretakerId: caretakerId, checks: checks);
             },
-            icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+            icon: const LucideIcon(Lucide.userPlus, size: 16),
             label: Text(context.t('assignHeatCheck')),
             style: calSecondaryStyle(),
           ),
@@ -144,7 +146,7 @@ class _HeatWindowDetail extends StatelessWidget {
               Navigator.of(context).pop();
               recordHeatCheckFor(hostContext, breeding: b, checks: controller, onRecorded: onRecorded);
             },
-            icon: const Icon(Icons.fact_check_rounded, size: 16),
+            icon: const LucideIcon(Lucide.clipboardCheck, size: 16),
             label: Text(context.t('recordHeatCheck')),
             style: calPrimaryStyle(),
           ),

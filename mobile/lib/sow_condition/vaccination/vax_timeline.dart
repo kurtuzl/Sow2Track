@@ -56,6 +56,8 @@ class VaxTimeline extends StatefulWidget {
     this.awaitingFarrowing = false,
     this.awaitingKeys = const [],
     this.farrowedCycle = false,
+    this.ended = false,
+    this.onRecordDone,
   });
 
   /// After Farrowing planned during gestation: no slot dates yet (they come
@@ -69,6 +71,11 @@ class VaxTimeline extends StatefulWidget {
 
   /// This cycle has farrowed: open before-farrowing records are "Missed".
   final bool farrowedCycle;
+
+  /// View-only cycle that has ended: open plans show "Not done · cycle
+  /// ended" with "Record as done".
+  final bool ended;
+  final ValueChanged<VaccinationRecord>? onRecordDone;
 
   final List<TimelineCol> cols;
 
@@ -87,6 +94,7 @@ class VaxTimeline extends StatefulWidget {
   /// Viewing a completed (history) cycle: hides every add but keeps actions
   /// on existing records, matching Web.
   final bool readOnly;
+
   /// Null: nothing can be planned here (a caretaker without Care Planning).
   final void Function(TimelineCol col, String scheduledDate)? onAddToCol;
   final ValueChanged<VaccinationRecord> onComplete;
@@ -186,6 +194,8 @@ class _VaxTimelineState extends State<VaxTimeline> {
                 refDate: refDate,
                 awaitingFarrowing: awaits(group.cols[i].key),
                 farrowedCycle: widget.farrowedCycle,
+                ended: widget.ended,
+                onRecordDone: widget.onRecordDone,
                 onAdd: widget.onAddToCol == null
                     ? null
                     : () => widget.onAddToCol!(
@@ -387,6 +397,8 @@ class _Slot extends StatelessWidget {
     required this.refDate,
     this.awaitingFarrowing = false,
     this.farrowedCycle = false,
+    this.ended = false,
+    this.onRecordDone,
     required this.onAdd,
     required this.onComplete,
     required this.onUndo,
@@ -412,6 +424,11 @@ class _Slot extends StatelessWidget {
   final String refDate;
   final bool awaitingFarrowing;
   final bool farrowedCycle;
+
+  /// View-only cycle that has ended: open plans show "Not done · cycle
+  /// ended" with "Record as done".
+  final bool ended;
+  final ValueChanged<VaccinationRecord>? onRecordDone;
   final VoidCallback? onAdd;
   final ValueChanged<VaccinationRecord> onComplete;
   final ValueChanged<VaccinationRecord> onUndo;
@@ -566,6 +583,10 @@ class _Slot extends StatelessWidget {
                           farrowedCycle &&
                           col.phase == 'before' &&
                           !r.completed,
+                      ended: ended,
+                      onRecordDone: onRecordDone == null
+                          ? null
+                          : () => onRecordDone!(r),
                       completableFrom: completableFromOf(
                         type: r.type,
                         timingKey: r.timingKey,
@@ -579,7 +600,9 @@ class _Slot extends StatelessWidget {
                       onDelete: () => onDelete(r),
                       onAssign: onAssign == null ? null : () => onAssign!(r),
                       assignBlockedReason: assignBlockedReasonOf?.call(r),
-                      onUnassign: onUnassign == null ? null : () => onUnassign!(r),
+                      onUnassign: onUnassign == null
+                          ? null
+                          : () => onUnassign!(r),
                     ),
                   ),
               ],

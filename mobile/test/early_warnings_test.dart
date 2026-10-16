@@ -148,14 +148,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('AYUNS - Landrace').last);
     await tester.pumpAndSettle();
+    // She's nursing: the note says so, the usual time (Day 25–35) and the
+    // earliest date.
     expect(
-      find.text(_en('canBreedFrom', {
-        'sow': 'AYUNS',
-        'date': formatDate(todayString()),
-        'from': formatDate(_plusDays(1)),
-      })),
+      find.text('${_en('breedFarrowedToday', {'sow': 'AYUNS', 'date': formatDate(todayString())})} '
+          '${_en('breedUsualWindowFuture', {
+            'from': formatDate(_plusDays(25)),
+            'to': formatDate(_plusDays(35)),
+            'earliest': formatDate(_plusDays(1)),
+          })}'),
       findsOneWidget,
     );
+    // No date can be right yet: the field says from when instead of an empty picker.
+    expect(find.text(_en('breedDateAvailableFrom', {'date': formatDate(_plusDays(1))})), findsOneWidget);
     final create = find.widgetWithText(ElevatedButton, _en('createBreeding')).last;
     expect(tester.widget<ElevatedButton>(create).onPressed, isNull);
   });

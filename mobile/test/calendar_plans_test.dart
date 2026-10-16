@@ -4,6 +4,8 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/calendar/calendar_event.dart';
+import 'package:mobile/core/date_utils.dart';
+import 'package:mobile/core/vaccination_timeline.dart';
 import 'package:mobile/models/breeding.dart';
 import 'package:mobile/models/sow.dart';
 import 'package:mobile/models/task.dart';
@@ -154,15 +156,18 @@ void main() {
   );
 
   test('no event for an undated plan, or a before-farrowing plan she never reached', () {
+    // She farrowed 5 days ago and is nursing (her after-farrowing care is
+    // still open).
+    final farrowed = vaxAddDays(todayString(), -5);
     final events = buildCalendarEvents(
-      breedings: [_breeding(farrowingDate: '2026-12-06')],
+      breedings: [_breeding(farrowingDate: farrowed)],
       tasks: const [],
       sows: [_sow()],
       includeCompletedTasks: true,
       plans: [
         _plan('undated', 'vaccine', date: null, timingKey: '1w-af'),
-        _plan('missed', 'vaccine'), // 3 weeks before, never done, she farrowed
-        _plan('after', 'medication', date: '2026-12-13', timingKey: '1w-af'),
+        _plan('missed', 'vaccine', date: vaxAddDays(farrowed, -21)), // 3 weeks before, never done, she farrowed
+        _plan('after', 'medication', date: vaxAddDays(farrowed, 7), timingKey: '1w-af'),
       ],
     );
     expect(events.map((e) => e.sourceId), ['after']);

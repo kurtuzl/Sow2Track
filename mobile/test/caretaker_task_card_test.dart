@@ -5,6 +5,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import 'package:mobile/caretakers/tasks/widgets/caretaker_task_card.dart';
@@ -97,7 +98,7 @@ void main() {
     expect(find.byKey(const Key('statusPill')), findsNothing);
     expect(find.text('Farm Task'), findsOneWidget);
     expect(find.text('Assigned by Kurt'), findsOneWidget);
-    expect(find.byIcon(Icons.person_outline), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is LucideIcon && w.glyph == Lucide.user), findsOneWidget);
   });
 
   testWidgets('an old Cleaning task reads as Farm Task', (tester) async {
@@ -133,8 +134,8 @@ void main() {
     await _pump(tester, _task('later', '2099-10-15'));
     expect(textOf(tester, 'taskDueDate'), 'Oct 15, 2099');
     expect(textOf(tester, 'taskDueTime'), '9:00 AM');
-    expect(find.byIcon(Icons.calendar_today_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.schedule), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is LucideIcon && w.glyph == Lucide.calendarDays), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is LucideIcon && w.glyph == Lucide.clock), findsOneWidget);
   });
 
   for (final (label, days, date, relative) in [

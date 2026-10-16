@@ -6,6 +6,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import 'package:mobile/core/api_client.dart';
@@ -155,7 +156,7 @@ void main() {
     expect(find.ancestor(of: _card('done'), matching: find.byType(Opacity)), findsNothing);
     expect(find.descendant(of: _card('done'), matching: find.byKey(const Key('taskCompletionNotes'))), findsOneWidget);
     expect(find.descendant(of: _card('done'), matching: find.text('Pen cleaned.')), findsOneWidget);
-    expect(find.descendant(of: _card('done'), matching: find.byIcon(Icons.person_outline)), findsOneWidget);
+    expect(find.descendant(of: _card('done'), matching: find.byWidgetPredicate((w) => w is LucideIcon && w.glyph == Lucide.user)), findsOneWidget);
     expect(_dueDateIn(tester, 'done').data, 'Jan 2, 2000');
     expect(_inCard('done', 'taskDueRelative'), findsNothing);
   });

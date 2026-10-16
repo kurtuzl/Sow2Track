@@ -55,6 +55,10 @@ interface Props {
   awaitingKeys?: string[]
   /** This cycle has farrowed: open before-farrowing records are "Missed". */
   farrowedCycle?: boolean
+  /** View-only cycle that has ended: open plans show "Not done · cycle
+   *  ended" with "Record as done". */
+  ended?: boolean
+  onRecordDone?: (record: VaccinationRecord) => void
   onAddToCol: (timingKey: string, scheduledDate: string, timingLabel: string) => void
   onComplete: (record: VaccinationRecord) => void
   onUndo: (record: VaccinationRecord) => void
@@ -89,6 +93,8 @@ export function VaxTimeline({
   awaitingFarrowing = false,
   awaitingKeys,
   farrowedCycle = false,
+  ended = false,
+  onRecordDone,
   onAddToCol,
   onComplete,
   onUndo,
@@ -287,6 +293,8 @@ export function VaxTimeline({
                       completableFrom={completableFromOf(r, refDate)}
                       awaitingFarrowing={colAwaits && !r.completed}
                       missed={farrowedCycle && col.phase === 'before' && !r.completed}
+                      ended={ended}
+                      onRecordDone={onRecordDone ? () => onRecordDone(r) : undefined}
                       onComplete={() => onComplete(r)}
                       onUndo={() => onUndo(r)}
                       onEdit={() => onEdit(r)}

@@ -706,16 +706,15 @@ describe('CalendarPage — gestation and timing context in the vaccination modal
     expect(within(modal).getByText(timingLabelOf(SOW_COLS, '4w-bf')!)).toBeTruthy()
   })
 
-  it('shows actual farrowing/gestation (not a today-relative day count) for a completed/historical cycle', async () => {
-    const historicalBreeding = breeding({
-      id: 'b3',
-      breedingDate: '2025-10-01',
-      completed: true,
-      farrowingDate: '2026-01-20',
-    })
+  it('shows actual farrowing/gestation (not a today-relative day count) for a farrowed cycle', async () => {
+    // Farrowed 10 days ago and nursing: her care is open (shown); the cycle
+    // itself is a completed one.
+    const farrowed = addDaysToDate(TODAY, -10)
+    const bred = addDaysToDate(farrowed, -114)
+    const historicalBreeding = breeding({ id: 'b3', breedingDate: bred, completed: true, farrowingDate: farrowed })
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([historicalBreeding])
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
-      vaxRecord({ id: 'v11', breedingId: 'b3', name: 'Antibiotic Injection', category: 'medication' }),
+      vaxRecord({ id: 'v11', breedingId: 'b3', name: 'Antibiotic Injection', category: 'medication', scheduledDate: TODAY }),
     ])
     renderPage()
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
@@ -724,14 +723,22 @@ describe('CalendarPage — gestation and timing context in the vaccination modal
     const modal = findEventModal()
 
     expect(within(modal).getByText(translations.en.vaxActualFarrowingLabel)).toBeTruthy()
-    expect(within(modal).getByText(formatDate('2026-01-20'))).toBeTruthy()
-    expect(
-      within(modal).getByText(
-        translations.en.vaxDaysCountLabel.replace('{n}', String(daysBetween('2025-10-01', '2026-01-20'))),
-      ),
-    ).toBeTruthy()
+    expect(within(modal).getByText(formatDate(farrowed))).toBeTruthy()
+    expect(within(modal).getByText(translations.en.vaxDaysCountLabel.replace('{n}', String(daysBetween(bred, farrowed))))).toBeTruthy()
     // Never a today-relative "Day X of 114" for a cycle that already ended.
     expect(within(modal).queryByText(translations.en.vaxGestationLabel)).not.toBeTruthy()
+  })
+
+  it("an ended cycle's open plan stays off the calendar (it's history on Vaccination & Care)", async () => {
+    const old = breeding({ id: 'b9', completed: true, farrowingDate: addDaysToDate(TODAY, -60) })
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([old])
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
+      vaxRecord({ id: 'v12', breedingId: 'b9', name: 'Forgotten Vitamin', scheduledDate: TODAY }),
+    ])
+    renderPage()
+    await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 0))
+    expect(screen.queryByText('Forgotten Vitamin')).toBeNull()
   })
 
   it('shows piglet age and the piglet timing label for a piglet-type record', async () => {

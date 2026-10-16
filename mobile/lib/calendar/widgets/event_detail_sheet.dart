@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/lucide_icons.dart';
+
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/task_categories.dart';
@@ -28,7 +30,7 @@ Future<void> openPlanDetailSheet(
     child: Builder(
       builder: (context) => CalDetail(
         key: const Key('calPlanDetail'),
-        icon: style.icon,
+        icon: style.glyph,
         foreground: AppColors.pink700,
         background: AppColors.pink50,
         what: '${context.t(style.labelKey)} · ${plan.name}',
@@ -36,12 +38,12 @@ Future<void> openPlanDetailSheet(
         status: plan.completed
             ? CalStatusChip(
                 tone: CalTone.done,
-                icon: Icons.check_circle_rounded,
+                icon: Lucide.circleCheck,
                 label: '${context.t('filterCompleted')} · ${context.fmtDate(plan.completedDate)}',
               )
             : CalStatusChip(
                 tone: CalTone.planned,
-                icon: Icons.schedule_rounded,
+                icon: Lucide.clock,
                 label: context.t('vaxPlannedStatus'),
               ),
         rows: [
@@ -104,7 +106,7 @@ Future<void> openTaskDetailSheet(
   final Widget status = stillTime
       ? CalStatusChip(
           tone: CalTone.soon,
-          icon: Icons.schedule_rounded,
+          icon: Lucide.clock,
           labelKey: const Key('taskHeatStillTime'),
           label: context.t('heatStillTimeUntil', {
             'date': context.fmtDate(heatOpenUntil).replaceFirst(RegExp(r',? \d{4}$'), ''),
@@ -112,10 +114,10 @@ Future<void> openTaskDetailSheet(
         )
       : switch (raw) {
           TaskStatus.completed => CalStatusChip(
-              tone: CalTone.done, icon: Icons.check_circle_rounded, label: context.t('filterCompleted')),
-          TaskStatus.overdue => CalStatusChip(tone: CalTone.overdue, icon: Icons.error_rounded, label: context.t('overdue')),
+              tone: CalTone.done, icon: Lucide.circleCheck, label: context.t('filterCompleted')),
+          TaskStatus.overdue => CalStatusChip(tone: CalTone.overdue, icon: Lucide.circleAlert, label: context.t('overdue')),
           TaskStatus.upcoming => CalStatusChip(
-              tone: CalTone.planned, icon: Icons.schedule_rounded, label: context.t('taskStatusUpcoming')),
+              tone: CalTone.planned, icon: Lucide.clock, label: context.t('taskStatusUpcoming')),
         };
   return (when: when, status: status);
 }
@@ -169,7 +171,7 @@ class _TaskDetail extends StatelessWidget {
     final sow = relatedSow;
 
     return CalDetail(
-      icon: cfg.icon,
+      icon: cfg.glyph,
       foreground: cfg.foreground,
       background: cfg.background,
       what: sow != null ? '${context.t(cfg.labelKey)} · ${task.title}' : context.t(cfg.labelKey),
@@ -203,19 +205,19 @@ class _TaskDetail extends StatelessWidget {
       actions: [
         OutlinedButton.icon(
           onPressed: onEdit,
-          icon: const Icon(Icons.edit_rounded, size: 16),
+          icon: const LucideIcon(Lucide.squarePen, size: 16),
           label: Text(context.t('edit')),
           style: calSecondaryStyle(),
         ),
         if (onMarkDone != null)
           ElevatedButton.icon(
             onPressed: onMarkDone,
-            icon: Icon(
+            icon: LucideIcon(
               needsAssessment
-                  ? Icons.monitor_heart_rounded
+                  ? Lucide.stethoscope
                   : needsHeatCheck
-                      ? Icons.fact_check_rounded
-                      : Icons.check_circle_rounded,
+                      ? Lucide.clipboardCheck
+                      : Lucide.circleCheck,
               size: 16,
             ),
             label: Text(context.t(needsAssessment
@@ -228,7 +230,7 @@ class _TaskDetail extends StatelessWidget {
         if (onUndo != null)
           ElevatedButton.icon(
             onPressed: onUndo,
-            icon: const Icon(Icons.replay_rounded, size: 16),
+            icon: const LucideIcon(Lucide.rotateCcw, size: 16),
             label: Text(context.t('reopenTaskButton')),
             style: calUndoStyle(),
           ),

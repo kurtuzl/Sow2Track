@@ -26,16 +26,20 @@ Future<void> openFarrowingRecordSheet(BuildContext context, Breeding breeding) {
         Row(
           children: [
             Expanded(
-              child: _Cell(context.tRead('farrowingDate'),
-                  breeding.farrowingDate == null
-                      ? '—'
-                      : context.fmtDateRead(breeding.farrowingDate)),
+              child: _Cell(
+                context.tRead('farrowingDate'),
+                breeding.farrowingDate == null
+                    ? '—'
+                    : context.fmtDateRead(breeding.farrowingDate),
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _Cell(
-                  context.tRead('bornAlive'), '${breeding.bornAlive ?? '—'}',
-                  highlight: true),
+                context.tRead('bornAlive'),
+                '${breeding.bornAlive ?? '—'}',
+                highlight: true,
+              ),
             ),
           ],
         ),
@@ -43,12 +47,18 @@ Future<void> openFarrowingRecordSheet(BuildContext context, Breeding breeding) {
         Row(
           children: [
             Expanded(
-                child: _Cell(context.tRead('totalBorn'),
-                    '${breeding.totalBorn ?? '—'}')),
+              child: _Cell(
+                context.tRead('totalBorn'),
+                '${breeding.totalBorn ?? '—'}',
+              ),
+            ),
             const SizedBox(width: 12),
             Expanded(
-                child: _Cell(
-                    context.tRead('stillborn'), '${breeding.stillborn ?? 0}')),
+              child: _Cell(
+                context.tRead('stillborn'),
+                '${breeding.stillborn ?? 0}',
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 12),
@@ -66,15 +76,22 @@ Future<void> openFarrowingRecordSheet(BuildContext context, Breeding breeding) {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(context.tRead('notes'),
-                    style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.amber700)),
+                Text(
+                  context.tRead('notes'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.amber700,
+                  ),
+                ),
                 const SizedBox(height: 2),
-                Text(breeding.farrowingNotes!,
-                    style: const TextStyle(
-                        fontSize: 14, color: AppColors.amber900)),
+                Text(
+                  breeding.farrowingNotes!,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: AppColors.amber900,
+                  ),
+                ),
               ],
             ),
           ),

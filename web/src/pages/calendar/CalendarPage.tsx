@@ -67,6 +67,7 @@ import { HeatCheckModal } from '../../components/gestation/HeatCheckModal'
 import { CalendarDetail, DetailList, DetailRow, StatusChip } from '../../components/calendar/CalendarDetail'
 import { calBtn } from '../../lib/calendarButtons'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { planWritable } from '../../lib/ownerWork'
 
 const MONTH_PICKER_LABELS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -353,6 +354,10 @@ export function CalendarPage() {
       // A before-farrowing plan she never reached (she has farrowed) is
       // "Missed", not a task — keep it off the calendar.
       if (isMissedBeforeFarrowing(record, breedings.find((b) => b.id === record.breedingId))) return null
+      // Open care that can't be done any more (its cycle ended) is history —
+      // on Vaccination & Care, not the calendar (same as Tasks).
+      const cycle = breedings.find((b) => b.id === record.breedingId)
+      if (!record.completed && cycle?.completed && !planWritable(record, breedings, todayStr)) return null
       const relatedSow = sows.find((s) => s.id === record.sowId) ?? null
       const sowLabel = relatedSow?.tagId ?? record.sowId
       return {
@@ -369,7 +374,7 @@ export function CalendarPage() {
         assignedToName: record.task?.assigneeName ?? null,
       }
     },
-    [sows, breedings, t],
+    [sows, breedings, t, todayStr],
   )
 
   // A task made for a plan is shown once — as its plan (Vaccine /

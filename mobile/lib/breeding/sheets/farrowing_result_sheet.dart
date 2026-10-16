@@ -16,6 +16,8 @@ import '../../state/vaccination_controller.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../core/gestation.dart';
 import '../../shared/widgets/form_notes.dart';
+import '../../core/edit_consequences.dart';
+import '../widgets/edit_consequences_notes.dart';
 
 /// Figma `modals/FarrowingResultModal.tsx` → `POST /api/breedings/:id/farrow`.
 ///
@@ -143,7 +145,10 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
         ? farrowingDayIssue(b.breedingDate, _farrowingDate)
         : null;
     if (issue != null) {
-      return context.t(issue.kind == 'early' ? 'farrowTooEarly' : 'farrowTooLate', {'n': issue.day});
+      return context.t(
+        issue.kind == 'early' ? 'farrowTooEarly' : 'farrowTooLate',
+        {'n': issue.day},
+      );
     }
     final total = _int(_total);
     if (_allEntered && total == 0) return context.t('noPigletsAtAll');
@@ -151,9 +156,58 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
     return null;
   }
 
+  /// Editing the farrowing date: it must be before her next breeding.
+  String? _overlapError(BuildContext context, {bool listen = true}) {
+    if (!widget.edit || _farrowingDate == widget.breeding.farrowingDate) {
+      return null;
+    }
+    final all = listen
+        ? context.watch<BreedingController>().breedings
+        : context.read<BreedingController>().breedings;
+    final next = nextBreedingAfter(all, widget.breeding);
+    if (next == null || _farrowingDate.compareTo(next) < 0) return null;
+    return listen
+        ? context.t('editNextBreeding', {'date': formatDate(next)})
+        : context.tRead('editNextBreeding', {'date': formatDate(next)});
+  }
+
+  /// What a corrected farrowing date changes (null when nothing does).
+  FarrowingEditPreview? _editPreview(
+    BuildContext context, {
+    bool listen = true,
+  }) {
+    if (!widget.edit || _overlapError(context, listen: listen) != null) {
+      return null;
+    }
+    final vax = listen
+        ? watchVaxController<VaccinationController>(context)
+        : readVaxController<VaccinationController>(context);
+    return farrowingEditPreview(
+      breeding: widget.breeding,
+      newFarrowingDate: _farrowingDate,
+      records: vax?.records ?? const [],
+      today: todayString(),
+    );
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     if (_sumMismatch || _limitError(context) != null) return;
+    if (_overlapError(context, listen: false) != null) return;
+    // Something to look at (amber): ask once.
+    if (_editPreview(context, listen: false)?.warns ?? false) {
+      final ok = await showConfirmDialog(
+        context,
+        icon: Icons.warning_amber_rounded,
+        iconColor: AppColors.amber600,
+        iconBackground: AppColors.amber100,
+        title: context.tRead('editSaveAnywayTitle'),
+        message: context.tRead('editSaveAnywayBody'),
+        confirmLabel: context.tRead('saveAnyway'),
+        confirmColor: AppColors.amber600,
+      );
+      if (!ok || !mounted) return;
+    }
     // 26–30 piglets: asked once before saving.
     if (_int(_total) > bigLitter) {
       final ok = await showConfirmDialog(
@@ -175,18 +229,21 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
     setState(() => _saving = true);
     if (widget.edit) {
       try {
-        await context.read<BreedingController>().updateFarrowing(
-              widget.breeding.id,
-              farrowingDate: _farrowingDate,
-              totalBorn: _int(_total),
-              bornAlive: _int(_alive),
-              stillborn: _int(_still),
-              mummified: _int(_mummified),
-              notes: _notes.text.trim(),
-            );
+        final moved = await context.read<BreedingController>().updateFarrowing(
+          widget.breeding.id,
+          farrowingDate: _farrowingDate,
+          totalBorn: _int(_total),
+          bornAlive: _int(_alive),
+          stillborn: _int(_still),
+          mummified: _int(_mummified),
+          notes: _notes.text.trim(),
+        );
         if (!mounted) return;
         Navigator.of(context).pop();
-        showSnack(context, context.tRead('farrowingRecordUpdated'));
+        showSnack(
+          context,
+          movedSnack(context, moved) ?? context.tRead('farrowingRecordUpdated'),
+        );
       } catch (error) {
         if (!mounted) return;
         setState(() => _saving = false);
@@ -196,15 +253,15 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
     }
     try {
       await context.read<BreedingController>().recordFarrowing(
-            widget.breeding.id,
-            farrowingDate: _farrowingDate,
-            totalBorn: _int(_total),
-            bornAlive: _int(_alive),
-            stillborn: _int(_still),
-            mummified: _int(_mummified),
-            notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
-            completeVaccinationIds: _givenIds.toList(),
-          );
+        widget.breeding.id,
+        farrowingDate: _farrowingDate,
+        totalBorn: _int(_total),
+        bornAlive: _int(_alive),
+        stillborn: _int(_still),
+        mummified: _int(_mummified),
+        notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+        completeVaccinationIds: _givenIds.toList(),
+      );
       vax?.load(silent: true);
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -241,28 +298,41 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
             maxDate: todayString(),
             onChanged: (v) => setState(() => _farrowingDate = v),
           ),
+          if (_overlapError(context) case final overlap?) ...[
+            const SizedBox(height: 8),
+            FieldNote(
+              key: const Key('editFarrowingOverlap'),
+              tone: NoteTone.error,
+              text: overlap,
+            ),
+          ],
+          FarrowingEditNotes(preview: _editPreview(context)),
           const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
-                  child: _NumberField(
-                      context.t('totalBorn'), _total, !_saving)),
+                child: _NumberField(context.t('totalBorn'), _total, !_saving),
+              ),
               const SizedBox(width: 16),
               Expanded(
-                  child: _NumberField(
-                      context.t('bornAlive'), _alive, !_saving)),
+                child: _NumberField(context.t('bornAlive'), _alive, !_saving),
+              ),
             ],
           ),
           const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
-                  child: _NumberField(
-                      context.t('stillborn'), _still, !_saving)),
+                child: _NumberField(context.t('stillborn'), _still, !_saving),
+              ),
               const SizedBox(width: 16),
               Expanded(
-                  child: _NumberField(
-                      context.t('mummified'), _mummified, !_saving)),
+                child: _NumberField(
+                  context.t('mummified'),
+                  _mummified,
+                  !_saving,
+                ),
+              ),
             ],
           ),
           // No live piglets: nothing to give piglet care to.
@@ -284,7 +354,14 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
           ],
           if (_allEntered) ...[
             const SizedBox(height: 12),
-            _SumHint(mismatch: _sumMismatch, total: total, sum: sum, alive: _int(_alive), still: _int(_still), mumm: _int(_mummified)),
+            _SumHint(
+              mismatch: _sumMismatch,
+              total: total,
+              sum: sum,
+              alive: _int(_alive),
+              still: _int(_still),
+              mumm: _int(_mummified),
+            ),
           ],
           if (plan.isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -304,9 +381,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
             alignment: Alignment.centerLeft,
             child: Text(
               '${context.t('notes')} (${context.t('optional')})',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
+              style: Theme.of(context).textTheme.bodyMedium
                   ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
             ),
           ),
@@ -316,9 +391,12 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
             enabled: !_saving,
             maxLines: 3,
             decoration: InputDecoration(
-                hintText: context.t('additionalObservationsPlaceholder')),
+              hintText: context.t('additionalObservationsPlaceholder'),
+            ),
           ),
-          if (_limitError(context) == null && _int(_total) > bigLitter && _int(_total) <= maxLitter) ...[
+          if (_limitError(context) == null &&
+              _int(_total) > bigLitter &&
+              _int(_total) <= maxLitter) ...[
             const SizedBox(height: 12),
             FieldNote(
               key: const Key('bigLitterNote'),
@@ -337,34 +415,61 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: AppColors.red200),
               ),
-              child: Text(error, style: const TextStyle(fontSize: 13, color: AppColors.red700)),
+              child: Text(
+                error,
+                style: const TextStyle(fontSize: 13, color: AppColors.red700),
+              ),
             ),
           ],
           const SizedBox(height: 24),
-          StillNeeded(items: [
-            if (_total.text.trim().isEmpty) context.t('totalBorn'),
-            if (_alive.text.trim().isEmpty) context.t('bornAlive'),
-            if (_still.text.trim().isEmpty) context.t('stillborn'),
-            if (_mummified.text.trim().isEmpty) context.t('mummified'),
-          ]),
-          PrimaryButton(
-            label: context.t(widget.edit ? 'updateFarrowingRecord' : 'saveFarrowingResult'),
-            loading: _saving,
-            onPressed: !_allEntered || _sumMismatch || _limitError(context) != null ? null : _submit,
+          StillNeeded(
+            items: [
+              if (_total.text.trim().isEmpty) context.t('totalBorn'),
+              if (_alive.text.trim().isEmpty) context.t('bornAlive'),
+              if (_still.text.trim().isEmpty) context.t('stillborn'),
+              if (_mummified.text.trim().isEmpty) context.t('mummified'),
+            ],
           ),
-          if (widget.edit && context.watch<BreedingController>().isLatestCycle(widget.breeding)) ...[
+          PrimaryButton(
+            label: context.t(
+              widget.edit ? 'updateFarrowingRecord' : 'saveFarrowingResult',
+            ),
+            loading: _saving,
+            onPressed:
+                !_allEntered ||
+                    _sumMismatch ||
+                    _limitError(context) != null ||
+                    _overlapError(context) != null
+                ? null
+                : _submit,
+          ),
+          if (widget.edit &&
+              context.watch<BreedingController>().isLatestCycle(
+                widget.breeding,
+              )) ...[
             const SizedBox(height: 12),
             Wrap(
               alignment: WrapAlignment.center,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text('${context.t('removeFarrowingPrompt')} ',
-                    style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+                Text(
+                  '${context.t('removeFarrowingPrompt')} ',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.neutral500,
+                  ),
+                ),
                 InkWell(
                   key: const Key('removeFarrowingRecord'),
                   onTap: _saving ? null : _remove,
-                  child: Text(context.t('removeFarrowingLink'),
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.red600)),
+                  child: Text(
+                    context.t('removeFarrowingLink'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.red600,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -389,9 +494,7 @@ class _NumberField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
+          style: Theme.of(context).textTheme.bodyMedium
               ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 6),
@@ -448,8 +551,10 @@ class _SumHint extends StatelessWidget {
           Expanded(
             child: Text(
               mismatch
-                  ? context.t('farrowingCountsMismatch',
-                      {'total': total, 'sum': sum})
+                  ? context.t('farrowingCountsMismatch', {
+                      'total': total,
+                      'sum': sum,
+                    })
                   : context.t('farrowingSummaryLine', {
                       'alive': alive,
                       'still': still,

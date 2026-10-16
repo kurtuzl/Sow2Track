@@ -41,9 +41,12 @@ export function KindChip({ category }: { category: string }) {
   )
 }
 
-export type CardStatus = 'overdue' | 'due-today' | 'upcoming' | 'completed'
+export type CardStatus = 'overdue' | 'due-today' | 'upcoming' | 'completed' | 'ended'
 
-const STATUS_PILL: Partial<Record<CardStatus, { cls: string; key: 'overdueBadge' | 'filterDueToday' | 'filterCompleted' }>> = {
+const STATUS_PILL: Partial<
+  Record<CardStatus, { cls: string; key: 'overdueBadge' | 'filterDueToday' | 'filterCompleted' | 'vaxNotDoneCycleEnded' }>
+> = {
+  ended: { cls: 'border-neutral-200 bg-neutral-100 text-neutral-600', key: 'vaxNotDoneCycleEnded' },
   overdue: { cls: 'border-red-200 bg-red-50 text-red-700', key: 'overdueBadge' },
   'due-today': { cls: 'border-amber-200 bg-amber-50 text-amber-700', key: 'filterDueToday' },
   completed: { cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', key: 'filterCompleted' },

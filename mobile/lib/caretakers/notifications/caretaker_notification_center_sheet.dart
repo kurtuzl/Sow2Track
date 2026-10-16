@@ -80,7 +80,10 @@ class _CaretakerNotificationCenterSheetState
 
   Widget? _screenFor(AppNotification notification) {
     // Archived: she's no longer on their list — nothing to open.
-    if (notification.type == AppNotificationType.sowUnassigned && notification.sowArchived) return null;
+    if (notification.type == AppNotificationType.sowUnassigned &&
+        notification.sowArchived) {
+      return null;
+    }
     switch (notification.type) {
       // The Owner let them record (or took back) a farrowing: that sow's page.
       case AppNotificationType.farrowingHandedOver:
@@ -273,7 +276,11 @@ class _CaretakerNotificationCenterSheetState
             ),
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close, size: 20, color: AppColors.neutral600),
+            icon: const Icon(
+              Icons.close,
+              size: 20,
+              color: AppColors.neutral600,
+            ),
           ),
         ],
       ),
@@ -302,8 +309,11 @@ class _CaretakerNotificationCenterSheetState
         padding: const EdgeInsets.symmetric(vertical: 56, horizontal: 24),
         child: Column(
           children: [
-            const Icon(Icons.notifications_rounded,
-                size: 48, color: AppColors.neutral300),
+            const Icon(
+              Icons.notifications_rounded,
+              size: 48,
+              color: AppColors.neutral300,
+            ),
             const SizedBox(height: 12),
             Text(
               context.t('noNotificationsTitle'),
@@ -714,14 +724,18 @@ class _NotificationRow extends StatelessWidget {
     switch (notification.type) {
       case AppNotificationType.carePlanningChanged:
         return context.t(
-          notification.carePlanningAllowed ? 'notifCarePlanningOnBody' : 'notifCarePlanningOffBody',
+          notification.carePlanningAllowed
+              ? 'notifCarePlanningOnBody'
+              : 'notifCarePlanningOffBody',
         );
       case AppNotificationType.careUpdatedByCaretaker:
         return '';
       case AppNotificationType.heatCheckDue:
       case AppNotificationType.secondHeatCheckDue:
         return context.t(
-          notification.type == AppNotificationType.heatCheckDue ? 'notifHeatCheckDueBody' : 'notifSecondHeatCheckDueBody',
+          notification.type == AppNotificationType.heatCheckDue
+              ? 'notifHeatCheckDueBody'
+              : 'notifSecondHeatCheckDueBody',
           {
             'sow': notification.sowNumber ?? '',
             'from': _formatDueDate(notification.windowFrom),
@@ -736,11 +750,17 @@ class _NotificationRow extends StatelessWidget {
             'not-pregnant' => 'notifScanRecordedNotPregnant',
             _ => 'notifHeatCheckRecordedNoHeat',
           },
-          {'name': notification.caretakerName ?? '', 'sow': notification.sowNumber ?? '', 'day': notification.checkDay},
+          {
+            'name': notification.caretakerName ?? '',
+            'sow': notification.sowNumber ?? '',
+            'day': notification.checkDay,
+          },
         );
       case AppNotificationType.heatCheckLastDay:
         return context.t(
-          notification.checkRound == 2 ? 'notifHeatCheckLastDaySecondBody' : 'notifHeatCheckLastDayBody',
+          notification.checkRound == 2
+              ? 'notifHeatCheckLastDaySecondBody'
+              : 'notifHeatCheckLastDayBody',
           {'sow': notification.sowNumber ?? ''},
         );
       case AppNotificationType.pregnancyConfirmedByCaretaker:
@@ -749,7 +769,10 @@ class _NotificationRow extends StatelessWidget {
           notification.type == AppNotificationType.pregnancyConfirmedByCaretaker
               ? 'notifPregnancyConfirmedByCaretakerBody'
               : 'notifBreedingUnsuccessfulByCaretakerBody',
-          {'name': notification.caretakerName ?? '', 'sow': notification.sowNumber ?? ''},
+          {
+            'name': notification.caretakerName ?? '',
+            'sow': notification.sowNumber ?? '',
+          },
         );
       case AppNotificationType.pregnancyDecisionDue:
         return context.t('notifPregnancyDecisionDueBody', {
@@ -759,7 +782,9 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.careDue:
       case AppNotificationType.careOverdue:
         return context.t(
-          notification.type == AppNotificationType.careDue ? 'notifCareDueBody' : 'notifCareOverdueBody',
+          notification.type == AppNotificationType.careDue
+              ? 'notifCareDueBody'
+              : 'notifCareOverdueBody',
           {
             'care': notification.careName ?? '',
             'sow': notification.sowNumber ?? '',
@@ -768,26 +793,44 @@ class _NotificationRow extends StatelessWidget {
         );
       case AppNotificationType.pregnancyDecisionChanged:
         return context.t(
-          notification.carePlanningAllowed ? 'notifPregnancyDecisionOnBody' : 'notifPregnancyDecisionOffBody',
+          notification.carePlanningAllowed
+              ? 'notifPregnancyDecisionOnBody'
+              : 'notifPregnancyDecisionOffBody',
         );
       case AppNotificationType.farrowingReminder:
         final sow = notification.sowNumber ?? '';
-        if (days < 0) return context.t('notifFarrowingBodyLate', {'sow': sow, 'days': -days});
-        if (days == 0) return context.t('notifFarrowingBodyToday', {'sow': sow});
+        if (days < 0) {
+          return context.t('notifFarrowingBodyLate', {
+            'sow': sow,
+            'days': -days,
+          });
+        }
+        if (days == 0) {
+          return context.t('notifFarrowingBodyToday', {'sow': sow});
+        }
         if (days == 1) return context.t('notifFarrowingBodyOne', {'sow': sow});
         return context.t('notifFarrowingBodyMany', {'sow': sow, 'days': days});
       case AppNotificationType.taskReminder:
         final task = notification.taskTitle ?? '';
-        if (days <= 0) return context.t('notifTaskReminderBodyToday', {'task': task});
-        if (days == 1) return context.t('notifTaskReminderBodyOne', {'task': task});
-        return context.t('notifTaskReminderBodyMany', {'task': task, 'days': days});
+        if (days <= 0) {
+          return context.t('notifTaskReminderBodyToday', {'task': task});
+        }
+        if (days == 1) {
+          return context.t('notifTaskReminderBodyOne', {'task': task});
+        }
+        return context.t('notifTaskReminderBodyMany', {
+          'task': task,
+          'days': days,
+        });
       case AppNotificationType.taskOverdue:
         return context.t('notifTaskOverdueBody', {
           'task': notification.taskTitle ?? '',
           'date': _formatDueDate(notification.dueDate),
         });
       case AppNotificationType.taskAssigned:
-        return context.t('notifTaskAssignedBody', {'task': notification.taskTitle ?? ''});
+        return context.t('notifTaskAssignedBody', {
+          'task': notification.taskTitle ?? '',
+        });
       case AppNotificationType.taskCompletedByOwner:
         // A Health Assessment task: the Owner actually checked the sow.
         return notification.viaAssessment
@@ -795,7 +838,9 @@ class _NotificationRow extends StatelessWidget {
                 'sow': notification.sowNumber ?? '',
                 'task': notification.taskTitle ?? '',
               })
-            : context.t('notifTaskCompletedByOwnerBody', {'task': notification.taskTitle ?? ''});
+            : context.t('notifTaskCompletedByOwnerBody', {
+                'task': notification.taskTitle ?? '',
+              });
       case AppNotificationType.farmInvitation:
         return context.t('notifFarmInvitationBody', {
           'owner': notification.invitationOwnerName ?? '',
@@ -803,24 +848,40 @@ class _NotificationRow extends StatelessWidget {
         });
       case AppNotificationType.sowAttention:
         return notification.riskLevel == 'medium'
-            ? context.t('notifSowAttentionBodyMedium', {'sow': notification.sowNumber ?? ''})
-            : context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
+            ? context.t('notifSowAttentionBodyMedium', {
+                'sow': notification.sowNumber ?? '',
+              })
+            : context.t('notifSowAttentionBody', {
+                'sow': notification.sowNumber ?? '',
+              });
       case AppNotificationType.taskEditedByOwner:
-        return context.t('notifTaskEditedByOwnerBody', {'task': notification.taskTitle ?? ''});
+        return context.t('notifTaskEditedByOwnerBody', {
+          'task': notification.taskTitle ?? '',
+        });
       case AppNotificationType.taskDeletedByOwner:
-        return context.t('notifTaskDeletedByOwnerBody', {'task': notification.taskTitle ?? ''});
+        return context.t('notifTaskDeletedByOwnerBody', {
+          'task': notification.taskTitle ?? '',
+        });
       case AppNotificationType.sowAssigned:
-        return context.t('notifSowAssignedBody', {'tagId': notification.tagId ?? ''});
+        return context.t('notifSowAssignedBody', {
+          'tagId': notification.tagId ?? '',
+        });
       case AppNotificationType.taskReopenedByOwner:
-        return context.t('notifTaskReopenedByOwnerBody', {'task': notification.taskTitle ?? ''});
+        return context.t('notifTaskReopenedByOwnerBody', {
+          'task': notification.taskTitle ?? '',
+        });
       case AppNotificationType.taskUnassigned:
-        return context.t('notifTaskUnassignedBody', {'task': notification.taskTitle ?? ''});
+        return context.t('notifTaskUnassignedBody', {
+          'task': notification.taskTitle ?? '',
+        });
       case AppNotificationType.sowUnassigned:
         // Archived: she left the farm — off their list.
         if (notification.sowArchived) {
           final reason = notification.archiveReason;
           return reason == null
-              ? context.t('notifSowArchivedBody', {'tagId': notification.tagId ?? ''})
+              ? context.t('notifSowArchivedBody', {
+                  'tagId': notification.tagId ?? '',
+                })
               : context.t('notifSowArchivedReasonBody', {
                   'tagId': notification.tagId ?? '',
                   'reason': context.t(archiveReasonKey(reason)),
@@ -832,11 +893,17 @@ class _NotificationRow extends StatelessWidget {
                 'tagId': notification.tagId ?? '',
                 'n': notification.movedTasks,
               })
-            : context.t('notifSowUnassignedBody', {'tagId': notification.tagId ?? ''});
+            : context.t('notifSowUnassignedBody', {
+                'tagId': notification.tagId ?? '',
+              });
       case AppNotificationType.farrowingHandedOver:
-        return context.t('notifFarrowingHandedOverBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifFarrowingHandedOverBody', {
+          'sow': notification.sowNumber ?? '',
+        });
       case AppNotificationType.farrowingTakenBack:
-        return context.t('notifFarrowingTakenBackBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifFarrowingTakenBackBody', {
+          'sow': notification.sowNumber ?? '',
+        });
       case AppNotificationType.farrowingRecordedByOwner:
         return context.t('notifFarrowingRecordedByOwnerBody', {
           'sow': notification.sowNumber ?? '',
@@ -844,31 +911,67 @@ class _NotificationRow extends StatelessWidget {
           'totalBorn': notification.totalBorn,
         });
       case AppNotificationType.healthAssessmentCreatedByOwner:
-        return context.t('notifHealthAssessmentCreatedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifHealthAssessmentCreatedByOwnerBody', {
+          'sow': notification.sowNumber ?? '',
+        });
       case AppNotificationType.breedingRecordedByOwner:
-        return context.t('notifBreedingRecordedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifBreedingRecordedByOwnerBody', {
+          'sow': notification.sowNumber ?? '',
+        });
       case AppNotificationType.pregnancyConfirmedByOwner:
-        return context.t('notifPregnancyConfirmedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifPregnancyConfirmedByOwnerBody', {
+          'sow': notification.sowNumber ?? '',
+        });
       case AppNotificationType.gestationReopenedByOwner:
-        return context.t('notifGestationReopenedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifGestationReopenedByOwnerBody', {
+          'sow': notification.sowNumber ?? '',
+        });
       case AppNotificationType.breedingRemovedByOwner:
-        return context.t('notifBreedingRemovedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifBreedingRemovedByOwnerBody', {
+          'sow': notification.sowNumber ?? '',
+        });
       case AppNotificationType.healthAssessmentUpdatedByOwner:
-        return context.t('notifHealthAssessmentUpdatedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifHealthAssessmentUpdatedByOwnerBody', {
+          'sow': notification.sowNumber ?? '',
+        });
       case AppNotificationType.healthAssessmentDeletedByOwner:
-        return context.t('notifHealthAssessmentDeletedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifHealthAssessmentDeletedByOwnerBody', {
+          'sow': notification.sowNumber ?? '',
+        });
       case AppNotificationType.breedingUpdatedByOwner:
-        return context.t('notifBreedingUpdatedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+        final movedDays =
+            (notification.data['movedDays'] as num?)?.toInt() ?? 0;
+        return movedDays != 0
+            ? context.t('notifBreedingUpdatedMovedBody', {
+                'sow': notification.sowNumber ?? '',
+                'move': context.t(
+                  movedDays < 0
+                      ? (movedDays == -1 ? 'oneDayEarlier' : 'nDaysEarlier')
+                      : (movedDays == 1 ? 'oneDayLater' : 'nDaysLater'),
+                  {'n': movedDays.abs()},
+                ),
+              })
+            : context.t('notifBreedingUpdatedByOwnerBody', {
+                'sow': notification.sowNumber ?? '',
+              });
       case AppNotificationType.breedingUnsuccessfulByOwner:
-        return context.t('notifBreedingUnsuccessfulByOwnerBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifBreedingUnsuccessfulByOwnerBody', {
+          'sow': notification.sowNumber ?? '',
+        });
       case AppNotificationType.rebreedingRecordedByOwner:
-        return context.t('notifRebreedingRecordedByOwnerBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifRebreedingRecordedByOwnerBody', {
+          'sow': notification.sowNumber ?? '',
+        });
       case AppNotificationType.leaveRequestDeclined:
         return context.t('notifLeaveRequestDeclinedBody');
       case AppNotificationType.removedFromFarm:
         return notification.removalReason == 'leaveApproved'
-            ? context.t('notifRemovedFromFarmBodyLeaveApproved', {'farmName': notification.farmName ?? ''})
-            : context.t('notifRemovedFromFarmBodyRemoved', {'farmName': notification.farmName ?? ''});
+            ? context.t('notifRemovedFromFarmBodyLeaveApproved', {
+                'farmName': notification.farmName ?? '',
+              })
+            : context.t('notifRemovedFromFarmBodyRemoved', {
+                'farmName': notification.farmName ?? '',
+              });
       // Requirement 17 — the Owner-facing types are unreachable here; see
       // above.
       case AppNotificationType.caretakerJoined:
@@ -883,7 +986,9 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.healthAssessmentCreated:
       case AppNotificationType.healthAssessmentUpdated:
       case null:
-        return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifSowAttentionBody', {
+          'sow': notification.sowNumber ?? '',
+        });
     }
   }
 
@@ -906,7 +1011,9 @@ class _NotificationRow extends StatelessWidget {
     return InkWell(
       onTap: () => onTap(notification),
       child: Container(
-        color: notification.read ? null : AppColors.emerald50.withValues(alpha: 0.4),
+        color: notification.read
+            ? null
+            : AppColors.emerald50.withValues(alpha: 0.4),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -953,12 +1060,18 @@ class _NotificationRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     _body(context),
-                    style: const TextStyle(fontSize: 13, color: AppColors.neutral600),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.neutral600,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     _formatCreatedAt(notification.createdAt),
-                    style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.neutral400,
+                    ),
                   ),
                 ],
               ),

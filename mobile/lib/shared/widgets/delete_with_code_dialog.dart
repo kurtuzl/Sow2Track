@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/confirmation_code.dart';
 import '../../i18n/t.dart';
+import 'lucide_icons.dart';
 
 /// What the Owner chose in [showDeleteWithCodeDialog].
 enum DeleteChoice { cancel, delete, archiveInstead }
@@ -22,7 +23,7 @@ Future<DeleteChoice> showDeleteWithCodeDialog(
   bool canArchiveInstead = false,
   /// Another "instead" (e.g. "Pregnancy lost instead") — same amber button.
   String? insteadLabel,
-  IconData insteadIcon = Icons.archive_rounded,
+  LucideGlyph insteadIcon = Lucide.archive,
 }) async {
   final choice = await showDialog<DeleteChoice>(
     context: context,
@@ -51,7 +52,7 @@ class _DeleteWithCodeDialog extends StatefulWidget {
     required this.hint,
     required this.canArchiveInstead,
     this.insteadLabel,
-    this.insteadIcon = Icons.archive_rounded,
+    this.insteadIcon = Lucide.archive,
   });
 
   final String title;
@@ -62,7 +63,7 @@ class _DeleteWithCodeDialog extends StatefulWidget {
   final bool canArchiveInstead;
   final List<String> summary;
   final String? insteadLabel;
-  final IconData insteadIcon;
+  final LucideGlyph insteadIcon;
 
   @override
   State<_DeleteWithCodeDialog> createState() => _DeleteWithCodeDialogState();
@@ -118,8 +119,8 @@ class _DeleteWithCodeDialogState extends State<_DeleteWithCodeDialog> {
                           color: AppColors.red100,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
-                          Icons.delete_rounded,
+                        child: const LucideIcon(
+                          Lucide.trash2,
                           size: 20,
                           color: AppColors.red600,
                         ),
@@ -180,8 +181,8 @@ class _DeleteWithCodeDialogState extends State<_DeleteWithCodeDialog> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(
-                            Icons.warning_amber_rounded,
+                          const LucideIcon(
+                            Lucide.triangleAlert,
                             size: 16,
                             color: AppColors.amber700,
                           ),
@@ -315,7 +316,7 @@ class _DeleteWithCodeDialogState extends State<_DeleteWithCodeDialog> {
                       backgroundColor: AppColors.amber50,
                       side: const BorderSide(color: AppColors.amber200),
                     ),
-                    icon: Icon(widget.insteadIcon, size: 16),
+                    icon: LucideIcon(widget.insteadIcon, size: 16),
                     label: Text(widget.insteadLabel ?? context.t('archiveInstead')),
                   ),
                 ],

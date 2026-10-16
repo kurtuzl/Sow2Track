@@ -11,6 +11,7 @@ import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/pill.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/breeding_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Figma `Home.tsx` "Farrowed" section card.
 class FarrowedCard extends StatelessWidget {
@@ -21,7 +22,7 @@ class FarrowedCard extends StatelessWidget {
   Future<void> _delete(BuildContext context) async {
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.delete_rounded,
+      icon: Lucide.trash2,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: 'Delete this breeding record?',
@@ -83,7 +84,7 @@ class FarrowedCard extends StatelessWidget {
                 background: AppColors.pink50,
               ),
               CardIconButton(
-                icon: Icons.delete_rounded,
+                icon: Lucide.trash2,
                 onPressed: () => _delete(context),
               ),
             ],
@@ -174,7 +175,7 @@ class FarrowedCard extends StatelessWidget {
                 ),
               ),
               onPressed: () => openFarrowingRecordSheet(context, breeding),
-              icon: const Icon(Icons.visibility_rounded, size: 16),
+              icon: const LucideIcon(Lucide.eye, size: 16),
               label: const Text('View Farrowing Record'),
             ),
           ),

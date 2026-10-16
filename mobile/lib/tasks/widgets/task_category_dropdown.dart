@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../models/task.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Full-width category picker under the status filters on the Owner and
 /// Caretaker Tasks screens: a rounded white field with a subtle border, a
@@ -37,8 +38,8 @@ class TaskCategoryDropdown extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.filter_list_rounded,
+          LucideIcon(
+            Lucide.listFilter,
             size: 18,
             color: active ? AppColors.emerald600 : AppColors.neutral400,
           ),
@@ -51,7 +52,7 @@ class TaskCategoryDropdown extends StatelessWidget {
                 isDense: true,
                 borderRadius: BorderRadius.circular(12),
                 dropdownColor: AppColors.white,
-                icon: const Icon(Icons.expand_more_rounded, size: 22, color: AppColors.neutral500),
+                icon: const LucideIcon(Lucide.chevronDown, size: 22, color: AppColors.neutral500),
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,

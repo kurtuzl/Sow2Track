@@ -14,6 +14,7 @@ import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/caretaker_controller.dart';
 import '../../state/sow_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Assigns/unassigns [caretaker]'s sows by PATCHing each changed sow's
 /// `assignedTo`. Lists the farm's non-archived sows, pre-checking ones
@@ -124,7 +125,7 @@ class _AssignSowsFormState extends State<_AssignSowsForm> {
         padding: const EdgeInsets.symmetric(vertical: 32),
         child: Column(
           children: [
-            const Icon(Icons.savings_rounded, size: 48, color: AppColors.neutral300),
+            const LucideIcon(Lucide.piggyBank, size: 48, color: AppColors.neutral300),
             const SizedBox(height: 12),
             Text(
               context.t('noAssignableSows'),
@@ -236,7 +237,7 @@ class _AssignSowsFormState extends State<_AssignSowsForm> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.verified_user_rounded, size: 16, color: AppColors.emerald600),
+              const LucideIcon(Lucide.shieldCheck, size: 16, color: AppColors.emerald600),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

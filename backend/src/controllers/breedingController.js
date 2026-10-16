@@ -3,6 +3,7 @@ const {
   syncVaccinationDatesToFarrowing,
   completeFarrowingDayPlan,
   autoPlanPenTransfer,
+  autoPlanPenCleaning,
   shiftBeforeFarrowingDates,
   daysBetween,
   removePigletPlansIfNoLitter,
@@ -965,8 +966,12 @@ const applyDecision = async (current, decision, actor, farmId) => {
       [decision, JSON.stringify(nextAttempts), actor.uid, actor.name, actor.role, current.id]
     );
     await setSowStatus(client, current.sow_id, farmId, toConfirmed ? "In Gestation" : "Open");
-    // Every pregnant sow is moved to a farrowing pen — plan it now.
-    if (toConfirmed && changed) await autoPlanPenTransfer(client, updatedRows[0]);
+    // Every pregnant sow is moved to a farrowing pen — plan it now, and the
+    // pen cleaning before it.
+    if (toConfirmed && changed) {
+      await autoPlanPenTransfer(client, updatedRows[0]);
+      await autoPlanPenCleaning(client, updatedRows[0]);
+    }
     return updatedRows[0];
   });
   return { saved, changed };

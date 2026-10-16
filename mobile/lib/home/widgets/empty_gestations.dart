@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Figma `Home.tsx` empty state for the confirmed-gestation list.
 class EmptyGestations extends StatelessWidget {
@@ -20,7 +21,7 @@ class EmptyGestations extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(Icons.savings_rounded,
+          const LucideIcon(Lucide.piggyBank,
               size: 64, color: AppColors.neutral300),
           const SizedBox(height: 16),
           Text(
@@ -45,7 +46,7 @@ class EmptyGestations extends StatelessWidget {
                   const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
             ),
             onPressed: onCreate,
-            icon: const Icon(Icons.add, size: 16),
+            icon: const LucideIcon(Lucide.plus, size: 16),
             label: Text(context.t('createBreeding')),
           ),
         ],

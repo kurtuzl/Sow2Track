@@ -10,6 +10,7 @@ import 'health_stage_filter.dart';
 import '../../models/breeding.dart';
 import '../../models/health_assessment.dart';
 import '../../state/health_assessment_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// One sow card on the Sow Condition screen — Figma Make `SowCondition.tsx`.
 /// Sow info + gestation progress, an optional risk-indicators strip, and the
@@ -268,7 +269,7 @@ class ConditionSowCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(cfg.icon, size: 16, color: cfg.text),
+                  LucideIcon(cfg.icon, size: 16, color: cfg.text),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -300,7 +301,7 @@ class ConditionSowCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _SecondaryButton(
-                        icon: Icons.visibility_rounded,
+                        icon: Lucide.eye,
                         label: context.t('viewAssessment'),
                         enabled: latest != null,
                         onTap: latest == null ? null : () => onView(latest),
@@ -309,7 +310,7 @@ class ConditionSowCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: _SecondaryButton(
-                        icon: Icons.history,
+                        icon: Lucide.rotateCcwClock,
                         label: context.t('history'),
                         enabled: latest != null,
                         onTap: latest == null ? null : onHistory,
@@ -329,7 +330,7 @@ class ConditionSowCard extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.event_rounded, size: 14, color: AppColors.neutral400),
+                      const LucideIcon(Lucide.calendar, size: 14, color: AppColors.neutral400),
                       const SizedBox(width: 6),
                       Text(
                         '${context.t('nextCheckLabel')}: ',
@@ -370,8 +371,8 @@ class ConditionSowCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 _PrimaryButton(
                   icon: latest != null && !forTask
-                      ? Icons.refresh
-                      : Icons.assignment_turned_in_rounded,
+                      ? Lucide.refreshCw
+                      : Lucide.clipboardCheck,
                   label: forTask
                       ? context.t('doAssessmentButton')
                       : latest != null
@@ -440,7 +441,7 @@ class _SecondaryButton extends StatelessWidget {
     this.enabled = true,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String label;
   final VoidCallback? onTap;
   final bool enabled;
@@ -459,7 +460,7 @@ class _SecondaryButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 14, color: color),
+              LucideIcon(icon, size: 14, color: color),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -484,7 +485,7 @@ class _PrimaryButton extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String label;
   final VoidCallback onTap;
 
@@ -501,7 +502,7 @@ class _PrimaryButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 16, color: AppColors.white),
+              LucideIcon(icon, size: 16, color: AppColors.white),
               const SizedBox(width: 8),
               Text(
                 label,

@@ -17,6 +17,7 @@ import '../../core/pregnancy_check.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../shared/widgets/sow_stage_chip.dart';
 import 'archive_sow_dialog.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// The sow card on Sow Management — the same card for the Owner's list and
 /// the Caretaker's (their own assigned sows), and the same as Web's
@@ -72,7 +73,8 @@ class SowListCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final today = todayString();
-    String short(String d) => context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+    String short(String d) =>
+        context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
 
     final sowBreedings = breedings.where((b) => b.sowId == sow.id).toList();
     final completed = sowBreedings.where((b) => b.completed).toList();
@@ -81,42 +83,58 @@ class SowListCard extends StatelessWidget {
     for (final b in completed) {
       final fd = b.farrowingDate;
       if (fd == null) continue;
-      if (lastFarrowed == null || fd.compareTo(lastFarrowed.farrowingDate!) > 0) lastFarrowed = b;
+      if (lastFarrowed == null || fd.compareTo(lastFarrowed.farrowingDate!) > 0) {
+        lastFarrowed = b;
+      }
     }
     final lastFarrowingDate = lastFarrowed?.farrowingDate;
 
-    final stage = sowStageOrSaved(sowBreedings, today, savedInGestation: sow.isInGestation);
+    final stage = sowStageOrSaved(
+      sowBreedings,
+      today,
+      savedInGestation: sow.isInGestation,
+    );
     final life = sowLifecycleOf(sowBreedings, today);
     // Pregnant (confirmed) — the day / bar / due date.
-    final pregnancy = life.status == SowLifecycle.gestation ? life.breeding : null;
+    final pregnancy = life.status == SowLifecycle.gestation
+        ? life.breeding
+        : null;
     // Bred, waiting for her pregnancy check (no farrowing date yet).
     final waiting = stage == SowStage.awaiting
         ? sowBreedings
-            .where((b) => !b.completed && b.pregnancyStatus == Breeding.statusPending)
-            .firstOrNull
+              .where(
+                (b) =>
+                    !b.completed && b.pregnancyStatus == Breeding.statusPending,
+              )
+              .firstOrNull
         : null;
     // Nursing her litter: day of lactation and weaning date.
     final lactation = lactationOf(sowBreedings, today);
     // What's next in her current stage's care (none when Open).
     final stageCare = stageCareItems(
-      [for (final r in careRecords) if (r.sowId == sow.id) r],
+      [
+        for (final r in careRecords)
+          if (r.sowId == sow.id) r,
+      ],
       sowBreedings,
       today,
     );
     final tone = pregnancy != null
         ? _tones[_Tone.gestation]!
         : lactation != null
-            ? _tones[_Tone.lactating]!
-            : waiting != null
-                ? _tones[_Tone.awaiting]!
-                : _tones[_Tone.open]!;
+        ? _tones[_Tone.lactating]!
+        : waiting != null
+        ? _tones[_Tone.awaiting]!
+        : _tones[_Tone.open]!;
 
     // ── The main box: one big number for what matters now ──
     Widget main;
     if (pregnancy != null) {
       final day = _dayOf(pregnancy.breedingDate);
       final total = pregnancy.gestationDays;
-      final progress = total <= 0 ? 0 : (day / total * 100).round().clamp(0, 100);
+      final progress = total <= 0
+          ? 0
+          : (day / total * 100).round().clamp(0, 100);
       final left = _daysFromTo(today, pregnancy.expectedFarrowingDate);
       main = Column(
         key: const Key('sowCardGestation'),
@@ -128,10 +146,14 @@ class SowListCard extends StatelessWidget {
             bigLabel: left > 0
                 ? context.t('sowCardDaysToFarrow')
                 : left == 0
-                    ? context.t('sowCardFarrowToday')
-                    : context.t('sowCardDaysLate', {'n': -left}),
-            color: left > 0 ? tone.big : (left == 0 ? AppColors.amber700 : AppColors.red600),
-            side: context.t('sowCardDueOn', {'date': short(pregnancy.expectedFarrowingDate)}),
+                ? context.t('sowCardFarrowToday')
+                : context.t('sowCardDaysLate', {'n': -left}),
+            color: left > 0
+                ? tone.big
+                : (left == 0 ? AppColors.amber700 : AppColors.red600),
+            side: context.t('sowCardDueOn', {
+              'date': short(pregnancy.expectedFarrowingDate),
+            }),
           ),
           const SizedBox(height: 8),
           _Bar(value: progress / 100, color: tone.bar, track: tone.track),
@@ -154,14 +176,25 @@ class SowListCard extends StatelessWidget {
             big: '$weanLeft',
             bigLabel: context.t('sowCardDaysToWeaning'),
             color: tone.big,
-            side: context.t('sowCardWeanOn', {'date': short(lactation.weaningDate)}),
+            side: context.t('sowCardWeanOn', {
+              'date': short(lactation.weaningDate),
+            }),
           ),
           const SizedBox(height: 8),
-          _Bar(value: lactation.day / lactation.total, color: tone.bar, track: tone.track),
+          _Bar(
+            value: lactation.day / lactation.total,
+            color: tone.bar,
+            track: tone.track,
+          ),
           const SizedBox(height: 6),
           _SmallRow(
-            left: context.t('dayXofY', {'day': lactation.day, 'total': lactation.total}),
-            right: piglets != null && piglets > 0 ? context.t('sowCardPiglets', {'n': piglets}) : null,
+            left: context.t('dayXofY', {
+              'day': lactation.day,
+              'total': lactation.total,
+            }),
+            right: piglets != null && piglets > 0
+                ? context.t('sowCardPiglets', {'n': piglets})
+                : null,
             rightColor: tone.big,
           ),
         ],
@@ -172,17 +205,23 @@ class SowListCard extends StatelessWidget {
       final now = d >= firstWindowFrom && d <= firstWindowTo
           ? 1
           : d >= secondWindowFrom && d <= secondWindowTo
-              ? 2
-              : 0;
+          ? 2
+          : 0;
       final next = d < firstWindowFrom
-          ? context.t('sowCardHeatFrom', {'date': short(w.first.from), 'day': firstWindowFrom})
+          ? context.t('sowCardHeatFrom', {
+              'date': short(w.first.from),
+              'day': firstWindowFrom,
+            })
           : now == 1
-              ? context.t('sowCardHeatNow', {'date': short(w.first.to)})
-              : d < secondWindowFrom
-                  ? context.t('sowCardHeat2From', {'date': short(w.second.from), 'day': secondWindowFrom})
-                  : now == 2
-                      ? context.t('sowCardHeat2Now', {'date': short(w.second.to)})
-                      : context.t('sowCardDecide');
+          ? context.t('sowCardHeatNow', {'date': short(w.first.to)})
+          : d < secondWindowFrom
+          ? context.t('sowCardHeat2From', {
+              'date': short(w.second.from),
+              'day': secondWindowFrom,
+            })
+          : now == 2
+          ? context.t('sowCardHeat2Now', {'date': short(w.second.to)})
+          : context.t('sowCardDecide');
       main = Column(
         key: const Key('sowCardAwaiting'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -192,21 +231,33 @@ class SowListCard extends StatelessWidget {
             bigLabel: context.t('sowCardDayN', {'day': d}),
             bigLabelSize: 22,
             color: tone.big,
-            side: context.t('sowCardBredOn', {'date': short(waiting.breedingDate)}),
+            side: context.t('sowCardBredOn', {
+              'date': short(waiting.breedingDate),
+            }),
           ),
           const SizedBox(height: 2),
           Text(
             next,
             key: const Key('sowCardWaitingNext'),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.amber700),
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: AppColors.amber700,
+            ),
           ),
           const SizedBox(height: 10),
           // Her two heat check windows on a line, with a dot for today.
           _HeatTimeline(day: d, now: now, track: tone.track),
           const SizedBox(height: 4),
           _SmallRow(
-            left: context.t('sowCardWindow1', {'from': short(w.first.from), 'to': short(w.first.to)}),
-            right: context.t('sowCardWindow2', {'from': short(w.second.from), 'to': short(w.second.to)}),
+            left: context.t('sowCardWindow1', {
+              'from': short(w.first.from),
+              'to': short(w.first.to),
+            }),
+            right: context.t('sowCardWindow2', {
+              'from': short(w.second.from),
+              'to': short(w.second.to),
+            }),
             rightColor: AppColors.neutral500,
             size: 11,
           ),
@@ -214,7 +265,9 @@ class SowListCard extends StatelessWidget {
       );
     } else {
       // Open: how long since she weaned (a sow open a long time costs feed).
-      final weaned = lastFarrowingDate == null ? null : vaxAddDays(lastFarrowingDate, lactationWindowDays);
+      final weaned = lastFarrowingDate == null
+          ? null
+          : vaxAddDays(lastFarrowingDate, lactationWindowDays);
       final openDays = weaned == null ? null : _daysFromTo(weaned, today);
       main = Column(
         key: const Key('sowCardReady'),
@@ -222,7 +275,11 @@ class SowListCard extends StatelessWidget {
         children: [
           Text(
             context.t('readyForBreeding'),
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: tone.big),
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: tone.big,
+            ),
           ),
           if (openDays != null && openDays > 0) ...[
             const SizedBox(height: 2),
@@ -248,13 +305,23 @@ class SowListCard extends StatelessWidget {
           color: AppColors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.neutral100),
-          boxShadow: const [BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1))],
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x0A000000),
+              blurRadius: 3,
+              offset: Offset(0, 1),
+            ),
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Her stage's colour, as a strip on top.
-            Container(key: const Key('sowCardStrip'), height: 4, color: tone.strip),
+            Container(
+              key: const Key('sowCardStrip'),
+              height: 4,
+              color: tone.strip,
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
               child: Column(
@@ -265,8 +332,17 @@ class SowListCard extends StatelessWidget {
                       Container(
                         width: 40,
                         height: 40,
-                        decoration: BoxDecoration(color: tone.badgeBg, shape: BoxShape.circle),
-                        child: Center(child: PigIcon(PigIconKind.sow, size: 24, color: tone.badgeFg)),
+                        decoration: BoxDecoration(
+                          color: tone.badgeBg,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: PigIcon(
+                            PigIconKind.sow,
+                            size: 24,
+                            color: tone.badgeFg,
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -286,7 +362,10 @@ class SowListCard extends StatelessWidget {
                             Text(
                               '${sow.breed.isEmpty ? '—' : sow.breed} · $litters',
                               key: const Key('sowCardSubtitle'),
-                              style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: AppColors.neutral500,
+                              ),
                             ),
                           ],
                         ),
@@ -331,14 +410,21 @@ class SowListCard extends StatelessWidget {
                     facts: [
                       if (lastFarrowingDate != null)
                         (
-                          Icons.child_friendly_outlined,
-                          context.t('sowCardLastFarrowed', {'date': context.fmtDate(lastFarrowingDate)}),
+                          Lucide.baby,
+                          context.t('sowCardLastFarrowed', {
+                            'date': context.fmtDate(lastFarrowingDate),
+                          }),
                         ),
-                      if (sow.weight.isNotEmpty) (Icons.monitor_weight_outlined, '${sow.weight} kg'),
+                      if (sow.weight.isNotEmpty)
+                        (Lucide.scale, '${sow.weight} kg'),
                       if (sow.createdAt != null)
                         (
-                          Icons.event_available_outlined,
-                          context.t('sowCardRegistered', {'date': context.fmtDate(sow.createdAt!.toIso8601String())}),
+                          Lucide.calendarCheck,
+                          context.t('sowCardRegistered', {
+                            'date': context.fmtDate(
+                              sow.createdAt!.toIso8601String(),
+                            ),
+                          }),
                         ),
                     ],
                   ),
@@ -438,7 +524,13 @@ class _BigRow extends StatelessWidget {
             TextSpan(
               children: [
                 if (big != null)
-                  TextSpan(text: '$big ', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+                  TextSpan(
+                    text: '$big ',
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 TextSpan(
                   text: bigLabel,
                   style: TextStyle(
@@ -452,7 +544,14 @@ class _BigRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text(side, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral600)),
+        Text(
+          side,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: AppColors.neutral600,
+          ),
+        ),
       ],
     );
   }
@@ -460,7 +559,12 @@ class _BigRow extends StatelessWidget {
 
 /// A small line under the bar: "Day 45 of 114 …… 39%".
 class _SmallRow extends StatelessWidget {
-  const _SmallRow({required this.left, this.right, required this.rightColor, this.size = 12});
+  const _SmallRow({
+    required this.left,
+    this.right,
+    required this.rightColor,
+    this.size = 12,
+  });
 
   final String left;
   final String? right;
@@ -471,9 +575,21 @@ class _SmallRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Expanded(child: Text(left, style: TextStyle(fontSize: size, color: AppColors.neutral600))),
+        Expanded(
+          child: Text(
+            left,
+            style: TextStyle(fontSize: size, color: AppColors.neutral600),
+          ),
+        ),
         if (right != null)
-          Text(right!, style: TextStyle(fontSize: size, fontWeight: FontWeight.w600, color: rightColor)),
+          Text(
+            right!,
+            style: TextStyle(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: rightColor,
+            ),
+          ),
       ],
     );
   }
@@ -482,7 +598,11 @@ class _SmallRow extends StatelessWidget {
 /// Her two heat check windows (Day 18–24, 38–45) on a line from breeding to
 /// the decision day, the open one filled, with a dot for today. Same as Web.
 class _HeatTimeline extends StatelessWidget {
-  const _HeatTimeline({required this.day, required this.now, required this.track});
+  const _HeatTimeline({
+    required this.day,
+    required this.now,
+    required this.track,
+  });
 
   final int day;
 
@@ -502,18 +622,18 @@ class _HeatTimeline extends StatelessWidget {
           final w = box.maxWidth;
           double x(num d) => (d / _days).clamp(0, 1) * w;
           Widget window(int from, int to, bool active) => Positioned(
-                left: x(from),
-                width: x(to - from + 1),
-                top: 2,
-                height: 12,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: active ? AppColors.amber500 : AppColors.white,
-                    borderRadius: BorderRadius.circular(999),
-                    border: active ? null : Border.all(color: AppColors.amber200),
-                  ),
-                ),
-              );
+            left: x(from),
+            width: x(to - from + 1),
+            top: 2,
+            height: 12,
+            child: Container(
+              decoration: BoxDecoration(
+                color: active ? AppColors.amber500 : AppColors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: active ? null : Border.all(color: AppColors.amber200),
+              ),
+            ),
+          );
           return Stack(
             clipBehavior: Clip.none,
             children: [
@@ -523,7 +643,10 @@ class _HeatTimeline extends StatelessWidget {
                 top: 6,
                 height: 4,
                 child: Container(
-                  decoration: BoxDecoration(color: track, borderRadius: BorderRadius.circular(999)),
+                  decoration: BoxDecoration(
+                    color: track,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
                 ),
               ),
               window(firstWindowFrom, firstWindowTo, now == 1),
@@ -538,7 +661,9 @@ class _HeatTimeline extends StatelessWidget {
                     color: AppColors.amber700,
                     shape: BoxShape.circle,
                     border: Border.all(color: AppColors.white, width: 2),
-                    boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 2)],
+                    boxShadow: const [
+                      BoxShadow(color: Color(0x33000000), blurRadius: 2),
+                    ],
                   ),
                 ),
               ),
@@ -552,7 +677,11 @@ class _HeatTimeline extends StatelessWidget {
 
 /// A rounded progress bar (gestation / lactation).
 class _Bar extends StatelessWidget {
-  const _Bar({required this.value, required this.color, this.track = AppColors.neutral200});
+  const _Bar({
+    required this.value,
+    required this.color,
+    this.track = AppColors.neutral200,
+  });
 
   final double value;
   final Color color;
@@ -635,8 +764,12 @@ class ArchivedSowCard extends StatelessWidget {
               if (archivedAt != null) ...[
                 const SizedBox(height: 8),
                 Text(
-                  context.t('archivedOn', {'date': context.fmtDate(archivedAt.toIso8601String())}) +
-                      (sow.archiveReason != null ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}' : ''),
+                  context.t('archivedOn', {
+                        'date': context.fmtDate(archivedAt.toIso8601String()),
+                      }) +
+                      (sow.archiveReason != null
+                          ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}'
+                          : ''),
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.neutral400,

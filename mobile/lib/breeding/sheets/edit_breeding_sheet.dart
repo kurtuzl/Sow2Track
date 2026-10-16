@@ -22,6 +22,7 @@ import '../../sow_condition/vaccination/farrowing_day_plan.dart'
 import '../../state/pregnancy_check_controller.dart';
 import '../../state/vaccination_controller.dart';
 import '../widgets/edit_consequences_notes.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 const _standardGestationDays = 114;
 
@@ -157,7 +158,7 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
     if (_preview(context, listen: false)?.warns ?? false) {
       final ok = await showConfirmDialog(
         context,
-        icon: Icons.warning_amber_rounded,
+        icon: Lucide.triangleAlert,
         iconColor: AppColors.amber600,
         iconBackground: AppColors.amber100,
         title: context.tRead('editSaveAnywayTitle'),

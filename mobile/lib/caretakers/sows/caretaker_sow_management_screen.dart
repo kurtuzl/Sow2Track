@@ -18,6 +18,7 @@ import 'caretaker_sow_detail_screen.dart';
 import '../../sow/widgets/sow_list_card.dart';
 import '../../core/date_utils.dart';
 import '../../core/vaccination_timeline.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Caretaker Sow Management — replaces the earlier "All Sows / My Assigned
 /// Sows" tabbed screen (Phase 4), which user testing found confusing: a
@@ -227,7 +228,7 @@ class _Body extends StatelessWidget {
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
                     hintText: context.t('searchAssignedSowPlaceholder'),
-                    prefixIcon: const Icon(Icons.search, color: AppColors.neutral400),
+                    prefixIcon: const LucideIcon(Lucide.search, color: AppColors.neutral400),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -242,7 +243,7 @@ class _Body extends StatelessWidget {
               children: [
                 if (sows.isEmpty)
                   _EmptyBox(
-                    icon: Icons.savings_rounded,
+                    icon: Lucide.piggyBank,
                     message: context.t('noSowsAssignedYetMessage'),
                   )
                 else if (filtered.isEmpty)
@@ -418,7 +419,7 @@ class _HeaderBand extends StatelessWidget {
 class _EmptyBox extends StatelessWidget {
   const _EmptyBox({required this.icon, required this.message});
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String message;
 
   @override
@@ -427,7 +428,7 @@ class _EmptyBox extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 48),
       child: Column(
         children: [
-          Icon(icon, size: 64, color: AppColors.neutral300),
+          LucideIcon(icon, size: 64, color: AppColors.neutral300),
           const SizedBox(height: 16),
           Text(
             message,

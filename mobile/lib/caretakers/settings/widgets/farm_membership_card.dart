@@ -5,6 +5,7 @@ import '../../../shared/widgets/lucide_icons.dart';
 import '../../../core/app_colors.dart';
 import '../../../i18n/t.dart';
 import '../../../models/caretaker.dart';
+import '../../../shared/widgets/farm_icon.dart';
 
 /// Caretaker-only "Farm Membership" section on Settings — Figma Make
 /// `Settings.tsx`'s caretaker branch: current farm + role, then either a red
@@ -44,7 +45,7 @@ class FarmMembershipCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const LucideIcon(Lucide.piggyBank, size: 20, color: AppColors.emerald600),
+              const LucideIcon(farmGlyph, size: 20, color: AppColors.emerald600),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(

@@ -14,6 +14,8 @@ import 'package:mobile/state/auth_controller.dart';
 import 'package:mobile/tasks/widgets/task_form_fields.dart';
 
 import 'test_helpers/fake_auth.dart';
+import 'test_helpers/lucide_finder.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 
 Caretaker _caretaker(String id, String name, String status) => Caretaker.fromJson({
       'id': id,
@@ -89,7 +91,7 @@ void main() {
 
     expect(find.text('Pending Juan'), findsOneWidget);
     expect(find.text('Active Maria'), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('who-c-pending')), matching: find.byIcon(Icons.radio_button_checked)),
+    expect(find.descendant(of: find.byKey(const Key('who-c-pending')), matching: findLucide(Lucide.circleDot)),
         findsOneWidget);
   });
 

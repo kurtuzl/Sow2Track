@@ -11,6 +11,7 @@ import '../../i18n/t.dart';
 import '../../models/vaccination_record.dart';
 import '../../state/auth_controller.dart';
 import '../../state/my_caretaker_controller.dart';
+import '../../state/my_home_controller.dart';
 
 /// Whether the viewer is a caretaker (not while the role is still loading).
 bool viewerIsCaretaker(BuildContext context) =>
@@ -51,6 +52,23 @@ bool viewerCanChangeRecord(BuildContext context, VaccinationRecord r) {
   return uid != null && r.createdByUid == uid;
 }
 
+/// Whether the viewer may mark [r] done / undo it at all: the pen cleaning /
+/// pen move only by whoever farrows her (a caretaker when the Owner handed
+/// her farrowing to them, or gave it to them as a task earlier).
+bool viewerCanDoPenPrep(BuildContext context, VaccinationRecord r) {
+  if (!viewerIsCaretaker(context)) return true;
+  if (!isPenPrep(type: r.type, timingKey: r.timingKey, name: r.name)) {
+    return true;
+  }
+  final me = context.watch<MyCaretakerController?>()?.record?.id;
+  if (me == null) return false;
+  if (r.task != null && r.task!.assignedTo == me) return true;
+  final breedings = context.watch<MyHomeController?>()?.breedings ?? const [];
+  return breedings.any(
+    (b) => b.id == r.breedingId && b.farrowingCaretakerId == me,
+  );
+}
+
 /// Whether the viewer may undo [r]'s completion: the Owner, or the caretaker
 /// who marked it done.
 bool viewerCanUndoRecord(BuildContext context, VaccinationRecord r) {
@@ -79,21 +97,21 @@ String? careAddedByText(BuildContext context, VaccinationRecord r) {
 /// Category → icon + label key. Neutral, icon-only distinction — same rule
 /// as Web's `categoryStyles.ts` (Syringe / Pill / Hand): color is
 /// reserved for completion/urgency status, never for category.
-({IconData icon, LucideGlyph glyph, String labelKey}) vaxCategoryStyle(
+({LucideGlyph icon, LucideGlyph glyph, String labelKey}) vaxCategoryStyle(
   String category,
 ) => switch (category) {
   VaccinationRecord.categoryMedication => (
-    icon: Icons.medication_rounded,
+    icon: Lucide.pill,
     glyph: Lucide.pill,
     labelKey: 'medicationCategory',
   ),
   VaccinationRecord.categoryPractice => (
-    icon: Icons.front_hand_rounded,
+    icon: Lucide.hand,
     glyph: Lucide.hand,
     labelKey: 'practiceCategory',
   ),
   _ => (
-    icon: Icons.vaccines_rounded,
+    icon: Lucide.syringe,
     glyph: Lucide.syringe,
     labelKey: 'vaccineCategory',
   ),
@@ -274,8 +292,8 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                                 shape: BoxShape.circle,
                                 border: Border.all(color: border),
                               ),
-                              child: Icon(
-                                r.completed ? Icons.check_rounded : cat.icon,
+                              child: LucideIcon(
+                                r.completed ? Lucide.check : cat.icon,
                                 size: 16,
                                 color: r.completed
                                     ? AppColors.emerald600
@@ -313,8 +331,8 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                                       padding: const EdgeInsets.only(top: 2),
                                       child: Row(
                                         children: [
-                                          const Icon(
-                                            Icons.person_outline_rounded,
+                                          const LucideIcon(
+                                            Lucide.user,
                                             size: 13,
                                             color: AppColors.teal700,
                                           ),
@@ -379,8 +397,8 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                             AnimatedRotation(
                               turns: _open ? 0.5 : 0,
                               duration: const Duration(milliseconds: 150),
-                              child: const Icon(
-                                Icons.expand_more_rounded,
+                              child: const LucideIcon(
+                                Lucide.chevronDown,
                                 size: 20,
                                 color: AppColors.neutral400,
                               ),
@@ -411,9 +429,17 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
       ended: widget.ended && !widget.record.completed,
     );
     final notYetCompletable = !r.completed && status.blockedKey != null;
+    // The pen cleaning / pen move: part of every pregnancy — not edited,
+    // deleted or given as a task; done by whoever farrows her.
+    final penLocked = isPenPrep(
+      type: r.type,
+      timingKey: r.timingKey,
+      name: r.name,
+    );
+    final canDo = viewerCanDoPenPrep(context, r);
     // A caretaker changes only what they may (see viewerCanChangeRecord).
-    final canChange = viewerCanChangeRecord(context, r);
-    final canUndo = viewerCanUndoRecord(context, r);
+    final canChange = viewerCanChangeRecord(context, r) && !penLocked;
+    final canUndo = viewerCanUndoRecord(context, r) && canDo;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(
@@ -438,14 +464,17 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
           // Why Mark Done isn't available yet — on its own line, so the
           // date is never cut off inside the button.
           // An ended cycle's open plan: record it as done (asks the day).
-          if (widget.readOnly && widget.ended && !r.completed && widget.onRecordDone != null) ...[
+          if (widget.readOnly &&
+              widget.ended &&
+              !r.completed &&
+              widget.onRecordDone != null) ...[
             SizedBox(
               width: double.infinity,
               height: 40,
               child: OutlinedButton.icon(
                 key: const Key('vaxRecordDone'),
                 onPressed: busy ? null : widget.onRecordDone,
-                icon: const Icon(Icons.check_rounded, size: 18),
+                icon: const LucideIcon(Lucide.check, size: 18),
                 label: Text(context.t('vaxRecordAsDone')),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.emerald700,
@@ -460,8 +489,8 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
             Row(
               key: const Key('vaxBlockedReason'),
               children: [
-                const Icon(
-                  Icons.schedule_rounded,
+                const LucideIcon(
+                  Lucide.clock,
                   size: 14,
                   color: AppColors.neutral500,
                 ),
@@ -480,17 +509,18 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
             ),
             const SizedBox(height: 6),
           ],
-          if (!widget.readOnly && (!r.completed || canUndo || canChange))
+          if (!widget.readOnly &&
+              ((!r.completed && canDo) || canUndo || canChange))
             Row(
               children: [
-                if (!r.completed || canUndo)
+                if ((!r.completed && canDo) || canUndo)
                   Expanded(
                     child: SizedBox(
                       height: 40,
                       child: r.completed
                           ? OutlinedButton.icon(
                               onPressed: busy ? null : widget.onUndo,
-                              icon: const Icon(Icons.undo_rounded, size: 18),
+                              icon: const LucideIcon(Lucide.rotateCcw, size: 18),
                               label: Text(
                                 context.t('undoCompletion'),
                                 overflow: TextOverflow.ellipsis,
@@ -519,7 +549,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                                         strokeWidth: 2,
                                       ),
                                     )
-                                  : const Icon(Icons.check_rounded, size: 18),
+                                  : const LucideIcon(Lucide.check, size: 18),
                               label: Text(
                                 context.t('markDone'),
                                 overflow: TextOverflow.ellipsis,
@@ -535,7 +565,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                 if (canChange) ...[
                   const SizedBox(width: 8),
                   _IconAction(
-                    icon: Icons.edit_rounded,
+                    icon: Lucide.pencil,
                     tooltip: context.t('edit'),
                     color: AppColors.neutral700,
                     background: AppColors.white,
@@ -544,7 +574,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                   ),
                   const SizedBox(width: 8),
                   _IconAction(
-                    icon: Icons.delete_rounded,
+                    icon: Lucide.trash2,
                     tooltip: context.t('delete'),
                     color: AppColors.red600,
                     background: AppColors.red50,
@@ -558,7 +588,9 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
             const SizedBox(height: 6),
             Text(
               context.t(
-                r.task != null
+                penLocked
+                    ? (canDo ? 'penPrepLocked' : 'penOwnerDoes')
+                    : r.task != null
                     ? 'vaxOwnerTaskLockedNote'
                     : 'vaxOwnerPlanLockedNote',
               ),
@@ -566,7 +598,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
               style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
             ),
           ],
-          if (!widget.readOnly && r.completed && !canUndo) ...[
+          if (!widget.readOnly && r.completed && !canUndo && canDo) ...[
             const SizedBox(height: 6),
             Text(
               context.t('vaxUndoNotYoursNote'),
@@ -584,7 +616,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
               child: OutlinedButton.icon(
                 key: const Key('vaxUnassign'),
                 onPressed: busy ? null : widget.onUnassign,
-                icon: const Icon(Icons.person_remove_alt_1_rounded, size: 16),
+                icon: const LucideIcon(Lucide.userMinus, size: 16),
                 label: Text(
                   context.t('vaxUnassignName', {
                     'name':
@@ -599,6 +631,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
             ),
           ],
           if (widget.onAssign != null &&
+              !penLocked &&
               !widget.readOnly &&
               !r.completed &&
               r.task == null &&
@@ -612,7 +645,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                 onPressed: busy || widget.assignBlockedReason != null
                     ? null
                     : widget.onAssign,
-                icon: const Icon(Icons.person_add_alt_rounded, size: 16),
+                icon: const LucideIcon(Lucide.userPlus, size: 16),
                 label: Text(context.t('vaxAssignToCaretaker')),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.teal700,
@@ -650,7 +683,7 @@ class _IconAction extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String tooltip;
   final Color color;
   final Color background;
@@ -677,7 +710,7 @@ class _IconAction extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: border),
               ),
-              child: Icon(
+              child: LucideIcon(
                 icon,
                 size: 18,
                 color: onTap == null ? color.withValues(alpha: 0.4) : color,

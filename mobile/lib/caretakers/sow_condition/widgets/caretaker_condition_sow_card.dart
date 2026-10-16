@@ -12,6 +12,7 @@ import '../../../models/task.dart';
 import '../../../state/my_sow_condition_controller.dart';
 import '../../../sow_condition/widgets/health_stage_filter.dart';
 import '../../../shared/widgets/task_banner.dart';
+import '../../../shared/widgets/lucide_icons.dart';
 
 /// Caretaker's own sow card on the Sow Condition screen — visually matches
 /// Owner's `ConditionSowCard` (`sow_condition/widgets/condition_sow_card.dart`)
@@ -272,7 +273,7 @@ class CaretakerConditionSowCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(cfg.icon, size: 16, color: cfg.text),
+                  LucideIcon(cfg.icon, size: 16, color: cfg.text),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -303,7 +304,7 @@ class CaretakerConditionSowCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _SecondaryButton(
-                        icon: Icons.visibility_rounded,
+                        icon: Lucide.eye,
                         label: context.t('viewAssessment'),
                         enabled: latest != null,
                         onTap: latest == null ? null : () => onView(latest),
@@ -312,7 +313,7 @@ class CaretakerConditionSowCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: _SecondaryButton(
-                        icon: Icons.history,
+                        icon: Lucide.rotateCcwClock,
                         label: context.t('history'),
                         enabled: latest != null,
                         onTap: latest == null ? null : onHistory,
@@ -323,8 +324,8 @@ class CaretakerConditionSowCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 _PrimaryButton(
                   icon: latest != null && !forTask
-                      ? Icons.refresh
-                      : Icons.assignment_turned_in_rounded,
+                      ? Lucide.refreshCw
+                      : Lucide.clipboardCheck,
                   label: forTask
                       ? context.t('doAssessmentButton')
                       : latest != null
@@ -370,7 +371,7 @@ class _TaskIndicator extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Row(
             children: [
-              const Icon(Icons.assignment_rounded, size: 18, color: AppColors.emerald700),
+              const LucideIcon(Lucide.clipboardList, size: 18, color: AppColors.emerald700),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
@@ -401,7 +402,7 @@ class _TaskIndicator extends StatelessWidget {
               ),
               if (onTap != null) ...[
                 const SizedBox(width: 4),
-                const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.emerald700),
+                const LucideIcon(Lucide.chevronRight, size: 18, color: AppColors.emerald700),
               ],
             ],
           ),
@@ -463,7 +464,7 @@ class _SecondaryButton extends StatelessWidget {
     this.enabled = true,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String label;
   final VoidCallback? onTap;
   final bool enabled;
@@ -482,7 +483,7 @@ class _SecondaryButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 14, color: color),
+              LucideIcon(icon, size: 14, color: color),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -507,7 +508,7 @@ class _PrimaryButton extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String label;
   final VoidCallback onTap;
 
@@ -524,7 +525,7 @@ class _PrimaryButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 16, color: AppColors.white),
+              LucideIcon(icon, size: 16, color: AppColors.white),
               const SizedBox(width: 8),
               Text(
                 label,

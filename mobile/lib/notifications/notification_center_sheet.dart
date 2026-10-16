@@ -29,7 +29,8 @@ class _NotificationCenterSheet extends StatefulWidget {
   const _NotificationCenterSheet();
 
   @override
-  State<_NotificationCenterSheet> createState() => _NotificationCenterSheetState();
+  State<_NotificationCenterSheet> createState() =>
+      _NotificationCenterSheetState();
 }
 
 class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
@@ -182,11 +183,13 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
         route,
         extra: CaretakerNotificationLaunch(
           caretakerId: caretakerId,
-          reviewLeave: notification.type == AppNotificationType.caretakerLeaveRequested,
+          reviewLeave:
+              notification.type == AppNotificationType.caretakerLeaveRequested,
         ),
       );
     } else if (route == '/tasks' &&
-        (notification.type == AppNotificationType.careDue || notification.type == AppNotificationType.careOverdue)) {
+        (notification.type == AppNotificationType.careDue ||
+            notification.type == AppNotificationType.careOverdue)) {
       context.go(route, extra: CareNotificationLaunch(notification.planId));
     } else if (route == '/tasks' && _isTaskNotification(notification)) {
       // Carries a TaskNotificationLaunch even when taskId is null (the two
@@ -205,14 +208,13 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
   }
 
   bool _opensAwaiting(AppNotification n) => switch (n.type) {
-        AppNotificationType.heatCheckDue ||
-        AppNotificationType.secondHeatCheckDue ||
-        AppNotificationType.heatCheckRecorded ||
-        AppNotificationType.heatCheckLastDay ||
-        AppNotificationType.pregnancyDecisionDue =>
-          true,
-        _ => false,
-      };
+    AppNotificationType.heatCheckDue ||
+    AppNotificationType.secondHeatCheckDue ||
+    AppNotificationType.heatCheckRecorded ||
+    AppNotificationType.heatCheckLastDay ||
+    AppNotificationType.pregnancyDecisionDue => true,
+    _ => false,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -256,7 +258,11 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
             ),
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close, size: 20, color: AppColors.neutral600),
+            icon: const Icon(
+              Icons.close,
+              size: 20,
+              color: AppColors.neutral600,
+            ),
           ),
         ],
       ),
@@ -285,8 +291,11 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
         padding: const EdgeInsets.symmetric(vertical: 56, horizontal: 24),
         child: Column(
           children: [
-            const Icon(Icons.notifications_rounded,
-                size: 48, color: AppColors.neutral300),
+            const Icon(
+              Icons.notifications_rounded,
+              size: 48,
+              color: AppColors.neutral300,
+            ),
             const SizedBox(height: 12),
             Text(
               context.t('noNotificationsTitle'),
@@ -628,17 +637,24 @@ class _NotificationRow extends StatelessWidget {
           'n': notification.careCount,
         };
         return context.t(switch (notification.careAction) {
+          'cleaned' => 'notifPenCleanedBody',
+          'moved' => 'notifPenMovedBody',
           'recorded' => 'notifCareRecordedBody',
           'changed' => 'notifCareChangedBody',
           'deleted' => 'notifCareDeletedBody',
-          _ => notification.careCount > 1 ? 'notifCarePlannedManyBody' : 'notifCarePlannedBody',
+          _ =>
+            notification.careCount > 1
+                ? 'notifCarePlannedManyBody'
+                : 'notifCarePlannedBody',
         }, values);
       case AppNotificationType.carePlanningChanged:
         return '';
       case AppNotificationType.heatCheckDue:
       case AppNotificationType.secondHeatCheckDue:
         return context.t(
-          notification.type == AppNotificationType.heatCheckDue ? 'notifHeatCheckDueBody' : 'notifSecondHeatCheckDueBody',
+          notification.type == AppNotificationType.heatCheckDue
+              ? 'notifHeatCheckDueBody'
+              : 'notifSecondHeatCheckDueBody',
           {
             'sow': notification.sowNumber ?? '',
             'from': _formatDueDate(notification.windowFrom),
@@ -653,11 +669,17 @@ class _NotificationRow extends StatelessWidget {
             'not-pregnant' => 'notifScanRecordedNotPregnant',
             _ => 'notifHeatCheckRecordedNoHeat',
           },
-          {'name': notification.caretakerName ?? '', 'sow': notification.sowNumber ?? '', 'day': notification.checkDay},
+          {
+            'name': notification.caretakerName ?? '',
+            'sow': notification.sowNumber ?? '',
+            'day': notification.checkDay,
+          },
         );
       case AppNotificationType.heatCheckLastDay:
         return context.t(
-          notification.checkRound == 2 ? 'notifHeatCheckLastDaySecondBody' : 'notifHeatCheckLastDayBody',
+          notification.checkRound == 2
+              ? 'notifHeatCheckLastDaySecondBody'
+              : 'notifHeatCheckLastDayBody',
           {'sow': notification.sowNumber ?? ''},
         );
       case AppNotificationType.pregnancyConfirmedByCaretaker:
@@ -666,7 +688,10 @@ class _NotificationRow extends StatelessWidget {
           notification.type == AppNotificationType.pregnancyConfirmedByCaretaker
               ? 'notifPregnancyConfirmedByCaretakerBody'
               : 'notifBreedingUnsuccessfulByCaretakerBody',
-          {'name': notification.caretakerName ?? '', 'sow': notification.sowNumber ?? ''},
+          {
+            'name': notification.caretakerName ?? '',
+            'sow': notification.sowNumber ?? '',
+          },
         );
       case AppNotificationType.pregnancyDecisionDue:
         return context.t('notifPregnancyDecisionDueBody', {
@@ -676,7 +701,9 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.careDue:
       case AppNotificationType.careOverdue:
         return context.t(
-          notification.type == AppNotificationType.careDue ? 'notifCareDueBody' : 'notifCareOverdueBody',
+          notification.type == AppNotificationType.careDue
+              ? 'notifCareDueBody'
+              : 'notifCareOverdueBody',
           {
             'care': notification.careName ?? '',
             'sow': notification.sowNumber ?? '',
@@ -685,19 +712,35 @@ class _NotificationRow extends StatelessWidget {
         );
       case AppNotificationType.pregnancyDecisionChanged:
         return context.t(
-          notification.carePlanningAllowed ? 'notifPregnancyDecisionOnBody' : 'notifPregnancyDecisionOffBody',
+          notification.carePlanningAllowed
+              ? 'notifPregnancyDecisionOnBody'
+              : 'notifPregnancyDecisionOffBody',
         );
       case AppNotificationType.farrowingReminder:
         final sow = notification.sowNumber ?? '';
-        if (days < 0) return context.t('notifFarrowingBodyLate', {'sow': sow, 'days': -days});
-        if (days == 0) return context.t('notifFarrowingBodyToday', {'sow': sow});
+        if (days < 0) {
+          return context.t('notifFarrowingBodyLate', {
+            'sow': sow,
+            'days': -days,
+          });
+        }
+        if (days == 0) {
+          return context.t('notifFarrowingBodyToday', {'sow': sow});
+        }
         if (days == 1) return context.t('notifFarrowingBodyOne', {'sow': sow});
         return context.t('notifFarrowingBodyMany', {'sow': sow, 'days': days});
       case AppNotificationType.taskReminder:
         final task = notification.taskTitle ?? '';
-        if (days <= 0) return context.t('notifTaskReminderBodyToday', {'task': task});
-        if (days == 1) return context.t('notifTaskReminderBodyOne', {'task': task});
-        return context.t('notifTaskReminderBodyMany', {'task': task, 'days': days});
+        if (days <= 0) {
+          return context.t('notifTaskReminderBodyToday', {'task': task});
+        }
+        if (days == 1) {
+          return context.t('notifTaskReminderBodyOne', {'task': task});
+        }
+        return context.t('notifTaskReminderBodyMany', {
+          'task': task,
+          'days': days,
+        });
       case AppNotificationType.taskOverdue:
         return context.t('notifTaskOverdueBody', {
           'task': notification.taskTitle ?? '',
@@ -707,8 +750,12 @@ class _NotificationRow extends StatelessWidget {
         // Phase 11 — riskLevel is absent on any notification generated before
         // this change; treat that as "high" (the only band that existed then).
         return notification.riskLevel == 'medium'
-            ? context.t('notifSowAttentionBodyMedium', {'sow': notification.sowNumber ?? ''})
-            : context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
+            ? context.t('notifSowAttentionBodyMedium', {
+                'sow': notification.sowNumber ?? '',
+              })
+            : context.t('notifSowAttentionBody', {
+                'sow': notification.sowNumber ?? '',
+              });
       // Phase 11 — Owner-notify-on-Caretaker-action bodies.
       case AppNotificationType.caretakerJoined:
         return context.t('notifCaretakerJoinedBody', {
@@ -797,7 +844,9 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.breedingUnsuccessfulByOwner:
       case AppNotificationType.rebreedingRecordedByOwner:
       case null:
-        return context.t('notifSowAttentionBody', {'sow': notification.sowNumber ?? ''});
+        return context.t('notifSowAttentionBody', {
+          'sow': notification.sowNumber ?? '',
+        });
     }
   }
 
@@ -820,7 +869,9 @@ class _NotificationRow extends StatelessWidget {
     return InkWell(
       onTap: () => onTap(notification),
       child: Container(
-        color: notification.read ? null : AppColors.emerald50.withValues(alpha: 0.4),
+        color: notification.read
+            ? null
+            : AppColors.emerald50.withValues(alpha: 0.4),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -867,12 +918,18 @@ class _NotificationRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     _body(context),
-                    style: const TextStyle(fontSize: 13, color: AppColors.neutral600),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.neutral600,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     _formatCreatedAt(notification.createdAt),
-                    style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.neutral400,
+                    ),
                   ),
                 ],
               ),

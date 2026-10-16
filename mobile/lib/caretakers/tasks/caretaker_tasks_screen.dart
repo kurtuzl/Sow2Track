@@ -25,29 +25,39 @@ import '../../tasks/widgets/task_category_dropdown.dart';
 import '../../tasks/widgets/task_stat_cards.dart';
 import 'widgets/caretaker_task_card.dart';
 import '../../pregnancy_check/heat_task_screen.dart';
+import '../../core/date_utils.dart';
+import '../../core/owner_work.dart';
+import '../../core/vaccination_timeline.dart';
+import '../../sow_condition/vaccination/farrowing_day_plan.dart'
+    show farrowingDayPlanFrom, readVaxController, watchVaxController;
+import '../../state/my_home_controller.dart';
+import '../../state/vaccination_controller.dart';
+import '../../tasks/widgets/owner_work_card.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 enum _Filter { all, dueToday, missing, upcoming, completed }
 
 /// The stat card matching [f], if any (Overdue ↔ the Missing filter).
 TaskStat? _statFor(_Filter f) => switch (f) {
-      _Filter.dueToday => TaskStat.dueToday,
-      _Filter.missing => TaskStat.overdue,
-      _Filter.upcoming => TaskStat.upcoming,
-      _Filter.completed => TaskStat.completed,
-      _Filter.all => null,
-    };
+  _Filter.dueToday => TaskStat.dueToday,
+  _Filter.missing => TaskStat.overdue,
+  _Filter.upcoming => TaskStat.upcoming,
+  _Filter.completed => TaskStat.completed,
+  _Filter.all => null,
+};
 
 _Filter _filterFor(TaskStat s) => switch (s) {
-      TaskStat.dueToday => _Filter.dueToday,
-      TaskStat.overdue => _Filter.missing,
-      TaskStat.upcoming => _Filter.upcoming,
-      TaskStat.completed => _Filter.completed,
-    };
+  TaskStat.dueToday => _Filter.dueToday,
+  TaskStat.overdue => _Filter.missing,
+  TaskStat.upcoming => _Filter.upcoming,
+  TaskStat.completed => _Filter.completed,
+};
 
 /// Kind dropdown options: All · Farm tasks · Health check · Heat check ·
 /// Vaccination & Care (same as Web). Farm tasks = General, Cleaning and the
 /// old kinds.
-List<({String labelKey, TaskCategory? value})> _categoryOptions() => taskKindFilterOptions;
+List<({String labelKey, TaskCategory? value})> _categoryOptions() =>
+    taskKindFilterOptions;
 
 /// Caretaker Tasks — Figma Make `pages/Tasks.tsx`'s caretaker branch. Real
 /// data via `GET /api/tasks/mine` and its `/complete`/`reopen` actions
@@ -104,7 +114,8 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       // A not-yet-active caretaker has no farm to load data for — this would
       // just 404 (see NotJoinedFarmView, shown instead below).
       final isActive =
-          context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
+          context.read<MyCaretakerController>().record?.status ==
+          CaretakerStatus.active;
       if (!isActive) return;
       final c = context.read<MyTaskController>();
       if (!c.initialised) c.load();
@@ -118,7 +129,9 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
   }
 
   void _maybeApplyInitialOpenTaskId(MyTaskController c) {
-    if (_consumedInitialOpenTaskId || !widget.openedFromNotification || !c.initialised) {
+    if (_consumedInitialOpenTaskId ||
+        !widget.openedFromNotification ||
+        !c.initialised) {
       return;
     }
     _consumedInitialOpenTaskId = true;
@@ -137,7 +150,11 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
     if (target == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          showSnack(context, context.tRead('taskNoLongerAvailable'), isError: true);
+          showSnack(
+            context,
+            context.tRead('taskNoLongerAvailable'),
+            isError: true,
+          );
         }
       });
       return;
@@ -151,7 +168,8 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       if (!mounted) return;
       setState(() {
         _filter = next;
-        _categoryFilter = null; // never let an active category filter hide the target
+        _categoryFilter =
+            null; // never let an active category filter hide the target
         _highlightedTaskId = resolvedId;
       });
       // A second frame callback — the GlobalKey only attaches to the target's
@@ -180,7 +198,11 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final targetContext = _highlightedTaskKey.currentContext;
       if (targetContext != null) {
-        Scrollable.ensureVisible(targetContext, duration: const Duration(milliseconds: 400), alignment: 0.3);
+        Scrollable.ensureVisible(
+          targetContext,
+          duration: const Duration(milliseconds: 400),
+          alignment: 0.3,
+        );
       }
     });
     _highlightTimer?.cancel();
@@ -198,7 +220,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
   Future<void> _delete(MyTaskController c, Task task) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.delete_rounded,
+      icon: Lucide.trash2,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteThisTaskTitle'),
@@ -229,7 +251,9 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
     // check too.
     if (task.isHeatCheck && !task.completed) {
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => HeatTaskScreen.forTask(task: task, caretaker: true)),
+        MaterialPageRoute(
+          builder: (_) => HeatTaskScreen.forTask(task: task, caretaker: true),
+        ),
       );
       if (!mounted) return;
       await c.load(silent: true);
@@ -252,7 +276,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       }
       final ok = await showConfirmDialog(
         context,
-        icon: Icons.replay_rounded,
+        icon: Lucide.rotateCcw,
         iconColor: AppColors.amber600,
         iconBackground: AppColors.amber50,
         title: context.tRead('undoHealthTaskTitle'),
@@ -264,7 +288,9 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       setState(() => _busy.add(task.id));
       try {
         await c.reopen(task.id);
-        if (mounted) showSnack(context, context.tRead('healthTaskReopenedMessage'));
+        if (mounted) {
+          showSnack(context, context.tRead('healthTaskReopenedMessage'));
+        }
       } catch (error) {
         if (mounted) showSnack(context, describeError(error), isError: true);
       } finally {
@@ -279,7 +305,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       if (task.isVaccinationRecordTask && plan != null) {
         final ok = await showConfirmDialog(
           context,
-          icon: Icons.replay_rounded,
+          icon: Lucide.rotateCcw,
           iconColor: AppColors.amber600,
           iconBackground: AppColors.amber50,
           title: context.tRead('undoVaxTaskTitle'),
@@ -303,7 +329,9 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
 
     final notes = await openCompleteTaskSheet(
       context,
-      planName: task.isVaccinationRecordTask ? task.vaccinationRecord?.name : null,
+      planName: task.isVaccinationRecordTask
+          ? task.vaccinationRecord?.name
+          : null,
     );
     if (notes == null || !mounted) return; // sheet cancelled
 
@@ -318,13 +346,90 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
     }
   }
 
+  /// Her pen cleaning / pen move for each sow the Owner handed the
+  /// farrowing to me — mine without a task (whoever farrows her does it).
+  List<PlanWork> _penWork(BuildContext context) {
+    final me = context.watch<MyCaretakerController>().record?.id;
+    final home = context.watch<MyHomeController?>();
+    final vax = watchVaxController<MyVaccinationController>(context);
+    if (me == null || home == null || vax == null) return const [];
+    if (!home.initialised) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => home.ensureLoaded());
+    }
+    farrowingDayPlanFrom(vax, ''); // loads the care plans once if needed
+    return ownerPlanWork(
+      vax.records,
+      home.sows,
+      home.breedings,
+      todayString(),
+      caretakerId: me,
+    );
+  }
+
+  List<PlanWork> _visiblePen(List<PlanWork> all) {
+    if (_categoryFilter != null &&
+        _categoryFilter != TaskCategory.vaccination) {
+      return const [];
+    }
+    return [
+      for (final w in all)
+        if (switch (_filter) {
+          _Filter.all => w.state != WorkState.completed,
+          _Filter.dueToday => w.state == WorkState.dueToday,
+          _Filter.missing => w.state == WorkState.overdue,
+          _Filter.upcoming => w.state == WorkState.upcoming,
+          _Filter.completed => w.state == WorkState.completed,
+        })
+          w,
+    ];
+  }
+
+  Future<void> _togglePen(PlanWork w) async {
+    final vax = readVaxController<MyVaccinationController>(context);
+    if (vax == null) return;
+    final r = w.record;
+    final cleaning = isPenCleaning(
+      type: r.type,
+      timingKey: r.timingKey,
+      name: r.name,
+    );
+    setState(() => _busy.add(w.id));
+    try {
+      if (r.completed) {
+        await vax.undo(r);
+      } else {
+        await vax.complete(r);
+      }
+      if (mounted) {
+        showSnack(
+          context,
+          context.tRead(
+            r.completed
+                ? (cleaning ? 'penCleanUndoneToast' : 'penUndoneToast')
+                : (cleaning ? 'penCleanDoneToast' : 'penTransferMovedToast'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(w.id));
+    }
+  }
+
   List<Task> _visible(MyTaskController c) {
     final byStatus = switch (_filter) {
       // "All" never includes completed tasks.
       _Filter.all => c.activeTasks,
-      _Filter.dueToday => [for (final t in c.activeTasks) if (isTaskDueToday(t)) t],
+      _Filter.dueToday => [
+        for (final t in c.activeTasks)
+          if (isTaskDueToday(t)) t,
+      ],
       _Filter.missing => c.missingTasks,
-      _Filter.upcoming => [for (final t in c.activeTasks) if (isTaskUpcoming(t)) t],
+      _Filter.upcoming => [
+        for (final t in c.activeTasks)
+          if (isTaskUpcoming(t)) t,
+      ],
       _Filter.completed => c.completedTasks,
     };
     if (_categoryFilter == null) return byStatus;
@@ -350,6 +455,8 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
 
     final c = context.watch<MyTaskController>();
     _maybeApplyInitialOpenTaskId(c);
+    final pen = _penWork(context);
+    int penCount(WorkState s) => pen.where((w) => w.state == s).length;
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
@@ -372,10 +479,15 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
               onCreate: _create,
             ),
             TaskStatCards(
-              dueToday: c.activeTasks.where(isTaskDueToday).length,
-              overdue: c.missingTasks.length,
-              upcoming: c.activeTasks.where(isTaskUpcoming).length,
-              completed: c.completedTasks.length,
+              dueToday:
+                  c.activeTasks.where(isTaskDueToday).length +
+                  penCount(WorkState.dueToday),
+              overdue: c.missingTasks.length + penCount(WorkState.overdue),
+              upcoming:
+                  c.activeTasks.where(isTaskUpcoming).length +
+                  penCount(WorkState.upcoming),
+              completed:
+                  c.completedTasks.length + penCount(WorkState.completed),
               selected: _statFor(_filter),
               // Tapping the active card returns to All (Figma).
               onTap: (stat) {
@@ -383,14 +495,14 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
                 setState(() => _filter = _filter == f ? _Filter.all : f);
               },
             ),
-            _body(c),
+            _body(c, pen),
           ],
         ),
       ),
     );
   }
 
-  Widget _body(MyTaskController c) {
+  Widget _body(MyTaskController c, List<PlanWork> pen) {
     if (!c.initialised && c.status == MyTaskLoadStatus.loading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 64),
@@ -408,7 +520,8 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
     }
 
     final tasks = _visible(c);
-    if (tasks.isEmpty) return _EmptyState(filter: _filter);
+    final penWork = _visiblePen(pen);
+    if (tasks.isEmpty && penWork.isEmpty) return _EmptyState(filter: _filter);
 
     final ownerName = context.watch<MyCaretakerController>().record?.ownerName;
     final currentUid = context.watch<AuthController>().user?.uid;
@@ -418,6 +531,19 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Her pen cleaning / pen move — I farrow her, so it's mine.
+          for (final w in penWork) ...[
+            OwnerWorkCard(
+              key: Key('caretakerPenWork-${w.record.id}'),
+              work: w,
+              busy: _busy.contains(w.id),
+              onTogglePlan: () => _togglePen(w),
+              onEditPlan: () {},
+              onDeletePlan: () {},
+              onRecordHeat: () {},
+            ),
+            const SizedBox(height: 12),
+          ],
           for (final task in tasks) ...[
             KeyedSubtree(
               key: task.id == _highlightedTaskId ? _highlightedTaskKey : null,
@@ -445,7 +571,8 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
                   // the Owner completed this one, this Caretaker cannot undo it
                   // (backend-enforced; this is UI parity with that rule). A
                   // not-yet-completed task is always toggleable (completing it).
-                  onToggle: !task.completed || task.completedByRole == 'caretaker'
+                  onToggle:
+                      !task.completed || task.completedByRole == 'caretaker'
                       ? () => _toggle(c, task)
                       : null,
                   // Edit/Delete are offered ONLY for a task this Caretaker
@@ -455,7 +582,8 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
                   onEdit: task.createdBy != null && task.createdBy == currentUid
                       ? () => openEditMyTaskSheet(context, task)
                       : null,
-                  onDelete: task.createdBy != null && task.createdBy == currentUid
+                  onDelete:
+                      task.createdBy != null && task.createdBy == currentUid
                       ? () => _delete(c, task)
                       : null,
                 ),
@@ -528,7 +656,10 @@ class _Header extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       subtitle,
-                      style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.neutral600,
+                      ),
                     ),
                   ],
                 ),
@@ -538,12 +669,18 @@ class _Header extends StatelessWidget {
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                    textStyle: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                   onPressed: onCreate,
-                  icon: const Icon(Icons.add, size: 16),
+                  icon: const LucideIcon(Lucide.plus, size: 16),
                   label: Text(context.t('newTask')),
                 ),
               ],
@@ -605,7 +742,9 @@ class _FilterTab extends StatelessWidget {
       color: active ? AppColors.emerald600 : AppColors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: active ? AppColors.emerald600 : AppColors.neutral200),
+        side: BorderSide(
+          color: active ? AppColors.emerald600 : AppColors.neutral200,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -637,25 +776,25 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final (title, subtitle) = switch (filter) {
       _Filter.completed => (
-          context.t('noCompletedTasks'),
-          context.t('completedTasksAppearHere'),
-        ),
+        context.t('noCompletedTasks'),
+        context.t('completedTasksAppearHere'),
+      ),
       _Filter.missing => (
-          context.t('noMissingTasks'),
-          context.t('onTrackMissingTasks'),
-        ),
+        context.t('noMissingTasks'),
+        context.t('onTrackMissingTasks'),
+      ),
       _Filter.dueToday => (
-          context.t('noTasksDueTodayTitle'),
-          context.t('noTasksDueTodayHint'),
-        ),
+        context.t('noTasksDueTodayTitle'),
+        context.t('noTasksDueTodayHint'),
+      ),
       _Filter.upcoming => (
-          context.t('noUpcomingTasksTitle'),
-          context.t('noUpcomingTasksHint'),
-        ),
+        context.t('noUpcomingTasksTitle'),
+        context.t('noUpcomingTasksHint'),
+      ),
       _Filter.all => (
-          context.t('noTasksFoundTitle'),
-          context.t('caretakerNoTasksDesc'),
-        ),
+        context.t('noTasksFoundTitle'),
+        context.t('caretakerNoTasksDesc'),
+      ),
     };
 
     return Container(
@@ -667,11 +806,18 @@ class _EmptyState extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(Icons.check_circle_rounded, size: 64, color: AppColors.neutral300),
+          const LucideIcon(
+            Lucide.circleCheck,
+            size: 64,
+            color: AppColors.neutral300,
+          ),
           const SizedBox(height: 16),
           Text(
             title,
-            style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.neutral900),
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral900,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -709,7 +855,10 @@ class _ErrorBox extends StatelessWidget {
             style: const TextStyle(color: AppColors.red700),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
+          OutlinedButton(
+            onPressed: onRetry,
+            child: Text(context.t('tryAgain')),
+          ),
         ],
       ),
     );

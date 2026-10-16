@@ -37,6 +37,8 @@ Future<void> recordHeatCheckFor(
     showSnack(context, context.tRead('heatCheckSaved'));
     await onRecorded?.call();
   } catch (error) {
-    if (context.mounted) showSnack(context, describeError(error), isError: true);
+    if (context.mounted) {
+      showSnack(context, describeError(error), isError: true);
+    }
   }
 }

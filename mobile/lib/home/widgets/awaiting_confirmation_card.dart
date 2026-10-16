@@ -29,6 +29,7 @@ import '../../state/task_controller.dart';
 import '../../tasks/sheets/edit_task_sheet.dart';
 import 'delete_breeding_flow.dart';
 import 'previous_plan_sheet.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Figma `Home.tsx` "Awaiting Confirmation" card: pending → Confirm Pregnant /
 /// Unsuccessful; unsuccessful → Rebreed Sow (inline form).
@@ -57,17 +58,31 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
   }
 
   /// The farm's heat checks — absent (null) where no provider exists.
-  static PregnancyCheckController? _checks(BuildContext context, {bool listen = true}) {
+  static PregnancyCheckController? _checks(
+    BuildContext context, {
+    bool listen = true,
+  }) {
     try {
-      return listen ? context.watch<PregnancyCheckController>() : context.read<PregnancyCheckController>();
+      return listen
+          ? context.watch<PregnancyCheckController>()
+          : context.read<PregnancyCheckController>();
     } on ProviderNotFoundException {
       return null;
     }
   }
 
-  Future<bool> _recordCheck(PregnancyCheckController checks, HeatCheckInput input) async {
+  Future<bool> _recordCheck(
+    PregnancyCheckController checks,
+    HeatCheckInput input,
+  ) async {
     try {
-      await checks.record(b.id, method: input.method, result: input.result, checkDate: input.checkDate, notes: input.notes);
+      await checks.record(
+        b.id,
+        method: input.method,
+        result: input.result,
+        checkDate: input.checkDate,
+        notes: input.notes,
+      );
       if (mounted) showSnack(context, context.tRead('heatCheckSaved'));
       return true;
     } catch (error) {
@@ -76,10 +91,13 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
     }
   }
 
-  Future<void> _deleteCheck(PregnancyCheckController checks, PregnancyCheck check) async {
+  Future<void> _deleteCheck(
+    PregnancyCheckController checks,
+    PregnancyCheck check,
+  ) async {
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.delete_rounded,
+      icon: Lucide.trash2,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('removeHeatCheck'),
@@ -98,11 +116,14 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
   }
 
   /// Confirm with no heat check recorded: allowed, after a soft note.
-  Future<bool> _okToConfirm(List<PregnancyCheck> thisAttempt, bool showingChecks) async {
+  Future<bool> _okToConfirm(
+    List<PregnancyCheck> thisAttempt,
+    bool showingChecks,
+  ) async {
     if (!showingChecks || thisAttempt.isNotEmpty) return true;
     return showConfirmDialog(
       context,
-      icon: Icons.help_outline_rounded,
+      icon: Lucide.circleQuestionMark,
       iconColor: AppColors.amber600,
       iconBackground: AppColors.amber100,
       title: context.tRead('confirmWithoutCheckTitle'),
@@ -120,14 +141,17 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
 
   /// Nobody can tell before the first heat check (Day 18).
   bool get _confirmTooEarly =>
-      !_breedingInFuture && todayString().compareTo(confirmFromDate(b.breedingDate)) < 0;
-  bool get _isUnsuccessful =>
-      b.pregnancyStatus == Breeding.statusUnsuccessful;
+      !_breedingInFuture &&
+      todayString().compareTo(confirmFromDate(b.breedingDate)) < 0;
+  bool get _isUnsuccessful => b.pregnancyStatus == Breeding.statusUnsuccessful;
 
   /// The unsuccessful attempt's date — the rebreed date can't precede it,
   /// and the return-to-heat count starts from it.
   String get _failedAttemptDate =>
-      _lost?.lostDate ?? (b.breedingAttempts.isNotEmpty ? b.breedingAttempts.last.date : b.breedingDate);
+      _lost?.lostDate ??
+      (b.breedingAttempts.isNotEmpty
+          ? b.breedingAttempts.last.date
+          : b.breedingDate);
 
   /// A lost pregnancy (rebreeding guidance counts from when it was lost).
   BreedingAttempt? get _lost {
@@ -179,12 +203,19 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
     // Guided pregnancy check (pending only).
     final checks = _checks(context);
     final showChecks = checks != null && !_isUnsuccessful && !_breedingInFuture;
-    final thisAttempt = checks == null ? const <PregnancyCheck>[] : attemptChecks(checks.checks, b.id, b.breedingDate);
-    final suggestion = showChecks ? statusOfChecks(b.breedingDate, thisAttempt, todayString()).suggestion : null;
+    final thisAttempt = checks == null
+        ? const <PregnancyCheck>[]
+        : attemptChecks(checks.checks, b.id, b.breedingDate);
+    final suggestion = showChecks
+        ? statusOfChecks(b.breedingDate, thisAttempt, todayString()).suggestion
+        : null;
 
     // Her active caretaker (null: none) — "Give to Kurtaker".
     final caretakerName = () {
-      final id = c.sows.where((s) => s.id == b.sowId).map((s) => s.assignedTo).firstOrNull;
+      final id = c.sows
+          .where((s) => s.id == b.sowId)
+          .map((s) => s.assignedTo)
+          .firstOrNull;
       final ct = context.watch<CaretakerController?>()?.byId(id);
       return ct != null && ct.status == CaretakerStatus.active ? ct.name : null;
     }();
@@ -243,13 +274,20 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.cancel_rounded, size: 14, color: AppColors.red600),
+                                  const LucideIcon(
+                                    Lucide.circleX,
+                                    size: 14,
+                                    color: AppColors.red600,
+                                  ),
                                   const SizedBox(width: 4),
                                   Flexible(
                                     child: Text(
                                       context.t('breedingUnsuccessful'),
                                       style: const TextStyle(
-                                          fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.red700),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.red700,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -259,13 +297,13 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                       ),
                     ),
                     CardIconButton(
-                      icon: Icons.edit_rounded,
+                      icon: Lucide.pencil,
                       onPressed: _busy
                           ? null
                           : () => openEditBreedingSheet(context, b),
                     ),
                     CardIconButton(
-                      icon: Icons.delete_rounded,
+                      icon: Lucide.trash2,
                       onPressed: _busy ? null : _delete,
                     ),
                   ],
@@ -275,13 +313,18 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      const Icon(Icons.calendar_today_rounded,
-                          size: 16, color: AppColors.neutral600),
+                      const LucideIcon(
+                        Lucide.calendar,
+                        size: 16,
+                        color: AppColors.neutral600,
+                      ),
                       const SizedBox(width: 8),
                       // Wraps on a small phone instead of running off the edge.
                       Expanded(
                         child: Text(
-                          context.t('bredOn', {'date': context.fmtDate(b.breedingDate)}),
+                          context.t('bredOn', {
+                            'date': context.fmtDate(b.breedingDate),
+                          }),
                           style: const TextStyle(
                             fontSize: 14,
                             color: AppColors.neutral600,
@@ -295,7 +338,9 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                   const SizedBox(height: 4),
                   Text(
                     context.t('boarLabel', {
-                      'name': context.watch<BoarController>().labelFor(b.boarId),
+                      'name': context.watch<BoarController>().labelFor(
+                        b.boarId,
+                      ),
                     }),
                     style: const TextStyle(
                       fontSize: 14,
@@ -308,7 +353,10 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                   const SizedBox(height: 8),
                   Container(
                     key: const Key('cardLostChip'),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.red50,
                       borderRadius: BorderRadius.circular(999),
@@ -317,10 +365,20 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                     child: Text(
                       context.t('pregnancyLostChip', {
                         'date': context.fmtDate(_lost!.lostDate),
-                        'reason': context.t(lostReasonKeys[_lost!.lostReason] ?? 'lostReasonOther') +
-                            (_lost!.lostNote != null ? ': ${_lost!.lostNote}' : ''),
+                        'reason':
+                            context.t(
+                              lostReasonKeys[_lost!.lostReason] ??
+                                  'lostReasonOther',
+                            ) +
+                            (_lost!.lostNote != null
+                                ? ': ${_lost!.lostNote}'
+                                : ''),
                       }),
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.red700),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.red700,
+                      ),
                     ),
                   ),
                 ] else if (_isUnsuccessful) ...[
@@ -344,7 +402,10 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                       await openAssignHeatCheckSheet(
                         context,
                         breeding: b,
-                        sowCaretakerId: c.sows.where((s) => s.id == b.sowId).map((s) => s.assignedTo).firstOrNull,
+                        sowCaretakerId: c.sows
+                            .where((s) => s.id == b.sowId)
+                            .map((s) => s.assignedTo)
+                            .firstOrNull,
                         checks: checks.forBreeding(b.id),
                       );
                       // Shows her new task instead of Assign.
@@ -356,10 +417,14 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                       final tasks = context.read<TaskController?>();
                       if (open == null || tasks == null) return;
                       // Yours, or a caretaker's (kept in a separate list).
-                      await Future.wait([tasks.load(silent: true), tasks.loadCaretakerManagement(silent: true)]);
-                      final task = [...tasks.tasks, ...tasks.caretakerManagementTasks]
-                          .where((t) => t.id == open.taskId)
-                          .firstOrNull;
+                      await Future.wait([
+                        tasks.load(silent: true),
+                        tasks.loadCaretakerManagement(silent: true),
+                      ]);
+                      final task = [
+                        ...tasks.tasks,
+                        ...tasks.caretakerManagementTasks,
+                      ].where((t) => t.id == open.taskId).firstOrNull;
                       if (!context.mounted) return;
                       if (task != null) await openEditTaskSheet(context, task);
                       await checks.ensureLoaded(force: true);
@@ -373,33 +438,50 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
             child: _isUnsuccessful
                 ? _FullButton(
                     label: context.t('rebreedSow'),
-                    icon: Icons.refresh,
+                    icon: Lucide.refreshCw,
                     onPressed: _busy ? null : _openRebreedSheet,
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (!_confirmTooEarly && showChecks && thisAttempt.isEmpty) ...[
+                      if (!_confirmTooEarly &&
+                          showChecks &&
+                          thisAttempt.isEmpty) ...[
                         Text(
                           context.t('noHeatCheckYet'),
                           key: const Key('noHeatCheckYet'),
-                          style: const TextStyle(fontSize: 12, color: AppColors.amber700),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.amber700,
+                          ),
                         ),
                         const SizedBox(height: 8),
                       ],
                       if (_confirmTooEarly) ...[
                         Text(
-                          context.t('confirmFromDay', {'date': context.fmtDate(confirmFromDate(b.breedingDate))}),
+                          context.t('confirmFromDay', {
+                            'date': context.fmtDate(
+                              confirmFromDate(b.breedingDate),
+                            ),
+                          }),
                           key: const Key('confirmFromDay'),
-                          style: const TextStyle(fontSize: 12, color: AppColors.amber700),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.amber700,
+                          ),
                         ),
                         const SizedBox(height: 8),
                       ],
                       if (_breedingInFuture) ...[
                         Text(
-                          context.t('confirmAvailableFrom', {'date': context.fmtDate(b.breedingDate)}),
+                          context.t('confirmAvailableFrom', {
+                            'date': context.fmtDate(b.breedingDate),
+                          }),
                           key: const Key('confirmAvailableFrom'),
-                          style: const TextStyle(fontSize: 12, color: AppColors.amber700),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.amber700,
+                          ),
                         ),
                         const SizedBox(height: 8),
                       ],
@@ -408,22 +490,34 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                           Expanded(
                             child: _FullButton(
                               label: context.t('confirmPregnant'),
-                              icon: Icons.check_circle_rounded,
+                              icon: Lucide.circleCheck,
                               // Outline until the checks say she can be confirmed.
                               outlined: showChecks && suggestion != 'confirm',
-                              onPressed: _busy || _breedingInFuture || _confirmTooEarly
+                              onPressed:
+                                  _busy || _breedingInFuture || _confirmTooEarly
                                   ? null
                                   : () async {
-                                      if (!await _okToConfirm(thisAttempt, showChecks) || !context.mounted) return;
+                                      if (!await _okToConfirm(
+                                            thisAttempt,
+                                            showChecks,
+                                          ) ||
+                                          !context.mounted) {
+                                        return;
+                                      }
                                       // Confirming plans "Transfer to
                                       // Farrowing Pen" on the server — reload
                                       // the plans so the card shows it.
-                                      final vax = readVaxController<
-                                          VaccinationController>(context);
+                                      final vax =
+                                          readVaxController<
+                                            VaccinationController
+                                          >(context);
                                       // This card leaves Awaiting once she's
                                       // confirmed — open the offer from the
                                       // app's own navigator instead.
-                                      final navContext = Navigator.of(context, rootNavigator: true).context;
+                                      final navContext = Navigator.of(
+                                        context,
+                                        rootNavigator: true,
+                                      ).context;
                                       await _run(
                                         () async {
                                           await c.confirmPregnancy(b.id);
@@ -432,17 +526,19 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                                             await vax?.loadPreviousPlans();
                                           }
                                         },
-                                        context.tRead(
-                                          'pregnancyConfirmedFor',
-                                          {'sow': b.sowNumber},
-                                        ),
+                                        context.tRead('pregnancyConfirmedFor', {
+                                          'sow': b.sowNumber,
+                                        }),
                                       );
                                       // Her plan from last farrowing, offered
                                       // right away (all ticked, one tap).
-                                      final plan = vax is MyVaccinationController
+                                      final plan =
+                                          vax is MyVaccinationController
                                           ? null
                                           : vax?.previousPlanFor(b.id);
-                                      if (plan != null && vax != null && navContext.mounted) {
+                                      if (plan != null &&
+                                          vax != null &&
+                                          navContext.mounted) {
                                         await openUsePreviousPlanSheet(
                                           navContext,
                                           vax: vax,
@@ -457,19 +553,18 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                           Expanded(
                             child: _FullButton(
                               label: context.t('unsuccessful'),
-                              icon: Icons.cancel_rounded,
+                              icon: Lucide.circleX,
                               danger: true,
                               // A check saw heat: Unsuccessful is suggested.
                               emphasized: suggestion == 'unsuccessful',
                               onPressed: _busy
                                   ? null
                                   : () => _run(
-                                        () => c.markUnsuccessful(b.id),
-                                        context.tRead(
-                                          'markedUnsuccessfulFor',
-                                          {'sow': b.sowNumber},
-                                        ),
-                                      ),
+                                      () => c.markUnsuccessful(b.id),
+                                      context.tRead('markedUnsuccessfulFor', {
+                                        'sow': b.sowNumber,
+                                      }),
+                                    ),
                             ),
                           ),
                         ],
@@ -496,7 +591,7 @@ class _FullButton extends StatelessWidget {
   final bool outlined;
 
   final String label;
-  final IconData icon;
+  final LucideGlyph icon;
   final VoidCallback? onPressed;
   final bool danger;
   final bool emphasized;
@@ -513,7 +608,7 @@ class _FullButton extends StatelessWidget {
           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
         ),
         onPressed: onPressed,
-        icon: Icon(icon, size: 16),
+        icon: LucideIcon(icon, size: 16),
         label: Text(label),
       );
     }
@@ -527,7 +622,7 @@ class _FullButton extends StatelessWidget {
           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
         ),
         onPressed: onPressed,
-        icon: Icon(icon, size: 16),
+        icon: LucideIcon(icon, size: 16),
         label: Text(label),
       );
     }
@@ -538,11 +633,10 @@ class _FullButton extends StatelessWidget {
           backgroundColor: AppColors.red50,
           side: const BorderSide(color: AppColors.red200),
           minimumSize: const Size.fromHeight(44),
-          textStyle:
-              const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
         ),
         onPressed: onPressed,
-        icon: Icon(icon, size: 16),
+        icon: LucideIcon(icon, size: 16),
         label: Text(label),
       );
     }
@@ -552,7 +646,7 @@ class _FullButton extends StatelessWidget {
         textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
       ),
       onPressed: onPressed,
-      icon: Icon(icon, size: 16),
+      icon: LucideIcon(icon, size: 16),
       label: Text(label),
     );
   }
@@ -685,56 +779,68 @@ class _RebreedForm extends StatelessWidget {
 ///    window, a 0 → 24 day timeline (window highlighted, dot = today) and a
 ///    status message.
 class _HeatGuidance extends StatelessWidget {
-  const _HeatGuidance({required this.failedAttemptDate, required this.selectedDate});
+  const _HeatGuidance({
+    required this.failedAttemptDate,
+    required this.selectedDate,
+  });
 
   final String failedAttemptDate;
   final String selectedDate;
 
   static const double _dot = 14;
-  static const double _windowStartFraction = returnToHeatMinDays / returnToHeatMaxDays;
+  static const double _windowStartFraction =
+      returnToHeatMinDays / returnToHeatMaxDays;
 
   @override
   Widget build(BuildContext context) {
     final language = context.watch<AuthController>().language;
     final from = parseDate(failedAttemptDate);
     final to = parseDate(selectedDate);
-    final gap = from == null || to == null ? null : calendarDaysBetween(from, to);
+    final gap = from == null || to == null
+        ? null
+        : calendarDaysBetween(from, to);
     final early = gap != null && gap >= 0 && gap < returnToHeatMinDays;
     final gapText = gap == null || gap < 0
         ? null
         : gap == 0
-            ? context.t('rebreedGapSameDay')
-            : gap == 1
-                ? context.t('rebreedGapOneDay')
-                : context.t('rebreedGapDays', {'n': gap});
+        ? context.t('rebreedGapSameDay')
+        : gap == 1
+        ? context.t('rebreedGapOneDay')
+        : context.t('rebreedGapDays', {'n': gap});
 
     final heat = returnToHeatStatus(failedAttemptDate);
-    final (Color tone, Color soft, Color softBorder, Color softText, String chipKey, String messageKey) =
-        switch (heat.phase) {
+    final (
+      Color tone,
+      Color soft,
+      Color softBorder,
+      Color softText,
+      String chipKey,
+      String messageKey,
+    ) = switch (heat.phase) {
       ReturnToHeatPhase.before => (
-          AppColors.blue600,
-          AppColors.blue50,
-          AppColors.blue200,
-          AppColors.blue800,
-          'heatChipBefore',
-          'heatPhaseBefore',
-        ),
+        AppColors.blue600,
+        AppColors.blue50,
+        AppColors.blue200,
+        AppColors.blue800,
+        'heatChipBefore',
+        'heatPhaseBefore',
+      ),
       ReturnToHeatPhase.window => (
-          AppColors.emerald600,
-          AppColors.emerald50,
-          AppColors.emerald200,
-          AppColors.emerald800,
-          'heatChipWindow',
-          'heatPhaseWindow',
-        ),
+        AppColors.emerald600,
+        AppColors.emerald50,
+        AppColors.emerald200,
+        AppColors.emerald800,
+        'heatChipWindow',
+        'heatPhaseWindow',
+      ),
       ReturnToHeatPhase.beyond => (
-          AppColors.amber600,
-          AppColors.amber50,
-          AppColors.amber200,
-          AppColors.amber900,
-          'heatChipBeyond',
-          'heatPhaseBeyond',
-        ),
+        AppColors.amber600,
+        AppColors.amber50,
+        AppColors.amber200,
+        AppColors.amber900,
+        'heatChipBeyond',
+        'heatPhaseBeyond',
+      ),
     };
     const muted = TextStyle(fontSize: 12, color: AppColors.neutral500);
     final gapColor = early ? AppColors.amber700 : AppColors.neutral500;
@@ -748,18 +854,24 @@ class _HeatGuidance extends StatelessWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.only(top: 1),
-                child: Icon(Icons.event_available_outlined, size: 14, color: gapColor),
+                child: LucideIcon(
+                  Lucide.calendarCheck,
+                  size: 14,
+                  color: gapColor,
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text.rich(
-                  TextSpan(children: [
-                    TextSpan(
-                      text: '${context.t('selectedRebreedDateLabel')}: ',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    TextSpan(text: gapText),
-                  ]),
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '${context.t('selectedRebreedDateLabel')}: ',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      TextSpan(text: gapText),
+                    ],
+                  ),
                   key: const Key('rebreedGap'),
                   style: TextStyle(fontSize: 12, color: gapColor),
                 ),
@@ -777,7 +889,11 @@ class _HeatGuidance extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: AppColors.neutral200),
             boxShadow: const [
-              BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
+              BoxShadow(
+                color: Color(0x0A000000),
+                blurRadius: 3,
+                offset: Offset(0, 1),
+              ),
             ],
           ),
           child: Column(
@@ -786,7 +902,11 @@ class _HeatGuidance extends StatelessWidget {
               // Title + status chip.
               Row(
                 children: [
-                  const Icon(Icons.info_outline_rounded, size: 16, color: AppColors.neutral400),
+                  const LucideIcon(
+                    Lucide.info,
+                    size: 16,
+                    color: AppColors.neutral400,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -800,7 +920,10 @@ class _HeatGuidance extends StatelessWidget {
                   ),
                   Container(
                     key: const Key('heatChip'),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: soft,
                       borderRadius: BorderRadius.circular(999),
@@ -808,7 +931,11 @@ class _HeatGuidance extends StatelessWidget {
                     ),
                     child: Text(
                       context.t(chipKey),
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: tone),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: tone,
+                      ),
                     ),
                   ),
                 ],
@@ -825,21 +952,29 @@ class _HeatGuidance extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text.rich(
-                        TextSpan(children: [
-                          TextSpan(
-                            text: context.t('heatDayValue', {'day': heat.daysElapsed}),
-                            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: tone),
-                          ),
-                          const TextSpan(text: ' '),
-                          TextSpan(
-                            text: context.t('heatOfWindow'),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.neutral500,
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: context.t('heatDayValue', {
+                                'day': heat.daysElapsed,
+                              }),
+                              style: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w700,
+                                color: tone,
+                              ),
                             ),
-                          ),
-                        ]),
+                            const TextSpan(text: ' '),
+                            TextSpan(
+                              text: context.t('heatOfWindow'),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.neutral500,
+                              ),
+                            ),
+                          ],
+                        ),
                         key: const Key('heatDay'),
                       ),
                       const SizedBox(height: 4),
@@ -894,7 +1029,9 @@ class _HeatGuidance extends StatelessWidget {
                                 height: 8,
                                 decoration: const BoxDecoration(
                                   color: AppColors.emerald100,
-                                  borderRadius: BorderRadius.horizontal(right: Radius.circular(999)),
+                                  borderRadius: BorderRadius.horizontal(
+                                    right: Radius.circular(999),
+                                  ),
                                 ),
                               ),
                             ),
@@ -915,9 +1052,16 @@ class _HeatGuidance extends StatelessWidget {
                                 decoration: BoxDecoration(
                                   color: tone,
                                   shape: BoxShape.circle,
-                                  border: Border.all(color: AppColors.white, width: 2),
+                                  border: Border.all(
+                                    color: AppColors.white,
+                                    width: 2,
+                                  ),
                                   boxShadow: const [
-                                    BoxShadow(color: Color(0x26000000), blurRadius: 3, offset: Offset(0, 1)),
+                                    BoxShadow(
+                                      color: Color(0x26000000),
+                                      blurRadius: 3,
+                                      offset: Offset(0, 1),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -932,7 +1076,13 @@ class _HeatGuidance extends StatelessWidget {
                           children: [
                             const Positioned(
                               left: 0,
-                              child: Text('0', style: TextStyle(fontSize: 11, color: AppColors.neutral400)),
+                              child: Text(
+                                '0',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.neutral400,
+                                ),
+                              ),
                             ),
                             Positioned(
                               left: w * _windowStartFraction - 7,
@@ -966,18 +1116,32 @@ class _HeatGuidance extends StatelessWidget {
               const SizedBox(height: 10),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(color: soft, borderRadius: BorderRadius.circular(8)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: soft,
+                  borderRadius: BorderRadius.circular(8),
+                ),
                 child: Text(
                   context.t(messageKey),
                   key: const Key('heatStatus'),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: softText),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: softText,
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
               Text(
                 context.t('rebreedHeatInfo'),
-                style: const TextStyle(fontSize: 11, height: 1.4, color: AppColors.neutral400),
+                style: const TextStyle(
+                  fontSize: 11,
+                  height: 1.4,
+                  color: AppColors.neutral400,
+                ),
               ),
             ],
           ),
@@ -990,7 +1154,10 @@ class _HeatGuidance extends StatelessWidget {
 /// Holds the rebreed form's state inside the bottom sheet; pops the chosen
 /// date + boar on Confirm Rebreed, or nothing on Cancel.
 class _RebreedSheet extends StatefulWidget {
-  const _RebreedSheet({required this.breeding, required this.failedAttemptDate});
+  const _RebreedSheet({
+    required this.breeding,
+    required this.failedAttemptDate,
+  });
 
   final Breeding breeding;
   final String failedAttemptDate;
@@ -1016,7 +1183,8 @@ class _RebreedSheetState extends State<_RebreedSheet> {
       busy: false,
       onBoar: (v) => setState(() => _boarId = v),
       onDate: (v) => setState(() => _date = v),
-      onConfirm: () => Navigator.of(context).pop((date: _date, boarId: _boarId)),
+      onConfirm: () =>
+          Navigator.of(context).pop((date: _date, boarId: _boarId)),
       onCancel: () => Navigator.of(context).pop(),
     );
   }
@@ -1032,11 +1200,30 @@ class _CardHeatChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final heat = returnToHeatStatus(failedAttemptDate);
-    final (Color fg, Color bg, Color border, String chipKey) = switch (heat.phase) {
-      ReturnToHeatPhase.before => (AppColors.blue700, AppColors.blue50, AppColors.blue200, 'heatChipBefore'),
-      ReturnToHeatPhase.window =>
-        (AppColors.emerald700, AppColors.emerald50, AppColors.emerald200, 'heatChipWindow'),
-      ReturnToHeatPhase.beyond => (AppColors.amber700, AppColors.amber50, AppColors.amber200, 'heatChipBeyond'),
+    final (
+      Color fg,
+      Color bg,
+      Color border,
+      String chipKey,
+    ) = switch (heat.phase) {
+      ReturnToHeatPhase.before => (
+        AppColors.blue700,
+        AppColors.blue50,
+        AppColors.blue200,
+        'heatChipBefore',
+      ),
+      ReturnToHeatPhase.window => (
+        AppColors.emerald700,
+        AppColors.emerald50,
+        AppColors.emerald200,
+        'heatChipWindow',
+      ),
+      ReturnToHeatPhase.beyond => (
+        AppColors.amber700,
+        AppColors.amber50,
+        AppColors.amber200,
+        'heatChipBeyond',
+      ),
     };
     return Container(
       key: const Key('cardHeatChip'),

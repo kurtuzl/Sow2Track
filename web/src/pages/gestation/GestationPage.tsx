@@ -16,7 +16,15 @@ import { UsePreviousPlanModal } from '../../components/gestation/UsePreviousPlan
 import { PregnancyLostModal } from '../../components/gestation/PregnancyLostModal'
 import { breedingApi, type RebreedInput } from '../../lib/api/breedings'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
-import { farrowingDayPlanOf, penTransferOf } from '../../lib/vaccinationTimeline'
+import {
+  addDaysToDate,
+  farrowingDayPlanOf,
+  PEN_CLEANING,
+  PEN_TRANSFER,
+  penCleaningOf,
+  penTransferOf,
+} from '../../lib/vaccinationTimeline'
+import type { TranslationKey } from '../../lib/i18n/translations'
 import { sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
 import { daysUntilFarrowing, gestationDay } from '../../lib/gestation'
@@ -159,12 +167,12 @@ export function GestationPage() {
     }
   }
 
-  async function handleMarkMoved(record: VaccinationRecord) {
+  async function handleMarkMoved(record: VaccinationRecord, doneToast: TranslationKey = 'penTransferMovedToast') {
     setMarkingMovedId(record.id)
     try {
       const updated = await vaccinationRecordApi.complete(record.id)
       setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
-      toast.success(t('penTransferMovedToast'))
+      toast.success(t(doneToast))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotSaveRecordGeneric'))
     } finally {
@@ -173,12 +181,12 @@ export function GestationPage() {
   }
 
   // Undo an accidental "Mark as moved" — the same Undo as on the Vaccination & Care page.
-  async function handleUndoMoved(record: VaccinationRecord) {
+  async function handleUndoMoved(record: VaccinationRecord, undoneToast: TranslationKey = 'penUndoneToast') {
     setMarkingMovedId(record.id)
     try {
       const updated = await vaccinationRecordApi.undo(record.id)
       setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
-      toast.success(t('penUndoneToast'))
+      toast.success(t(undoneToast))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotSaveRecordGeneric'))
     } finally {
@@ -281,6 +289,29 @@ export function GestationPage() {
     loadPregnancyChecks()
     void loadPreviousPlans()
   }, [loadData, loadVaccinationRecords, loadPregnancyChecks, loadPreviousPlans])
+
+  // A sow confirmed before pen cleaning was planned automatically (or whose
+  // pen move was deleted before it was locked): add it in one tap — on its
+  // column's day, or today if that passed.
+  async function handleAddPenPlan(breeding: Breeding, plan: typeof PEN_CLEANING | typeof PEN_TRANSFER) {
+    const day = addDaysToDate(breeding.expectedFarrowingDate, -plan.daysBefore)
+    const today = getTodayString()
+    try {
+      const created = await vaccinationRecordApi.create({
+        breedingId: breeding.id,
+        sowId: breeding.sowId,
+        type: 'sow',
+        category: 'practice',
+        name: plan.name,
+        timingKey: plan.timingKey,
+        scheduledDate: day < today ? today : day,
+      })
+      setVaccinationRecords((prev) => [...prev, created])
+      toast.success(t(plan === PEN_CLEANING ? 'penCleanAddedToast' : 'penMoveAddedToast'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotSaveRecordGeneric'))
+    }
+  }
 
   // Who looks after her and who records this farrowing (confirmed cards).
   const farrowingLineFor = (breeding: Breeding) => {
@@ -878,6 +909,18 @@ export function GestationPage() {
                           if (pen) void handleUndoMoved(pen)
                         }}
                         markingMoved={markingMovedId !== null && markingMovedId === penTransferOf(vaccinationRecords, breeding.id)?.id}
+                        penCleaning={penCleaningOf(vaccinationRecords, breeding.id)}
+                        onMarkCleaned={() => {
+                          const rec = penCleaningOf(vaccinationRecords, breeding.id)
+                          if (rec) void handleMarkMoved(rec, 'penCleanDoneToast')
+                        }}
+                        onUndoCleaned={() => {
+                          const rec = penCleaningOf(vaccinationRecords, breeding.id)
+                          if (rec) void handleUndoMoved(rec, 'penCleanUndoneToast')
+                        }}
+                        onAddPenCleaning={() => void handleAddPenPlan(breeding, PEN_CLEANING)}
+                        onAddPenTransfer={() => void handleAddPenPlan(breeding, PEN_TRANSFER)}
+                        markingCleaned={markingMovedId !== null && markingMovedId === penCleaningOf(vaccinationRecords, breeding.id)?.id}
                         caretakerSlot={farrowingLineFor(breeding)}
                         previousPlanCount={previousPlans.find((p) => p.breedingId === breeding.id)?.items.length ?? 0}
                         onUsePreviousPlan={() => setPreviousPlanFor(breeding.id)}
@@ -1025,6 +1068,7 @@ export function GestationPage() {
           }}
         />
       )}
+
     </div>
   )
 }

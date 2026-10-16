@@ -9,22 +9,30 @@ import 'package:flutter/material.dart';
 /// One piece of a Lucide icon (24×24 viewbox): an SVG path, circle or
 /// rounded rect.
 class LucidePart {
-  const LucidePart.path(this.d)
+  const LucidePart.path(this.d, {this.fill = 0, this.line = true, this.lineWidth})
       : kind = 0, x = 0, y = 0, w = 0, h = 0, r = 0;
-  const LucidePart.circle(this.x, this.y, this.r)
+  const LucidePart.circle(this.x, this.y, this.r, {this.fill = 0, this.line = true, this.lineWidth})
       : kind = 1, d = '', w = 0, h = 0;
-  const LucidePart.rect(this.x, this.y, this.w, this.h, this.r)
+  const LucidePart.rect(this.x, this.y, this.w, this.h, this.r, {this.fill = 0, this.line = true, this.lineWidth})
       : kind = 2, d = '';
 
   final int kind;
   final String d;
   final double x, y, w, h, r;
+
+  /// A light fill in the icon's colour (0–1, like SVG fill-opacity); 0 = none.
+  final double fill;
+
+  /// Whether its outline is drawn, and how thick (default: the icon's).
+  final bool line;
+  final double? lineWidth;
 }
 
-/// A Lucide icon: its pieces, drawn as round 2px strokes.
+/// A Lucide icon: its pieces, drawn as round 2px strokes (or [strokeWidth]).
 class LucideGlyph {
-  const LucideGlyph(this.parts);
+  const LucideGlyph(this.parts, {this.strokeWidth});
   final List<LucidePart> parts;
+  final double? strokeWidth;
 }
 
 /// The icons Web uses (Tasks, Calendar, the menu and Settings).
@@ -242,6 +250,14 @@ abstract final class Lucide {
     LucidePart.path('M5 21h14'),
   ]);
 
+  /// Lucide `warehouse`.
+  static const warehouse = LucideGlyph([
+    LucidePart.path('M18 21V10a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1v11'),
+    LucidePart.path('M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 1.132-1.803l7.95-3.974a2 2 0 0 1 1.837 0l7.948 3.974A2 2 0 0 1 22 8z'),
+    LucidePart.path('M6 13h12'),
+    LucidePart.path('M6 17h12'),
+  ]);
+
   /// Lucide `chevron-down`.
   static const chevronDown = LucideGlyph([
     LucidePart.path('m6 9 6 6 6-6'),
@@ -350,25 +366,361 @@ abstract final class Lucide {
     LucidePart.path('M3 3v5h5'),
     LucidePart.path('M12 7v5l4 2'),
   ]);
+
+  /// Lucide `droplets`.
+  static const droplets = LucideGlyph([
+    LucidePart.path('M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05z'),
+    LucidePart.path('M12.56 6.6A10.97 10.97 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97'),
+  ]);
+
+  /// Lucide `fence`.
+  static const fence = LucideGlyph([
+    LucidePart.path('M4 3 2 5v15c0 .6.4 1 1 1h2c.6 0 1-.4 1-1V5Z'),
+    LucidePart.path('M6 8h4'),
+    LucidePart.path('M6 18h4'),
+    LucidePart.path('m12 3-2 2v15c0 .6.4 1 1 1h2c.6 0 1-.4 1-1V5Z'),
+    LucidePart.path('M14 8h4'),
+    LucidePart.path('M14 18h4'),
+    LucidePart.path('m20 3-2 2v15c0 .6.4 1 1 1h2c.6 0 1-.4 1-1V5Z'),
+  ]);
+
+  /// Lucide `circle-x`.
+  static const circleX = LucideGlyph([
+    LucidePart.circle(12, 12, 10),
+    LucidePart.path('m15 9-6 6'),
+    LucidePart.path('m9 9 6 6'),
+  ]);
+
+  /// Lucide `briefcase-medical`.
+  static const briefcaseMedical = LucideGlyph([
+    LucidePart.path('M12 11v4'),
+    LucidePart.path('M14 13h-4'),
+    LucidePart.path('M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2'),
+    LucidePart.path('M18 6v14'),
+    LucidePart.path('M6 6v14'),
+    LucidePart.rect(2, 6, 20, 14, 2),
+  ]);
+
+  /// Lucide `archive-restore`.
+  static const archiveRestore = LucideGlyph([
+    LucidePart.rect(2, 3, 20, 5, 1),
+    LucidePart.path('M4 8v11a2 2 0 0 0 2 2h2'),
+    LucidePart.path('M20 8v11a2 2 0 0 1-2 2h-2'),
+    LucidePart.path('m9 15 3-3 3 3'),
+    LucidePart.path('M12 12v9'),
+  ]);
+
+  /// Lucide `save`.
+  static const save = LucideGlyph([
+    LucidePart.path('M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z'),
+    LucidePart.path('M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7'),
+    LucidePart.path('M7 3v4a1 1 0 0 0 1 1h7'),
+  ]);
+
+  /// Lucide `chevron-left`.
+  static const chevronLeft = LucideGlyph([
+    LucidePart.path('m15 18-6-6 6-6'),
+  ]);
+
+  /// Lucide `list-checks`.
+  static const listChecks = LucideGlyph([
+    LucidePart.path('M13 5h8'),
+    LucidePart.path('M13 12h8'),
+    LucidePart.path('M13 19h8'),
+    LucidePart.path('m3 17 2 2 4-4'),
+    LucidePart.path('m3 7 2 2 4-4'),
+  ]);
+
+  /// Lucide `triangle-alert`.
+  static const triangleAlert = LucideGlyph([
+    LucidePart.path('m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'),
+    LucidePart.path('M12 9v4'),
+    LucidePart.path('M12 17h.01'),
+  ]);
+
+  /// Lucide `user-minus`.
+  static const userMinus = LucideGlyph([
+    LucidePart.path('M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'),
+    LucidePart.circle(9, 7, 4),
+    LucidePart.path('M22 11L16 11'),
+  ]);
+
+  /// Lucide `user-check`.
+  static const userCheck = LucideGlyph([
+    LucidePart.path('m16 11 2 2 4-4'),
+    LucidePart.path('M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'),
+    LucidePart.circle(9, 7, 4),
+  ]);
+
+  /// Lucide `shield-check`.
+  static const shieldCheck = LucideGlyph([
+    LucidePart.path('M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'),
+    LucidePart.path('m9 12 2 2 4-4'),
+  ]);
+
+  /// Lucide `heart`.
+  static const heart = LucideGlyph([
+    LucidePart.path('M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5'),
+  ]);
+
+  /// Lucide `heart-crack`.
+  static const heartCrack = LucideGlyph([
+    LucidePart.path('M12.409 5.824c-.702.792-1.15 1.496-1.415 2.166l2.153 2.156a.5.5 0 0 1 0 .707l-2.293 2.293a.5.5 0 0 0 0 .707L12 15'),
+    LucidePart.path('M13.508 20.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5a5.5 5.5 0 0 1 9.591-3.677.6.6 0 0 0 .818.001A5.5 5.5 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5z'),
+  ]);
+
+  /// Lucide `eye`.
+  static const eye = LucideGlyph([
+    LucidePart.path('M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0'),
+    LucidePart.circle(12, 12, 3),
+  ]);
+
+  /// Lucide `eye-off`.
+  static const eyeOff = LucideGlyph([
+    LucidePart.path('M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49'),
+    LucidePart.path('M14.084 14.158a3 3 0 0 1-4.242-4.242'),
+    LucidePart.path('M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143'),
+    LucidePart.path('m2 2 20 20'),
+  ]);
+
+  /// Lucide `list-filter`.
+  static const listFilter = LucideGlyph([
+    LucidePart.path('M2 5h20'),
+    LucidePart.path('M6 12h12'),
+    LucidePart.path('M9 19h6'),
+  ]);
+
+  /// Lucide `refresh-cw`.
+  static const refreshCw = LucideGlyph([
+    LucidePart.path('M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8'),
+    LucidePart.path('M21 3v5h-5'),
+    LucidePart.path('M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16'),
+    LucidePart.path('M8 16H3v5'),
+  ]);
+
+  /// Lucide `chevron-up`.
+  static const chevronUp = LucideGlyph([
+    LucidePart.path('m18 15-6-6-6 6'),
+  ]);
+
+  /// Lucide `hourglass`.
+  static const hourglass = LucideGlyph([
+    LucidePart.path('M5 22h14'),
+    LucidePart.path('M5 2h14'),
+    LucidePart.path('M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22'),
+    LucidePart.path('M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2'),
+  ]);
+
+  /// Lucide `circle-dot`.
+  static const circleDot = LucideGlyph([
+    LucidePart.circle(12, 12, 10),
+    LucidePart.circle(12, 12, 1),
+  ]);
+
+  /// Lucide `square`.
+  static const square = LucideGlyph([
+    LucidePart.rect(3, 3, 18, 18, 2),
+  ]);
+
+  /// Lucide `calendar-check`.
+  static const calendarCheck = LucideGlyph([
+    LucidePart.path('M8 2v3'),
+    LucidePart.path('M16 2v3'),
+    LucidePart.rect(3, 3, 18, 18, 2),
+    LucidePart.path('M3 9h18'),
+    LucidePart.path('m9 15 2 2 4-4'),
+  ]);
+
+  /// Lucide `calendar-clock`.
+  static const calendarClock = LucideGlyph([
+    LucidePart.path('M16 14v2.2l1.6 1'),
+    LucidePart.path('M16 2v3'),
+    LucidePart.path('M21 7.338V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h2.338'),
+    LucidePart.path('M3 9h5.859'),
+    LucidePart.path('M8 2v3'),
+    LucidePart.circle(16, 16, 6),
+  ]);
+
+  /// Lucide `calendar-plus`.
+  static const calendarPlus = LucideGlyph([
+    LucidePart.path('M16 18h6'),
+    LucidePart.path('M16 2v3'),
+    LucidePart.path('M19 15v6'),
+    LucidePart.path('M21 11.5V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h8.3'),
+    LucidePart.path('M3 9h18'),
+    LucidePart.path('M8 2v3'),
+  ]);
+
+  /// Lucide `wheat`.
+  static const wheat = LucideGlyph([
+    LucidePart.path('M2 22 16 8'),
+    LucidePart.path('M3.47 12.53 5 11l1.53 1.53a3.5 3.5 0 0 1 0 4.94L5 19l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z'),
+    LucidePart.path('M7.47 8.53 9 7l1.53 1.53a3.5 3.5 0 0 1 0 4.94L9 15l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z'),
+    LucidePart.path('M11.47 4.53 13 3l1.53 1.53a3.5 3.5 0 0 1 0 4.94L13 11l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z'),
+    LucidePart.path('M20 2h2v2a4 4 0 0 1-4 4h-2V6a4 4 0 0 1 4-4Z'),
+    LucidePart.path('M11.47 17.47 13 19l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L5 19l1.53-1.53a3.5 3.5 0 0 1 4.94 0Z'),
+    LucidePart.path('M15.47 13.47 17 15l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L9 15l1.53-1.53a3.5 3.5 0 0 1 4.94 0Z'),
+    LucidePart.path('M19.47 9.47 21 11l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L13 11l1.53-1.53a3.5 3.5 0 0 1 4.94 0Z'),
+  ]);
+
+  /// Lucide `trending-down`.
+  static const trendingDown = LucideGlyph([
+    LucidePart.path('M16 17h6v-6'),
+    LucidePart.path('m22 17-8.5-8.5-5 5L2 7'),
+  ]);
+
+  /// Lucide `trending-up`.
+  static const trendingUp = LucideGlyph([
+    LucidePart.path('M16 7h6v6'),
+    LucidePart.path('m22 7-8.5 8.5-5-5L2 17'),
+  ]);
+
+  /// Lucide `move-right`.
+  static const moveRight = LucideGlyph([
+    LucidePart.path('M18 8L22 12L18 16'),
+    LucidePart.path('M2 12H22'),
+  ]);
+
+  /// Lucide `sticky-note`.
+  static const stickyNote = LucideGlyph([
+    LucidePart.path('M21 9a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z'),
+    LucidePart.path('M15 3v5a1 1 0 0 0 1 1h5'),
+  ]);
+
+  /// Lucide `camera`.
+  static const camera = LucideGlyph([
+    LucidePart.path('M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z'),
+    LucidePart.circle(12, 13, 3),
+  ]);
+
+  /// Lucide `images`.
+  static const images = LucideGlyph([
+    LucidePart.path('m22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16'),
+    LucidePart.path('M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2'),
+    LucidePart.circle(13, 7, 1),
+    LucidePart.rect(8, 2, 14, 14, 2),
+  ]);
+
+  /// Lucide `image-plus`.
+  static const imagePlus = LucideGlyph([
+    LucidePart.path('M16 5h6'),
+    LucidePart.path('M19 2v6'),
+    LucidePart.path('M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5'),
+    LucidePart.path('m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'),
+    LucidePart.circle(9, 9, 2),
+  ]);
+
+  /// Lucide `image-off`.
+  static const imageOff = LucideGlyph([
+    LucidePart.path('M2 2L22 22'),
+    LucidePart.path('M10.41 10.41a2 2 0 1 1-2.83-2.83'),
+    LucidePart.path('M13.5 13.5L6 21'),
+    LucidePart.path('M18 12L21 15'),
+    LucidePart.path('M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59'),
+    LucidePart.path('M21 15V5a2 2 0 0 0-2-2H9'),
+  ]);
+
+  /// Lucide `bell-off`.
+  static const bellOff = LucideGlyph([
+    LucidePart.path('M10.268 21a2 2 0 0 0 3.464 0'),
+    LucidePart.path('M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742'),
+    LucidePart.path('m2 2 20 20'),
+    LucidePart.path('M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05'),
+  ]);
+
+  /// Lucide `scale`.
+  static const scale = LucideGlyph([
+    LucidePart.path('M12 3v18'),
+    LucidePart.path('m19 8 3 8a5 5 0 0 1-6 0zV7'),
+    LucidePart.path('M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1'),
+    LucidePart.path('m5 8 3 8a5 5 0 0 1-6 0zV7'),
+    LucidePart.path('M7 21h10'),
+  ]);
+
+  /// Lucide `baby`.
+  static const baby = LucideGlyph([
+    LucidePart.path('M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5'),
+    LucidePart.path('M15 12h.01'),
+    LucidePart.path('M19.38 6.813A9 9 0 0 1 20.8 10.2a2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1'),
+    LucidePart.path('M9 12h.01'),
+  ]);
+
+  /// Lucide `sparkles`.
+  static const sparkles = LucideGlyph([
+    LucidePart.path('M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z'),
+    LucidePart.path('M20 2v4'),
+    LucidePart.path('M22 4h-4'),
+    LucidePart.circle(4, 20, 2),
+  ]);
+
+  /// Lucide `calendar-range`.
+  static const calendarRange = LucideGlyph([
+    LucidePart.rect(3, 3, 18, 18, 2),
+    LucidePart.path('M16 2v3'),
+    LucidePart.path('M3 9h18'),
+    LucidePart.path('M8 2v3'),
+    LucidePart.path('M17 13h-6'),
+    LucidePart.path('M13 17H7'),
+    LucidePart.path('M7 13h.01'),
+    LucidePart.path('M17 17h.01'),
+  ]);
+
+  /// Lucide `locate-fixed`.
+  static const locateFixed = LucideGlyph([
+    LucidePart.path('M2 12L5 12'),
+    LucidePart.path('M19 12L22 12'),
+    LucidePart.path('M12 2L12 5'),
+    LucidePart.path('M12 19L12 22'),
+    LucidePart.circle(12, 12, 7),
+    LucidePart.circle(12, 12, 3),
+  ]);
+
+  /// Lucide `file-text`.
+  static const fileText = LucideGlyph([
+    LucidePart.path('M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z'),
+    LucidePart.path('M14 2v5a1 1 0 0 0 1 1h5'),
+    LucidePart.path('M10 9H8'),
+    LucidePart.path('M16 13H8'),
+    LucidePart.path('M16 17H8'),
+  ]);
+
+  /// Lucide `lightbulb`.
+  static const lightbulb = LucideGlyph([
+    LucidePart.path('M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5'),
+    LucidePart.path('M9 18h6'),
+    LucidePart.path('M10 22h4'),
+  ]);
 }
 
 /// Draws a [LucideGlyph] like Web's lucide-react icon (stroke 2, round caps
 /// and joins), in [color] (default: the surrounding IconTheme).
 class LucideIcon extends StatelessWidget {
-  const LucideIcon(this.glyph, {super.key, this.size = 24, this.color, this.strokeWidth = 2});
+  const LucideIcon(
+    this.glyph, {
+    super.key,
+    this.size,
+    this.color,
+    this.strokeWidth = 2,
+    this.semanticLabel,
+  });
 
   final LucideGlyph glyph;
-  final double size;
+
+  /// Like [Icon]: the surrounding [IconTheme] size (24 when none).
+  final double? size;
   final Color? color;
   final double strokeWidth;
+  final String? semanticLabel;
 
   @override
   Widget build(BuildContext context) {
-    final c = color ?? IconTheme.of(context).color ?? Colors.black;
-    return SizedBox.square(
-      dimension: size,
+    final theme = IconTheme.of(context);
+    final c = color ?? theme.color ?? Colors.black;
+    final icon = SizedBox.square(
+      dimension: size ?? theme.size ?? 24,
       child: CustomPaint(painter: _LucidePainter(glyph, c, strokeWidth)),
     );
+    return semanticLabel == null ? icon : Semantics(label: semanticLabel, image: true, child: icon);
   }
 }
 
@@ -386,23 +738,32 @@ class _LucidePainter extends CustomPainter {
     final k = size.width / 24;
     canvas.save();
     canvas.scale(k);
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
+    final width = glyph.strokeWidth ?? strokeWidth;
     for (final p in glyph.parts) {
-      switch (p.kind) {
-        case 0:
-          canvas.drawPath(_cache.putIfAbsent(p.d, () => _parse(p.d)), paint);
-        case 1:
-          canvas.drawCircle(Offset(p.x, p.y), p.r, paint);
-        default:
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(Rect.fromLTWH(p.x, p.y, p.w, p.h), Radius.circular(p.r)),
-            paint,
-          );
+      void draw(Paint paint) {
+        switch (p.kind) {
+          case 0:
+            canvas.drawPath(_cache.putIfAbsent(p.d, () => _parse(p.d)), paint);
+          case 1:
+            canvas.drawCircle(Offset(p.x, p.y), p.r, paint);
+          default:
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(Rect.fromLTWH(p.x, p.y, p.w, p.h), Radius.circular(p.r)),
+              paint,
+            );
+        }
+      }
+
+      if (p.fill > 0) {
+        draw(Paint()..color = color.withValues(alpha: color.a * p.fill));
+      }
+      if (p.line) {
+        draw(Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = p.lineWidth ?? width
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round);
       }
     }
     canvas.restore();

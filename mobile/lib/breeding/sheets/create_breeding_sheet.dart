@@ -170,7 +170,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
     if (day != null) {
       final ok = await showConfirmDialog(
         context,
-        icon: Icons.child_friendly_outlined,
+        icon: Lucide.baby,
         iconColor: AppColors.amber600,
         iconBackground: AppColors.amber100,
         title: context.tRead('nursingWarnTitle', {'sow': sow.tagId}),

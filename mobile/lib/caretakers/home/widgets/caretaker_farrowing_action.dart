@@ -5,6 +5,7 @@ import '../../../core/app_colors.dart';
 import '../../../i18n/t.dart';
 import '../../../models/breeding.dart';
 import '../../../state/my_caretaker_controller.dart';
+import '../../../shared/widgets/lucide_icons.dart';
 
 /// The caretaker's Farrowed button — only when the Owner handed THIS
 /// farrowing to them on the gestation card ("You record this farrowing").
@@ -32,7 +33,7 @@ class CaretakerFarrowingAction extends StatelessWidget {
           TextButton.icon(
             key: const Key('caretakerFarrowedLocked'),
             onPressed: null,
-            icon: const Icon(Icons.lock_outline_rounded, size: 16),
+            icon: const LucideIcon(Lucide.lock, size: 16),
             label: Text(context.t('farrowed')),
             style: TextButton.styleFrom(
               disabledBackgroundColor: AppColors.neutral100,

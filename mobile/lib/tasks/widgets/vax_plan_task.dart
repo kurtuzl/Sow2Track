@@ -11,6 +11,7 @@ import '../../models/vaccination_record.dart';
 import '../../sow_condition/vaccination/vax_record_card.dart';
 import '../../state/vaccination_controller.dart';
 import '../../shared/widgets/sow_stage_chip.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Vaccination / medication / practice tasks — a Health Monitoring task for
 /// one planned record of its sow. Completing or undoing the task completes
@@ -280,8 +281,8 @@ class _VaxPlanTaskFieldsState extends State<VaxPlanTaskFields> {
               children: [
                 Row(
                   children: [
-                    const Icon(
-                      Icons.event_available_rounded,
+                    const LucideIcon(
+                      Lucide.calendarCheck,
                       size: 18,
                       color: AppColors.emerald800,
                     ),
@@ -379,8 +380,8 @@ class _LockedBox extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(
-            Icons.lock_outline_rounded,
+          const LucideIcon(
+            Lucide.lock,
             size: 16,
             color: AppColors.neutral400,
           ),
@@ -419,7 +420,7 @@ class _PlanOption extends StatelessWidget {
   final bool enabled;
   final String title;
   final String? detail;
-  final IconData? icon;
+  final LucideGlyph? icon;
   final VoidCallback onTap;
 
   /// Can't be picked yet (waits for farrowing): shown greyed.
@@ -450,16 +451,16 @@ class _PlanOption extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(
+                LucideIcon(
                   selected
-                      ? Icons.check_box_rounded
-                      : Icons.check_box_outline_blank_rounded,
+                      ? Lucide.squareCheckBig
+                      : Lucide.square,
                   size: 18,
                   color: selected ? AppColors.emerald600 : AppColors.neutral400,
                 ),
                 const SizedBox(width: 8),
                 if (icon != null) ...[
-                  Icon(icon, size: 16, color: AppColors.neutral400),
+                  LucideIcon(icon!, size: 16, color: AppColors.neutral400),
                   const SizedBox(width: 6),
                 ],
                 Expanded(
@@ -552,8 +553,8 @@ class PlanDueDate extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const Icon(
-                Icons.lock_outline_rounded,
+              const LucideIcon(
+                Lucide.lock,
                 size: 16,
                 color: AppColors.neutral400,
               ),
@@ -610,7 +611,7 @@ class VaxPlanTaskChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(style.icon, size: 12, color: AppColors.emerald700),
+          LucideIcon(style.icon, size: 12, color: AppColors.emerald700),
           const SizedBox(width: 4),
           Flexible(
             child: Text(

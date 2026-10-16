@@ -24,9 +24,12 @@ import 'sheets/assign_existing_task_sheet.dart';
 import 'sheets/assign_sows_sheet.dart';
 import 'sheets/create_task_for_caretaker_sheet.dart';
 import '../tasks/widgets/vax_plan_task.dart';
+
 import 'package:go_router/go_router.dart';
+
 import '../models/notification.dart';
 import 'widgets/assigned_sows_tabs.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// Figma `Caretaker.tsx`'s "Caretaker Details" — pushed (not a modal, per
 /// Figma Mobile's own full-screen detail view): profile summary, a 3-stat
@@ -35,7 +38,11 @@ import 'widgets/assigned_sows_tabs.dart';
 /// data already loaded elsewhere — reading live via Provider so any mutation
 /// (from here or from the list screen) is reflected immediately.
 class CaretakerDetailScreen extends StatefulWidget {
-  const CaretakerDetailScreen({super.key, required this.caretakerId, this.focusTaskId});
+  const CaretakerDetailScreen({
+    super.key,
+    required this.caretakerId,
+    this.focusTaskId,
+  });
 
   final String caretakerId;
 
@@ -62,12 +69,18 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
 
   void _maybeApplyFocus(TaskController tasks, List<Task> caretakerTasks) {
     final id = widget.focusTaskId;
-    if (id == null || _focusApplied || !tasks.caretakerManagementInitialised) return;
+    if (id == null || _focusApplied || !tasks.caretakerManagementInitialised) {
+      return;
+    }
     _focusApplied = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!caretakerTasks.any((t) => t.id == id)) {
-        showSnack(context, context.tRead('taskNoLongerAvailable'), isError: true);
+        showSnack(
+          context,
+          context.tRead('taskNoLongerAvailable'),
+          isError: true,
+        );
         return;
       }
       setState(() => _highlightedTaskId = id);
@@ -103,7 +116,9 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
             color: highlighted ? AppColors.emerald500 : Colors.transparent,
             width: 2,
           ),
-          color: highlighted ? AppColors.emerald50.withValues(alpha: 0.6) : Colors.transparent,
+          color: highlighted
+              ? AppColors.emerald50.withValues(alpha: 0.6)
+              : Colors.transparent,
         ),
         padding: const EdgeInsets.all(2),
         child: child,
@@ -130,13 +145,18 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
     if (breedingC != null && !breedingC.initialised && !breedingC.loading) {
       WidgetsBinding.instance.addPostFrameCallback((_) => breedingC.load());
     }
-    final breedings = breedingC != null && breedingC.initialised ? breedingC.breedings : null;
+    final breedings = breedingC != null && breedingC.initialised
+        ? breedingC.breedings
+        : null;
     final taskController = context.watch<TaskController>();
     final tasks = taskController.caretakerManagementTasks;
 
-    final assignedSows =
-        sows.where((s) => !s.archived && s.assignedTo == caretaker.id).toList();
-    final caretakerTasks = tasks.where((t) => t.assignedTo == caretaker.id).toList();
+    final assignedSows = sows
+        .where((s) => !s.archived && s.assignedTo == caretaker.id)
+        .toList();
+    final caretakerTasks = tasks
+        .where((t) => t.assignedTo == caretaker.id)
+        .toList();
     final activeTasks = caretakerTasks.where((t) => !t.completed).toList();
     final completedTasks = caretakerTasks.where((t) => t.completed).toList()
       ..sort((a, b) => compareByCompletedAtDesc(a.completedAt, b.completedAt));
@@ -149,7 +169,10 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
         actions: [
           IconButton(
             onPressed: () => _remove(context, caretaker),
-            icon: const Icon(Icons.person_remove_rounded, color: AppColors.red600),
+            icon: const LucideIcon(
+              Lucide.userMinus,
+              color: AppColors.red600,
+            ),
             tooltip: context.t('removeCaretaker'),
           ),
         ],
@@ -199,11 +222,15 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
             children: [
               Text(
                 context.t('assignedSowsLabel'),
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.neutral700),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.neutral700,
+                ),
               ),
               TextButton.icon(
                 onPressed: () => openAssignSowsSheet(context, caretaker),
-                icon: const Icon(Icons.edit_rounded, size: 14),
+                icon: const LucideIcon(Lucide.pencil, size: 14),
                 label: Text(context.t('assignSowButton')),
               ),
             ],
@@ -229,18 +256,24 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
             children: [
               Text(
                 context.t('activeTasksCountHeader', {'n': activeTasks.length}),
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.neutral700),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.neutral700,
+                ),
               ),
               Row(
                 children: [
                   TextButton.icon(
-                    onPressed: () => openAssignExistingTaskSheet(context, caretaker),
-                    icon: const Icon(Icons.assignment_rounded, size: 14),
+                    onPressed: () =>
+                        openAssignExistingTaskSheet(context, caretaker),
+                    icon: const LucideIcon(Lucide.clipboardList, size: 14),
                     label: Text(context.t('assignTaskButton')),
                   ),
                   TextButton.icon(
-                    onPressed: () => openCreateTaskForCaretakerSheet(context, caretaker),
-                    icon: const Icon(Icons.add, size: 14),
+                    onPressed: () =>
+                        openCreateTaskForCaretakerSheet(context, caretaker),
+                    icon: const LucideIcon(Lucide.plus, size: 14),
                     label: Text(context.t('newTaskButton')),
                   ),
                 ],
@@ -257,16 +290,24 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
                 _ActiveTaskTile(
                   task: task,
                   sows: sows,
-                  needsAssessment: taskNeedsAssessment(task, breedings, todayString()),
+                  needsAssessment: taskNeedsAssessment(
+                    task,
+                    breedings,
+                    todayString(),
+                  ),
                   needsHeatCheck: taskNeedsHeatCheck(task, breedings),
                   // A Health Assessment task is completed by doing the
                   // sow's assessment — never a tick (unless she can't be
                   // assessed any more); a Heat Check task by recording the
                   // check (Home → Awaiting Confirmation).
-                  onMarkDone: taskNeedsAssessment(task, breedings, todayString())
+                  onMarkDone:
+                      taskNeedsAssessment(task, breedings, todayString())
                       ? () => context.push(
                           '/sow-condition',
-                          extra: HealthTaskLaunch(sowId: task.sowId!, taskId: task.id),
+                          extra: HealthTaskLaunch(
+                            sowId: task.sowId!,
+                            taskId: task.id,
+                          ),
                         )
                       : taskNeedsHeatCheck(task, breedings)
                       ? () => context.go('/')
@@ -281,7 +322,11 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
           const SizedBox(height: 12),
           Text(
             context.t('taskHistoryCountHeader', {'n': completedTasks.length}),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.neutral700),
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.neutral700,
+            ),
           ),
           const SizedBox(height: 8),
           if (completedTasks.isEmpty)
@@ -307,11 +352,13 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
   Future<void> _remove(BuildContext context, Caretaker caretaker) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.person_remove_rounded,
+      icon: Lucide.userMinus,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('removeCaretakerTitle'),
-      message: context.tRead('removeCaretakerWarning', {'email': caretaker.email}),
+      message: context.tRead('removeCaretakerWarning', {
+        'email': caretaker.email,
+      }),
       confirmLabel: context.tRead('removeCaretaker'),
       confirmColor: AppColors.red600,
     );
@@ -329,12 +376,16 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
 
   Future<void> _toggleDone(BuildContext context, Task task) async {
     try {
-      final updated = await context.read<TaskController>().toggleCompletion(task);
+      final updated = await context.read<TaskController>().toggleCompletion(
+        task,
+      );
       if (!context.mounted) return;
       showSnack(
         context,
         // Same confirmation copy as the Calendar's own Mark Done / Undo.
-        context.tRead(updated.completed ? 'taskMarkedDone' : 'taskMarkedIncomplete'),
+        context.tRead(
+          updated.completed ? 'taskMarkedDone' : 'taskMarkedIncomplete',
+        ),
       );
     } catch (error) {
       if (!context.mounted) return;
@@ -345,7 +396,7 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
   Future<void> _deleteTask(BuildContext context, String id) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.delete_rounded,
+      icon: Lucide.trash2,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteTaskTitle'),
@@ -391,7 +442,11 @@ class _ProfileCard extends StatelessWidget {
             alignment: Alignment.center,
             child: Text(
               caretaker.name.isNotEmpty ? caretaker.name[0].toUpperCase() : '?',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.emerald700),
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: AppColors.emerald700,
+              ),
             ),
           ),
           const SizedBox(width: 14),
@@ -401,22 +456,43 @@ class _ProfileCard extends StatelessWidget {
               children: [
                 Text(
                   caretaker.name,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.neutral900),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.neutral900,
+                  ),
                 ),
                 const SizedBox(height: 2),
-                Text(caretaker.email, style: const TextStyle(fontSize: 13, color: AppColors.neutral600)),
+                Text(
+                  caretaker.email,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.neutral600,
+                  ),
+                ),
                 const SizedBox(height: 4),
                 // What they can do, at a glance (the switches below change it).
                 Text(
                   [
                     context.t('rulesChecksHealth'),
                     context.t('rulesMarksCare'),
-                    context.t('rulesPlansCare', {'state': context.t(caretaker.canManageCare ? 'rulesOn' : 'rulesOff')}),
-                    context.t('rulesDecidesPregnancy',
-                        {'state': context.t(caretaker.canDecidePregnancy ? 'rulesOn' : 'rulesOff')}),
+                    context.t('rulesPlansCare', {
+                      'state': context.t(
+                        caretaker.canManageCare ? 'rulesOn' : 'rulesOff',
+                      ),
+                    }),
+                    context.t('rulesDecidesPregnancy', {
+                      'state': context.t(
+                        caretaker.canDecidePregnancy ? 'rulesOn' : 'rulesOff',
+                      ),
+                    }),
                   ].join(' · '),
                   key: const Key('caretakerRulesSummary'),
-                  style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral500),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: AppColors.neutral500,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Wrap(
@@ -425,20 +501,33 @@ class _ProfileCard extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.emerald100,
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
                         context.t('activeChip'),
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.emerald700,
+                        ),
                       ),
                     ),
                     if (caretaker.joinedAt != null)
                       Text(
-                        context.t('joinedOnLabel', {'date': DateFormat('MM/dd/yyyy').format(caretaker.joinedAt!.toLocal())}),
-                        style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+                        context.t('joinedOnLabel', {
+                          'date': DateFormat('MM/dd/yyyy')
+                              .format(caretaker.joinedAt!.toLocal()),
+                        }),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.neutral500,
+                        ),
                       ),
                   ],
                 ),
@@ -470,12 +559,26 @@ class _StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Column(
         children: [
-          Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: valueColor)),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: valueColor,
+            ),
+          ),
           const SizedBox(height: 2),
-          Text(label, style: TextStyle(fontSize: 11, color: labelColor), textAlign: TextAlign.center),
+          Text(
+            label,
+            style: TextStyle(fontSize: 11, color: labelColor),
+            textAlign: TextAlign.center,
+          ),
         ],
       ),
     );
@@ -497,7 +600,10 @@ class _EmptyBox extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       alignment: Alignment.center,
-      child: Text(text, style: const TextStyle(fontSize: 13, color: AppColors.neutral400)),
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 13, color: AppColors.neutral400),
+      ),
     );
   }
 }
@@ -515,45 +621,60 @@ class _ResponsibilitiesSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget row(String labelKey, String helpKey) => Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    context.t(labelKey),
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    context.t(helpKey),
-                    style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
-                  ),
-                ],
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.t(labelKey),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral900,
+                ),
               ),
+              const SizedBox(height: 2),
+              Text(
+                context.t(helpKey),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.neutral500,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: AppColors.emerald50,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            context.t('assignedSowsScopeLabel'),
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.emerald700,
             ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppColors.emerald50,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                context.t('assignedSowsScopeLabel'),
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.emerald700),
-              ),
-            ),
-          ],
-        );
+          ),
+        ),
+      ],
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           context.t('responsibilitiesLabel'),
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.neutral700),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: AppColors.neutral700,
+          ),
         ),
         const SizedBox(height: 8),
         Container(
@@ -568,15 +689,24 @@ class _ResponsibilitiesSection extends StatelessWidget {
             children: [
               Text(
                 context.t('responsibilitiesIntro'),
-                style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.neutral600,
+                ),
               ),
               const SizedBox(height: 10),
-              row('gestationResponsibilityLabel', 'gestationResponsibilityHelpText'),
+              row(
+                'gestationResponsibilityLabel',
+                'gestationResponsibilityHelpText',
+              ),
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Divider(height: 1, color: AppColors.neutral100),
               ),
-              row('farrowingResponsibilityLabel', 'farrowingResponsibilityHelpText'),
+              row(
+                'farrowingResponsibilityLabel',
+                'farrowingResponsibilityHelpText',
+              ),
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Divider(height: 1, color: AppColors.neutral100),
@@ -595,7 +725,10 @@ class _ResponsibilitiesSection extends StatelessWidget {
               ),
               Text(
                 context.t('tasksIndependentNote'),
-                style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.neutral400,
+                ),
               ),
             ],
           ),
@@ -621,16 +754,25 @@ class _CarePlanningSwitchState extends State<_CarePlanningSwitch> {
   Future<void> _toggle(bool next) async {
     setState(() => _pending = next);
     try {
-      await context.read<CaretakerController>().setCarePermission(widget.caretaker.id, next);
+      await context.read<CaretakerController>().setCarePermission(
+        widget.caretaker.id,
+        next,
+      );
       if (!mounted) return;
       showSnack(
         context,
-        context.tRead(next ? 'carePlanningOnToast' : 'carePlanningOffToast', {'name': widget.caretaker.name}),
+        context.tRead(next ? 'carePlanningOnToast' : 'carePlanningOffToast', {
+          'name': widget.caretaker.name,
+        }),
       );
     } catch (error) {
       if (!mounted) return;
       final message = describeError(error);
-      showSnack(context, message.isEmpty ? context.tRead('carePlanningSaveError') : message, isError: true);
+      showSnack(
+        context,
+        message.isEmpty ? context.tRead('carePlanningSaveError') : message,
+        isError: true,
+      );
     } finally {
       if (mounted) setState(() => _pending = null);
     }
@@ -649,12 +791,19 @@ class _CarePlanningSwitchState extends State<_CarePlanningSwitch> {
             children: [
               Text(
                 context.t('carePlanningLabel'),
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral900,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
                 context.t(on ? 'carePlanningOnHelp' : 'carePlanningOffHelp'),
-                style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.neutral500,
+                ),
               ),
             ],
           ),
@@ -687,16 +836,26 @@ class _DecidePregnancySwitchState extends State<_DecidePregnancySwitch> {
   Future<void> _toggle(bool next) async {
     setState(() => _pending = next);
     try {
-      await context.read<CaretakerController>().setPregnancyPermission(widget.caretaker.id, next);
+      await context.read<CaretakerController>().setPregnancyPermission(
+        widget.caretaker.id,
+        next,
+      );
       if (!mounted) return;
       showSnack(
         context,
-        context.tRead(next ? 'decidePregnancyOnToast' : 'decidePregnancyOffToast', {'name': widget.caretaker.name}),
+        context.tRead(
+          next ? 'decidePregnancyOnToast' : 'decidePregnancyOffToast',
+          {'name': widget.caretaker.name},
+        ),
       );
     } catch (error) {
       if (!mounted) return;
       final message = describeError(error);
-      showSnack(context, message.isEmpty ? context.tRead('decidePregnancySaveError') : message, isError: true);
+      showSnack(
+        context,
+        message.isEmpty ? context.tRead('decidePregnancySaveError') : message,
+        isError: true,
+      );
     } finally {
       if (mounted) setState(() => _pending = null);
     }
@@ -715,12 +874,21 @@ class _DecidePregnancySwitchState extends State<_DecidePregnancySwitch> {
             children: [
               Text(
                 context.t('decidePregnancyLabel'),
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral900,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
-                context.t(on ? 'decidePregnancyOnHelp' : 'decidePregnancyOffHelp'),
-                style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+                context.t(
+                  on ? 'decidePregnancyOnHelp' : 'decidePregnancyOffHelp',
+                ),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.neutral500,
+                ),
               ),
             ],
           ),
@@ -772,24 +940,33 @@ class _ActiveTaskTile extends StatelessWidget {
     }
     final due = DateTime.tryParse(task.dueDate);
     final today = DateTime.now();
-    final overdue = due != null &&
-        DateTime(due.year, due.month, due.day)
-            .isBefore(DateTime(today.year, today.month, today.day));
+    final overdue =
+        due != null &&
+        DateTime(
+          due.year,
+          due.month,
+          due.day,
+        ).isBefore(DateTime(today.year, today.month, today.day));
     final cfg = categoryConfig(task.category);
     final dueTimeSuffix = task.dueTime.isNotEmpty
         ? context.t('atTime', {'time': formatTimeString12h(task.dueTime)})
         : '';
-    final formattedDueDate =
-        due != null ? DateFormat('MM/dd/yyyy').format(due) : task.dueDate;
+    final formattedDueDate = due != null
+        ? DateFormat('MM/dd/yyyy').format(due)
+        : task.dueDate;
     final dueLine =
-        (overdue ? context.t('overduePrefix') : '') + formattedDueDate + dueTimeSuffix;
+        (overdue ? context.t('overduePrefix') : '') +
+        formattedDueDate +
+        dueTimeSuffix;
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: overdue ? AppColors.red50 : AppColors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: overdue ? AppColors.red200 : AppColors.neutral100),
+        border: Border.all(
+          color: overdue ? AppColors.red200 : AppColors.neutral100,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -797,13 +974,24 @@ class _ActiveTaskTile extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.circle_outlined, size: 18, color: AppColors.neutral300),
+              const LucideIcon(
+                Lucide.circle,
+                size: 18,
+                color: AppColors.neutral300,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(task.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral900)),
+                    Text(
+                      task.title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.neutral900,
+                      ),
+                    ),
                     // A task for a planned vaccine / medicine / practice.
                     if (task.vaccinationRecord != null) ...[
                       const SizedBox(height: 4),
@@ -811,7 +999,13 @@ class _ActiveTaskTile extends StatelessWidget {
                     ],
                     if (task.description.trim().isNotEmpty) ...[
                       const SizedBox(height: 2),
-                      Text(task.description, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+                      Text(
+                        task.description,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.neutral500,
+                        ),
+                      ),
                     ],
                     const SizedBox(height: 6),
                     Wrap(
@@ -820,7 +1014,10 @@ class _ActiveTaskTile extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: cfg.background,
                             borderRadius: BorderRadius.circular(999),
@@ -828,12 +1025,19 @@ class _ActiveTaskTile extends StatelessWidget {
                           ),
                           child: Text(
                             context.t(cfg.labelKey),
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cfg.foreground),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: cfg.foreground,
+                            ),
                           ),
                         ),
                         if (relatedSow != null)
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.pink50,
                               borderRadius: BorderRadius.circular(999),
@@ -841,7 +1045,11 @@ class _ActiveTaskTile extends StatelessWidget {
                             ),
                             child: Text(
                               relatedSow.tagId,
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.pink700),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.pink700,
+                              ),
                             ),
                           ),
                         // Every task here is assigned to this caretaker; one
@@ -849,24 +1057,37 @@ class _ActiveTaskTile extends StatelessWidget {
                         // createdBy — never from assignedTo) says so.
                         if (task.createdByCaretaker)
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.blue50,
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
                               context.t('createdByLabel', {
-                                'name': task.createdByName ?? context.t('caretakerRoleWord'),
+                                'name':
+                                    task.createdByName ??
+                                    context.t('caretakerRoleWord'),
                               }),
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.blue700),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.blue700,
+                              ),
                             ),
                           ),
                         Text(
                           dueLine,
                           style: TextStyle(
                             fontSize: 11,
-                            fontWeight: overdue ? FontWeight.w600 : FontWeight.normal,
-                            color: overdue ? AppColors.red600 : AppColors.neutral400,
+                            fontWeight: overdue
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                            color: overdue
+                                ? AppColors.red600
+                                : AppColors.neutral400,
                           ),
                         ),
                       ],
@@ -885,10 +1106,10 @@ class _ActiveTaskTile extends StatelessWidget {
               _CompactTaskActionButton(
                 onPressed: onMarkDone,
                 icon: needsAssessment
-                    ? Icons.monitor_heart_rounded
+                    ? Lucide.activity
                     : needsHeatCheck
-                    ? Icons.assignment_turned_in_outlined
-                    : Icons.check_circle_rounded,
+                    ? Lucide.clipboardCheck
+                    : Lucide.circleCheck,
                 label: context.t(
                   needsAssessment
                       ? 'doAssessmentButton'
@@ -902,7 +1123,7 @@ class _ActiveTaskTile extends StatelessWidget {
               const SizedBox(width: 8),
               _CompactTaskActionButton(
                 onPressed: onEdit,
-                icon: Icons.edit_rounded,
+                icon: Lucide.pencil,
                 label: context.t('editButton'),
                 color: AppColors.blue700,
                 background: AppColors.blue50,
@@ -910,7 +1131,7 @@ class _ActiveTaskTile extends StatelessWidget {
               const SizedBox(width: 8),
               _CompactTaskActionButton(
                 onPressed: onDelete,
-                icon: Icons.delete_rounded,
+                icon: Lucide.trash2,
                 label: context.t('delete'),
                 color: AppColors.red700,
                 background: AppColors.red50,
@@ -960,8 +1181,10 @@ class _CompletedTaskTile extends StatelessWidget {
     final label = byOwner
         ? context.t('completedByYouCaretakerTaskLabel')
         : (task.completedByName != null
-            ? context.t('completedByNameLabel', {'name': task.completedByName!})
-            : context.t('completedByCaretakerLabel'));
+              ? context.t('completedByNameLabel', {
+                  'name': task.completedByName!,
+                })
+              : context.t('completedByCaretakerLabel'));
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -973,7 +1196,7 @@ class _CompletedTaskTile extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.check_circle, size: 18, color: AppColors.emerald500),
+          const LucideIcon(Lucide.circleCheck, size: 18, color: AppColors.emerald500),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -995,7 +1218,10 @@ class _CompletedTaskTile extends StatelessWidget {
                   children: [
                     if (relatedSow != null)
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.pink50,
                           borderRadius: BorderRadius.circular(999),
@@ -1003,11 +1229,18 @@ class _CompletedTaskTile extends StatelessWidget {
                         ),
                         child: Text(
                           relatedSow.tagId,
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.pink700),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.pink700,
+                          ),
                         ),
                       ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: byOwner ? AppColors.blue50 : AppColors.emerald50,
                         borderRadius: BorderRadius.circular(999),
@@ -1017,18 +1250,25 @@ class _CompletedTaskTile extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: byOwner ? AppColors.blue700 : AppColors.emerald700,
+                          color: byOwner
+                              ? AppColors.blue700
+                              : AppColors.emerald700,
                         ),
                       ),
                     ),
                     if (task.completedAt != null)
                       Text(
-                        DateFormat('MM/dd/yyyy').format(DateTime.parse(task.completedAt!)),
-                        style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
+                        DateFormat('MM/dd/yyyy')
+                            .format(DateTime.parse(task.completedAt!)),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.neutral400,
+                        ),
                       ),
                   ],
                 ),
-                if (task.completionNotes != null && task.completionNotes!.trim().isNotEmpty) ...[
+                if (task.completionNotes != null &&
+                    task.completionNotes!.trim().isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Container(
                     width: double.infinity,
@@ -1042,12 +1282,19 @@ class _CompletedTaskTile extends StatelessWidget {
                       children: [
                         Text(
                           context.t('completionNotesLabel'),
-                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.neutral500),
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.neutral500,
+                          ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           task.completionNotes!,
-                          style: const TextStyle(fontSize: 12, color: AppColors.neutral700),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.neutral700,
+                          ),
                         ),
                       ],
                     ),
@@ -1063,14 +1310,14 @@ class _CompletedTaskTile extends StatelessWidget {
               if (byOwner)
                 _CompactTaskActionButton(
                   onPressed: onReopen,
-                  icon: Icons.replay,
+                  icon: Lucide.rotateCcw,
                   label: context.t('reopenTaskButton'),
                   color: AppColors.amber700,
                   background: AppColors.amber50,
                 ),
               _CompactTaskActionButton(
                 onPressed: onDelete,
-                icon: Icons.delete_rounded,
+                icon: Lucide.trash2,
                 label: context.t('delete'),
                 color: AppColors.red700,
                 background: AppColors.red50,
@@ -1097,7 +1344,7 @@ class _CompactTaskActionButton extends StatelessWidget {
   });
 
   final VoidCallback onPressed;
-  final IconData icon;
+  final LucideGlyph icon;
   final String label;
   final Color color;
   final Color background;
@@ -1115,9 +1362,16 @@ class _CompactTaskActionButton extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 14, color: color),
+              LucideIcon(icon, size: 14, color: color),
               const SizedBox(width: 4),
-              Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
             ],
           ),
         ),

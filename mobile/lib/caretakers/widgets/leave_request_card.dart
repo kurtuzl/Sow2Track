@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Figma `Caretaker.tsx`'s Leave Requests card — avatar initial, "Pending"
 /// chip, a red-tinted stat pair when the caretaker still has assignments,
@@ -74,7 +75,7 @@ class LeaveRequestCard extends StatelessWidget {
                         const _PendingBadge(),
                         if (hasRisk) ...[
                           const SizedBox(width: 6),
-                          const Icon(Icons.error_rounded, size: 14, color: AppColors.red500),
+                          const LucideIcon(Lucide.circleAlert, size: 14, color: AppColors.red500),
                         ],
                       ],
                     ),

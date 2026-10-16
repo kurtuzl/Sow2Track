@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
+import 'lucide_icons.dart';
 
 /// The green "Task: …" banner on top of the place a task is done (Health
 /// check, heat check): its title, when it's due, what completes it, and —
@@ -50,7 +51,7 @@ class TaskBanner extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(done ? Icons.check_circle_rounded : Icons.assignment_turned_in_rounded, size: 18, color: fg),
+              LucideIcon(done ? Lucide.circleCheck : Lucide.clipboardCheck, size: 18, color: fg),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
@@ -86,7 +87,7 @@ class TaskBanner extends StatelessWidget {
                   ],
                 ),
               ),
-              if (onTap != null) const Icon(Icons.chevron_right_rounded, size: 20, color: fg),
+              if (onTap != null) const LucideIcon(Lucide.chevronRight, size: 20, color: fg),
             ],
           ),
         ),

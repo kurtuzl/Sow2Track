@@ -30,6 +30,7 @@ import 'widgets/caretaker_task_detail_sheet.dart';
 import '../../state/pregnancy_check_controller.dart';
 import '../../calendar/widgets/heat_window_sheet.dart';
 import '../sow_condition/caretaker_health_screen.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Caretaker Calendar — Figma Make `pages/Calendar.tsx`'s caretaker branch is
 /// the visual source of truth. Like every Caretaker page in Figma's
@@ -49,7 +50,8 @@ class CaretakerCalendarScreen extends StatefulWidget {
   const CaretakerCalendarScreen({super.key});
 
   @override
-  State<CaretakerCalendarScreen> createState() => _CaretakerCalendarScreenState();
+  State<CaretakerCalendarScreen> createState() =>
+      _CaretakerCalendarScreenState();
 }
 
 class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
@@ -69,7 +71,8 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       // A not-yet-active caretaker has no farm to load data for — this would
       // just 404 (see NotJoinedFarmView, shown instead below).
       final isActive =
-          context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
+          context.read<MyCaretakerController>().record?.status ==
+          CaretakerStatus.active;
       if (!isActive) return;
       final tasks = context.read<MyTaskController>();
       final home = context.read<MyHomeController>();
@@ -119,9 +122,12 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     setState(() => _selectedDay = _selectedDay == day ? null : day);
   }
 
-  List<({String label, CalCategory? value})> _filterOptions(BuildContext context) => [
-        for (final o in calendarKindOptions) (label: context.t(o.labelKey), value: o.value),
-      ];
+  List<({String label, CalCategory? value})> _filterOptions(
+    BuildContext context,
+  ) => [
+    for (final o in calendarKindOptions)
+      (label: context.t(o.labelKey), value: o.value),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -139,17 +145,22 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     final homeC = context.watch<MyHomeController>();
     final planC = context.watch<MyVaccinationController>();
     // Heat check windows of their own sows.
-    final heatChecks = watchPregnancyChecks<MyPregnancyCheckController>(context);
+    final heatChecks = watchPregnancyChecks<MyPregnancyCheckController>(
+      context,
+    );
     if (!planC.initialised && planC.status == VaxLoadStatus.idle) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && planC.status == VaxLoadStatus.idle) planC.load(silent: true);
+        if (mounted && planC.status == VaxLoadStatus.idle) {
+          planC.load(silent: true);
+        }
       });
     }
 
     final loading =
         (!taskC.initialised && taskC.status == MyTaskLoadStatus.loading) ||
-            (!homeC.initialised && homeC.status == MyHomeLoadStatus.loading);
-    final error = (!taskC.initialised ? taskC.error : null) ??
+        (!homeC.initialised && homeC.status == MyHomeLoadStatus.loading);
+    final error =
+        (!taskC.initialised ? taskC.error : null) ??
         (!homeC.initialised ? homeC.error : null);
 
     final allEvents = buildCalendarEvents(
@@ -190,7 +201,12 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       final iso = dateString(DateTime(_current.year, _current.month, day));
       final cats = <CalCategory>[];
       for (final e in allEvents) {
-        if (e.date == iso && !e.completed && !isOpenHeatWindow(e) && !cats.contains(e.category)) cats.add(e.category);
+        if (e.date == iso &&
+            !e.completed &&
+            !isOpenHeatWindow(e) &&
+            !cats.contains(e.category)) {
+          cats.add(e.category);
+        }
       }
       return [for (final c in cats.take(2)) calCategoryConfig(c).dot];
     }
@@ -198,7 +214,9 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     // Open heat check windows: a line under each of their days.
     bool heatForDay(int day) {
       final iso = dateString(DateTime(_current.year, _current.month, day));
-      return categoryFiltered.any((e) => isOpenHeatWindow(e) && calendarEventOnDay(e, iso));
+      return categoryFiltered.any(
+        (e) => isOpenHeatWindow(e) && calendarEventOnDay(e, iso),
+      );
     }
 
     bool doneForDay(int day) {
@@ -216,12 +234,16 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     // when a day is selected, else the plain category/"All Events" heading.
     final heading = selectedDate != null
         ? (categoryLabel != null
-            ? '${DateFormat('MMMM d, yyyy').format(selectedDate)} · $categoryLabel'
-            : DateFormat('MMMM d, yyyy').format(selectedDate))
+              ? '${DateFormat('MMMM d, yyyy').format(selectedDate)} · $categoryLabel'
+              : DateFormat('MMMM d, yyyy').format(selectedDate))
         : switch (_filter) {
             null => context.t('allEvents'),
-            CalCategory.expectedFarrowing => context.t('expectedFarrowingTitle'),
-            final f => context.t('categoryEventsHeading', {'category': context.t(calKindLabelKey(f))}),
+            CalCategory.expectedFarrowing => context.t(
+              'expectedFarrowingTitle',
+            ),
+            final f => context.t('categoryEventsHeading', {
+              'category': context.t(calKindLabelKey(f)),
+            }),
           };
 
     return Scaffold(
@@ -268,13 +290,15 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
                       child: Center(child: CircularProgressIndicator()),
                     )
                   : error != null
-                      ? _ErrorBox(message: error, onRetry: _refresh)
-                      : CalendarEventList(
-                          heading: heading,
-                          events: displayedEvents,
-                          onTap: (e) => _openDetail(taskC, e),
-                          onClear: selectedDate != null ? () => setState(() => _selectedDay = null) : null,
-                        ),
+                  ? _ErrorBox(message: error, onRetry: _refresh)
+                  : CalendarEventList(
+                      heading: heading,
+                      events: displayedEvents,
+                      onTap: (e) => _openDetail(taskC, e),
+                      onClear: selectedDate != null
+                          ? () => setState(() => _selectedDay = null)
+                          : null,
+                    ),
             ),
           ],
         ),
@@ -288,13 +312,19 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       openHeatWindowSheet(
         context,
         heat: heat,
-        breeding: context.read<MyHomeController>().breedings.where((b) => b.id == heat.breedingId).firstOrNull,
+        breeding: context
+            .read<MyHomeController>()
+            .breedings
+            .where((b) => b.id == heat.breedingId)
+            .firstOrNull,
         // Their own sow: they check her.
         caretakerId: null,
         caretakerName: null,
         checks: context.read<MyPregnancyCheckController?>()?.checks ?? const [],
         // Recording is theirs only when the Owner turned on Decide Pregnancy.
-        canRecord: context.read<MyCaretakerController>().record?.canDecidePregnancy ?? false,
+        canRecord:
+            context.read<MyCaretakerController>().record?.canDecidePregnancy ??
+            false,
         canAssign: false,
         checkController: context.read<MyPregnancyCheckController?>(),
         // Her Heat Check task (if any) is done now.
@@ -305,7 +335,11 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     if (event.type == CalEventType.farrowing) {
       showAppBottomSheet<void>(
         context,
-        title: context.tRead(event.tentative ? 'expectedFarrowingIfPregnant' : 'expectedFarrowingTitle'),
+        title: context.tRead(
+          event.tentative
+              ? 'expectedFarrowingIfPregnant'
+              : 'expectedFarrowingTitle',
+        ),
         child: CaretakerExpectedFarrowingSheet(breedingId: event.sourceId),
       );
       return;
@@ -315,10 +349,15 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     // the plan), else the plan itself, read-only.
     var taskId = event.sourceId;
     if (event.type == CalEventType.vaccination) {
-      final plan = context.read<MyVaccinationController>().records.where((r) => r.id == event.sourceId).firstOrNull;
+      final plan = context
+          .read<MyVaccinationController>()
+          .records
+          .where((r) => r.id == event.sourceId)
+          .firstOrNull;
       if (plan == null) return;
       final planTask = plan.task;
-      final known = planTask != null && taskC.tasks.any((t) => t.id == planTask.id);
+      final known =
+          planTask != null && taskC.tasks.any((t) => t.id == planTask.id);
       if (!known) {
         openPlanDetailSheet(
           context,
@@ -370,7 +409,9 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     // A Heat Check task: her page, where the check is recorded.
     if (task.isHeatCheck) {
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => CaretakerSowDetailScreen(sowId: task.sowId!)),
+        MaterialPageRoute(
+          builder: (_) => CaretakerSowDetailScreen(sowId: task.sowId!),
+        ),
       );
       if (mounted) await taskC.load(silent: true);
       return;
@@ -378,7 +419,10 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     final notes = await openCompleteTaskSheet(context);
     if (notes == null || !mounted) return; // sheet cancelled
     try {
-      await taskC.complete(task.id, completionNotes: notes.isEmpty ? null : notes);
+      await taskC.complete(
+        task.id,
+        completionNotes: notes.isEmpty ? null : notes,
+      );
       if (mounted) showSnack(context, context.tRead('taskCompletedMessage'));
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
@@ -463,14 +507,17 @@ class _CalendarHeader extends StatelessWidget {
             children: [
               CalendarTodayButton(onTap: onToday),
               const SizedBox(width: 4),
-              _NavButton(icon: Icons.chevron_left, onTap: onPrev),
-              _NavButton(icon: Icons.chevron_right, onTap: onNext),
+              _NavButton(icon: Lucide.chevronLeft, onTap: onPrev),
+              _NavButton(icon: Lucide.chevronRight, onTap: onNext),
               const Spacer(),
               InkWell(
                 onTap: onMonthLabelTap,
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -483,8 +530,11 @@ class _CalendarHeader extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      const Icon(Icons.keyboard_arrow_down,
-                          size: 18, color: AppColors.neutral500),
+                      const LucideIcon(
+                        Lucide.chevronDown,
+                        size: 18,
+                        color: AppColors.neutral500,
+                      ),
                     ],
                   ),
                 ),
@@ -511,7 +561,7 @@ class _CalendarHeader extends StatelessWidget {
 class _NavButton extends StatelessWidget {
   const _NavButton({required this.icon, required this.onTap});
 
-  final IconData icon;
+  final LucideGlyph icon;
   final VoidCallback onTap;
 
   @override
@@ -521,7 +571,7 @@ class _NavButton extends StatelessWidget {
       customBorder: const CircleBorder(),
       child: Padding(
         padding: const EdgeInsets.all(8),
-        child: Icon(icon, size: 20, color: AppColors.neutral700),
+        child: LucideIcon(icon, size: 20, color: AppColors.neutral700),
       ),
     );
   }
@@ -551,7 +601,10 @@ class _ErrorBox extends StatelessWidget {
             style: const TextStyle(color: AppColors.red700),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: () => onRetry(), child: Text(context.t('tryAgain'))),
+          OutlinedButton(
+            onPressed: () => onRetry(),
+            child: Text(context.t('tryAgain')),
+          ),
         ],
       ),
     );

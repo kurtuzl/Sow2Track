@@ -21,6 +21,8 @@ import 'package:mobile/state/my_caretaker_controller.dart';
 import 'package:mobile/state/vaccination_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
+import 'test_helpers/lucide_finder.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 
 Future<String?> _noToken() async => null;
 
@@ -141,8 +143,8 @@ void main() {
     testWidgets("the Owner's plan: do it, but not change or remove it", (tester) async {
       await _pumpCard(tester, _record());
       expect(find.byKey(const Key('vaxMarkDone')), findsOneWidget);
-      expect(find.byIcon(Icons.edit_rounded), findsNothing);
-      expect(find.byIcon(Icons.delete_rounded), findsNothing);
+      expect(findLucide(Lucide.pencil), findsNothing);
+      expect(findLucide(Lucide.trash2), findsNothing);
       expect(find.text(_en('vaxOwnerPlanLockedNote')), findsOneWidget);
       // Says who planned it.
       expect(find.text(_en('careAddedByOwner')), findsOneWidget);
@@ -150,8 +152,8 @@ void main() {
 
     testWidgets('what they added themselves: change and remove it; says "Added by you"', (tester) async {
       await _pumpCard(tester, _record(createdByUid: _me, createdByCaretakerName: 'Kurtaker'));
-      expect(find.byIcon(Icons.edit_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.delete_rounded), findsOneWidget);
+      expect(findLucide(Lucide.pencil), findsOneWidget);
+      expect(findLucide(Lucide.trash2), findsOneWidget);
       expect(find.text(_en('careAddedByYou')), findsOneWidget);
     });
 
@@ -171,8 +173,8 @@ void main() {
   group('Care Planning on', () {
     testWidgets("the Owner's plan can be changed and removed", (tester) async {
       await _pumpCard(tester, _record(), canManageCare: true);
-      expect(find.byIcon(Icons.edit_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.delete_rounded), findsOneWidget);
+      expect(findLucide(Lucide.pencil), findsOneWidget);
+      expect(findLucide(Lucide.trash2), findsOneWidget);
       expect(find.byKey(const Key('vaxOwnerTaskLockedNote')), findsNothing);
     });
 
@@ -182,7 +184,7 @@ void main() {
         _record(task: {'id': 't1', 'assignedTo': 'c1', 'assigneeName': 'Kurtaker', 'completed': false, 'dueDate': '2026-10-01'}),
         canManageCare: true,
       );
-      expect(find.byIcon(Icons.edit_rounded), findsNothing);
+      expect(findLucide(Lucide.pencil), findsNothing);
       expect(find.text(_en('vaxOwnerTaskLockedNote')), findsOneWidget);
     });
   });

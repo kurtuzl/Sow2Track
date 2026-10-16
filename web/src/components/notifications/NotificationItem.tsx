@@ -242,7 +242,11 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     case 'careUpdatedByCaretaker': {
       const values = { name: data.caretakerName || '', care: data.name || '', sow: data.sowNumber || '', n: data.count ?? 1 }
       body =
-        data.action === 'recorded'
+        data.action === 'cleaned'
+          ? t('notifPenCleanedBody', values)
+          : data.action === 'moved'
+            ? t('notifPenMovedBody', values)
+            : data.action === 'recorded'
           ? t('notifCareRecordedBody', values)
           : data.action === 'changed'
             ? t('notifCareChangedBody', values)

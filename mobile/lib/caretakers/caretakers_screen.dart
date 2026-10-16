@@ -25,6 +25,7 @@ import 'sheets/leave_request_review_sheet.dart';
 import 'widgets/caretaker_card.dart';
 import 'widgets/leave_request_card.dart';
 import 'widgets/recent_activity_card.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// Owner-side Caretaker management — Figma `Caretaker.tsx`'s structure:
 /// Header -> Recent Activity -> Pending Invitations (hidden when empty) ->
@@ -60,7 +61,9 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
       if (!sows.initialised) sows.load();
       final tasks = context.read<TaskController>();
       if (!tasks.initialised) tasks.load();
-      if (!tasks.caretakerManagementInitialised) tasks.loadCaretakerManagement();
+      if (!tasks.caretakerManagementInitialised) {
+        tasks.loadCaretakerManagement();
+      }
       final notifications = context.read<NotificationController>();
       if (!notifications.initialised) notifications.load();
       final assessments = context.read<HealthAssessmentController>();
@@ -88,11 +91,13 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
   Future<void> _cancel(CaretakerController c, Caretaker caretaker) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.close,
+      icon: Lucide.x,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('cancelInvitationTitle'),
-      message: context.tRead('cancelInvitationWarning', {'email': caretaker.email}),
+      message: context.tRead('cancelInvitationWarning', {
+        'email': caretaker.email,
+      }),
       confirmLabel: context.tRead('cancelInvitation'),
       confirmColor: AppColors.red600,
     );
@@ -101,7 +106,9 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
     setState(() => _busy.add(caretaker.id));
     try {
       await c.remove(caretaker.id);
-      if (mounted) showSnack(context, context.tRead('invitationCancelledMessage'));
+      if (mounted) {
+        showSnack(context, context.tRead('invitationCancelledMessage'));
+      }
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     } finally {
@@ -112,11 +119,13 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
   Future<void> _remove(CaretakerController c, Caretaker caretaker) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.person_remove_rounded,
+      icon: Lucide.userMinus,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('removeCaretakerTitle'),
-      message: context.tRead('removeCaretakerWarning', {'email': caretaker.email}),
+      message: context.tRead('removeCaretakerWarning', {
+        'email': caretaker.email,
+      }),
       confirmLabel: context.tRead('removeCaretaker'),
       confirmColor: AppColors.red600,
     );
@@ -136,16 +145,27 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
   void _openDetail(Caretaker caretaker, {String? focusTaskId}) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => CaretakerDetailScreen(caretakerId: caretaker.id, focusTaskId: focusTaskId),
+        builder: (_) => CaretakerDetailScreen(
+          caretakerId: caretaker.id,
+          focusTaskId: focusTaskId,
+        ),
       ),
     );
   }
 
   /// Applies [CaretakersScreen.launch] once everything it needs has loaded.
-  void _maybeApplyLaunch(CaretakerController c, SowController sows, TaskController tasks) {
+  void _maybeApplyLaunch(
+    CaretakerController c,
+    SowController sows,
+    TaskController tasks,
+  ) {
     final launch = widget.launch;
     if (launch == null || _launchApplied) return;
-    if (!c.initialised || !sows.initialised || !tasks.caretakerManagementInitialised) return;
+    if (!c.initialised ||
+        !sows.initialised ||
+        !tasks.caretakerManagementInitialised) {
+      return;
+    }
     _launchApplied = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -154,8 +174,13 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
         if (caretaker.id == launch.caretakerId) target = caretaker;
       }
       if (target == null) {
-        showSnack(context, context.tRead('caretakerNoLongerAvailable'), isError: true);
-      } else if (launch.reviewLeave && (target.leaveRequest?.isPending ?? false)) {
+        showSnack(
+          context,
+          context.tRead('caretakerNoLongerAvailable'),
+          isError: true,
+        );
+      } else if (launch.reviewLeave &&
+          (target.leaveRequest?.isPending ?? false)) {
         openLeaveRequestReviewSheet(
           context,
           caretaker: target,
@@ -163,7 +188,9 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
           activeTaskCount: _activeTaskCount(tasks, target),
         );
       } else {
-        if (launch.reviewLeave) showSnack(context, context.tRead('leaveRequestNoLongerPending'));
+        if (launch.reviewLeave) {
+          showSnack(context, context.tRead('leaveRequestNoLongerPending'));
+        }
         _openDetail(target, focusTaskId: launch.taskId);
       }
     });
@@ -201,15 +228,15 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
       .where((s) => !s.archived && s.assignedTo == caretaker.id)
       .length;
 
-  int _activeTaskCount(TaskController tasks, Caretaker caretaker) =>
-      tasks.caretakerManagementTasks
-          .where((t) => t.assignedTo == caretaker.id && !t.completed)
-          .length;
+  int _activeTaskCount(TaskController tasks, Caretaker caretaker) => tasks
+      .caretakerManagementTasks
+      .where((t) => t.assignedTo == caretaker.id && !t.completed)
+      .length;
 
-  int _completedTaskCount(TaskController tasks, Caretaker caretaker) =>
-      tasks.caretakerManagementTasks
-          .where((t) => t.assignedTo == caretaker.id && t.completed)
-          .length;
+  int _completedTaskCount(TaskController tasks, Caretaker caretaker) => tasks
+      .caretakerManagementTasks
+      .where((t) => t.assignedTo == caretaker.id && t.completed)
+      .length;
 
   /// Same overdue definition used inline by `_ActiveTaskTile` on the detail
   /// screen (active task whose due date is before today, date-only
@@ -250,8 +277,9 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
       );
     }
 
-    final leaveRequests =
-        c.active.where((cr) => cr.leaveRequest?.isPending ?? false).toList();
+    final leaveRequests = c.active
+        .where((cr) => cr.leaveRequest?.isPending ?? false)
+        .toList();
 
     return Padding(
       padding: const EdgeInsets.all(24),
@@ -271,7 +299,8 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
               PendingCaretakerCard(
                 caretaker: caretaker,
                 busy: _busy.contains(caretaker.id),
-                farmName: context.watch<FarmController>().currentFarm?.name ?? '',
+                farmName:
+                    context.watch<FarmController>().currentFarm?.name ?? '',
                 onResend: () => _resend(c, caretaker),
                 onCancel: () => _cancel(c, caretaker),
               ),
@@ -323,13 +352,14 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
                     openAssignExistingTaskSheet(context, caretaker),
                 onAssignSows: () => openAssignSowsSheet(context, caretaker),
                 onViewDetails: () => _openDetail(caretaker),
-                onReviewLeaveRequest: (caretaker.leaveRequest?.isPending ?? false)
+                onReviewLeaveRequest:
+                    (caretaker.leaveRequest?.isPending ?? false)
                     ? () => openLeaveRequestReviewSheet(
-                          context,
-                          caretaker: caretaker,
-                          assignedSowCount: _assignedSowCount(sows, caretaker),
-                          activeTaskCount: _activeTaskCount(tasks, caretaker),
-                        )
+                        context,
+                        caretaker: caretaker,
+                        assignedSowCount: _assignedSowCount(sows, caretaker),
+                        activeTaskCount: _activeTaskCount(tasks, caretaker),
+                      )
                     : null,
               ),
               const SizedBox(height: 12),
@@ -380,7 +410,10 @@ class _Header extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   subtitle,
-                  style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: AppColors.neutral600,
+                  ),
                 ),
               ],
             ),
@@ -391,10 +424,13 @@ class _Header extends StatelessWidget {
               minimumSize: Size.zero,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+              textStyle: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
             ),
             onPressed: () => openInviteCaretakerSheet(context),
-            icon: const Icon(Icons.person_add_alt_1, size: 16),
+            icon: const LucideIcon(Lucide.userPlus, size: 16),
             label: Text(context.t('inviteCaretaker')),
           ),
         ],
@@ -410,13 +446,13 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-        text,
-        style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w700,
-          color: AppColors.neutral900,
-        ),
-      );
+    text,
+    style: const TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.w700,
+      color: AppColors.neutral900,
+    ),
+  );
 }
 
 class _EmptyState extends StatelessWidget {
@@ -437,7 +473,11 @@ class _EmptyState extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(Icons.group_rounded, size: 40, color: AppColors.neutral300),
+          const LucideIcon(
+            Lucide.users,
+            size: 40,
+            color: AppColors.neutral300,
+          ),
           const SizedBox(height: 12),
           Text(
             title,
@@ -482,7 +522,10 @@ class _ErrorBox extends StatelessWidget {
             style: const TextStyle(color: AppColors.red700),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
+          OutlinedButton(
+            onPressed: onRetry,
+            child: Text(context.t('tryAgain')),
+          ),
         ],
       ),
     );

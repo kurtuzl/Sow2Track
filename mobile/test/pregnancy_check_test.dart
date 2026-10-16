@@ -29,6 +29,8 @@ import 'package:mobile/state/breeding_controller.dart';
 import 'package:mobile/state/pregnancy_check_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
+import 'test_helpers/lucide_finder.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 
 Future<String?> _noToken() async => null;
 
@@ -466,7 +468,7 @@ void main() {
       find.byKey(const Key('pregnancyCheckStatus-waiting-second')),
       findsOneWidget,
     );
-    expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
+    expect(findLucide(Lucide.trash2), findsNothing);
     await tester.tap(find.byKey(const Key('recordHeatCheck')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('heatMethod-back-pressure')));

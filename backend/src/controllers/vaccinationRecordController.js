@@ -277,6 +277,17 @@ const insertRecord = async (body, { ownerId, farmId, sowId, breedingId, createdB
   // Only the sow's current gestation/lactation cycle accepts new records.
   const access = await cycleAccess({ sowId, breedingId, type: v.type });
   if (access.error) return { error: access.error };
+  // The pen cleaning / pen move: one per pregnancy.
+  if (breedingId && rules.isPenPrep({ type: v.type, timingKey: v.timingKey, name: v.name })) {
+    const { rows: existing } = await pool.query(
+      `SELECT 1 FROM vaccination_records WHERE breeding_id = $1 AND type = $2 AND timing_key = $3
+         AND lower(trim(name)) = lower(trim($4)) LIMIT 1`,
+      [breedingId, v.type, v.timingKey, v.name]
+    );
+    if (existing.length > 0) {
+      return { error: { status: 409, message: `She already has "${v.name.trim()}" for this pregnancy.` } };
+    }
+  }
   const asRecord = { type: v.type, name: v.name, timingKey: v.timingKey, scheduledDate: v.scheduledDate };
   // In gestation, an after-farrowing record waits for the actual farrowing
   // day for its date (and can't be recorded as done yet).
@@ -763,6 +774,9 @@ const updateRecord = async (req, res) => {
     if (!current) {
       return res.status(404).json({ success: false, message: "Record not found." });
     }
+    if (rules.isPenPrep(recordOf(current))) {
+      return res.status(400).json({ success: false, message: rules.PEN_PREP_LOCKED });
+    }
     const { error, row } = await applyRecordUpdate(req.body || {}, current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
     res.json({ success: true, record: serializeRecord(row) });
@@ -781,6 +795,9 @@ const updateMyRecord = async (req, res) => {
     }
     // A plan the Owner gave as a task, or (without Care Planning) anyone
     // else's plan: only the Owner may change it.
+    if (rules.isPenPrep(recordOf(resolved.current))) {
+      return res.status(400).json({ success: false, message: rules.PEN_PREP_LOCKED });
+    }
     const denied = careRules.changeCareError(resolved.caretaker, req.user.uid, resolved.current);
     if (denied) return res.status(403).json({ success: false, message: denied });
     const { error, row } = await applyRecordUpdate(req.body || {}, resolved.current);
@@ -893,14 +910,33 @@ const completeRecord = async (req, res) => {
 };
 
 // POST /api/vaccination-records/mine/:id/complete — Caretaker-only.
+/** The pen cleaning / pen move is done by whoever farrows her — a caretaker
+ *  only when the Owner handed her farrowing to them (or gave it to them as a
+ *  task earlier). Null when allowed, else the message. */
+const penPrepError = async (caretaker, current) => {
+  if (!rules.isPenPrep(recordOf(current))) return null;
+  if (current.linked_task && current.linked_task.assigned_to === caretaker.id) return null;
+  const { rows } = await pool.query(`SELECT farrowing_caretaker_id FROM breedings WHERE id = $1`, [
+    current.breeding_id,
+  ]);
+  if (rows[0]?.farrowing_caretaker_id === caretaker.id) return null;
+  return "The Owner farrows her, so the Owner does this.";
+};
+
 const completeMyRecord = async (req, res) => {
   try {
     const resolved = await resolveMyOwnedRecord(req, req.params.id);
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
+    const notMine = await penPrepError(resolved.caretaker, resolved.current);
+    if (notMine) return res.status(403).json({ success: false, message: notMine });
     const { error, row } = await applyComplete(req, resolved.current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
     const current = resolved.current;
     let saved = row;
+    // The pen cleaned / she's moved: the Owner hears it (a task says so itself).
+    if (!current.linked_task && rules.isPenPrep(recordOf(current))) {
+      await notifyCareChange(req, resolved.caretaker, row, rules.isPenCleaning(recordOf(current)) ? "cleaned" : "moved");
+    }
     if (current.linked_task && !current.linked_task.completed) {
       // Done from the Health page: the task for this plan is done too.
       const task = await completeLinkedTask(pool, current.id, req.user.uid);
@@ -957,6 +993,8 @@ const undoMyRecord = async (req, res) => {
   try {
     const resolved = await resolveMyOwnedRecord(req, req.params.id);
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
+    const notMine = await penPrepError(resolved.caretaker, resolved.current);
+    if (notMine) return res.status(403).json({ success: false, message: notMine });
     // Only their own completion (the Owner can undo anyone's).
     const denied = careRules.undoCareError(req.user.uid, resolved.current);
     if (denied) return res.status(403).json({ success: false, message: denied });
@@ -992,6 +1030,9 @@ const deleteRecord = async (req, res) => {
   try {
     const current = await getOwned(req.params.id, req);
     if (!current) return res.status(404).json({ success: false, message: "Record not found." });
+    if (rules.isPenPrep(recordOf(current))) {
+      return res.status(400).json({ success: false, message: rules.PEN_PREP_LOCKED });
+    }
     const access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
     if (access.error) return res.status(access.error.status).json({ success: false, message: access.error.message });
     const result = await pool.query(
@@ -1023,6 +1064,9 @@ const deleteMyRecord = async (req, res) => {
   try {
     const resolved = await resolveMyOwnedRecord(req, req.params.id);
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
+    if (rules.isPenPrep(recordOf(resolved.current))) {
+      return res.status(400).json({ success: false, message: rules.PEN_PREP_LOCKED });
+    }
     // A plan the Owner gave as a task, or (without Care Planning) anyone
     // else's plan: only the Owner may delete it.
     const denied = careRules.changeCareError(resolved.caretaker, req.user.uid, resolved.current);
@@ -1084,7 +1128,9 @@ const listLinkableRecords = async (req, res) => {
     const records = rows.filter(
       (row) =>
         !rules.writableCycle({ type: row.type, breedingId: row.breeding_id }, states.get(row.sow_id)).error &&
-        (!row.linked_task || row.linked_task.id === taskId)
+        (!row.linked_task || row.linked_task.id === taskId) &&
+        // Whoever farrows her does these — not given as a task.
+        (!rules.isPenPrep(recordOf(row)) || row.linked_task?.id === taskId)
     );
     res.json({ success: true, records: records.map(serializeRecord) });
   } catch (error) {

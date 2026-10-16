@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import 'lucide_icons.dart';
 
 /// Password input matching the Figma auth screens: a bordered `rounded-xl`
 /// field with a trailing show/hide eye toggle, and an optional trailing widget
@@ -63,10 +64,10 @@ class _PasswordFieldState extends State<PasswordField> {
             hintText: '••••••••',
             suffixIcon: IconButton(
               onPressed: () => setState(() => _obscured = !_obscured),
-              icon: Icon(
+              icon: LucideIcon(
                 _obscured
-                    ? Icons.visibility_rounded
-                    : Icons.visibility_off_rounded,
+                    ? Lucide.eye
+                    : Lucide.eyeOff,
                 size: 20,
                 color: AppColors.neutral500,
               ),

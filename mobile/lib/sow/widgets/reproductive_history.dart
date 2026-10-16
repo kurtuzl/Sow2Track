@@ -7,6 +7,7 @@ import '../../i18n/t.dart';
 import '../../core/pregnancy_check.dart';
 import '../../models/breeding.dart';
 import '../../state/auth_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// "Reproductive History" card on Sow Details — Figma `SowDetails.tsx`.
 /// One block per breeding cycle. The "Cycle #" label is the chronological cycle
@@ -234,7 +235,7 @@ class _CycleBlock extends StatelessWidget {
                 TextButton.icon(
                   key: Key('editFarrowing-${b.id}'),
                   onPressed: () => onEditFarrowing!(b),
-                  icon: const Icon(Icons.edit_outlined, size: 14),
+                  icon: const LucideIcon(Lucide.pencil, size: 14),
                   label: Text(context.t('editFarrowingShort')),
                   style: TextButton.styleFrom(
                     foregroundColor: AppColors.neutral500,
@@ -331,7 +332,7 @@ class _CycleBlock extends StatelessWidget {
               child: TextButton.icon(
                 key: Key('deleteCycle-${b.id}'),
                 onPressed: () => onDeleteCycle!(b, cycleNumber),
-                icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                icon: const LucideIcon(Lucide.trash2, size: 16),
                 label: Text(context.t('deleteCycleButton')),
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.red600,
@@ -405,7 +406,7 @@ class _ViewAssessmentsButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.monitor_heart_rounded,
+              const LucideIcon(Lucide.activity,
                   size: 16, color: AppColors.emerald700),
               const SizedBox(width: 8),
               Text(
@@ -433,7 +434,7 @@ class _CareSummaryLine extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Icon(Icons.vaccines_outlined, size: 14, color: AppColors.neutral400),
+        const LucideIcon(Lucide.syringe, size: 14, color: AppColors.neutral400),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
@@ -466,7 +467,7 @@ class _ViewCareButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 10),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      icon: const Icon(Icons.vaccines_outlined, size: 16),
+      icon: const LucideIcon(Lucide.syringe, size: 16),
       label: Text(
         context.t('viewCareRecords'),
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
@@ -648,17 +649,17 @@ class _AttemptRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    IconData icon;
+    LucideGlyph icon;
     Color color;
     switch (attempt.result) {
       case Breeding.statusConfirmed:
-        icon = Icons.check_circle;
+        icon = Lucide.circleCheck;
         color = AppColors.emerald600;
       case Breeding.statusUnsuccessful:
-        icon = Icons.cancel;
+        icon = Lucide.circleX;
         color = AppColors.red500;
       default:
-        icon = Icons.schedule;
+        icon = Lucide.clock;
         color = AppColors.amber500;
     }
 
@@ -678,7 +679,7 @@ class _AttemptRow extends StatelessWidget {
 
     return Row(
       children: [
-        Icon(icon, size: 14, color: color),
+        LucideIcon(icon, size: 14, color: color),
         const SizedBox(width: 8),
         Expanded(
           child: Text(

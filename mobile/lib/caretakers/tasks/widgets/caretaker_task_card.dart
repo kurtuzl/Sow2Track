@@ -81,8 +81,12 @@ class CaretakerTaskCard extends StatelessWidget {
         'date': task.completedAt != null ? formatDate(task.completedAt!) : '',
       });
     }
-    if (task.completedByRole == 'owner') return context.t('completedByOwnerLabel');
-    if (task.completedByRole == 'caretaker') return context.t('completedByCaretakerLabel');
+    if (task.completedByRole == 'owner') {
+      return context.t('completedByOwnerLabel');
+    }
+    if (task.completedByRole == 'caretaker') {
+      return context.t('completedByCaretakerLabel');
+    }
     return '';
   }
 
@@ -92,32 +96,35 @@ class CaretakerTaskCard extends StatelessWidget {
     final showRed = !completed && overdue;
     final dueToday = !completed && !overdue && task.dueDate == todayString();
     final completionLine = completed ? _completionLine(context) : '';
-    final assignedByOwner = task.assignedTo != null && task.createdBy != currentUid;
+    final assignedByOwner =
+        task.assignedTo != null && task.createdBy != currentUid;
 
     // Subtle tints over white — the Figma `bg-*-50/30` card backgrounds.
-    Color tint(Color c) => Color.alphaBlend(c.withValues(alpha: 0.3), AppColors.white);
+    Color tint(Color c) =>
+        Color.alphaBlend(c.withValues(alpha: 0.3), AppColors.white);
     final (Color background, Color borderColor) = completed
         ? (tint(AppColors.emerald50), AppColors.emerald100)
         : showRed
-            ? (tint(AppColors.red50), AppColors.red200)
-            : dueToday
-                ? (tint(AppColors.amber50), AppColors.amber200)
-                // Upcoming: plain white, neutral gray border (same as Web).
-                : (AppColors.white, AppColors.neutral200);
+        ? (tint(AppColors.red50), AppColors.red200)
+        : dueToday
+        ? (tint(AppColors.amber50), AppColors.amber200)
+        // Upcoming: plain white, neutral gray border (same as Web).
+        : (AppColors.white, AppColors.neutral200);
 
     final status = completed
         ? CardStatus.completed
         : showRed
-            ? CardStatus.overdue
-            : dueToday
-                ? CardStatus.dueToday
-                : CardStatus.upcoming;
+        ? CardStatus.overdue
+        : dueToday
+        ? CardStatus.dueToday
+        : CardStatus.upcoming;
 
     // Line 1: kind (every card has one), the plan, the sow, who.
     final chips = <Widget>[
       KindChip(category: task.category),
       // A task for a planned vaccine / medicine / practice.
-      if (task.vaccinationRecord != null) VaxPlanTaskChip(plan: task.vaccinationRecord!),
+      if (task.vaccinationRecord != null)
+        VaxPlanTaskChip(plan: task.vaccinationRecord!),
       if (sow != null) SowTag(label: sow!.tagId),
       if (assignedByOwner)
         CardChip(
@@ -140,7 +147,11 @@ class CaretakerTaskCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor),
         boxShadow: const [
-          BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
+          BoxShadow(
+            color: Color(0x0A000000),
+            blurRadius: 3,
+            offset: Offset(0, 1),
+          ),
         ],
       ),
       child: Row(
@@ -156,7 +167,9 @@ class CaretakerTaskCard extends StatelessWidget {
                 child: LucideIcon(
                   completed ? Lucide.circleCheck : Lucide.circle,
                   size: 24,
-                  color: completed ? AppColors.emerald600 : AppColors.neutral300,
+                  color: completed
+                      ? AppColors.emerald600
+                      : AppColors.neutral300,
                 ),
               ),
             ),
@@ -182,8 +195,12 @@ class CaretakerTaskCard extends StatelessWidget {
                           fontSize: 15,
                           height: 1.3,
                           fontWeight: FontWeight.w600,
-                          color: completed ? AppColors.neutral500 : AppColors.neutral900,
-                          decoration: completed ? TextDecoration.lineThrough : null,
+                          color: completed
+                              ? AppColors.neutral500
+                              : AppColors.neutral900,
+                          decoration: completed
+                              ? TextDecoration.lineThrough
+                              : null,
                         ),
                       ),
                     ),
@@ -220,14 +237,22 @@ class CaretakerTaskCard extends StatelessWidget {
                     task.description.trim(),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, height: 1.35, color: AppColors.neutral600),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.35,
+                      color: AppColors.neutral600,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 10),
                 Wrap(spacing: 6, runSpacing: 6, children: chips),
                 // Line 2: when — calm grey (the status pill says if it's late).
                 const SizedBox(height: 8),
-                TaskDueLine(task: task, emphasized: false, color: AppColors.neutral500),
+                TaskDueLine(
+                  task: task,
+                  emphasized: false,
+                  color: AppColors.neutral500,
+                ),
                 if (completed && (task.completionNotes ?? '').trim().isNotEmpty)
                   Container(
                     key: const Key('taskCompletionNotes'),
@@ -253,7 +278,10 @@ class CaretakerTaskCard extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           task.completionNotes!.trim(),
-                          style: const TextStyle(fontSize: 13, color: AppColors.emerald800),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.emerald800,
+                          ),
                         ),
                       ],
                     ),
@@ -263,12 +291,19 @@ class CaretakerTaskCard extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 8),
                     child: Row(
                       children: [
-                        const LucideIcon(Lucide.user, size: 12, color: AppColors.neutral500),
+                        const LucideIcon(
+                          Lucide.user,
+                          size: 12,
+                          color: AppColors.neutral500,
+                        ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             completionLine,
-                            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.neutral500,
+                            ),
                           ),
                         ),
                       ],

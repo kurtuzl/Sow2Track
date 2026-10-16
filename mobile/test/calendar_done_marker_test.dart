@@ -11,6 +11,8 @@ import 'package:mobile/core/app_colors.dart';
 import 'package:mobile/state/auth_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
+import 'test_helpers/lucide_finder.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 
 Widget _wrap(Widget child) => ChangeNotifierProvider<AuthController>.value(
       value: fakeAuthController(),
@@ -47,8 +49,8 @@ void main() {
       expect(find.byKey(const ValueKey('dayDone-8')), findsOneWidget);
       expect(find.byKey(const ValueKey('dayDone-9')), findsOneWidget);
       expect(find.byKey(const ValueKey('dayDone-7')), findsNothing);
-      final check = tester.widget<Icon>(find.byKey(const ValueKey('dayDone-9')));
-      expect(check.icon, Icons.check_rounded);
+      final check = tester.widget<LucideIcon>(find.byKey(const ValueKey('dayDone-9')));
+      expect(check.glyph, Lucide.check);
       expect(check.color, AppColors.emerald600);
       expect(tester.takeException(), isNull);
     });
@@ -56,6 +58,6 @@ void main() {
 
   testWidgets('without doneForDay the grid shows no ✓ (backwards compatible)', (tester) async {
     await tester.pumpWidget(_wrap(const MonthGrid(year: 2026, month: 10, todayDay: 10, dotsForDay: _dots)));
-    expect(find.byIcon(Icons.check_rounded), findsNothing);
+    expect(findLucide(Lucide.check), findsNothing);
   });
 }

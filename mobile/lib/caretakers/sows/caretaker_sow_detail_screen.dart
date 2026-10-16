@@ -25,6 +25,7 @@ import '../../core/vaccination_timeline.dart';
 import '../../shared/widgets/sow_stage_chip.dart';
 import '../home/widgets/caretaker_farrowing_result_sheet.dart';
 import '../home/widgets/caretaker_farrowing_action.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// The Caretaker's own single-sow detail screen — visually and structurally
 /// follows Owner's `SowDetailsScreen` (same header layout, same "Sow
@@ -194,7 +195,7 @@ class _BackButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
+            const LucideIcon(Lucide.arrowLeft, size: 20, color: AppColors.neutral600),
             const SizedBox(width: 8),
             Text(
               context.t('back'),

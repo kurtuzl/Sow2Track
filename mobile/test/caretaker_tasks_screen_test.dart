@@ -23,6 +23,8 @@ import 'package:mobile/state/my_notification_controller.dart';
 import 'package:mobile/state/my_task_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
+import 'test_helpers/lucide_finder.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 
 Future<String?> _noToken() async => null;
 
@@ -268,8 +270,8 @@ void main() {
     final dropdown = find.byKey(const Key('taskCategoryDropdown'));
     BoxDecoration deco() => tester.widget<Container>(dropdown).decoration! as BoxDecoration;
     expect(find.descendant(of: dropdown, matching: find.text('All kinds of work')), findsOneWidget);
-    expect(find.descendant(of: dropdown, matching: find.byIcon(Icons.expand_more_rounded)), findsOneWidget);
-    expect(find.descendant(of: dropdown, matching: find.byIcon(Icons.filter_list_rounded)), findsOneWidget);
+    expect(find.descendant(of: dropdown, matching: findLucide(Lucide.chevronDown)), findsOneWidget);
+    expect(find.descendant(of: dropdown, matching: findLucide(Lucide.listFilter)), findsOneWidget);
     expect(deco().borderRadius, BorderRadius.circular(12));
     expect((deco().border! as Border).top.color, AppColors.neutral200);
 

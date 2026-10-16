@@ -18,6 +18,8 @@ import 'package:mobile/state/auth_controller.dart';
 import 'package:mobile/state/my_caretaker_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
+import 'test_helpers/lucide_finder.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 
 Future<String?> _noToken() async => null;
 
@@ -154,7 +156,7 @@ void main() {
     await _pumpHost(tester, api, caretakerId: 'inv-a');
 
     // Sheet's own close (X) button dismisses it.
-    await tester.tap(find.byIcon(Icons.close));
+    await tester.tap(findLucide(Lucide.x));
     await tester.pumpAndSettle();
 
     expect(find.byType(BottomSheet), findsNothing);

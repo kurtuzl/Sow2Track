@@ -12,6 +12,7 @@ import '../../shared/widgets/snack.dart';
 import '../../sow_condition/vaccination/vax_record_card.dart'
     show careAddedByText, planAssigneeText, viewerCanUndoRecord;
 import '../../state/vaccination_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Sow Details — her care for the stage she's in now: "Before Farrowing
 /// Care" (In Gestation) or "After Farrowing Care" (Sow + Piglets). A
@@ -124,8 +125,8 @@ class _StageCareCardState extends State<StageCareCard> {
                       AnimatedRotation(
                         turns: _open ? 0 : -0.25,
                         duration: const Duration(milliseconds: 150),
-                        child: const Icon(
-                          Icons.expand_more_rounded,
+                        child: const LucideIcon(
+                          Lucide.chevronDown,
                           size: 22,
                           color: AppColors.neutral400,
                         ),
@@ -252,7 +253,7 @@ class _GroupHeader extends StatelessWidget {
             AnimatedRotation(
               turns: folded ? -0.25 : 0,
               duration: const Duration(milliseconds: 150),
-              child: const Icon(Icons.expand_more_rounded, size: 18, color: AppColors.neutral400),
+              child: const LucideIcon(Lucide.chevronDown, size: 18, color: AppColors.neutral400),
             ),
             const SizedBox(width: 4),
             Text(
@@ -369,7 +370,7 @@ class _CareRow extends StatelessWidget {
                   backgroundColor: AppColors.emerald600,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                 ),
-                icon: const Icon(Icons.check_rounded, size: 16),
+                icon: const LucideIcon(Lucide.check, size: 16),
                 label: Text(context.t('markDone'), style: const TextStyle(fontSize: 13)),
               ),
             ),
@@ -383,7 +384,7 @@ class _CareRow extends StatelessWidget {
                   foregroundColor: AppColors.neutral600,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                 ),
-                icon: const Icon(Icons.undo_rounded, size: 16),
+                icon: const LucideIcon(Lucide.rotateCcw, size: 16),
                 label: Text(context.t('undoCompletion'), style: const TextStyle(fontSize: 13)),
               ),
             ),
@@ -500,7 +501,7 @@ class _CareRecordsSheet extends StatelessWidget {
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded, color: AppColors.neutral500),
+                    icon: const LucideIcon(Lucide.x, color: AppColors.neutral500),
                   ),
                 ],
               ),
@@ -577,7 +578,7 @@ class SowCardNextCare extends StatelessWidget {
           width: 28,
           height: 28,
           decoration: const BoxDecoration(color: AppColors.pink50, shape: BoxShape.circle),
-          child: const Icon(Icons.vaccines_outlined, size: 15, color: AppColors.pink600),
+          child: const LucideIcon(Lucide.syringe, size: 15, color: AppColors.pink600),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -630,7 +631,7 @@ class SowCardNextCare extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         CareStatusPill(status: next.status),
-        if (onTap != null) const Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.neutral400),
+        if (onTap != null) const LucideIcon(Lucide.chevronRight, size: 20, color: AppColors.neutral400),
       ],
     );
     return InkWell(

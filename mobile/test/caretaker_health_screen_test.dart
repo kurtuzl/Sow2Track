@@ -30,6 +30,8 @@ import 'package:mobile/state/my_sow_condition_controller.dart';
 import 'package:mobile/state/vaccination_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
+import 'test_helpers/lucide_finder.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 
 Future<String?> _noToken() async => null;
 Future<String?> _token() async => 'test-token';
@@ -282,7 +284,7 @@ void main() {
       await _pump(tester, screen: const CaretakerHealthScreen(care: true));
       expect(find.text('Vaccination & Care'), findsOneWidget); // page title (same name as the menu)
 
-      await tester.tap(find.byIcon(Icons.menu).first);
+      await tester.tap(findLucide(Lucide.menu).first);
       await tester.pumpAndSettle();
       final drawer = find.byType(Drawer);
       expect(find.descendant(of: drawer, matching: find.text('Vaccination & Care')), findsOneWidget);
@@ -292,7 +294,7 @@ void main() {
     testWidgets('drawer item reads "Health Assessment" / "Health monitoring" and is active here', (tester) async {
       await _pump(tester);
 
-      await tester.tap(find.byIcon(Icons.menu).first);
+      await tester.tap(findLucide(Lucide.menu).first);
       await tester.pumpAndSettle();
 
       final drawer = find.byType(Drawer);
@@ -372,7 +374,7 @@ void main() {
           breedings: [_breeding('b1', 's1', 'S-001')],
           screen: const CaretakerHealthScreen(care: true));
 
-      final addButtons = find.byIcon(Icons.add_rounded);
+      final addButtons = findLucide(Lucide.plus);
       expect(addButtons, findsWidgets);
       await tester.tap(addButtons.first);
       await tester.pumpAndSettle();

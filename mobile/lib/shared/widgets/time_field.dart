@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import 'lucide_icons.dart';
 
 /// `HH:mm` (24-hour) — the format the backend expects for a task `dueTime`
 /// (`TIME_RE` in `backend/src/controllers/taskController.js`).
@@ -77,7 +78,7 @@ class TimeField extends StatelessWidget {
                     ),
                   ),
                 ),
-                const Icon(Icons.access_time,
+                const LucideIcon(Lucide.clock,
                     size: 18, color: AppColors.neutral500),
               ],
             ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import 'app_logo.dart';
+import 'lucide_icons.dart';
 
 /// Logo/icon + title + subtitle block shared by every auth screen (Login,
 /// Sign Up, Forgot/Reset Password) — the single header pattern that makes
@@ -118,7 +119,7 @@ class AuthBackBar extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
+              LucideIcon(Lucide.arrowLeft, size: 20, color: AppColors.neutral600),
               SizedBox(width: 6),
               Text(
                 'Back',
@@ -153,7 +154,7 @@ class BackToSignInLink extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.arrow_back, size: 16, color: AppColors.neutral600),
+              LucideIcon(Lucide.arrowLeft, size: 16, color: AppColors.neutral600),
               SizedBox(width: 8),
               Text(
                 'Back to Sign In',

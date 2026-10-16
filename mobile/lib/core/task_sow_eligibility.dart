@@ -23,7 +23,9 @@ String? taskSowIneligibility(
   SowStage? stage,
 ]) {
   if (!healthAssessment) return null;
-  if (caretakerId != null && caretakerId.isNotEmpty && sow.assignedTo != caretakerId) {
+  if (caretakerId != null &&
+      caretakerId.isNotEmpty &&
+      sow.assignedTo != caretakerId) {
     return 'sowNotThisCaretaker';
   }
   if (sow.archived) return 'healthSowNotInGestation';
@@ -33,9 +35,15 @@ String? taskSowIneligibility(
 /// Why a sow can't be a Heat Check task's sow (a translation key), or null:
 /// she must be waiting for her pregnancy check and, with a caretaker chosen,
 /// be that caretaker's sow. No caretaker = the Owner's own task. Same as Web.
-String? heatCheckSowIneligibility(Sow sow, String? caretakerId, SowStage? stage) {
+String? heatCheckSowIneligibility(
+  Sow sow,
+  String? caretakerId,
+  SowStage? stage,
+) {
   if (sow.archived || stage != SowStage.awaiting) return 'heatSowNotWaiting';
-  if (caretakerId != null && caretakerId.isNotEmpty && sow.assignedTo != caretakerId) {
+  if (caretakerId != null &&
+      caretakerId.isNotEmpty &&
+      sow.assignedTo != caretakerId) {
     return 'sowNotThisCaretaker';
   }
   return null;
@@ -50,7 +58,9 @@ int? assessmentDayOf(List<Breeding> sowBreedings, String today) {
     final d = vaxDaysBetween(b.breedingDate, today);
     return d < 0 ? 0 : d;
   }
-  if (life.status == SowLifecycle.lactating) return lactationOf(sowBreedings, today)?.day;
+  if (life.status == SowLifecycle.lactating) {
+    return lactationOf(sowBreedings, today)?.day;
+  }
   return null;
 }
 
@@ -61,15 +71,23 @@ bool taskNeedsHeatCheck(Task task, List<Breeding>? breedings) {
   if (!task.isHeatCheck || task.completed) return false;
   if (breedings == null) return true;
   return breedings.any(
-      (b) => b.sowId == task.sowId && !b.completed && b.pregnancyStatus == Breeding.statusPending);
+    (b) =>
+        b.sowId == task.sowId &&
+        !b.completed &&
+        b.pregnancyStatus == Breeding.statusPending,
+  );
 }
 
 /// An open Heat Check task whose pregnancy was already decided: "Not needed
 /// any more" (it may be ticked or deleted).
 bool heatCheckTaskNotNeeded(Task task, List<Breeding>? breedings) =>
-    task.isHeatCheck && !task.completed && breedings != null && !taskNeedsHeatCheck(task, breedings);
+    task.isHeatCheck &&
+    !task.completed &&
+    breedings != null &&
+    !taskNeedsHeatCheck(task, breedings);
 
 /// A Health Assessment task is done by assessing its sow — any active sow
 /// can be assessed, at any stage (the server lets it be ticked done only
 /// once she's archived). [breedings] / [today] are kept for callers.
-bool taskNeedsAssessment(Task task, List<Breeding>? breedings, String today) => task.isHealthAssessment;
+bool taskNeedsAssessment(Task task, List<Breeding>? breedings, String today) =>
+    task.isHealthAssessment;

@@ -471,6 +471,51 @@ test("autoPlanPenTransfer — plans it 7 days before the expected farrowing, onc
   assert.equal(calls.length, 0);
 });
 
+test("autoPlanPenCleaning — plans it 10 days before the expected farrowing (before her pen move), once", async () => {
+  const breeding = {
+    id: "b1",
+    sow_id: "s1",
+    farm_id: "farm-1",
+    owner_id: "owner-1",
+    expected_farrowing_date: "2027-01-01",
+    completed: false,
+  };
+  let calls = [];
+  let exec = { query: async (sql, params) => (calls.push({ sql, params }), { rows: [] }) };
+  await rules.autoPlanPenCleaning(exec, breeding, "2026-10-10");
+  const insert = calls.find((c) => /INSERT INTO vaccination_records/.test(c.sql));
+  assert.deepEqual(insert.params, ["farm-1", "owner-1", "s1", "b1", "Clean Farrowing Pen", "practice", "10d-bf", "2026-12-22"]);
+
+  // Already planned (or deleted and re-added by hand): nothing new.
+  calls = [];
+  exec = { query: async (sql, params) => (calls.push({ sql, params }), { rows: [{ "?column?": 1 }] }) };
+  await rules.autoPlanPenCleaning(exec, breeding, "2026-10-10");
+  assert.equal(calls.some((c) => /INSERT/.test(c.sql)), false);
+
+  // Confirmed late but before her move: today. From her move day: skipped.
+  calls = [];
+  exec = { query: async (sql, params) => (calls.push({ sql, params }), { rows: [] }) };
+  await rules.autoPlanPenCleaning(exec, breeding, "2026-12-24");
+  assert.equal(calls.find((c) => /INSERT/.test(c.sql)).params[7], "2026-12-24");
+  calls = [];
+  await rules.autoPlanPenCleaning(exec, breeding, "2026-12-25");
+  assert.equal(calls.length, 0);
+});
+
+test("completableFrom — the pen cleaning can be marked from 14 days before farrowing", () => {
+  const cleaning = { type: "sow", timingKey: "10d-bf", name: "Clean Farrowing Pen", scheduledDate: "2026-12-22" };
+  assert.equal(rules.completableFrom(cleaning, "2027-01-01"), "2026-12-18");
+  assert.equal(rules.validateCompletedDate("2026-12-17", cleaning, "2027-01-01", "2026-12-20") !== null, true);
+  assert.equal(rules.validateCompletedDate("2026-12-19", cleaning, "2027-01-01", "2026-12-20"), null);
+  assert.equal(rules.isPenPrep(cleaning), true);
+  assert.equal(rules.isPenPrep({ type: "sow", timingKey: "10d-bf", name: "Deworming" }), false);
+});
+
+test("isPenCleaning — by name + the 10 Days Before column; not carried over as 'last cycle's plan'", () => {
+  assert.equal(rules.isPenCleaning({ type: "sow", timingKey: "10d-bf", name: " clean farrowing pen " }), true);
+  assert.equal(rules.isPenCleaning({ type: "sow", timingKey: "7d-bf", name: "Clean Farrowing Pen" }), false);
+});
+
 test("shiftBeforeFarrowingDates — open, dated before-farrowing plans move with the expected date", async () => {
   const calls = [];
   const exec = { query: async (sql, params) => calls.push({ sql, params }) };

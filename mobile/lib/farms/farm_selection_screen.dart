@@ -8,6 +8,8 @@ import '../models/farm.dart';
 import '../shared/widgets/snack.dart';
 import '../state/farm_controller.dart';
 import 'farm_management_sheet.dart';
+import '../shared/widgets/lucide_icons.dart';
+import '../shared/widgets/farm_icon.dart';
 
 /// Figma Make (mobile) `pages/FarmSelectionScreen.tsx`. Shown when an Owner has
 /// 2+ active farms but no valid current selection. With server-side bootstrap
@@ -56,7 +58,7 @@ class FarmSelectionScreen extends StatelessWidget {
                         color: AppColors.white.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(16),
                       ),
-                      child: const Icon(Icons.savings_rounded,
+                      child: const LucideIcon(farmGlyph,
                           size: 24, color: AppColors.white),
                     ),
                     const SizedBox(width: 12),
@@ -113,7 +115,7 @@ class FarmSelectionScreen extends StatelessWidget {
                       style: BorderStyle.solid,
                     ),
                   ),
-                  icon: const Icon(Icons.add, size: 16),
+                  icon: const LucideIcon(Lucide.plus, size: 16),
                   label: Text(context.t('addNewFarm')),
                 ),
               ],
@@ -153,7 +155,7 @@ class _FarmRow extends StatelessWidget {
                 color: AppColors.emerald50,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(Icons.savings_rounded,
+              child: const LucideIcon(farmGlyph,
                   size: 24, color: AppColors.emerald600),
             ),
             const SizedBox(width: 16),
@@ -182,7 +184,7 @@ class _FarmRow extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right, color: AppColors.neutral400),
+            const LucideIcon(Lucide.chevronRight, color: AppColors.neutral400),
           ],
         ),
       ),

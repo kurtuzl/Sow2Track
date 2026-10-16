@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import 'lucide_icons.dart';
 
 /// Compact icon button used inside cards (the prototype's `p-2 rounded-full`
 /// `text-neutral-400` edit / delete controls).
@@ -13,7 +14,7 @@ class CardIconButton extends StatelessWidget {
     this.tooltip,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final VoidCallback? onPressed;
   final Color color;
   final String? tooltip;
@@ -22,7 +23,7 @@ class CardIconButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return IconButton(
       onPressed: onPressed,
-      icon: Icon(icon, size: 18, color: color),
+      icon: LucideIcon(icon, size: 18, color: color),
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
       padding: const EdgeInsets.all(4),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import 'app_bottom_sheet.dart';
+import 'lucide_icons.dart';
 
 /// Month/year picker used by both the Owner and Caretaker Calendar screens'
 /// "September 2026" header label — a bottom sheet (reusing [showAppBottomSheet])
@@ -99,7 +100,7 @@ class _MonthYearPickerBodyState extends State<_MonthYearPickerBody> {
         Row(
           children: [
             _YearNavButton(
-              icon: Icons.chevron_left,
+              icon: Lucide.chevronLeft,
               onTap: () => _shiftYearWindow(-1),
             ),
             const SizedBox(width: 4),
@@ -121,7 +122,7 @@ class _MonthYearPickerBodyState extends State<_MonthYearPickerBody> {
             ),
             const SizedBox(width: 4),
             _YearNavButton(
-              icon: Icons.chevron_right,
+              icon: Lucide.chevronRight,
               onTap: () => _shiftYearWindow(1),
             ),
           ],
@@ -193,7 +194,7 @@ class _PickerChip extends StatelessWidget {
 class _YearNavButton extends StatelessWidget {
   const _YearNavButton({required this.icon, required this.onTap});
 
-  final IconData icon;
+  final LucideGlyph icon;
   final VoidCallback onTap;
 
   @override
@@ -203,7 +204,7 @@ class _YearNavButton extends StatelessWidget {
       customBorder: const CircleBorder(),
       child: Padding(
         padding: const EdgeInsets.all(6),
-        child: Icon(icon, size: 20, color: AppColors.neutral700),
+        child: LucideIcon(icon, size: 20, color: AppColors.neutral700),
       ),
     );
   }

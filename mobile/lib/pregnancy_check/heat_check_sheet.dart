@@ -5,6 +5,7 @@ import '../core/date_utils.dart';
 import '../core/pregnancy_check.dart';
 import '../i18n/t.dart';
 import '../shared/widgets/date_field.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// "Record heat check": how she was checked and what was seen. Pops the
 /// answers (method, result, date, notes); null on cancel. Same as Web.
@@ -48,8 +49,8 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+              LucideIcon(
+                selected ? Lucide.circleDot : Lucide.circle,
                 size: 16,
                 color: selected ? AppColors.emerald600 : AppColors.neutral300,
               ),
@@ -97,7 +98,7 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
             decoration: BoxDecoration(color: AppColors.emerald50, borderRadius: BorderRadius.circular(10)),
             child: Row(
               children: [
-                const Icon(Icons.assignment_turned_in_rounded, size: 16, color: AppColors.emerald700),
+                const LucideIcon(Lucide.clipboardCheck, size: 16, color: AppColors.emerald700),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(widget.taskLine!,

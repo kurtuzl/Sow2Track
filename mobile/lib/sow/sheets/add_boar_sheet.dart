@@ -10,6 +10,7 @@ import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
 import '../../shared/widgets/form_notes.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Figma `pages/SowProfile.tsx` → `AddBoarSheet` → `POST /api/boars`. Register
 /// Single or Register Multiple (Save & Add Another / Done, with a session chip
@@ -332,7 +333,7 @@ class _SessionList extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.check_circle,
+                      const LucideIcon(Lucide.circleCheck,
                           size: 12, color: AppColors.emerald600),
                       const SizedBox(width: 4),
                       Text(

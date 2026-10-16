@@ -25,6 +25,7 @@ import '../state/caretaker_controller.dart';
 import 'sheets/plan_health_check_sheet.dart';
 import '../models/caretaker.dart';
 import '../shared/widgets/highlight_frame.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// Sow Condition ("Health") — Figma Make `pages/SowCondition.tsx`, with the
 /// same two tabs as Web's `SowConditionPage`: Health Risk Assessment (daily
@@ -385,7 +386,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(context.t('viewAllSows')),
-                const Icon(Icons.chevron_right_rounded, size: 18),
+                const LucideIcon(Lucide.chevronRight, size: 18),
               ],
             ),
           ),

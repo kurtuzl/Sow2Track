@@ -20,7 +20,7 @@ class CategoryConfig {
   });
 
   final String labelKey;
-  final IconData icon;
+  final LucideGlyph icon;
 
   /// The same icon Web shows (Lucide) — what Tasks and the Calendar draw.
   final LucideGlyph glyph;
@@ -48,7 +48,7 @@ class CategoryConfig {
 const Map<TaskCategory, CategoryConfig> _config = {
   TaskCategory.farrowing: CategoryConfig(
     labelKey: 'categoryFarrowing',
-    icon: Icons.checklist_rounded,
+    icon: Lucide.clipboardList,
     glyph: Lucide.clipboardList,
     foreground: AppColors.blue700,
     background: AppColors.blue50,
@@ -58,7 +58,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.feeding: CategoryConfig(
     labelKey: 'categoryFeeding',
-    icon: Icons.grain_rounded,
+    icon: Lucide.clipboardList,
     glyph: Lucide.clipboardList,
     foreground: AppColors.orange700,
     background: AppColors.orange50,
@@ -68,7 +68,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.cleaning: CategoryConfig(
     labelKey: 'categoryCleaning',
-    icon: Icons.water_drop_rounded,
+    icon: Lucide.clipboardList,
     glyph: Lucide.clipboardList,
     foreground: AppColors.cyan700,
     background: AppColors.cyan50,
@@ -79,7 +79,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   // Health Assessment: a deeper green, #047857.
   TaskCategory.healthMonitoring: CategoryConfig(
     labelKey: 'categoryHealthMonitoring',
-    icon: Icons.monitor_heart_rounded,
+    icon: Lucide.activity,
     glyph: Lucide.activity,
     foreground: AppColors.emerald800,
     background: AppColors.emerald100,
@@ -89,7 +89,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.vaccination: CategoryConfig(
     labelKey: 'categoryVaccination',
-    icon: Icons.vaccines_rounded,
+    icon: Lucide.syringe,
     glyph: Lucide.syringe,
     foreground: AppColors.pink700,
     background: AppColors.pink50,
@@ -99,7 +99,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.heatCheck: CategoryConfig(
     labelKey: 'categoryHeatCheck',
-    icon: Icons.assignment_turned_in_outlined,
+    icon: Lucide.clipboardCheck,
     glyph: Lucide.clipboardCheck,
     foreground: AppColors.amber700,
     background: AppColors.amber50,
@@ -109,7 +109,7 @@ const Map<TaskCategory, CategoryConfig> _config = {
   ),
   TaskCategory.general: CategoryConfig(
     labelKey: 'categoryGeneral',
-    icon: Icons.checklist_rounded,
+    icon: Lucide.clipboardList,
     glyph: Lucide.clipboardList,
     foreground: AppColors.blue700,
     background: AppColors.blue50,
@@ -128,7 +128,7 @@ CategoryConfig categoryConfig(TaskCategory category) =>
 /// Farm Task: cleaning, repairs, pests, supplies, moving sows… one kind, cyan.
 const CategoryConfig _farmTask = CategoryConfig(
   labelKey: 'kindFarmTask',
-  icon: Icons.checklist_rounded,
+  icon: Lucide.clipboardList,
   glyph: Lucide.clipboardList,
   foreground: AppColors.cyan700,
   background: AppColors.cyan50,

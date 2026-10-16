@@ -6,6 +6,7 @@ import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
 import '../../models/vaccination_record.dart';
 import 'vax_record_card.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Pale phase-band tints — structural section dividers (same intent as Web's
 /// `PHASE_BAND_STYLES`), mapped onto Mobile's palette.
@@ -272,8 +273,8 @@ class _Header extends StatelessWidget {
             Row(
               children: [
                 if (showTitle) ...[
-                  const Icon(
-                    Icons.timeline_rounded,
+                  const LucideIcon(
+                    Lucide.calendarRange,
                     size: 18,
                     color: AppColors.emerald600,
                   ),
@@ -295,7 +296,7 @@ class _Header extends StatelessWidget {
                     height: 36,
                     child: TextButton.icon(
                       onPressed: onGoToToday,
-                      icon: const Icon(Icons.my_location_rounded, size: 16),
+                      icon: const LucideIcon(Lucide.locateFixed, size: 16),
                       label: Text(context.t('vaxGoToToday')),
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.emerald700,
@@ -669,8 +670,8 @@ class _AddChip extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
-                      Icons.add_rounded,
+                    const LucideIcon(
+                      Lucide.plus,
                       size: 16,
                       color: AppColors.emerald600,
                     ),

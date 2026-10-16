@@ -12,6 +12,7 @@ import '../../models/vaccination_record.dart';
 import '../../sow_condition/vaccination/vax_record_card.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import 'cal_detail.dart';
+import '../../core/vaccination_timeline.dart' show isPenPrep;
 
 /// A planned vaccine / medication / practice on the Calendar, read-only: its
 /// type, sow, date, status and who it's assigned to. (A plan that has a task
@@ -39,7 +40,8 @@ Future<void> openPlanDetailSheet(
             ? CalStatusChip(
                 tone: CalTone.done,
                 icon: Lucide.circleCheck,
-                label: '${context.t('filterCompleted')} · ${context.fmtDate(plan.completedDate)}',
+                label:
+                    '${context.t('filterCompleted')} · ${context.fmtDate(plan.completedDate)}',
               )
             : CalStatusChip(
                 tone: CalTone.planned,
@@ -48,9 +50,14 @@ Future<void> openPlanDetailSheet(
               ),
         rows: [
           CalRow.text(label: context.t('relatedSow'), value: sowLabel ?? '—'),
-          if (assigneeName != null) CalRow.text(label: context.t('calRowWho'), value: assigneeName),
+          if (assigneeName != null)
+            CalRow.text(label: context.t('calRowWho'), value: assigneeName),
         ],
-        footerNote: context.t('calPlanDetailHint'),
+        footerNote: context.t(
+          isPenPrep(type: plan.type, timingKey: plan.timingKey, name: plan.name)
+              ? 'calPenPrepHint'
+              : 'calPlanDetailHint',
+        ),
       ),
     ),
   );
@@ -95,40 +102,70 @@ Future<void> openTaskDetailSheet(
 
 /// Due date (+ time) and the status chip for a task — shared by the Owner's
 /// and the Caretaker's task sheets.
-({String when, Widget status}) taskWhenAndStatus(BuildContext context, Task task, String? heatOpenUntil) {
+({String when, Widget status}) taskWhenAndStatus(
+  BuildContext context,
+  Task task,
+  String? heatOpenUntil,
+) {
   final dueTime = task.dueTime.trim();
   // Shared with TaskController/MyTaskController's own isOverdue() (see
   // core/date_utils.dart) — not a separate calculation.
-  final raw = taskStatus(completed: task.completed, dueDate: task.dueDate, dueTime: task.dueTime);
+  final raw = taskStatus(
+    completed: task.completed,
+    dueDate: task.dueDate,
+    dueTime: task.dueTime,
+  );
   // A late heat check task with her window still open isn't overdue yet.
   final stillTime = raw == TaskStatus.overdue && heatOpenUntil != null;
-  final when = '${formatDate(task.dueDate)}${dueTime.isNotEmpty ? ' · ${formatTimeString12h(dueTime)}' : ''}';
+  final when =
+      '${formatDate(task.dueDate)}${dueTime.isNotEmpty ? ' · ${formatTimeString12h(dueTime)}' : ''}';
   final Widget status = stillTime
       ? CalStatusChip(
           tone: CalTone.soon,
           icon: Lucide.clock,
           labelKey: const Key('taskHeatStillTime'),
           label: context.t('heatStillTimeUntil', {
-            'date': context.fmtDate(heatOpenUntil).replaceFirst(RegExp(r',? \d{4}$'), ''),
+            'date': context
+                .fmtDate(heatOpenUntil)
+                .replaceFirst(RegExp(r',? \d{4}$'), ''),
           }),
         )
       : switch (raw) {
           TaskStatus.completed => CalStatusChip(
-              tone: CalTone.done, icon: Lucide.circleCheck, label: context.t('filterCompleted')),
-          TaskStatus.overdue => CalStatusChip(tone: CalTone.overdue, icon: Lucide.circleAlert, label: context.t('overdue')),
+            tone: CalTone.done,
+            icon: Lucide.circleCheck,
+            label: context.t('filterCompleted'),
+          ),
+          TaskStatus.overdue => CalStatusChip(
+            tone: CalTone.overdue,
+            icon: Lucide.circleAlert,
+            label: context.t('overdue'),
+          ),
           TaskStatus.upcoming => CalStatusChip(
-              tone: CalTone.planned, icon: Lucide.clock, label: context.t('taskStatusUpcoming')),
+            tone: CalTone.planned,
+            icon: Lucide.clock,
+            label: context.t('taskStatusUpcoming'),
+          ),
         };
   return (when: when, status: status);
 }
 
 /// A person row: the name, plus "· Caretaker" when they are one.
-Widget calPersonValue(BuildContext context, String name, {required bool caretaker}) => Wrap(
-      children: [
-        CalValue(name),
-        if (caretaker) CalValue(' · ${context.t('caretakerRoleWord')}', bold: false, color: AppColors.neutral500),
-      ],
-    );
+Widget calPersonValue(
+  BuildContext context,
+  String name, {
+  required bool caretaker,
+}) => Wrap(
+  children: [
+    CalValue(name),
+    if (caretaker)
+      CalValue(
+        ' · ${context.t('caretakerRoleWord')}',
+        bold: false,
+        color: AppColors.neutral500,
+      ),
+  ],
+);
 
 class _TaskDetail extends StatelessWidget {
   const _TaskDetail({
@@ -165,8 +202,10 @@ class _TaskDetail extends StatelessWidget {
     final description = task.description.trim();
     // A Caretaker's own task still assigned to them shows only "Created By" —
     // "Assigned To" would just repeat the same person.
-    final showAssignedTo = assignedCaretakerName != null &&
-        !(task.createdByCaretaker && task.createdByName == assignedCaretakerName);
+    final showAssignedTo =
+        assignedCaretakerName != null &&
+        !(task.createdByCaretaker &&
+            task.createdByName == assignedCaretakerName);
     final ws = taskWhenAndStatus(context, task, heatOpenUntil);
     final sow = relatedSow;
 
@@ -174,33 +213,57 @@ class _TaskDetail extends StatelessWidget {
       icon: cfg.glyph,
       foreground: cfg.foreground,
       background: cfg.background,
-      what: sow != null ? '${context.t(cfg.labelKey)} · ${task.title}' : context.t(cfg.labelKey),
+      what: sow != null
+          ? '${context.t(cfg.labelKey)} · ${task.title}'
+          : context.t(cfg.labelKey),
       when: ws.when,
       status: ws.status,
       rows: [
-        if (sow != null) CalRow.text(label: context.t('relatedSow'), value: '${sow.tagId} · ${sow.breed}'),
+        if (sow != null)
+          CalRow.text(
+            label: context.t('relatedSow'),
+            value: '${sow.tagId} · ${sow.breed}',
+          ),
         if (description.isNotEmpty)
-          CalRow(label: context.t('descriptionLabel'), child: CalValue(description, bold: false)),
+          CalRow(
+            label: context.t('descriptionLabel'),
+            child: CalValue(description, bold: false),
+          ),
         // People — who created, who owns, who completed it.
         if (task.createdByCaretaker)
           CalRow(
             label: context.t('createdByHeading'),
-            child: calPersonValue(context, task.createdByName ?? context.t('caretakerRoleWord'), caretaker: true),
+            child: calPersonValue(
+              context,
+              task.createdByName ?? context.t('caretakerRoleWord'),
+              caretaker: true,
+            ),
           ),
         if (showAssignedTo)
           CalRow(
             label: context.t('assignedToHeading'),
-            child: calPersonValue(context, assignedCaretakerName!, caretaker: true),
+            child: calPersonValue(
+              context,
+              assignedCaretakerName!,
+              caretaker: true,
+            ),
           ),
         if (task.completed && task.completedByRole != null)
           CalRow(
             label: context.t('completedByHeading'),
             child: task.completedByRole == 'owner'
                 ? CalValue(context.t('youLabel'))
-                : calPersonValue(context, task.completedByName ?? context.t('caretakerRoleWord'), caretaker: true),
+                : calPersonValue(
+                    context,
+                    task.completedByName ?? context.t('caretakerRoleWord'),
+                    caretaker: true,
+                  ),
           ),
         if (task.completed && completionNotes.isNotEmpty)
-          CalRow(label: context.t('completionNotesLabel'), child: CalValue(completionNotes, bold: false)),
+          CalRow(
+            label: context.t('completionNotesLabel'),
+            child: CalValue(completionNotes, bold: false),
+          ),
       ],
       actions: [
         OutlinedButton.icon(
@@ -216,15 +279,19 @@ class _TaskDetail extends StatelessWidget {
               needsAssessment
                   ? Lucide.stethoscope
                   : needsHeatCheck
-                      ? Lucide.clipboardCheck
-                      : Lucide.circleCheck,
+                  ? Lucide.clipboardCheck
+                  : Lucide.circleCheck,
               size: 16,
             ),
-            label: Text(context.t(needsAssessment
-                ? 'doAssessmentButton'
-                : needsHeatCheck
+            label: Text(
+              context.t(
+                needsAssessment
+                    ? 'doAssessmentButton'
+                    : needsHeatCheck
                     ? 'doHeatCheckButton'
-                    : 'markDone')),
+                    : 'markDone',
+              ),
+            ),
             style: calPrimaryStyle(),
           ),
         if (onUndo != null)

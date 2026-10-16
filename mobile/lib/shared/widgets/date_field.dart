@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
+import 'lucide_icons.dart';
 
 /// Labelled, tappable date field. Shows the value as `MM/DD/YYYY` (the
 /// prototype's format) and opens the platform date picker on tap.
@@ -78,7 +79,7 @@ class DateField extends StatelessWidget {
                     ),
                   ),
                 ),
-                const Icon(Icons.calendar_today_rounded,
+                const LucideIcon(Lucide.calendar,
                     size: 18, color: AppColors.neutral500),
               ],
             ),

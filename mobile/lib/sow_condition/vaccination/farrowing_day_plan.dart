@@ -9,6 +9,7 @@ import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/vaccination_record.dart';
 import '../../shared/widgets/card_info_row.dart';
+import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/vaccination_controller.dart';
@@ -67,7 +68,7 @@ class FarrowingDayPlanLine extends StatelessWidget {
     // The row's label already says it's for farrowing day.
     return CardInfoRow(
       key: const Key('farrowingDayPlanLine'),
-      icon: Icons.vaccines_rounded,
+      icon: Lucide.syringe,
       iconColor: AppColors.pink500,
       label: context.t('farrowingDayPlanTitle'),
       value: plan.map((r) => r.name).join(', '),
@@ -111,8 +112,8 @@ class FarrowingDayChecklist extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(
-                  Icons.vaccines_rounded,
+                const LucideIcon(
+                  Lucide.syringe,
                   size: 18,
                   color: AppColors.pink700,
                 ),
@@ -164,10 +165,55 @@ class FarrowingDayChecklist extends StatelessWidget {
 /// one detail line, a single date, and "Mark as moved" from the move day
 /// (7 days before farrowing). Same as Web. Nothing when not planned.
 class PenTransferLine extends StatelessWidget {
-  const PenTransferLine({super.key, required this.vax, required this.breeding});
+  const PenTransferLine({
+    super.key,
+    required this.vax,
+    required this.breeding,
+    this.canMark = true,
+    this.canAdd = false,
+  });
 
   final VaccinationController? vax;
   final Breeding breeding;
+
+  /// Mark as moved / Undo — whoever farrows her (a caretaker's card: only
+  /// when the Owner handed her farrowing to them).
+  final bool canMark;
+
+  /// "Not planned · Add" when she has none (the Owner's card).
+  final bool canAdd;
+
+  /// A pen move deleted before it was locked: add it (7 days before
+  /// farrowing, or today if that passed).
+  Future<void> _add(
+    BuildContext context,
+    VaccinationController controller,
+  ) async {
+    final day = vaxAddDays(
+      breeding.expectedFarrowingDate,
+      -penTransferDaysBefore,
+    );
+    final today = todayString();
+    try {
+      final created = await controller.api.create(
+        breedingId: breeding.id,
+        sowId: breeding.sowId,
+        type: VaccinationRecord.typeSow,
+        category: VaccinationRecord.categoryPractice,
+        name: penTransferName,
+        timingKey: penTransferKey,
+        scheduledDate: day.compareTo(today) < 0 ? today : day,
+      );
+      controller.upsertLocal(created);
+      if (context.mounted) {
+        showSnack(context, context.tRead('penMoveAddedToast'));
+      }
+    } catch (error) {
+      if (context.mounted) {
+        showSnack(context, describeError(error), isError: true);
+      }
+    }
+  }
 
   Future<void> _markMoved(
     BuildContext context,
@@ -175,17 +221,22 @@ class PenTransferLine extends StatelessWidget {
   ) async {
     final controller = vax;
     if (controller == null) return;
+    // Her pen cleaning not marked yet: said, never blocks.
+    final cleaning = penCleaningOf(controller.records, breeding.id);
+    final notCleaned = cleaning != null && !cleaning.completed;
     // Asked before saving — a stray tap shouldn't mark her as moved.
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.home_work_rounded,
+      icon: Lucide.fence,
       iconColor: AppColors.emerald600,
       iconBackground: AppColors.emerald100,
       title: context.tRead('penConfirmTitle'),
-      message: context.tRead('penConfirmMessage', {
-        'sow': breeding.sowNumber,
-        'date': context.fmtDateRead(todayString()),
-      }),
+      message:
+          context.tRead('penConfirmMessage', {
+            'sow': breeding.sowNumber,
+            'date': context.fmtDateRead(todayString()),
+          }) +
+          (notCleaned ? '\n\n${context.tRead('penMoveNotCleaned')}' : ''),
       confirmLabel: context.tRead('penTransferMarkMoved'),
       confirmColor: AppColors.emerald600,
     );
@@ -228,7 +279,28 @@ class PenTransferLine extends StatelessWidget {
     // Same lazy load as the farrowing-day plan.
     farrowingDayPlanFrom(controller, breeding.id);
     final record = penTransferOf(controller.records, breeding.id);
-    if (record == null) return const SizedBox.shrink();
+    if (record == null) {
+      final lastDay = vaxAddDays(
+        breeding.expectedFarrowingDate,
+        -penTransferLastDayBefore,
+      );
+      if (!canAdd || todayString().compareTo(lastDay) > 0) {
+        return const SizedBox.shrink();
+      }
+      return CardInfoRow(
+        key: const Key('penTransferNone'),
+        icon: Lucide.fence,
+        iconColor: AppColors.neutral400,
+        label: context.t('penRowLabel'),
+        value: context.t('penCleanNotPlanned'),
+        valueColor: AppColors.neutral600,
+        trailing: CardRowButton(
+          key: const Key('penTransferAdd'),
+          label: context.t('penCleanAdd'),
+          onPressed: () => _add(context, controller),
+        ),
+      );
+    }
 
     final s = penTransferStatus(
       record,
@@ -236,7 +308,8 @@ class PenTransferLine extends StatelessWidget {
       todayString(),
     );
     // Short dates ("Dec 25") — the card's due date has no year either.
-    String short(String d) => context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+    String short(String d) =>
+        context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
     final date = short(s.target);
     final view = s.state == PenTransferState.done
         ? 'done'
@@ -246,8 +319,12 @@ class PenTransferLine extends StatelessWidget {
         ? 'today'
         : 'upcoming';
     final head = switch (view) {
-      'done' => context.t('penRowDone', {'date': short(record.completedDate ?? s.target)}),
-      'overdue' when s.overdueDays == 1 => context.t('penRowLateOne', {'date': date}),
+      'done' => context.t('penRowDone', {
+        'date': short(record.completedDate ?? s.target),
+      }),
+      'overdue' when s.overdueDays == 1 => context.t('penRowLateOne', {
+        'date': date,
+      }),
       'overdue' => context.t('penRowLate', {'n': s.overdueDays, 'date': date}),
       'today' => context.t('penRowToday'),
       _ when s.daysUntil == 1 => context.t('penRowTomorrow', {'date': date}),
@@ -266,13 +343,20 @@ class PenTransferLine extends StatelessWidget {
     // already says which day.
     return CardInfoRow(
       key: const Key('penTransferLine'),
-      icon: view == 'done' ? Icons.check_rounded : Icons.home_work_rounded,
+      icon: view == 'done' ? Lucide.check : Lucide.fence,
       iconColor: iconColor,
       label: context.t('penRowLabel'),
       value: head,
       valueKey: const Key('penTransferHead'),
       valueColor: headColor,
-      trailing: view == 'done'
+      trailing: !canMark
+          // The Owner farrows her: the Owner does this.
+          ? Text(
+              context.t('penOwnerDoes'),
+              key: const Key('penTransferOwnerDoes'),
+              style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+            )
+          : view == 'done'
           // Undo right on the card — fixes an accidental "Mark as moved".
           ? CardRowButton(
               key: const Key('penTransferUndo'),
@@ -285,16 +369,21 @@ class PenTransferLine extends StatelessWidget {
           : CardRowButton(
               key: const Key('penTransferMarkMoved'),
               label: context.t('penTransferMarkMoved'),
-              tone: s.canMarkMoved ? CardRowButtonTone.filled : CardRowButtonTone.muted,
+              tone: s.canMarkMoved
+                  ? CardRowButtonTone.filled
+                  : CardRowButtonTone.muted,
               onPressed: busy
                   ? null
                   : s.canMarkMoved
-                      ? () => _markMoved(context, record)
-                      : () => showSnack(
-                            context,
-                            context.tRead('penMoveTooEarly', {'date': date, 'before': s.daysBeforeFarrowing}),
-                            tone: SnackTone.info,
-                          ),
+                  ? () => _markMoved(context, record)
+                  : () => showSnack(
+                      context,
+                      context.tRead('penMoveTooEarly', {
+                        'date': date,
+                        'before': s.daysBeforeFarrowing,
+                      }),
+                      tone: SnackTone.info,
+                    ),
             ),
     );
   }

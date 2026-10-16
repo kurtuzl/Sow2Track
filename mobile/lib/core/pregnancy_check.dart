@@ -49,20 +49,20 @@ class PregnancyCheck {
   bool get notPregnantSign => result == 'heat' || result == 'not-pregnant';
 
   factory PregnancyCheck.fromJson(Map<String, dynamic> json) => PregnancyCheck(
-        id: json['id'] as String? ?? '',
-        breedingId: json['breedingId'] as String? ?? '',
-        sowId: json['sowId'] as String? ?? '',
-        attemptDate: json['attemptDate'] as String? ?? '',
-        checkDate: json['checkDate'] as String? ?? '',
-        day: (json['day'] as num?)?.toInt() ?? 0,
-        method: json['method'] as String? ?? 'boar',
-        result: json['result'] as String? ?? 'no-heat',
-        notes: json['notes'] as String? ?? '',
-        checkedByUid: json['checkedByUid'] as String?,
-        checkedByRole: json['checkedByRole'] as String? ?? 'Owner',
-        checkedByName: json['checkedByName'] as String? ?? '',
-        createdAt: json['createdAt'] as String?,
-      );
+    id: json['id'] as String? ?? '',
+    breedingId: json['breedingId'] as String? ?? '',
+    sowId: json['sowId'] as String? ?? '',
+    attemptDate: json['attemptDate'] as String? ?? '',
+    checkDate: json['checkDate'] as String? ?? '',
+    day: (json['day'] as num?)?.toInt() ?? 0,
+    method: json['method'] as String? ?? 'boar',
+    result: json['result'] as String? ?? 'no-heat',
+    notes: json['notes'] as String? ?? '',
+    checkedByUid: json['checkedByUid'] as String?,
+    checkedByRole: json['checkedByRole'] as String? ?? 'Owner',
+    checkedByName: json['checkedByName'] as String? ?? '',
+    createdAt: json['createdAt'] as String?,
+  );
 }
 
 const int firstWindowFrom = 18;
@@ -82,37 +82,64 @@ String addCheckDays(String date, int n) =>
 
 typedef CheckWindow = ({String from, String to});
 
-({CheckWindow first, CheckWindow second}) checkWindowsOf(String breedingDate) => (
-      first: (from: addCheckDays(breedingDate, firstWindowFrom), to: addCheckDays(breedingDate, firstWindowTo)),
-      second: (from: addCheckDays(breedingDate, secondWindowFrom), to: addCheckDays(breedingDate, secondWindowTo)),
+({CheckWindow first, CheckWindow second}) checkWindowsOf(String breedingDate) =>
+    (
+      first: (
+        from: addCheckDays(breedingDate, firstWindowFrom),
+        to: addCheckDays(breedingDate, firstWindowTo),
+      ),
+      second: (
+        from: addCheckDays(breedingDate, secondWindowFrom),
+        to: addCheckDays(breedingDate, secondWindowTo),
+      ),
     );
 
 /// This attempt's checks (a rebreed keeps the old ones in history only).
-List<PregnancyCheck> attemptChecks(List<PregnancyCheck> checks, String breedingId, String breedingDate) =>
-    [for (final c in checks) if (c.breedingId == breedingId && c.attemptDate == breedingDate) c];
+List<PregnancyCheck> attemptChecks(
+  List<PregnancyCheck> checks,
+  String breedingId,
+  String breedingDate,
+) => [
+  for (final c in checks)
+    if (c.breedingId == breedingId && c.attemptDate == breedingDate) c,
+];
 
 /// Where she is in the check, and the suggested decision
 /// ('confirm' | 'unsuccessful' | null). Phases: heat-seen, scan-pregnant,
 /// no-return, before-first, first-due, first-missed, waiting-second,
 /// second-due, second-missed.
-({int day, String phase, String? suggestion, ({CheckWindow first, CheckWindow second}) windows}) checkStatusOf(
+({
+  int day,
+  String phase,
+  String? suggestion,
+  ({CheckWindow first, CheckWindow second}) windows,
+})
+checkStatusOf(
   String breedingDate,
   List<({String checkDate, String result, String? createdAt})> checks,
   String today,
 ) {
   final day = checkDayOf(breedingDate, today);
-  final list = [...checks]..sort((a, b) {
+  final list = [...checks]
+    ..sort((a, b) {
       final byDate = a.checkDate.compareTo(b.checkDate);
-      return byDate != 0 ? byDate : (a.createdAt ?? '').compareTo(b.createdAt ?? '');
+      return byDate != 0
+          ? byDate
+          : (a.createdAt ?? '').compareTo(b.createdAt ?? '');
     });
   final decisive = list.where((c) => c.result != 'no-heat').toList();
   final last = decisive.isEmpty ? null : decisive.last;
   final noHeat = list.where((c) => c.result == 'no-heat');
-  final hasFirst = noHeat.any((c) => checkDayOf(breedingDate, c.checkDate) >= firstWindowFrom);
-  final hasSecond = noHeat.any((c) => checkDayOf(breedingDate, c.checkDate) >= secondWindowFrom);
+  final hasFirst = noHeat.any(
+    (c) => checkDayOf(breedingDate, c.checkDate) >= firstWindowFrom,
+  );
+  final hasSecond = noHeat.any(
+    (c) => checkDayOf(breedingDate, c.checkDate) >= secondWindowFrom,
+  );
 
   final String phase;
-  if (last != null && (last.result == 'heat' || last.result == 'not-pregnant')) {
+  if (last != null &&
+      (last.result == 'heat' || last.result == 'not-pregnant')) {
     phase = 'heat-seen';
   } else if (last != null && last.result == 'pregnant') {
     phase = 'scan-pregnant';
@@ -132,29 +159,47 @@ List<PregnancyCheck> attemptChecks(List<PregnancyCheck> checks, String breedingI
   final suggestion = phase == 'heat-seen'
       ? 'unsuccessful'
       : (phase == 'scan-pregnant' || phase == 'no-return')
-          ? 'confirm'
-          : null;
-  return (day: day, phase: phase, suggestion: suggestion, windows: checkWindowsOf(breedingDate));
+      ? 'confirm'
+      : null;
+  return (
+    day: day,
+    phase: phase,
+    suggestion: suggestion,
+    windows: checkWindowsOf(breedingDate),
+  );
 }
 
 /// [checkStatusOf] for saved checks.
-({int day, String phase, String? suggestion, ({CheckWindow first, CheckWindow second}) windows}) statusOfChecks(
+({
+  int day,
+  String phase,
+  String? suggestion,
+  ({CheckWindow first, CheckWindow second}) windows,
+})
+statusOfChecks(
   String breedingDate,
   List<PregnancyCheck> checks,
   String today,
-) =>
-    checkStatusOf(
-      breedingDate,
-      [for (final c in checks) (checkDate: c.checkDate, result: c.result, createdAt: c.createdAt)],
-      today,
-    );
+) => checkStatusOf(breedingDate, [
+  for (final c in checks)
+    (checkDate: c.checkDate, result: c.result, createdAt: c.createdAt),
+], today);
 
 /// Why this check can't be saved (a translation key), or null — the same
 /// limits the server checks.
-String? checkInputError({required String method, required String checkDate, required String breedingDate, required String today}) {
-  if (checkDate.isEmpty || checkDate.compareTo(today) > 0) return 'heatCheckDateInvalid';
+String? checkInputError({
+  required String method,
+  required String checkDate,
+  required String breedingDate,
+  required String today,
+}) {
+  if (checkDate.isEmpty || checkDate.compareTo(today) > 0) {
+    return 'heatCheckDateInvalid';
+  }
   final day = checkDayOf(breedingDate, checkDate);
-  if (method == 'ultrasound' && day < ultrasoundFromDay) return 'heatCheckUltrasoundFrom';
+  if (method == 'ultrasound' && day < ultrasoundFromDay) {
+    return 'heatCheckUltrasoundFrom';
+  }
   if (day < firstWindowFrom) return 'heatCheckTooEarly';
   return null;
 }
@@ -187,11 +232,23 @@ const Map<String, String> checkResultKeys = {
 
 // ── The card: one row per check, the Record button, the next reminder ──────
 
-typedef CheckStatus = ({int day, String phase, String? suggestion, ({CheckWindow first, CheckWindow second}) windows});
+typedef CheckStatus = ({
+  int day,
+  String phase,
+  String? suggestion,
+  ({CheckWindow first, CheckWindow second}) windows,
+});
 
 /// One heat check row. [kind]: done | upcoming | due | missed | not-needed;
 /// a done row carries its text key, day and whether it means not pregnant.
-typedef CheckRow = ({int round, CheckWindow window, String kind, String? doneKey, int day, bool bad});
+typedef CheckRow = ({
+  int round,
+  CheckWindow window,
+  String kind,
+  String? doneKey,
+  int day,
+  bool bad,
+});
 
 const Set<String> _decidedPhases = {'heat-seen', 'scan-pregnant', 'no-return'};
 
@@ -202,13 +259,19 @@ List<CheckRow> checkRowsOf(CheckStatus status, List<PregnancyCheck> checks) {
     final window = round == 1 ? status.windows.first : status.windows.second;
     final from = round == 1 ? firstWindowFrom : secondWindowFrom;
     final to = round == 1 ? firstWindowTo : secondWindowTo;
-    final inRound = [
-      for (final c in checks)
-        if (round == 1 ? c.day < secondWindowFrom : c.day >= secondWindowFrom) c,
-    ]..sort((a, b) {
-        final byDate = a.checkDate.compareTo(b.checkDate);
-        return byDate != 0 ? byDate : (a.createdAt ?? '').compareTo(b.createdAt ?? '');
-      });
+    final inRound =
+        [
+          for (final c in checks)
+            if (round == 1
+                ? c.day < secondWindowFrom
+                : c.day >= secondWindowFrom)
+              c,
+        ]..sort((a, b) {
+          final byDate = a.checkDate.compareTo(b.checkDate);
+          return byDate != 0
+              ? byDate
+              : (a.createdAt ?? '').compareTo(b.createdAt ?? '');
+        });
     if (inRound.isNotEmpty) {
       final last = inRound.last;
       final key = switch (last.result) {
@@ -217,16 +280,30 @@ List<CheckRow> checkRowsOf(CheckStatus status, List<PregnancyCheck> checks) {
         'not-pregnant' => 'heatRowScanNot',
         _ => 'heatRowNoHeat',
       };
-      return (round: round, window: window, kind: 'done', doneKey: key, day: last.day, bad: last.notPregnantSign);
+      return (
+        round: round,
+        window: window,
+        kind: 'done',
+        doneKey: key,
+        day: last.day,
+        bad: last.notPregnantSign,
+      );
     }
     final kind = decided
         ? 'not-needed'
         : status.day < from
-            ? 'upcoming'
-            : status.day <= to
-                ? 'due'
-                : 'missed';
-    return (round: round, window: window, kind: kind, doneKey: null, day: 0, bad: false);
+        ? 'upcoming'
+        : status.day <= to
+        ? 'due'
+        : 'missed';
+    return (
+      round: round,
+      window: window,
+      kind: kind,
+      doneKey: null,
+      day: 0,
+      bad: false,
+    );
   }
 
   return [row(1), row(2)];
@@ -234,9 +311,13 @@ List<CheckRow> checkRowsOf(CheckStatus status, List<PregnancyCheck> checks) {
 
 /// Whether "Record heat check" can be used now, or why not (a key + date).
 ({String key, String? date})? recordBlockOf(CheckStatus status) {
-  if (status.day < firstWindowFrom) return (key: 'recordAvailableFrom', date: status.windows.first.from);
+  if (status.day < firstWindowFrom) {
+    return (key: 'recordAvailableFrom', date: status.windows.first.from);
+  }
   if (status.phase == 'heat-seen') return (key: 'recordHeatSeen', date: null);
-  if (status.phase == 'no-return' || status.phase == 'scan-pregnant') return (key: 'recordChecksDone', date: null);
+  if (status.phase == 'no-return' || status.phase == 'scan-pregnant') {
+    return (key: 'recordChecksDone', date: null);
+  }
   return null;
 }
 
@@ -259,7 +340,14 @@ String? nextReminderDate(CheckStatus status, String today) {
 
 /// A sow's open Heat Check task (one per sow) — who and when.
 class OpenHeatTask {
-  const OpenHeatTask({required this.taskId, required this.sowId, this.assignedTo, this.assigneeName, required this.dueDate, this.dueTime});
+  const OpenHeatTask({
+    required this.taskId,
+    required this.sowId,
+    this.assignedTo,
+    this.assigneeName,
+    required this.dueDate,
+    this.dueTime,
+  });
 
   final String taskId;
   final String sowId;
@@ -269,20 +357,26 @@ class OpenHeatTask {
   final String? dueTime;
 
   factory OpenHeatTask.fromJson(Map<String, dynamic> json) => OpenHeatTask(
-        taskId: json['taskId'] as String? ?? '',
-        sowId: json['sowId'] as String? ?? '',
-        assignedTo: json['assignedTo'] as String?,
-        assigneeName: json['assigneeName'] as String?,
-        dueDate: json['dueDate'] as String? ?? '',
-        dueTime: json['dueTime'] as String?,
-      );
+    taskId: json['taskId'] as String? ?? '',
+    sowId: json['sowId'] as String? ?? '',
+    assignedTo: json['assignedTo'] as String?,
+    assigneeName: json['assigneeName'] as String?,
+    dueDate: json['dueDate'] as String? ?? '',
+    dueTime: json['dueTime'] as String?,
+  );
 }
 
 /// The check window she's in or heading to: the 1st until a no-heat check
 /// is in (or Day 24 passes), then the 2nd. Same as Web.
-({int round, String from, String to}) nextCheckWindow(String breedingDate, List<PregnancyCheck> checks, String today) {
+({int round, String from, String to}) nextCheckWindow(
+  String breedingDate,
+  List<PregnancyCheck> checks,
+  String today,
+) {
   final status = statusOfChecks(breedingDate, checks, today);
-  final round = status.phase == 'before-first' || status.phase == 'first-due' ? 1 : 2;
+  final round = status.phase == 'before-first' || status.phase == 'first-due'
+      ? 1
+      : 2;
   final w = round == 1 ? status.windows.first : status.windows.second;
   return (round: round, from: w.from, to: w.to);
 }
@@ -294,12 +388,13 @@ class OpenHeatTask {
   ({String key, String? date}) inWindow(CheckWindow win) => today == win.to
       ? (key: 'heatReminderLastDayToday', date: null)
       : today == win.from
-          ? (key: 'heatReminderTodayAndLast', date: win.to)
-          : (key: 'heatReminderLastDay', date: win.to);
+      ? (key: 'heatReminderTodayAndLast', date: win.to)
+      : (key: 'heatReminderLastDay', date: win.to);
   return switch (status.phase) {
     'before-first' => (key: 'heatReminderAt', date: w.first.from),
     'first-due' => inWindow(w.first),
-    'waiting-second' || 'first-missed' => (key: 'heatReminderAt', date: w.second.from),
+    'waiting-second' ||
+    'first-missed' => (key: 'heatReminderAt', date: w.second.from),
     'second-due' => inWindow(w.second),
     _ => null,
   };
@@ -307,7 +402,8 @@ class OpenHeatTask {
 
 /// The farm's Heat Check Time as a task time ("06:00"): heat check
 /// reminders and new heat check tasks both use it. Same as Web.
-String heatCheckTimeOf(int? hour) => '${(hour ?? 6).toString().padLeft(2, '0')}:00';
+String heatCheckTimeOf(int? hour) =>
+    '${(hour ?? 6).toString().padLeft(2, '0')}:00';
 
 /// "6:00 AM" for a reminder hour (0–23).
 String reminderHourLabel(int hour) {

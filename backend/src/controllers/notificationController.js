@@ -4,6 +4,7 @@ const {
   isTaskVisibleToCaretaker: sharedIsTaskVisibleToCaretaker,
 } = require("../utils/caretakerAccess");
 const { heatCheckReminderOf, windowsOf, REMINDER_FROM_HOUR, SECOND_WINDOW, manilaHour } = require("../utils/pregnancyCheck");
+const { PEN_PREP_SQL } = require("../utils/vaccinationRules");
 
 // Mirrors userController.js's DEFAULT_NOTIFICATION_SETTINGS exactly, kept as
 // a local copy (not imported) so this file never needs to modify
@@ -431,6 +432,8 @@ const OWNER_CARE_PLANS_SQL = `
   WHERE v.farm_id = $1 AND v.owner_id = $2 AND NOT v.completed AND v.scheduled_date IS NOT NULL
     AND v.scheduled_date <= $3::date
     AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.vaccination_record_id = v.id)
+    -- Her pen cleaning / pen move when a caretaker farrows her: theirs.
+    AND NOT (b.farrowing_caretaker_id IS NOT NULL AND ${PEN_PREP_SQL("v")})
     AND (
       (NOT b.completed AND b.pregnancy_status = 'confirmed' AND v.type = 'sow')
       OR (b.completed AND b.farrowing_date IS NOT NULL
@@ -464,7 +467,57 @@ const generateCareReminders = async (req, settings, today, hour = manilaHour()) 
 // task — hidden (same as a done task's reminder).
 const STALE_CARE_REMINDER = `(NOT n.read AND n.type IN ('careDue', 'careOverdue')
   AND NOT EXISTS (SELECT 1 FROM vaccination_records v
+                  JOIN breedings b ON b.id = v.breeding_id
                   WHERE v.id = n.data->>'planId' AND NOT v.completed
+                    AND NOT EXISTS (SELECT 1 FROM tasks t2 WHERE t2.vaccination_record_id = v.id)
+                    AND NOT (b.farrowing_caretaker_id IS NOT NULL AND ${PEN_PREP_SQL("v")})))`;
+
+// ── A caretaker's pen cleaning / pen move ────────────────────────────────
+// Done by whoever farrows her: when the Owner handed her farrowing to a
+// caretaker, they get its "due today" / "overdue" reminder (not the Owner).
+const MY_PEN_PREP_SQL = `
+  SELECT v.id, v.sow_id, v.breeding_id, v.name, v.category,
+    v.scheduled_date::text AS scheduled_date, s.tag_id AS sow_number
+  FROM vaccination_records v
+  JOIN sows s ON s.id = v.sow_id AND NOT s.archived AND s.assigned_to = $2
+  JOIN breedings b ON b.id = v.breeding_id
+  WHERE v.farm_id = $1 AND NOT v.completed AND v.scheduled_date IS NOT NULL AND v.scheduled_date <= $3::date
+    AND NOT b.completed AND b.pregnancy_status = 'confirmed' AND b.farrowing_caretaker_id = $2
+    AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.vaccination_record_id = v.id)
+    AND ${PEN_PREP_SQL("v")}`;
+
+const generateMyCareReminders = async (caretaker, settings, today, hour = manilaHour()) => {
+  if (!settings.taskReminders) return;
+  const { rows } = await pool.query(MY_PEN_PREP_SQL, [caretaker.farmId, caretaker.id, today]);
+  for (const row of rows) {
+    const result = evaluateCareReminder(
+      {
+        id: row.id,
+        sowId: row.sow_id,
+        breedingId: row.breeding_id,
+        name: row.name,
+        category: row.category,
+        sowNumber: row.sow_number,
+        scheduledDate: row.scheduled_date,
+        completed: false,
+        hasTask: false,
+      },
+      settings,
+      today,
+      hour
+    );
+    if (result) {
+      await upsertMyNotification(caretaker.id, caretaker.farmId, `my_${caretaker.id}_${result.eventKey}`, result.notification);
+    }
+  }
+};
+
+// A caretaker's care reminder whose plan is done, gone, or no longer theirs.
+const STALE_MY_CARE_REMINDER = `(NOT n.read AND n.type IN ('careDue', 'careOverdue')
+  AND NOT EXISTS (SELECT 1 FROM vaccination_records v
+                  JOIN breedings b ON b.id = v.breeding_id
+                  WHERE v.id = n.data->>'planId' AND NOT v.completed
+                    AND b.farrowing_caretaker_id = n.caretaker_id
                     AND NOT EXISTS (SELECT 1 FROM tasks t2 WHERE t2.vaccination_record_id = v.id)))`;
 
 // GET /api/notifications — generates any notifications now due for the
@@ -855,6 +908,7 @@ const getMyNotifications = async (req, res) => {
       await generateMyTaskNotifications(caretaker, settings, today, assignedSowIds);
       await generateMySowAttentionAlerts(caretaker, settings, assignedSowIds);
       await generateMyHeatCheckReminders(caretaker, settings, today, assignedSowIds);
+      await generateMyCareReminders(caretaker, settings, today);
     }
 
     // No 30-value cap here the way Firestore's "in" operator had — PostgreSQL's
@@ -865,6 +919,7 @@ const getMyNotifications = async (req, res) => {
       `SELECT n.* FROM notifications n LEFT JOIN tasks t ON t.id = n.task_id
        WHERE (n.caretaker_id = ANY($1::text[]) OR recipient_uid = $2)
          AND NOT (${STALE_TASK_REMINDER}
+                  OR ${STALE_MY_CARE_REMINDER}
                   OR (NOT n.read AND n.type IN ('taskReminder', 'taskOverdue')
                       AND t.assigned_to IS NOT NULL AND t.assigned_to IS DISTINCT FROM n.caretaker_id))
        ORDER BY n.created_at DESC`,
@@ -981,5 +1036,6 @@ module.exports = {
   generateHeatCheckReminders,
   generateMyHeatCheckReminders,
   generateCareReminders,
+  generateMyCareReminders,
   loadWaitingBreedings,
 };

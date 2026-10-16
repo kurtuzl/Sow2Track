@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../calendar/widgets/month_grid.dart' show buildMonthGrid;
 import '../../../core/app_colors.dart';
 import '../../../i18n/t.dart';
+import '../../../shared/widgets/lucide_icons.dart';
 
 /// Caretaker-only month grid — visually identical to Owner's `MonthGrid`
 /// (`calendar/widgets/month_grid.dart`, reused via `buildMonthGrid` for the
@@ -203,8 +204,8 @@ class _CaretakerDayCell extends StatelessWidget {
                   if (done)
                     Padding(
                       padding: const EdgeInsets.only(left: 1),
-                      child: Icon(
-                        Icons.check_rounded,
+                      child: LucideIcon(
+                        Lucide.check,
                         key: ValueKey('dayDone-$day'),
                         size: 9,
                         color: isToday ? AppColors.white : AppColors.emerald600,

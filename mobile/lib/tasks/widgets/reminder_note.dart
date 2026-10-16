@@ -7,6 +7,7 @@ import '../../services/user_api.dart';
 import '../../settings/sheets/notification_timing_sheet.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/pregnancy_check_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Who gets reminded and when — a soft box like the form's info box, with a
 /// link to change the reminder time in Settings. Same as Web's ReminderNote.
@@ -35,30 +36,47 @@ class ReminderNote extends StatelessWidget {
         children: [
           const Padding(
             padding: EdgeInsets.only(top: 1),
-            child: Icon(Icons.notifications_none_rounded, size: 18, color: AppColors.blue600),
+            child: LucideIcon(
+              Lucide.bell,
+              size: 18,
+              color: AppColors.blue600,
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(text,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.blue900)),
+                Text(
+                  text,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.blue900,
+                  ),
+                ),
                 const SizedBox(height: 2),
                 Wrap(
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text('${context.t('reminderSettingsLine')} ',
-                        style: const TextStyle(fontSize: 12, color: AppColors.blue700)),
+                    Text(
+                      '${context.t('reminderSettingsLine')} ',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.blue700,
+                      ),
+                    ),
                     InkWell(
                       key: const Key('reminderChangeLink'),
                       onTap: onChange,
-                      child: Text(context.t('changeLink'),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.emerald700,
-                          )),
+                      child: Text(
+                        context.t('changeLink'),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.emerald700,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -79,7 +97,13 @@ Future<void> openReminderTimingSheet(BuildContext context) async {
   try {
     draft = (await api.fetchPreferences()).notificationSettings;
   } catch (_) {
-    if (context.mounted) showSnack(context, context.tRead('couldNotSaveNotificationSettings'), isError: true);
+    if (context.mounted) {
+      showSnack(
+        context,
+        context.tRead('couldNotSaveNotificationSettings'),
+        isError: true,
+      );
+    }
     return;
   }
   if (!context.mounted) return;
@@ -91,12 +115,21 @@ Future<void> openReminderTimingSheet(BuildContext context) async {
     onSave: () async {
       try {
         await api.updateMe(notificationSettings: draft);
-        checks?.setRemindersOn(draft.heatCheckReminders, draft.heatCheckReminderHour);
-        if (context.mounted) showSnack(context, context.tRead('notificationSettingsSaved'));
+        checks?.setRemindersOn(
+          draft.heatCheckReminders,
+          draft.heatCheckReminderHour,
+        );
+        if (context.mounted) {
+          showSnack(context, context.tRead('notificationSettingsSaved'));
+        }
         return true;
       } catch (_) {
         if (context.mounted) {
-          showSnack(context, context.tRead('couldNotSaveNotificationSettings'), isError: true);
+          showSnack(
+            context,
+            context.tRead('couldNotSaveNotificationSettings'),
+            isError: true,
+          );
         }
         return false;
       }

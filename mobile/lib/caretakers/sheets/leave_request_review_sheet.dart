@@ -10,6 +10,7 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/caretaker_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Figma `Caretaker.tsx`'s Leave Request review sheet — replaces the old
 /// inline Approve/Decline banner on the caretaker's own card. Shows the
@@ -56,7 +57,7 @@ class _LeaveRequestReviewBodyState extends State<_LeaveRequestReviewBody> {
   Future<void> _approve() async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.person_remove_rounded,
+      icon: Lucide.userMinus,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('approveLeaveRequestTitle'),
@@ -182,7 +183,7 @@ class _LeaveRequestReviewBodyState extends State<_LeaveRequestReviewBody> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.error_rounded, size: 16, color: AppColors.red600),
+                const LucideIcon(Lucide.circleAlert, size: 16, color: AppColors.red600),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(

@@ -15,6 +15,7 @@ import '../../../state/auth_controller.dart';
 import '../../../state/my_caretaker_controller.dart';
 import '../../../state/my_sow_condition_controller.dart';
 import '../../../state/my_task_controller.dart';
+import '../../../shared/widgets/lucide_icons.dart';
 
 /// Caretaker's own "Start Assessment"/"Reassess" — the same Health
 /// Assessment v2 form as the Owner's ([AssessmentFormSheet]), saved through
@@ -119,7 +120,7 @@ class _TaskCompletedBanner extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.check_circle_rounded, color: AppColors.emerald600, size: 22),
+            const LucideIcon(Lucide.circleCheck, color: AppColors.emerald600, size: 22),
             const SizedBox(width: 10),
             Expanded(
               child: Column(

@@ -6,6 +6,7 @@ import {
   completableFromOf,
   isMissedBeforeFarrowing,
   litterOf, sowLifecycleOf,
+  isPenPrep,
 } from './vaccinationTimeline'
 
 /**
@@ -92,6 +93,9 @@ export function ownerPlanWork(
     // Given to someone as a task: the task is the item (mine are already
     // on the page; a caretaker's is theirs).
     if (record.task || !record.scheduledDate) continue
+    // Her pen cleaning / pen move when a caretaker farrows her: theirs.
+    const cycle = breedings.find((b) => b.id === record.breedingId)
+    if (isPenPrep(record) && cycle?.farrowingCaretakerId && !cycle.completed) continue
     const sow = sows.find((s) => s.id === record.sowId)
     if (!sow) continue
     if (isMissedBeforeFarrowing(record, breedings.find((b) => b.id === record.breedingId))) continue

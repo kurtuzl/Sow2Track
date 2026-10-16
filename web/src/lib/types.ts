@@ -799,7 +799,7 @@ export interface AppNotification {
     bornAlive?: number
     totalBorn?: number
     /** careUpdatedByCaretaker: what they did, to what, and how many. */
-    action?: 'recorded' | 'planned' | 'changed' | 'deleted'
+    action?: 'recorded' | 'planned' | 'changed' | 'deleted' | 'cleaned' | 'moved'
     name?: string
     count?: number
     /** heatCheckDue / secondHeatCheckDue: the window. */

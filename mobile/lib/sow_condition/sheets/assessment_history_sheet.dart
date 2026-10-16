@@ -19,6 +19,7 @@ import '../widgets/assessment_common.dart';
 import '../action_taken.dart';
 import '../assessed_by.dart';
 import '../widgets/assessment_audit_info.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Figma Make `AssessmentHistoryModal`: an expandable list of the CURRENT
 /// gestation cycle's assessments, with inline edit + delete. (A past/completed
@@ -204,7 +205,7 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
   Future<void> _delete(HealthAssessment a) async {
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.delete_rounded,
+      icon: Lucide.trash2,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteThisAssessmentTitle'),
@@ -322,7 +323,7 @@ class _AssessmentHistorySheetState extends State<_AssessmentHistorySheet> {
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close,
+                  icon: const LucideIcon(Lucide.x,
                       size: 20, color: AppColors.neutral600),
                 ),
               ],
@@ -383,7 +384,7 @@ class _EmptyHistory extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
       child: Column(
         children: [
-          const Icon(Icons.assignment_rounded,
+          const LucideIcon(Lucide.clipboardList,
               size: 48, color: AppColors.neutral300),
           const SizedBox(height: 12),
           Text(
@@ -529,8 +530,8 @@ class _HistoryCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Icon(
-                    expanded ? Icons.expand_less : Icons.expand_more,
+                  LucideIcon(
+                    expanded ? Lucide.chevronUp : Lucide.chevronDown,
                     size: 18,
                     color: AppColors.neutral400,
                   ),
@@ -605,7 +606,7 @@ class _HistoryCard extends StatelessWidget {
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: busy ? null : onStartEdit,
-                  icon: const Icon(Icons.edit_rounded, size: 14),
+                  icon: const LucideIcon(Lucide.pencil, size: 14),
                   label: Text(context.t('editAssessmentButton')),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.neutral700,
@@ -622,7 +623,7 @@ class _HistoryCard extends StatelessWidget {
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: busy ? null : onDelete,
-                  icon: const Icon(Icons.delete_rounded, size: 14),
+                  icon: const LucideIcon(Lucide.trash2, size: 14),
                   label: Text(context.t('delete')),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.red600,
@@ -679,7 +680,7 @@ class _HistoryCard extends StatelessWidget {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     foregroundColor: AppColors.neutral500,
                   ),
-                  icon: const Icon(Icons.edit_rounded, size: 12),
+                  icon: const LucideIcon(Lucide.pencil, size: 12),
                   label: Text(
                     a.actionTaken.isEmpty
                         ? context.t('add')
@@ -709,7 +710,7 @@ class _HistoryCard extends StatelessWidget {
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: busy ? null : onSaveAction,
-                    icon: const Icon(Icons.save_rounded, size: 12),
+                    icon: const LucideIcon(Lucide.save, size: 12),
                     label: Text(context.t('save')),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.emerald600,
@@ -754,7 +755,7 @@ class _HistoryCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.assignment_turned_in_rounded,
+                  const LucideIcon(Lucide.clipboardCheck,
                       size: 14, color: AppColors.emerald600),
                   const SizedBox(width: 8),
                   Expanded(
@@ -837,7 +838,7 @@ class _HistoryCard extends StatelessWidget {
               Expanded(
                 child: ElevatedButton.icon(
                   onPressed: isChecklistComplete(form, a.stage) && !busy ? onSaveEditV2 : null,
-                  icon: const Icon(Icons.save_rounded, size: 14),
+                  icon: const LucideIcon(Lucide.save, size: 14),
                   label: Text(context.t('saveChanges')),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.emerald600,
@@ -942,7 +943,7 @@ class _HistoryCard extends StatelessWidget {
                 child: ElevatedButton.icon(
                   onPressed:
                       form.isComplete && !busy ? onSaveEdit : null,
-                  icon: const Icon(Icons.save_rounded, size: 14),
+                  icon: const LucideIcon(Lucide.save, size: 14),
                   label: Text(context.t('saveChanges')),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.emerald600,

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/assessment.dart';
 import '../../i18n/t.dart';
 import 'assessment_common.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// The last part of a NEW Health Assessment (Owner and Caretaker sheets),
 /// before Submit: once every question is answered, the live Risk Result +
@@ -31,7 +32,7 @@ class AssessmentRiskPreview extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(cfg.icon, size: 22, color: cfg.text),
+              LucideIcon(cfg.icon, size: 22, color: cfg.text),
               const SizedBox(width: 10),
               Text(
                 context.t(cfg.labelKey),

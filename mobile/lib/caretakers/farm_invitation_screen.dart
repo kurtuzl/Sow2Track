@@ -10,6 +10,8 @@ import '../shared/widgets/app_bottom_sheet.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
 import '../state/my_caretaker_controller.dart';
+import '../shared/widgets/lucide_icons.dart';
+import '../shared/widgets/farm_icon.dart';
 
 enum _LoadStatus { loading, ready, error }
 
@@ -126,7 +128,7 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
     final farm = _farmName(context);
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.close,
+      icon: Lucide.x,
       iconColor: AppColors.amber600,
       iconBackground: AppColors.amber100,
       title: context.tRead('declineInvitationTitle'),
@@ -221,7 +223,7 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
                 color: AppColors.emerald100,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(Icons.savings_rounded,
+              child: const LucideIcon(farmGlyph,
                   size: 22, color: AppColors.emerald600),
             ),
             const SizedBox(width: 12),
@@ -265,22 +267,22 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
             ),
             const SizedBox(height: 12),
             _AccessRow(
-              icon: Icons.savings_rounded,
+              icon: Lucide.piggyBank,
               label: context.t('accessAssignedSowsLabel'),
               desc: context.t('accessAssignedSowsDesc'),
             ),
             _AccessRow(
-              icon: Icons.medical_services_rounded,
+              icon: Lucide.briefcaseMedical,
               label: context.t('accessHealthAssessmentsLabel'),
               desc: context.t('accessHealthAssessmentsDesc'),
             ),
             _AccessRow(
-              icon: Icons.checklist_rounded,
+              icon: Lucide.listChecks,
               label: context.t('accessAssignedTasksLabel'),
               desc: context.t('accessAssignedTasksDesc'),
             ),
             _AccessRow(
-              icon: Icons.check_box_rounded,
+              icon: Lucide.squareCheckBig,
               label: context.t('accessTaskCompletionLabel'),
               desc: context.t('accessTaskCompletionDesc'),
               showDivider: false,
@@ -355,8 +357,8 @@ class _StaleInvitationView extends StatelessWidget {
               color: isActive ? AppColors.emerald100 : AppColors.neutral100,
               shape: BoxShape.circle,
             ),
-            child: Icon(
-              isActive ? Icons.how_to_reg : Icons.mail_rounded,
+            child: LucideIcon(
+              isActive ? Lucide.userCheck : Lucide.mail,
               size: 32,
               color: isActive ? AppColors.emerald600 : AppColors.neutral400,
             ),
@@ -417,7 +419,7 @@ class _AcceptedView extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
               // Closest Material equivalent to lucide's `UserCheck`.
-              child: const Icon(Icons.how_to_reg,
+              child: const LucideIcon(Lucide.userCheck,
                   size: 36, color: AppColors.emerald600),
             ),
             const SizedBox(height: 20),
@@ -589,7 +591,7 @@ class _AccessRow extends StatelessWidget {
     this.showDivider = true,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String label;
   final String desc;
   final bool showDivider;
@@ -609,7 +611,7 @@ class _AccessRow extends StatelessWidget {
               color: AppColors.emerald50,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(icon, size: 18, color: AppColors.emerald600),
+            child: LucideIcon(icon, size: 18, color: AppColors.emerald600),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -631,7 +633,7 @@ class _AccessRow extends StatelessWidget {
               ],
             ),
           ),
-          const Icon(Icons.chevron_right, size: 16, color: AppColors.neutral300),
+          const LucideIcon(Lucide.chevronRight, size: 16, color: AppColors.neutral300),
         ],
       ),
     );

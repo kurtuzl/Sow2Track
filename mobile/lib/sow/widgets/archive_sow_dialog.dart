@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Why a sow left the farm — in this order. Same as Web's `lib/archiveReason.ts`.
 const archiveReasons = ['sold', 'culled', 'died', 'other'];
@@ -67,8 +68,8 @@ class _ArchiveSowDialogState extends State<_ArchiveSowDialog> {
                           color: AppColors.amber100,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
-                          Icons.archive_rounded,
+                        child: const LucideIcon(
+                          Lucide.archive,
                           size: 20,
                           color: AppColors.amber600,
                         ),

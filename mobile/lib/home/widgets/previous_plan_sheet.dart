@@ -9,6 +9,7 @@ import '../../models/previous_plan.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/vaccination_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 // "Use last cycle's plan" — what the Owner planned for a sow's last farrowed
 // cycle, offered again on her new pregnancy (right after confirming it, and
@@ -42,7 +43,11 @@ Future<void> openUsePreviousPlanSheet(
 
 /// "Use last cycle's plan (3)" on a Sow in Gestation card.
 class UsePreviousPlanButton extends StatelessWidget {
-  const UsePreviousPlanButton({super.key, required this.vax, required this.breeding});
+  const UsePreviousPlanButton({
+    super.key,
+    required this.vax,
+    required this.breeding,
+  });
 
   final VaccinationController? vax;
   final Breeding breeding;
@@ -50,7 +55,9 @@ class UsePreviousPlanButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final plan = previousPlanFrom(vax, breeding.id);
-    if (vax == null || plan == null || plan.items.isEmpty) return const SizedBox.shrink();
+    if (vax == null || plan == null || plan.items.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: SizedBox(
@@ -65,11 +72,21 @@ class UsePreviousPlanButton extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               side: const BorderSide(color: AppColors.emerald200),
             ),
-            textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+            ),
           ),
-          onPressed: () => openUsePreviousPlanSheet(context, vax: vax!, breeding: breeding, plan: plan),
-          icon: const Icon(Icons.history_rounded, size: 18),
-          label: Text(context.t('previousPlanCardButton', {'n': plan.items.length})),
+          onPressed: () => openUsePreviousPlanSheet(
+            context,
+            vax: vax!,
+            breeding: breeding,
+            plan: plan,
+          ),
+          icon: const LucideIcon(Lucide.rotateCcwClock, size: 18),
+          label: Text(
+            context.t('previousPlanCardButton', {'n': plan.items.length}),
+          ),
         ),
       ),
     );
@@ -84,7 +101,12 @@ String _groupOf(PreviousPlanItem item) {
   return col.offsetDays == 0 ? 'farrowingPhase' : 'afterFarrowingPhase';
 }
 
-const _groups = ['beforeFarrowingPhase', 'farrowingPhase', 'afterFarrowingPhase', 'vaxPigletViewLabel'];
+const _groups = [
+  'beforeFarrowingPhase',
+  'farrowingPhase',
+  'afterFarrowingPhase',
+  'vaxPigletViewLabel',
+];
 
 class _UsePreviousPlanForm extends StatefulWidget {
   const _UsePreviousPlanForm({required this.vax, required this.plan});
@@ -101,11 +123,18 @@ class _UsePreviousPlanFormState extends State<_UsePreviousPlanForm> {
   final Set<String> _unticked = {};
   bool _saving = false;
 
-  List<PreviousPlanItem> get _picked =>
-      [for (final i in widget.plan.items) if (!_unticked.contains(i.key)) i];
+  List<PreviousPlanItem> get _picked => [
+    for (final i in widget.plan.items)
+      if (!_unticked.contains(i.key)) i,
+  ];
 
   String _whenOf(BuildContext context, PreviousPlanItem item) {
-    final slot = timingLabelOf(item.type == 'piglet' ? pigletCols : sowCols, item.timingKey) ?? '';
+    final slot =
+        timingLabelOf(
+          item.type == 'piglet' ? pigletCols : sowCols,
+          item.timingKey,
+        ) ??
+        '';
     final date = item.scheduledDate;
     return date != null
         ? '$slot · ${context.fmtDate(date)}'
@@ -115,9 +144,15 @@ class _UsePreviousPlanFormState extends State<_UsePreviousPlanForm> {
   Future<void> _apply() async {
     setState(() => _saving = true);
     try {
-      final created = await widget.vax.applyPreviousPlan(widget.plan.breedingId, _picked);
+      final created = await widget.vax.applyPreviousPlan(
+        widget.plan.breedingId,
+        _picked,
+      );
       if (!mounted) return;
-      showSnack(context, context.tRead('previousPlanAppliedToast', {'n': created}));
+      showSnack(
+        context,
+        context.tRead('previousPlanAppliedToast', {'n': created}),
+      );
       Navigator.of(context).pop();
     } catch (error) {
       if (!mounted) return;
@@ -154,7 +189,9 @@ class _UsePreviousPlanFormState extends State<_UsePreviousPlanForm> {
                 ),
               ),
               const SizedBox(height: 6),
-              for (final item in widget.plan.items.where((i) => _groupOf(i) == group))
+              for (final item in widget.plan.items.where(
+                (i) => _groupOf(i) == group,
+              ))
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Material(
@@ -168,7 +205,9 @@ class _UsePreviousPlanFormState extends State<_UsePreviousPlanForm> {
                       key: Key('previousPlanItem-${item.key}'),
                       value: !_unticked.contains(item.key),
                       onChanged: (_) => setState(() {
-                        if (!_unticked.remove(item.key)) _unticked.add(item.key);
+                        if (!_unticked.remove(item.key)) {
+                          _unticked.add(item.key);
+                        }
                       }),
                       controlAffinity: ListTileControlAffinity.leading,
                       activeColor: AppColors.emerald600,
@@ -183,7 +222,10 @@ class _UsePreviousPlanFormState extends State<_UsePreviousPlanForm> {
                       ),
                       subtitle: Text(
                         _whenOf(context, item),
-                        style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.neutral500,
+                        ),
                       ),
                     ),
                   ),
@@ -204,7 +246,9 @@ class _UsePreviousPlanFormState extends State<_UsePreviousPlanForm> {
                 child: ElevatedButton(
                   key: const Key('previousPlanApply'),
                   onPressed: _saving || picked.isEmpty ? null : _apply,
-                  child: Text(context.t('previousPlanApply', {'n': picked.length})),
+                  child: Text(
+                    context.t('previousPlanApply', {'n': picked.length}),
+                  ),
                 ),
               ),
             ],

@@ -875,6 +875,7 @@ test("getMyNotifications — an active Caretaker triggers generation before retu
     { rows: [] }, // generateMySowAttentionAlerts: health_assessments
     // generateMyHeatCheckReminders: none any more — a caretaker's heat
     // checks come as tasks the Owner gave them.
+    { rows: [] }, // generateMyCareReminders: the pen cleaning / pen move of sows they farrow
     { rows: [NOTIFICATION_ROW] },
   ]);
   const res = makeRes();
@@ -882,7 +883,8 @@ test("getMyNotifications — an active Caretaker triggers generation before retu
   await getMyNotifications({ user: { uid: "caretaker-uid" }, userProfile: { email: "maria@farm.com" } }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(calls.length, 9);
+  assert.equal(calls.length, 10);
+  assert.match(calls[8].sql, /farrowing_caretaker_id = \$2/);
 });
 
 test("markMyNotificationRead — 404 when the notification doesn't belong to any of the caller's relationships", async () => {

@@ -9,6 +9,7 @@ import '../shared/widgets/app_bottom_sheet.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import 'heat_check_sheet.dart';
 import '../core/gestation.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 typedef HeatCheckInput = ({String method, String result, String checkDate, String notes});
 
@@ -106,7 +107,7 @@ class PregnancyCheckPanel extends StatelessWidget {
     if (noChecks) {
       final ok = await showConfirmDialog(
         context,
-        icon: Icons.help_outline_rounded,
+        icon: Lucide.circleQuestionMark,
         iconColor: AppColors.amber600,
         iconBackground: AppColors.amber100,
         title: context.tRead('confirmWithoutCheckTitle'),
@@ -304,7 +305,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                       iconSize: 16,
                       color: AppColors.neutral400,
                       onPressed: () => onDelete!(c),
-                      icon: const Icon(Icons.delete_outline_rounded),
+                      icon: const LucideIcon(Lucide.trash2),
                     ),
                 ],
               ),
@@ -325,7 +326,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                     minimumSize: const Size.fromHeight(40),
                   ),
                   onPressed: block == null && !busy ? () => _openSheet(context) : null,
-                  icon: const Icon(Icons.assignment_turned_in_outlined, size: 16),
+                  icon: const LucideIcon(Lucide.clipboardCheck, size: 16),
                   label: Text(context.t('recordHeatCheck')),
                 ),
               ),
@@ -358,7 +359,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                   Row(
                     children: [
                       if (givenToCaretaker) ...[
-                        const Icon(Icons.person_outline_rounded, size: 18, color: AppColors.emerald700),
+                        const LucideIcon(Lucide.user, size: 18, color: AppColors.emerald700),
                         const SizedBox(width: 6),
                       ],
                       Expanded(
@@ -396,7 +397,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                           ),
-                          icon: const Icon(Icons.edit_outlined, size: 16),
+                          icon: const LucideIcon(Lucide.pencil, size: 16),
                           label: Text(context.t('changeLink')),
                         )
                       else if (openTask == null && hasCaretaker)
@@ -410,7 +411,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                           ),
-                          icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                          icon: const LucideIcon(Lucide.userPlus, size: 16),
                           label: Text(caretakerName != null
                               ? context.t('farrowingGiveTo', {'name': caretakerName!})
                               : context.t('heatWhoChoose')),
@@ -461,7 +462,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                   Row(
                     children: [
                       if (myTask) ...[
-                        const Icon(Icons.person_outline_rounded, size: 18, color: AppColors.emerald700),
+                        const LucideIcon(Lucide.user, size: 18, color: AppColors.emerald700),
                         const SizedBox(width: 6),
                       ],
                       Expanded(
@@ -520,7 +521,7 @@ class PregnancyCheckPanel extends StatelessWidget {
               padding: const EdgeInsets.only(top: 8),
               child: Row(
                 children: [
-                  Icon(remindersOff ? Icons.notifications_off_outlined : Icons.notifications_none_rounded,
+                  LucideIcon(remindersOff ? Lucide.bellOff : Lucide.bell,
                       size: 14, color: AppColors.neutral500),
                   const SizedBox(width: 6),
                   Expanded(
@@ -562,7 +563,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                           onPressed: busy || todayString().compareTo(confirmFromDate(breeding.breedingDate)) < 0
                               ? null
                               : () => _confirm(context, mine.isEmpty),
-                          icon: const Icon(Icons.check_circle_rounded, size: 16),
+                          icon: const LucideIcon(Lucide.circleCheck, size: 16),
                           label: Text(context.t('confirmPregnant')),
                         )
                       : OutlinedButton.icon(
@@ -575,7 +576,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                           onPressed: busy || todayString().compareTo(confirmFromDate(breeding.breedingDate)) < 0
                               ? null
                               : () => _confirm(context, mine.isEmpty),
-                          icon: const Icon(Icons.check_circle_rounded, size: 16),
+                          icon: const LucideIcon(Lucide.circleCheck, size: 16),
                           label: Text(context.t('confirmPregnant')),
                         ),
                 ),
@@ -590,7 +591,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                             minimumSize: const Size.fromHeight(44),
                           ),
                           onPressed: busy ? null : onUnsuccessful,
-                          icon: const Icon(Icons.cancel_rounded, size: 16),
+                          icon: const LucideIcon(Lucide.circleX, size: 16),
                           label: Text(context.t('unsuccessful')),
                         )
                       : OutlinedButton.icon(
@@ -602,7 +603,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                             minimumSize: const Size.fromHeight(44),
                           ),
                           onPressed: busy ? null : onUnsuccessful,
-                          icon: const Icon(Icons.cancel_rounded, size: 16),
+                          icon: const LucideIcon(Lucide.circleX, size: 16),
                           label: Text(context.t('unsuccessful')),
                         ),
                 ),

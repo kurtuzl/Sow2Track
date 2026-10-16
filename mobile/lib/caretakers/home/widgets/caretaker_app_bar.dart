@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/app_colors.dart';
 import '../../../shared/widgets/app_logo.dart';
 import 'caretaker_notification_bell.dart';
+import '../../../shared/widgets/lucide_icons.dart';
 
 /// Caretaker's app bar — visually matches the Owner `AppScaffold`'s `AppBar`
 /// (`shared/widgets/app_scaffold.dart`) exactly: white background, no
@@ -27,8 +28,8 @@ class CaretakerAppBar extends StatelessWidget implements PreferredSizeWidget {
           // Opened from a task: back where you came from.
           ? IconButton(
               key: const Key('appBarBack'),
-              icon: const Icon(
-                Icons.arrow_back_rounded,
+              icon: const LucideIcon(
+                Lucide.arrowLeft,
                 color: AppColors.neutral700,
               ),
               tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -36,7 +37,7 @@ class CaretakerAppBar extends StatelessWidget implements PreferredSizeWidget {
             )
           : Builder(
               builder: (context) => IconButton(
-                icon: const Icon(Icons.menu, color: AppColors.neutral700),
+                icon: const LucideIcon(Lucide.menu, color: AppColors.neutral700),
                 onPressed: () => Scaffold.of(context).openDrawer(),
               ),
             ),

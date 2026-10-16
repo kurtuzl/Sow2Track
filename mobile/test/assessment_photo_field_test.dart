@@ -10,6 +10,8 @@ import 'package:mobile/state/auth_controller.dart';
 import 'package:provider/provider.dart';
 
 import 'test_helpers/fake_auth.dart';
+import 'test_helpers/lucide_finder.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 
 // A 1x1 transparent PNG — valid base64 image bytes for decode tests / thumbs.
 final Uint8List _pngBytes = base64Decode(
@@ -88,7 +90,7 @@ void main() {
       expect(find.text('Add Another Photo'), findsOneWidget);
       expect(find.byType(AssessmentPhoto), findsNWidgets(2));
       // one remove (X) button per thumbnail
-      expect(find.byIcon(Icons.close), findsNWidgets(2));
+      expect(findLucide(Lucide.x), findsNWidgets(2));
     });
 
     testWidgets('remove button reports the tapped index', (tester) async {
@@ -99,7 +101,7 @@ void main() {
         photos: [photo, photo, photo],
         onRemove: removed.add,
       );
-      await tester.tap(find.byIcon(Icons.close).at(1));
+      await tester.tap(findLucide(Lucide.x).at(1));
       expect(removed, [1]);
     });
 

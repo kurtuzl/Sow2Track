@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/widgets/lucide_icons.dart';
+
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -60,7 +61,7 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
   Future<void> _requestLeave(int sowCount, int taskCount) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.logout,
+      icon: Lucide.logOut,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('requestToLeaveFarmTitle'),
@@ -88,7 +89,9 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
     setState(() => _leaveBusy = true);
     try {
       await context.read<MyCaretakerController>().cancelLeaveRequest();
-      if (mounted) showSnack(context, context.tRead('leaveRequestCancelledMessage'));
+      if (mounted) {
+        showSnack(context, context.tRead('leaveRequestCancelledMessage'));
+      }
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     } finally {
@@ -213,17 +216,17 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: Text(
-          text.toUpperCase(),
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.4,
-            color: AppColors.neutral500,
-          ),
-        ),
-      );
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Text(
+      text.toUpperCase(),
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.4,
+        color: AppColors.neutral500,
+      ),
+    ),
+  );
 }
 
 class _SettingsRowSpec {
@@ -312,8 +315,11 @@ class _SettingsRow extends StatelessWidget {
               ),
             ),
             if (!spec.danger)
-              const LucideIcon(Lucide.chevronRight,
-                  size: 20, color: AppColors.neutral400),
+              const LucideIcon(
+                Lucide.chevronRight,
+                size: 20,
+                color: AppColors.neutral400,
+              ),
           ],
         ),
       ),

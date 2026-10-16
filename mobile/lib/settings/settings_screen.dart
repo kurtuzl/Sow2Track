@@ -14,6 +14,7 @@ import 'sheets/change_password_sheet.dart';
 import 'sheets/help_support_sheet.dart';
 import 'sheets/language_settings_sheet.dart';
 import 'sheets/notification_settings_sheet.dart';
+import '../shared/widgets/farm_icon.dart';
 
 /// Figma Make `pages/Settings.tsx`, Phase 1+2 (Owner-only): Account,
 /// Preferences, Farms, Support, Session. Reachable only via the drawer's
@@ -103,7 +104,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SettingsCard(
             rows: [
               _SettingsRowSpec(
-                icon: Lucide.mapPin,
+                icon: farmGlyph,
                 label: context.t('farmManagementTitle'),
                 description: context.t('farmManagementRowDesc'),
                 onTap: () => openFarmManagementSheet(context),

@@ -5,10 +5,12 @@ import '../../../i18n/t.dart';
 import '../../../models/breeding.dart';
 import '../../../models/health_assessment.dart';
 import '../../../home/widgets/gestation_card.dart';
+import '../../../home/widgets/pen_cleaning_line.dart';
 import '../../../shared/widgets/card_info_row.dart';
 import '../../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../../state/vaccination_controller.dart';
 import 'caretaker_farrowing_action.dart';
+import '../../../shared/widgets/lucide_icons.dart';
 
 /// A confirmed-gestation card for the Caretaker Home — the same look as the
 /// Owner's `GestationCard`: a strip in her countdown's colour, one big
@@ -62,11 +64,18 @@ class CaretakerGestationCard extends StatelessWidget {
                 Text(
                   breeding.sowNumber,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.neutral900,
+                  ),
                 ),
                 Text(
                   breeding.breed.isEmpty ? '—' : breeding.breed,
-                  style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: AppColors.neutral500,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 GestationMainBox(
@@ -79,15 +88,25 @@ class CaretakerGestationCard extends StatelessWidget {
                 // Who farrows her — the Owner decides; no button here.
                 CardInfoRow(
                   key: const Key('caretakerFarrowsHer'),
-                  icon: Icons.person_outline_rounded,
+                  icon: Lucide.user,
                   iconColor: mine ? AppColors.emerald600 : AppColors.neutral400,
                   label: context.t('farrowingWhoLabel'),
                   value: context.t(mine ? 'heatWhoNobody' : 'heatWhoOwner'),
-                  valueColor: mine ? AppColors.emerald700 : AppColors.neutral900,
+                  valueColor: mine
+                      ? AppColors.emerald700
+                      : AppColors.neutral900,
+                ),
+                // Clean the pen first, then move her in.
+                PenCleaningLine(
+                  vax: watchVaxController<MyVaccinationController>(context),
+                  breeding: breeding,
+                  canAdd: false,
+                  canMark: mine,
                 ),
                 PenTransferLine(
                   vax: watchVaxController<MyVaccinationController>(context),
                   breeding: breeding,
+                  canMark: mine,
                 ),
                 FarrowingDayPlanLine(
                   plan: farrowingDayPlanFrom(
@@ -97,7 +116,7 @@ class CaretakerGestationCard extends StatelessWidget {
                 ),
                 if (breeding.notes.isNotEmpty)
                   CardInfoRow(
-                    icon: Icons.sticky_note_2_outlined,
+                    icon: Lucide.stickyNote,
                     iconColor: AppColors.blue500,
                     label: context.t('notes'),
                     value: breeding.notes,
@@ -106,7 +125,10 @@ class CaretakerGestationCard extends StatelessWidget {
                   ),
                 const SizedBox(height: 12),
                 // Farrowed only when the Owner handed this farrowing to them.
-                CaretakerFarrowingAction(breeding: breeding, onFarrowed: onFarrowed),
+                CaretakerFarrowingAction(
+                  breeding: breeding,
+                  onFarrowed: onFarrowed,
+                ),
               ],
             ),
           ),

@@ -29,6 +29,8 @@ import 'package:mobile/state/task_controller.dart';
 import 'package:mobile/state/vaccination_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
+import 'test_helpers/lucide_finder.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 
 Future<String?> _noToken() async => null;
 
@@ -354,8 +356,8 @@ void main() {
         expect(find.textContaining('Kurtaker'), findsNothing);
         expect(find.textContaining(_en('vaxRecordAssignedToYou', {'date': ''}).split(' · ').first), findsOneWidget);
         expect(find.byKey(const Key('vaxMarkDone')), findsOneWidget);
-        expect(find.byIcon(Icons.edit_rounded), findsNothing);
-        expect(find.byIcon(Icons.delete_rounded), findsNothing);
+        expect(findLucide(Lucide.pencil), findsNothing);
+        expect(findLucide(Lucide.trash2), findsNothing);
         expect(find.byKey(const Key('vaxOwnerTaskLockedNote')), findsOneWidget);
       },
     );

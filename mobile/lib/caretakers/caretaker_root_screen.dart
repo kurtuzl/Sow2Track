@@ -7,6 +7,7 @@ import '../models/caretaker.dart';
 import '../state/auth_controller.dart';
 import '../state/my_caretaker_controller.dart';
 import 'home/caretaker_home_screen.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// The Caretaker's own app shell — a separate root from the Owner's
 /// `createRouter`/`AppScaffold` (wired in `app.dart`, not `router.dart`).
@@ -51,7 +52,7 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
 
       case MyCaretakerLoadStatus.error:
         return _MessageScaffold(
-          icon: Icons.error_rounded,
+          icon: Lucide.circleAlert,
           iconColor: AppColors.red600,
           iconBackground: AppColors.red50,
           title: c.error ?? context.t('couldNotLoadMyCaretakerStatus'),
@@ -60,7 +61,7 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
 
       case MyCaretakerLoadStatus.notFound:
         return _MessageScaffold(
-          icon: Icons.mail_rounded,
+          icon: Lucide.mail,
           iconColor: AppColors.neutral400,
           iconBackground: AppColors.neutral100,
           title: context.t('noCaretakerInvitationTitle'),
@@ -73,7 +74,7 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
         if (record == null) {
           // Defensive — shouldn't happen when status is ready.
           return _MessageScaffold(
-            icon: Icons.mail_rounded,
+            icon: Lucide.mail,
             iconColor: AppColors.neutral400,
             iconBackground: AppColors.neutral100,
             title: context.t('noCaretakerInvitationTitle'),
@@ -91,7 +92,7 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
             // own linked-doc lookup already skips declined relationships
             // (Issue 8), so this case is unreachable from the backend today.
             return _MessageScaffold(
-              icon: Icons.mail_rounded,
+              icon: Lucide.mail,
               iconColor: AppColors.neutral400,
               iconBackground: AppColors.neutral100,
               title: context.t('noCaretakerInvitationTitle'),
@@ -113,7 +114,7 @@ class _MessageScaffold extends StatelessWidget {
     required this.onRetry,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final Color iconColor;
   final Color iconBackground;
   final String title;
@@ -135,7 +136,7 @@ class _MessageScaffold extends StatelessWidget {
                 height: 72,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: iconBackground, shape: BoxShape.circle),
-                child: Icon(icon, size: 36, color: iconColor),
+                child: LucideIcon(icon, size: 36, color: iconColor),
               ),
               const SizedBox(height: 20),
               Text(
@@ -172,7 +173,7 @@ class _MessageScaffold extends StatelessWidget {
                   OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
                   OutlinedButton.icon(
                     onPressed: () => context.read<AuthController>().signOut(),
-                    icon: const Icon(Icons.logout, size: 18),
+                    icon: const LucideIcon(Lucide.logOut, size: 18),
                     label: Text(context.t('logOut')),
                   ),
                 ],

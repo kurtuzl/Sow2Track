@@ -5,6 +5,7 @@ import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import 'farrowing_result_sheet.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Read-only view of a completed breeding's farrowing result
 /// ("View Farrowing Record" on the Farrowed card).
@@ -120,7 +121,7 @@ class _FarrowingRecordActions extends StatelessWidget {
         nav.pop();
         openFarrowingResultSheet(nav.context, breeding, edit: true);
       },
-      icon: const Icon(Icons.edit_rounded, size: 16),
+      icon: const LucideIcon(Lucide.pencil, size: 16),
       label: Text(context.t('editFarrowingRecord')),
       style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
     );

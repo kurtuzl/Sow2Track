@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { FileText, MapPin, Phone, Sprout, X } from 'lucide-react'
+import { FileText, MapPin, Phone, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
 import { StillNeeded } from '../ui/FormNotes'
+import { FarmIcon } from '../icons/FarmIcon'
 
 interface Props {
   onClose: () => void
@@ -58,7 +59,7 @@ export function AddFarmModal({ onClose, onCreated }: Props) {
         <div className="flex items-center justify-between border-b border-neutral-200 bg-white px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex size-9 items-center justify-center rounded-xl bg-emerald-50">
-              <Sprout className="size-5 text-emerald-600" />
+              <FarmIcon className="size-5 text-emerald-600" />
             </div>
             <h2 className="text-xl font-semibold text-neutral-900">{t('addNewFarm')}</h2>
           </div>
@@ -78,7 +79,7 @@ export function AddFarmModal({ onClose, onCreated }: Props) {
               {t('farmNameLabel')} <span className="text-red-500">*</span>
             </label>
             <div className="relative">
-              <Sprout className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
+              <FarmIcon className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
               <input
                 type="text"
                 required

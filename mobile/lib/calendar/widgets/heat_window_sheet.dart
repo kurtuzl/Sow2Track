@@ -29,24 +29,23 @@ Future<void> openHeatWindowSheet(
   // Records the check (Owner's or the caretaker's controller).
   PregnancyCheckController? checkController,
   Future<void> Function()? onRecorded,
-}) =>
-    showAppBottomSheet<void>(
-      context,
-      title: heat.sowNumber,
-      child: _HeatWindowDetail(
-        heat: heat,
-        breeding: breeding,
-        caretakerId: caretakerId,
-        caretakerName: caretakerName,
-        checks: checks,
-        canRecord: canRecord && checkController != null,
-        canAssign: canAssign,
-        checkController: checkController,
-        onRecorded: onRecorded,
-        // The calendar's own context: this sheet closes before the form opens.
-        hostContext: context,
-      ),
-    );
+}) => showAppBottomSheet<void>(
+  context,
+  title: heat.sowNumber,
+  child: _HeatWindowDetail(
+    heat: heat,
+    breeding: breeding,
+    caretakerId: caretakerId,
+    caretakerName: caretakerName,
+    checks: checks,
+    canRecord: canRecord && checkController != null,
+    canAssign: canAssign,
+    checkController: checkController,
+    onRecorded: onRecorded,
+    // The calendar's own context: this sheet closes before the form opens.
+    hostContext: context,
+  ),
+);
 
 class _HeatWindowDetail extends StatelessWidget {
   const _HeatWindowDetail({
@@ -77,40 +76,68 @@ class _HeatWindowDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final done = heat.state == 'done';
-    final waiting = !done && breeding?.pregnancyStatus == Breeding.statusPending;
+    final waiting =
+        !done && breeding?.pregnancyStatus == Breeding.statusPending;
     PregnancyCheck? recorded;
     if (done) {
       for (final c in checks) {
-        if (c.breedingId == heat.breedingId && c.day == heat.doneDay) recorded = c;
+        if (c.breedingId == heat.breedingId && c.day == heat.doneDay) {
+          recorded = c;
+        }
       }
     }
     final b = breeding;
     final cfg = calCategoryConfig(CalCategory.heatCheck);
-    String short(String d) => context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+    String short(String d) =>
+        context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
     final round = context.t(heat.round == 1 ? 'heatRowFirst' : 'heatRowSecond');
     // You check her unless you give it to her caretaker (none: nothing to give).
     final showAssign = waiting && b != null && canAssign && caretakerId != null;
-    final showRecord = waiting && b != null && canRecord && heat.state != 'upcoming';
+    final showRecord =
+        waiting && b != null && canRecord && heat.state != 'upcoming';
     return CalDetail(
       key: const Key('calHeatDetail'),
       icon: cfg.glyph,
       foreground: cfg.pillForeground,
       background: cfg.pillBackground,
       what: '${context.t(cfg.labelKey)} · $round',
-      when: done ? context.fmtDate(heat.date) : '${short(heat.from)} – ${short(heat.to)}',
+      when: done
+          ? context.fmtDate(heat.date)
+          : '${short(heat.from)} – ${short(heat.to)}',
       status: done
-          ? CalStatusChip(tone: CalTone.done, icon: Lucide.circleCheck, label: context.t('filterCompleted'))
+          ? CalStatusChip(
+              tone: CalTone.done,
+              icon: Lucide.circleCheck,
+              label: context.t('filterCompleted'),
+            )
           : heat.state == 'missed'
-          ? CalStatusChip(tone: CalTone.overdue, icon: Lucide.circleAlert, label: context.t('heatRowMissed'))
+          ? CalStatusChip(
+              tone: CalTone.overdue,
+              icon: Lucide.circleAlert,
+              label: context.t('heatRowMissed'),
+            )
           : heat.state == 'due'
-          ? CalStatusChip(tone: CalTone.info, icon: Lucide.clock, label: context.t('heatRowDue'))
-          : CalStatusChip(tone: CalTone.planned, icon: Lucide.clock, label: context.t('heatRowUpcoming')),
+          ? CalStatusChip(
+              tone: CalTone.info,
+              icon: Lucide.clock,
+              label: context.t('heatRowDue'),
+            )
+          : CalStatusChip(
+              tone: CalTone.planned,
+              icon: Lucide.clock,
+              label: context.t('heatRowUpcoming'),
+            ),
       rows: [
-        CalRow.text(label: context.t('calRowCheck'), value: heatEventLabel(context, heat)),
+        CalRow.text(
+          label: context.t('calRowCheck'),
+          value: heatEventLabel(context, heat),
+        ),
         if (!done && b != null)
           CalRow.text(
             label: context.t('calRowToday'),
-            value: context.t('heatCheckDayLine', {'day': checkDayOf(b.breedingDate, todayString())}),
+            value: context.t('heatCheckDayLine', {
+              'day': checkDayOf(b.breedingDate, todayString()),
+            }),
           ),
         // Nobody has this check yet (a Heat Check task would replace it).
         // Nobody given it: the Owner checks her ("You" to the Owner).
@@ -122,7 +149,9 @@ class _HeatWindowDetail extends StatelessWidget {
         if (recorded != null)
           CalRow.text(
             label: context.t('calRowRecordedBy'),
-            value: recorded.checkedByName.isEmpty ? '—' : recorded.checkedByName,
+            value: recorded.checkedByName.isEmpty
+                ? '—'
+                : recorded.checkedByName,
           ),
       ],
       actions: [
@@ -131,7 +160,12 @@ class _HeatWindowDetail extends StatelessWidget {
             key: const Key('calHeatAssign'),
             onPressed: () {
               Navigator.of(context).pop();
-              openAssignHeatCheckSheet(context, breeding: b, sowCaretakerId: caretakerId, checks: checks);
+              openAssignHeatCheckSheet(
+                context,
+                breeding: b,
+                sowCaretakerId: caretakerId,
+                checks: checks,
+              );
             },
             icon: const LucideIcon(Lucide.userPlus, size: 16),
             label: Text(context.t('assignHeatCheck')),
@@ -144,7 +178,12 @@ class _HeatWindowDetail extends StatelessWidget {
             onPressed: () {
               final controller = checkController!;
               Navigator.of(context).pop();
-              recordHeatCheckFor(hostContext, breeding: b, checks: controller, onRecorded: onRecorded);
+              recordHeatCheckFor(
+                hostContext,
+                breeding: b,
+                checks: controller,
+                onRecorded: onRecorded,
+              );
             },
             icon: const LucideIcon(Lucide.clipboardCheck, size: 16),
             label: Text(context.t('recordHeatCheck')),

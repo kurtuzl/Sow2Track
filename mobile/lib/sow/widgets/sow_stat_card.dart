@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../shared/widgets/pig_icons.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// One of the two summary cards on Sow Management — Figma `SowProfile.tsx`
 /// (`bg-emerald-50 border-emerald-200` / `bg-blue-50 border-blue-200`, icon +
@@ -21,7 +22,7 @@ class SowStatCard extends StatelessWidget {
     this.pig,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
 
   /// A pig head icon (sow / boar / sow with piglet) instead of [icon].
   final PigIconKind? pig;
@@ -52,7 +53,7 @@ class SowStatCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              pig != null ? PigIcon(pig!, size: 20, color: soft) : Icon(icon, size: 20, color: soft),
+              pig != null ? PigIcon(pig!, size: 20, color: soft) : LucideIcon(icon, size: 20, color: soft),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
@@ -111,7 +112,7 @@ class SowStatCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final gestation = SowStatCard(
-      icon: Icons.savings_rounded,
+      icon: Lucide.piggyBank,
       pig: PigIconKind.sow,
       label: context.t('inGestation'),
       value: inGestation,
@@ -125,7 +126,7 @@ class SowStatCards extends StatelessWidget {
         ? null
         : SowStatCard(
             key: const Key('sowStatLactating'),
-            icon: Icons.child_friendly_rounded,
+            icon: Lucide.baby,
             pig: PigIconKind.sowWithPiglet,
             label: context.t('lactatingSectionTitle'),
             value: lactating!,
@@ -137,7 +138,7 @@ class SowStatCards extends StatelessWidget {
           );
     final openCard = SowStatCard(
       key: const Key('sowStatOpen'),
-      icon: Icons.circle_outlined,
+      icon: Lucide.circle,
       label: context.t('openStatus'),
       value: open,
       caption: context.t('readyForBreeding'),
@@ -164,7 +165,7 @@ class SowStatCards extends StatelessWidget {
     }
     final waiting = SowStatCard(
       key: const Key('sowStatAwaiting'),
-      icon: Icons.schedule_rounded,
+      icon: Lucide.clock,
       label: context.t('awaitingCheckGroup'),
       value: awaiting!,
       caption: context.t('awaitingCheckCaption'),

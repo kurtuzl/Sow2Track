@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'app.dart';
 import 'core/theme.dart';
 import 'firebase_options.dart';
+import 'shared/widgets/lucide_icons.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -42,7 +43,7 @@ class FirebaseSetupErrorApp extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.settings_suggest_rounded, size: 48),
+                const LucideIcon(Lucide.settings, size: 48),
                 const SizedBox(height: 16),
                 Text(
                   'Firebase is not configured',

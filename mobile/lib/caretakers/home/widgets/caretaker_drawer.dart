@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../shared/widgets/lucide_icons.dart';
+
 import 'package:provider/provider.dart';
 
 import '../../../core/app_colors.dart';
@@ -21,7 +22,15 @@ import '../../tasks/caretaker_tasks_screen.dart';
 /// own `CaretakerAppBar`/drawer, per Figma's persistent `Layout` shell —
 /// there is no single shared parent widget in this app's Navigator-based,
 /// GoRouter-less Caretaker shell).
-enum CaretakerDestination { home, sowManagement, calendar, tasks, health, care, settings }
+enum CaretakerDestination {
+  home,
+  sowManagement,
+  calendar,
+  tasks,
+  health,
+  care,
+  settings,
+}
 
 /// Caretaker's own nav drawer — visually matches the Figma `Layout.tsx`
 /// Caretaker branch (and, by extension, Owner's `_AppDrawer` in
@@ -51,7 +60,9 @@ class CaretakerDrawer extends StatelessWidget {
   static void _goTo(BuildContext context, Widget? screen) {
     // Close the menu first: picked on Home, "back to Home" alone would stop
     // right away and leave it open underneath the next page.
-    if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) Navigator.of(context).pop();
+    if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
+      Navigator.of(context).pop();
+    }
     Navigator.of(context).popUntil((route) => route.isFirst);
     if (screen != null) {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
@@ -67,8 +78,8 @@ class CaretakerDrawer extends StatelessWidget {
     final name = (user?.displayName?.trim().isNotEmpty ?? false)
         ? user!.displayName!.trim()
         : (profile?.displayName.trim().isNotEmpty ?? false)
-            ? profile!.displayName.trim()
-            : (user?.email?.split('@').first ?? 'User');
+        ? profile!.displayName.trim()
+        : (user?.email?.split('@').first ?? 'User');
     final roleLabel =
         profile?.role ?? (auth.roleLoading ? context.t('loadingEllipsis') : '');
     // Only an ACTIVE caretaker has actually joined this farm — the record
@@ -76,8 +87,9 @@ class CaretakerDrawer extends StatelessWidget {
     // the badge for a still-pending caretaker would make them look like a
     // member of a farm they haven't joined yet.
     final record = myCaretaker.record;
-    final farmName =
-        record?.status == CaretakerStatus.active ? record?.farmName : null;
+    final farmName = record?.status == CaretakerStatus.active
+        ? record?.farmName
+        : null;
 
     return Drawer(
       width: 320,
@@ -119,7 +131,10 @@ class CaretakerDrawer extends StatelessWidget {
                             const SizedBox(height: 4),
                             Text(
                               roleLabel,
-                              style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: AppColors.neutral500,
+                              ),
                             ),
                           ],
                         ],
@@ -128,7 +143,11 @@ class CaretakerDrawer extends StatelessWidget {
                     const SizedBox(width: 8),
                     GestureDetector(
                       onTap: () => Navigator.of(context).pop(),
-                      child: const LucideIcon(Lucide.x, size: 20, color: AppColors.neutral400),
+                      child: const LucideIcon(
+                        Lucide.x,
+                        size: 20,
+                        color: AppColors.neutral400,
+                      ),
                     ),
                   ],
                 ),
@@ -148,7 +167,10 @@ class CaretakerDrawer extends StatelessWidget {
               ),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.white,
                   borderRadius: BorderRadius.circular(12),
@@ -156,7 +178,11 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const LucideIcon(Lucide.mapPin, size: 16, color: AppColors.emerald600),
+                    const LucideIcon(
+                      Lucide.mapPin,
+                      size: 16,
+                      color: AppColors.emerald600,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -195,7 +221,8 @@ class CaretakerDrawer extends StatelessWidget {
                   ),
                   enabled: true,
                   active: current == CaretakerDestination.sowManagement,
-                  onTap: () => _goTo(context, const CaretakerSowManagementScreen()),
+                  onTap: () =>
+                      _goTo(context, const CaretakerSowManagementScreen()),
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
@@ -235,7 +262,8 @@ class CaretakerDrawer extends StatelessWidget {
                   ),
                   enabled: true,
                   active: current == CaretakerDestination.care,
-                  onTap: () => _goTo(context, const CaretakerHealthScreen(care: true)),
+                  onTap: () =>
+                      _goTo(context, const CaretakerHealthScreen(care: true)),
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
@@ -244,8 +272,7 @@ class CaretakerDrawer extends StatelessWidget {
                   ),
                   enabled: true,
                   active: current == CaretakerDestination.settings,
-                  onTap: () =>
-                      _goTo(context, const CaretakerSettingsScreen()),
+                  onTap: () => _goTo(context, const CaretakerSettingsScreen()),
                 ),
               ],
             ),
@@ -265,10 +292,17 @@ class CaretakerDrawer extends StatelessWidget {
                   context.read<AuthController>().signOut();
                 },
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
                   child: Row(
                     children: [
-                      const LucideIcon(Lucide.logOut, size: 22, color: AppColors.red600),
+                      const LucideIcon(
+                        Lucide.logOut,
+                        size: 22,
+                        color: AppColors.red600,
+                      ),
                       const SizedBox(width: 14),
                       Text(
                         context.t('logoutLabel'),
@@ -306,7 +340,10 @@ class _CaretakerDrawerAvatar extends StatelessWidget {
       width: 44,
       height: 44,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(color: AppColors.emerald600, shape: BoxShape.circle),
+      decoration: const BoxDecoration(
+        color: AppColors.emerald600,
+        shape: BoxShape.circle,
+      ),
       child: Text(
         initial,
         style: const TextStyle(
@@ -368,13 +405,20 @@ class _CaretakerDrawerRow extends StatelessWidget {
               children: [
                 Text(
                   context.t(item.labelKey),
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: textColor),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: textColor,
+                  ),
                 ),
                 if (item.subtitleKey != null) ...[
                   const SizedBox(height: 2),
                   Text(
                     context.t(item.subtitleKey!),
-                    style: TextStyle(fontSize: 11, color: textColor.withValues(alpha: 0.75)),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: textColor.withValues(alpha: 0.75),
+                    ),
                   ),
                 ],
               ],
@@ -384,7 +428,10 @@ class _CaretakerDrawerRow extends StatelessWidget {
             Container(
               width: 6,
               height: 6,
-              decoration: const BoxDecoration(color: AppColors.emerald500, shape: BoxShape.circle),
+              decoration: const BoxDecoration(
+                color: AppColors.emerald500,
+                shape: BoxShape.circle,
+              ),
             ),
         ],
       ),

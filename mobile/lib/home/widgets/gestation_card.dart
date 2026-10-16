@@ -14,8 +14,10 @@ import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
 import 'delete_breeding_flow.dart';
 import 'farrowing_handler_line.dart';
+import 'pen_cleaning_line.dart';
 import 'previous_plan_sheet.dart';
 import '../../breeding/sheets/pregnancy_lost_sheet.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// A confirmed-gestation card — Figma `Home.tsx` confirmed section.
 class GestationCard extends StatelessWidget {
@@ -97,13 +99,13 @@ class GestationCard extends StatelessWidget {
                       ),
                     ),
                     CardIconButton(
-                      icon: Icons.edit_rounded,
+                      icon: Lucide.pencil,
                       tooltip: context.t('edit'),
                       onPressed: () => openEditBreedingSheet(context, breeding),
                     ),
                     if (showDelete)
                       CardIconButton(
-                        icon: Icons.delete_rounded,
+                        icon: Lucide.trash2,
                         tooltip: context.t('delete'),
                         onPressed: () => _delete(context),
                       ),
@@ -122,9 +124,15 @@ class GestationCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 // Who will farrow her — names her caretaker too.
                 FarrowingHandlerLine(breeding: breeding),
+                // Clean the pen first, then move her in.
+                PenCleaningLine(
+                  vax: watchVaxController<VaccinationController>(context),
+                  breeding: breeding,
+                ),
                 PenTransferLine(
                   vax: watchVaxController<VaccinationController>(context),
                   breeding: breeding,
+                  canAdd: true,
                 ),
                 FarrowingDayPlanLine(
                   plan: farrowingDayPlanFrom(
@@ -135,7 +143,7 @@ class GestationCard extends StatelessWidget {
                 if (breeding.notes.isNotEmpty)
                   CardInfoRow(
                     key: const Key('gestationCardNotes'),
-                    icon: Icons.sticky_note_2_outlined,
+                    icon: Lucide.stickyNote,
                     iconColor: AppColors.blue500,
                     label: context.t('notes'),
                     value: breeding.notes,

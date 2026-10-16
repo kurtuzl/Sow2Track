@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import 'lucide_icons.dart';
 
 /// The prototype's modal pattern: a `rounded-t-3xl` bottom sheet with a sticky
 /// header (title + close) and a scrollable body, capped at 90% of the screen.
@@ -47,7 +48,7 @@ Future<T?> showAppBottomSheet<T>(
                     ),
                     IconButton(
                       onPressed: () => Navigator.of(sheetContext).pop(),
-                      icon: const Icon(Icons.close,
+                      icon: const LucideIcon(Lucide.x,
                           size: 20, color: AppColors.neutral600),
                     ),
                   ],

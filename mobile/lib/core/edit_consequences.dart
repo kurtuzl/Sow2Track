@@ -7,8 +7,14 @@ import 'vaccination_timeline.dart';
 // before saving (blue: what moves; amber: what to look at; red: not
 // possible). Same rules as the server and Web's `editConsequences`.
 
-final _beforeKeys = {for (final c in sowCols) if (c.offsetDays < 0) c.key};
-final _afterKeys = {for (final c in sowCols) if (c.offsetDays > 0) c.key};
+final _beforeKeys = {
+  for (final c in sowCols)
+    if (c.offsetDays < 0) c.key,
+};
+final _afterKeys = {
+  for (final c in sowCols)
+    if (c.offsetDays > 0) c.key,
+};
 
 typedef MovedPlan = ({String name, String date});
 
@@ -32,6 +38,7 @@ class BreedingEditPreview {
   final int plansMoving;
   final int tasksMoving;
   final int heatTasksMoving;
+
   final List<MovedPlan> pastPlans;
   final List<int> checkDays;
   final List<String> otherBefore;
@@ -39,7 +46,8 @@ class BreedingEditPreview {
   /// A farrowed cycle: its real gestation length after the change.
   final int? realGestation;
 
-  bool get warns => pastPlans.isNotEmpty || checkDays.isNotEmpty || otherBefore.isNotEmpty;
+  bool get warns =>
+      pastPlans.isNotEmpty || checkDays.isNotEmpty || otherBefore.isNotEmpty;
 }
 
 /// A corrected breeding date (gestation days stay). Null when nothing changes.
@@ -51,9 +59,14 @@ BreedingEditPreview? breedingEditPreview({
   required List<OpenHeatTask> openHeatTasks,
   required String today,
 }) {
-  if (newBreedingDate.isEmpty || newBreedingDate == breeding.breedingDate) return null;
+  if (newBreedingDate.isEmpty || newBreedingDate == breeding.breedingDate) {
+    return null;
+  }
   final days = vaxDaysBetween(breeding.breedingDate, newBreedingDate);
-  final mine = [for (final r in records) if (r.breedingId == breeding.id) r];
+  final mine = [
+    for (final r in records)
+      if (r.breedingId == breeding.id) r,
+  ];
   final moving = breeding.completed
       ? <VaccinationRecord>[]
       : [
@@ -70,21 +83,30 @@ BreedingEditPreview? breedingEditPreview({
     efdFrom: breeding.expectedFarrowingDate,
     efdTo: vaxAddDays(breeding.expectedFarrowingDate, days),
     plansMoving: moving.length,
-    tasksMoving: moving.where((r) => r.task != null && !r.task!.completed).length,
-    heatTasksMoving: breeding.completed ? 0 : openHeatTasks.where((t) => t.sowId == breeding.sowId).length,
+    tasksMoving: moving
+        .where((r) => r.task != null && !r.task!.completed)
+        .length,
+    heatTasksMoving: breeding.completed
+        ? 0
+        : openHeatTasks.where((t) => t.sowId == breeding.sowId).length,
     pastPlans: [
       for (final r in moving)
-        if (vaxAddDays(r.scheduledDate!, days).compareTo(today) < 0 && r.scheduledDate!.compareTo(today) >= 0)
+        if (vaxAddDays(r.scheduledDate!, days).compareTo(today) < 0 &&
+            r.scheduledDate!.compareTo(today) >= 0)
           (name: r.name, date: vaxAddDays(r.scheduledDate!, days)),
     ],
     checkDays: [
       for (final c in checks)
-        if (c.breedingId == breeding.id && c.attemptDate == breeding.breedingDate) c.day - days,
+        if (c.breedingId == breeding.id &&
+            c.attemptDate == breeding.breedingDate)
+          c.day - days,
     ],
     otherBefore: [
       for (final r in mine)
-        if (r.timingKey == null && ((r.completedDate ?? r.scheduledDate) ?? '').isNotEmpty &&
-            (r.completedDate ?? r.scheduledDate)!.compareTo(newBreedingDate) < 0)
+        if (r.timingKey == null &&
+            ((r.completedDate ?? r.scheduledDate) ?? '').isNotEmpty &&
+            (r.completedDate ?? r.scheduledDate)!.compareTo(newBreedingDate) <
+                0)
           r.name,
     ],
     realGestation: breeding.completed && farrowed != null && farrowed.isNotEmpty
@@ -129,16 +151,25 @@ FarrowingEditPreview? farrowingEditPreview({
   required String today,
 }) {
   final old = breeding.farrowingDate;
-  if (old == null || old.isEmpty || newFarrowingDate.isEmpty || newFarrowingDate == old) return null;
+  if (old == null ||
+      old.isEmpty ||
+      newFarrowingDate.isEmpty ||
+      newFarrowingDate == old) {
+    return null;
+  }
   final days = vaxDaysBetween(old, newFarrowingDate);
   final litterCare = [
     for (final r in records)
       if (r.breedingId == breeding.id &&
           (r.type == VaccinationRecord.typePiglet ||
-              (r.type == VaccinationRecord.typeSow && _afterKeys.contains(r.timingKey))))
+              (r.type == VaccinationRecord.typeSow &&
+                  _afterKeys.contains(r.timingKey))))
         r,
   ];
-  final moving = [for (final r in litterCare) if (!r.completed && (r.scheduledDate ?? '').isNotEmpty) r];
+  final moving = [
+    for (final r in litterCare)
+      if (!r.completed && (r.scheduledDate ?? '').isNotEmpty) r,
+  ];
   final weaningFrom = vaxAddDays(old, lactationWindowDays);
   final weaningTo = vaxAddDays(newFarrowingDate, lactationWindowDays);
   return FarrowingEditPreview(
@@ -146,14 +177,22 @@ FarrowingEditPreview? farrowingEditPreview({
     weaningFrom: weaningFrom,
     weaningTo: weaningTo,
     plansMoving: moving.length,
-    tasksMoving: moving.where((r) => r.task != null && !r.task!.completed).length,
+    tasksMoving: moving
+        .where((r) => r.task != null && !r.task!.completed)
+        .length,
     pastPlans: [
       for (final r in moving)
-        if (vaxAddDays(r.scheduledDate!, days).compareTo(today) < 0 && r.scheduledDate!.compareTo(today) >= 0)
+        if (vaxAddDays(r.scheduledDate!, days).compareTo(today) < 0 &&
+            r.scheduledDate!.compareTo(today) >= 0)
           (name: r.name, date: vaxAddDays(r.scheduledDate!, days)),
     ],
     doneBefore: litterCare
-        .where((r) => r.completed && (r.completedDate ?? '').isNotEmpty && r.completedDate!.compareTo(newFarrowingDate) < 0)
+        .where(
+          (r) =>
+              r.completed &&
+              (r.completedDate ?? '').isNotEmpty &&
+              r.completedDate!.compareTo(newFarrowingDate) < 0,
+        )
         .length,
     closes: weaningFrom.compareTo(today) >= 0 && weaningTo.compareTo(today) < 0,
   );
@@ -163,7 +202,9 @@ FarrowingEditPreview? farrowingEditPreview({
 String? nextBreedingAfter(List<Breeding> breedings, Breeding breeding) {
   final later = [
     for (final b in breedings)
-      if (b.sowId == breeding.sowId && b.id != breeding.id && b.breedingDate.compareTo(breeding.breedingDate) > 0)
+      if (b.sowId == breeding.sowId &&
+          b.id != breeding.id &&
+          b.breedingDate.compareTo(breeding.breedingDate) > 0)
         b.breedingDate,
   ]..sort();
   return later.isEmpty ? null : later.first;

@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import '../sow_condition/vaccination/record_done_sheet.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -18,7 +20,8 @@ import '../models/notification.dart';
 import '../models/task.dart';
 import '../models/vaccination_record.dart';
 import '../pregnancy_check/record_heat_check.dart';
-import '../sow_condition/vaccination/add_edit_vax_record_sheet.dart' show openEditVaxRecordSheet;
+import '../sow_condition/vaccination/add_edit_vax_record_sheet.dart'
+    show openEditVaxRecordSheet;
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
@@ -35,29 +38,31 @@ import 'widgets/task_card.dart';
 import 'widgets/task_category_dropdown.dart';
 import 'widgets/task_stat_cards.dart';
 import '../pregnancy_check/heat_task_screen.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 enum _Filter { all, dueToday, missing, upcoming, completed }
 
 /// The stat card matching [f], if any (Overdue ↔ the Missing filter).
 TaskStat? _statFor(_Filter f) => switch (f) {
-      _Filter.dueToday => TaskStat.dueToday,
-      _Filter.missing => TaskStat.overdue,
-      _Filter.upcoming => TaskStat.upcoming,
-      _Filter.completed => TaskStat.completed,
-      _Filter.all => null,
-    };
+  _Filter.dueToday => TaskStat.dueToday,
+  _Filter.missing => TaskStat.overdue,
+  _Filter.upcoming => TaskStat.upcoming,
+  _Filter.completed => TaskStat.completed,
+  _Filter.all => null,
+};
 
 _Filter _filterFor(TaskStat s) => switch (s) {
-      TaskStat.dueToday => _Filter.dueToday,
-      TaskStat.overdue => _Filter.missing,
-      TaskStat.upcoming => _Filter.upcoming,
-      TaskStat.completed => _Filter.completed,
-    };
+  TaskStat.dueToday => _Filter.dueToday,
+  TaskStat.overdue => _Filter.missing,
+  TaskStat.upcoming => _Filter.upcoming,
+  TaskStat.completed => _Filter.completed,
+};
 
 /// Kind dropdown options: All · Farm tasks · Health check · Heat check ·
 /// Vaccination & Care (same as Web). Farm tasks = General, Cleaning and the
 /// old kinds.
-List<({String labelKey, TaskCategory? value})> _categoryOptions() => taskKindFilterOptions;
+List<({String labelKey, TaskCategory? value})> _categoryOptions() =>
+    taskKindFilterOptions;
 
 /// Tasks — Figma Make `pages/Tasks.tsx`. Real data via `GET /api/tasks` and the
 /// `/:id/{complete,reopen}` + `PATCH` + `DELETE` actions (Owner-only backend).
@@ -125,7 +130,9 @@ class _TasksScreenState extends State<TasksScreen> {
       if (breedings != null) {
         if (!breedings.initialised) breedings.load();
         // A caretaker's heat check task keeps her window off my list.
-        if (!c.caretakerManagementInitialised) c.loadCaretakerManagement(silent: true);
+        if (!c.caretakerManagementInitialised) {
+          c.loadCaretakerManagement(silent: true);
+        }
       }
     });
   }
@@ -134,23 +141,42 @@ class _TasksScreenState extends State<TasksScreen> {
   /// practices and heat checks nobody was given (core/owner_work.dart).
   List<OwnerWork> _work(TaskController c) {
     final breedingC = context.watch<BreedingController?>();
-    final plans = context.watch<VaccinationController?>()?.records ?? const <VaccinationRecord>[];
-    final checks = watchPregnancyChecks<PregnancyCheckController>(context)?.checks ?? const [];
-    final breedings = breedingC != null && breedingC.initialised ? breedingC.breedings : const <Breeding>[];
+    final plans =
+        context.watch<VaccinationController?>()?.records ??
+        const <VaccinationRecord>[];
+    final checks =
+        watchPregnancyChecks<PregnancyCheckController>(context)?.checks ??
+        const [];
+    final breedings = breedingC != null && breedingC.initialised
+        ? breedingC.breedings
+        : const <Breeding>[];
     final today = todayString();
     return [
       ...ownerPlanWork(plans, c.sows, breedings, today),
-      ...ownerHeatWork(breedings, checks, [...c.tasks, ...c.caretakerManagementTasks], today),
+      ...ownerHeatWork(breedings, checks, [
+        ...c.tasks,
+        ...c.caretakerManagementTasks,
+      ], today),
     ];
   }
 
   void _maybeOpenPlan(List<OwnerWork> work) {
-    if (_consumedInitialOpenPlanId || !widget.openedFromCareNotification) return;
+    if (_consumedInitialOpenPlanId || !widget.openedFromCareNotification) {
+      return;
+    }
     final plans = context.read<VaccinationController?>();
     final breedings = context.read<BreedingController?>();
-    if (plans == null || !plans.initialised || breedings == null || !breedings.initialised) return;
+    if (plans == null ||
+        !plans.initialised ||
+        breedings == null ||
+        !breedings.initialised) {
+      return;
+    }
     _consumedInitialOpenPlanId = true;
-    final target = work.whereType<PlanWork>().where((w) => w.record.id == widget.initialOpenPlanId).firstOrNull;
+    final target = work
+        .whereType<PlanWork>()
+        .where((w) => w.record.id == widget.initialOpenPlanId)
+        .firstOrNull;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (target == null || target.state == WorkState.completed) {
@@ -158,14 +184,20 @@ class _TasksScreenState extends State<TasksScreen> {
         return;
       }
       setState(() {
-        _filter = target.state == WorkState.overdue ? _Filter.missing : _Filter.all;
+        _filter = target.state == WorkState.overdue
+            ? _Filter.missing
+            : _Filter.all;
         _categoryFilter = null;
         _highlightedTaskId = target.id;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final targetContext = _highlightedTaskKey.currentContext;
         if (targetContext != null) {
-          Scrollable.ensureVisible(targetContext, duration: const Duration(milliseconds: 400), alignment: 0.3);
+          Scrollable.ensureVisible(
+            targetContext,
+            duration: const Duration(milliseconds: 400),
+            alignment: 0.3,
+          );
         }
       });
       _highlightTimer?.cancel();
@@ -185,7 +217,8 @@ class _TasksScreenState extends State<TasksScreen> {
     };
     if (!byStatus) return false;
     if (_categoryFilter == null) return true;
-    return _categoryFilter == (w is PlanWork ? TaskCategory.vaccination : TaskCategory.heatCheck);
+    return _categoryFilter ==
+        (w is PlanWork ? TaskCategory.vaccination : TaskCategory.heatCheck);
   }
 
   Future<void> _togglePlan(VaccinationRecord record) async {
@@ -198,7 +231,12 @@ class _TasksScreenState extends State<TasksScreen> {
       } else {
         await plans.complete(record);
       }
-      if (mounted) showSnack(context, context.tRead(record.completed ? 'recordUndone' : 'recordMarkedDone'));
+      if (mounted) {
+        showSnack(
+          context,
+          context.tRead(record.completed ? 'recordUndone' : 'recordMarkedDone'),
+        );
+      }
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     } finally {
@@ -228,7 +266,7 @@ class _TasksScreenState extends State<TasksScreen> {
     if (plans == null) return;
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.delete_rounded,
+      icon: Lucide.trash2,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteRecordConfirmTitle'),
@@ -278,19 +316,29 @@ class _TasksScreenState extends State<TasksScreen> {
   bool _needsAssessment(Task task) {
     final b = context.read<BreedingController?>();
     return !task.completed &&
-        taskNeedsAssessment(task, b != null && b.initialised ? b.breedings : null, todayString());
+        taskNeedsAssessment(
+          task,
+          b != null && b.initialised ? b.breedings : null,
+          todayString(),
+        );
   }
 
   /// A Heat Check task while her check is open: recorded on Home's Awaiting
   /// Confirmation.
   bool _needsHeatCheck(Task task) {
     final b = context.read<BreedingController?>();
-    return taskNeedsHeatCheck(task, b != null && b.initialised ? b.breedings : null);
+    return taskNeedsHeatCheck(
+      task,
+      b != null && b.initialised ? b.breedings : null,
+    );
   }
 
   bool _heatNotNeeded(Task task) {
     final b = context.read<BreedingController?>();
-    return heatCheckTaskNotNeeded(task, b != null && b.initialised ? b.breedings : null);
+    return heatCheckTaskNotNeeded(
+      task,
+      b != null && b.initialised ? b.breedings : null,
+    );
   }
 
   /// Awaiting Check showing only her card, with the task banner — the same
@@ -298,7 +346,9 @@ class _TasksScreenState extends State<TasksScreen> {
   Future<void> _doHeatCheck(Task task) async {
     final tasks = context.read<TaskController>();
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => HeatTaskScreen.forTask(task: task, caretaker: false)),
+      MaterialPageRoute(
+        builder: (_) => HeatTaskScreen.forTask(task: task, caretaker: false),
+      ),
     );
     if (!mounted) return;
     await tasks.load(silent: true);
@@ -307,7 +357,10 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Future<void> _doAssessment(Task task) async {
     final tasks = context.read<TaskController>();
-    await context.push('/sow-condition', extra: HealthTaskLaunch(sowId: task.sowId!, taskId: task.id));
+    await context.push(
+      '/sow-condition',
+      extra: HealthTaskLaunch(sowId: task.sowId!, taskId: task.id),
+    );
     if (!mounted) return;
     await tasks.load(silent: true);
     _flashTask(task.id);
@@ -318,18 +371,28 @@ class _TasksScreenState extends State<TasksScreen> {
   Future<void> _openWork(OwnerWork w) async {
     if (w is HeatWork) {
       final h = w.heat;
-      String short(String d) => formatDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => HeatTaskScreen(
-          sowId: h.sowId,
-          title: '${context.tRead(h.round == 1 ? 'heatRowFirst' : 'heatRowSecond')} · ${h.sowNumber}',
-          when: '${short(h.from)} – ${short(h.to)}',
-          round: h.round,
-          caretaker: false,
+      String short(String d) =>
+          formatDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => HeatTaskScreen(
+            sowId: h.sowId,
+            title:
+                '${context.tRead(h.round == 1 ? 'heatRowFirst' : 'heatRowSecond')} · ${h.sowNumber}',
+            when: '${short(h.from)} – ${short(h.to)}',
+            round: h.round,
+            caretaker: false,
+          ),
         ),
-      ));
+      );
     } else if (w is PlanWork) {
-      await context.push('/care', extra: HealthVaccinationLaunch(sowId: w.sow.id, highlightRecordId: w.record.id));
+      await context.push(
+        '/care',
+        extra: HealthVaccinationLaunch(
+          sowId: w.sow.id,
+          highlightRecordId: w.record.id,
+        ),
+      );
     }
     if (!mounted) return;
     _flashTask(w.id);
@@ -342,7 +405,11 @@ class _TasksScreenState extends State<TasksScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final targetContext = _highlightedTaskKey.currentContext;
       if (targetContext != null) {
-        Scrollable.ensureVisible(targetContext, duration: const Duration(milliseconds: 400), alignment: 0.3);
+        Scrollable.ensureVisible(
+          targetContext,
+          duration: const Duration(milliseconds: 400),
+          alignment: 0.3,
+        );
       }
     });
     _highlightTimer?.cancel();
@@ -380,7 +447,7 @@ class _TasksScreenState extends State<TasksScreen> {
   Future<void> _delete(TaskController c, Task task) async {
     final confirmed = await showConfirmDialog(
       context,
-      icon: Icons.delete_rounded,
+      icon: Lucide.trash2,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteThisTaskTitle'),
@@ -402,7 +469,9 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   void _maybeApplyInitialOpenTaskId(TaskController c) {
-    if (_consumedInitialOpenTaskId || !widget.openedFromNotification || !c.initialised) {
+    if (_consumedInitialOpenTaskId ||
+        !widget.openedFromNotification ||
+        !c.initialised) {
       return;
     }
     _consumedInitialOpenTaskId = true;
@@ -437,7 +506,8 @@ class _TasksScreenState extends State<TasksScreen> {
       if (!mounted) return;
       setState(() {
         _filter = next;
-        _categoryFilter = null; // never let an active category filter hide the target
+        _categoryFilter =
+            null; // never let an active category filter hide the target
         _highlightedTaskId = resolvedId;
       });
       // A second frame callback — the GlobalKey only attaches to the target's
@@ -459,7 +529,10 @@ class _TasksScreenState extends State<TasksScreen> {
     });
   }
 
-  Future<void> _openCaretakerTaskOrReportGone(TaskController c, String? taskId) async {
+  Future<void> _openCaretakerTaskOrReportGone(
+    TaskController c,
+    String? taskId,
+  ) async {
     if (taskId != null) {
       // Fresh list — the notification may be about a task created moments ago.
       await c.loadCaretakerManagement(silent: c.caretakerManagementInitialised);
@@ -469,7 +542,10 @@ class _TasksScreenState extends State<TasksScreen> {
         if (t.id == taskId && caretakerId != null) {
           context.go(
             '/caretaker',
-            extra: CaretakerNotificationLaunch(caretakerId: caretakerId, taskId: t.id),
+            extra: CaretakerNotificationLaunch(
+              caretakerId: caretakerId,
+              taskId: t.id,
+            ),
           );
           return;
         }
@@ -484,9 +560,15 @@ class _TasksScreenState extends State<TasksScreen> {
     final byStatus = switch (_filter) {
       // "All" never includes completed tasks.
       _Filter.all => c.activeTasks,
-      _Filter.dueToday => [for (final t in c.activeTasks) if (isTaskDueToday(t)) t],
+      _Filter.dueToday => [
+        for (final t in c.activeTasks)
+          if (isTaskDueToday(t)) t,
+      ],
       _Filter.missing => c.missingTasks,
-      _Filter.upcoming => [for (final t in c.activeTasks) if (isTaskUpcoming(t)) t],
+      _Filter.upcoming => [
+        for (final t in c.activeTasks)
+          if (isTaskUpcoming(t)) t,
+      ],
       _Filter.completed => c.completedTasks,
     };
     if (_categoryFilter == null) return byStatus;
@@ -522,9 +604,13 @@ class _TasksScreenState extends State<TasksScreen> {
               onCategory: (v) => setState(() => _categoryFilter = v),
             ),
             TaskStatCards(
-              dueToday: c.activeTasks.where(isTaskDueToday).length + count(WorkState.dueToday),
+              dueToday:
+                  c.activeTasks.where(isTaskDueToday).length +
+                  count(WorkState.dueToday),
               overdue: c.missingTasks.length + count(WorkState.overdue),
-              upcoming: c.activeTasks.where(isTaskUpcoming).length + count(WorkState.upcoming),
+              upcoming:
+                  c.activeTasks.where(isTaskUpcoming).length +
+                  count(WorkState.upcoming),
               completed: c.completedTasks.length + count(WorkState.completed),
               selected: _statFor(_filter),
               // Tapping the active card returns to All (Figma).
@@ -548,12 +634,18 @@ class _TasksScreenState extends State<TasksScreen> {
     // and cards moving a moment later). A failed load doesn't hold it up.
     final plans = context.watch<VaccinationController?>();
     final breedings = context.watch<BreedingController?>();
-    final workPending = (plans != null && !plans.initialised && plans.status != VaxLoadStatus.error) ||
-        (breedings != null && !breedings.initialised && breedings.error == null) ||
+    final workPending =
+        (plans != null &&
+            !plans.initialised &&
+            plans.status != VaxLoadStatus.error) ||
+        (breedings != null &&
+            !breedings.initialised &&
+            breedings.error == null) ||
         (breedings != null &&
             !c.caretakerManagementInitialised &&
             c.caretakerManagementStatus != TaskLoadStatus.error);
-    if ((!c.initialised && c.status == TaskLoadStatus.loading) || (workPending && c.status != TaskLoadStatus.error)) {
+    if ((!c.initialised && c.status == TaskLoadStatus.loading) ||
+        (workPending && c.status != TaskLoadStatus.error)) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 64),
         child: Center(child: CircularProgressIndicator()),
@@ -570,7 +662,10 @@ class _TasksScreenState extends State<TasksScreen> {
     }
 
     final tasks = _visible(c);
-    final work = [for (final w in allWork) if (_workMatches(w)) w];
+    final work = [
+      for (final w in allWork)
+        if (_workMatches(w)) w,
+    ];
     if (tasks.isEmpty && work.isEmpty) return _EmptyState(filter: _filter);
 
     // Tasks and my care work in one list: by date (Completed: newest first).
@@ -578,16 +673,25 @@ class _TasksScreenState extends State<TasksScreen> {
     final items = <({String key, Task? task, OwnerWork? work})>[
       for (final t in tasks)
         (
-          key: completedView ? (t.completedAt ?? '') : '${t.dueDate}T${t.dueTime.isEmpty ? '00:00' : t.dueTime}',
+          key: completedView
+              ? (t.completedAt ?? '')
+              : '${t.dueDate}T${t.dueTime.isEmpty ? '00:00' : t.dueTime}',
           task: t,
           work: null,
         ),
-      for (final w in work) (key: completedView ? w.doneKey : '${w.date}T00:00', task: null, work: w),
+      for (final w in work)
+        (
+          key: completedView ? w.doneKey : '${w.date}T00:00',
+          task: null,
+          work: w,
+        ),
     ];
     // Stable: tasks keep their own order on equal keys.
     final indexed = items.indexed.toList()
       ..sort((a, b) {
-        final byKey = completedView ? b.$2.key.compareTo(a.$2.key) : a.$2.key.compareTo(b.$2.key);
+        final byKey = completedView
+            ? b.$2.key.compareTo(a.$2.key)
+            : a.$2.key.compareTo(b.$2.key);
         return byKey != 0 ? byKey : a.$1.compareTo(b.$1);
       });
 
@@ -613,8 +717,12 @@ class _TasksScreenState extends State<TasksScreen> {
           'date': task.completedAt != null ? formatDate(task.completedAt!) : '',
         });
       }
-      if (task.completedByRole == 'owner') return context.t('completedByOwnerLabel');
-      if (task.completedByRole == 'caretaker') return context.t('completedByCaretakerLabel');
+      if (task.completedByRole == 'owner') {
+        return context.t('completedByOwnerLabel');
+      }
+      if (task.completedByRole == 'caretaker') {
+        return context.t('completedByCaretakerLabel');
+      }
       return '';
     }
 
@@ -628,9 +736,11 @@ class _TasksScreenState extends State<TasksScreen> {
       final assignee = caretakers.byId(task.assignedTo);
       final parts = <String>[];
       if (task.createdByCaretaker) {
-        parts.add(context.t('createdByLabel', {
-          'name': task.createdByName ?? context.t('caretakerRoleWord'),
-        }));
+        parts.add(
+          context.t('createdByLabel', {
+            'name': task.createdByName ?? context.t('caretakerRoleWord'),
+          }),
+        );
       }
       if (assignee != null &&
           !(task.createdByCaretaker && task.createdByName == assignee.name)) {
@@ -655,83 +765,99 @@ class _TasksScreenState extends State<TasksScreen> {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(
-                      color: w.id == _highlightedTaskId ? AppColors.emerald500 : Colors.transparent,
+                      color: w.id == _highlightedTaskId
+                          ? AppColors.emerald500
+                          : Colors.transparent,
                       width: 2,
                     ),
                   ),
                   padding: const EdgeInsets.all(2),
                   child: OwnerWorkCard(
-                work: w,
-                busy: w is PlanWork && _busy.contains(w.record.id),
-                onTogglePlan: () {
-                  if (w is PlanWork) _togglePlan(w.record);
-                },
-                onEditPlan: () {
-                  if (w is PlanWork) {
-                    openEditVaxRecordSheet(
-                      context,
-                      w.record,
-                      cycleAnchor: w.refDate,
-                      owner: (sowLabel: w.sow.tagId, caretaker: _caretakerOf(w.sow.assignedTo), tasks: c),
-                    );
-                  }
-                },
-                onEditHeat: () {
-                  if (w is HeatWork) {
-                    openHeatWorkEditSheet(
-                      context,
-                      work: w,
-                      caretaker: _caretakerOf(c.sowById(w.heat.sowId)?.assignedTo),
-                      tasks: c,
-                    );
-                  }
-                },
-                onDeletePlan: () {
-                  if (w is PlanWork) _deletePlan(w.record);
-                },
-                onRecordHeat: () {
-                  if (w is HeatWork) _recordHeat(c, w.breeding);
-                },
-                onOpen: () => _openWork(w),
-                onRecordDone: w is PlanWork ? () => _recordDone(w.record) : null,
+                    work: w,
+                    busy: w is PlanWork && _busy.contains(w.record.id),
+                    onTogglePlan: () {
+                      if (w is PlanWork) _togglePlan(w.record);
+                    },
+                    onEditPlan: () {
+                      if (w is PlanWork) {
+                        openEditVaxRecordSheet(
+                          context,
+                          w.record,
+                          cycleAnchor: w.refDate,
+                          owner: (
+                            sowLabel: w.sow.tagId,
+                            caretaker: _caretakerOf(w.sow.assignedTo),
+                            tasks: c,
+                          ),
+                        );
+                      }
+                    },
+                    onEditHeat: () {
+                      if (w is HeatWork) {
+                        openHeatWorkEditSheet(
+                          context,
+                          work: w,
+                          caretaker: _caretakerOf(
+                            c.sowById(w.heat.sowId)?.assignedTo,
+                          ),
+                          tasks: c,
+                        );
+                      }
+                    },
+                    onDeletePlan: () {
+                      if (w is PlanWork) _deletePlan(w.record);
+                    },
+                    onRecordHeat: () {
+                      if (w is HeatWork) _recordHeat(c, w.breeding);
+                    },
+                    onOpen: () => _openWork(w),
+                    onRecordDone: w is PlanWork
+                        ? () => _recordDone(w.record)
+                        : null,
                   ),
                 ),
               ),
               const SizedBox(height: 12),
             ] else if (item.task case final task?) ...[
-            KeyedSubtree(
-              key: task.id == _highlightedTaskId ? _highlightedTaskKey : null,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 700),
-                curve: Curves.easeOut,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  border: task.id == _highlightedTaskId
-                      ? Border.all(color: AppColors.emerald500, width: 2)
-                      : Border.all(color: Colors.transparent, width: 2),
-                  color: task.id == _highlightedTaskId
-                      ? AppColors.emerald50.withValues(alpha: 0.6)
-                      : Colors.transparent,
-                ),
-                padding: const EdgeInsets.all(2),
-                child: TaskCard(
-                  task: task,
-                  sow: c.sowById(task.sowId),
-                  assignmentSummary: assignmentLine(task),
-                  completionSummary: task.completed ? completionLine(task) : '',
-                  overdue: c.isOverdue(task),
-                  busy: _busy.contains(task.id),
-                  onToggle: () => _toggle(c, task),
-                  onEdit: () => openEditTaskSheet(context, task),
-                  onDelete: () => _delete(c, task),
-                  onDoAssessment: _needsAssessment(task) ? () => _doAssessment(task) : null,
-                  onDoHeatCheck: _needsHeatCheck(task) ? () => _doHeatCheck(task) : null,
-                  notNeeded: _heatNotNeeded(task),
+              KeyedSubtree(
+                key: task.id == _highlightedTaskId ? _highlightedTaskKey : null,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 700),
+                  curve: Curves.easeOut,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    border: task.id == _highlightedTaskId
+                        ? Border.all(color: AppColors.emerald500, width: 2)
+                        : Border.all(color: Colors.transparent, width: 2),
+                    color: task.id == _highlightedTaskId
+                        ? AppColors.emerald50.withValues(alpha: 0.6)
+                        : Colors.transparent,
+                  ),
+                  padding: const EdgeInsets.all(2),
+                  child: TaskCard(
+                    task: task,
+                    sow: c.sowById(task.sowId),
+                    assignmentSummary: assignmentLine(task),
+                    completionSummary: task.completed
+                        ? completionLine(task)
+                        : '',
+                    overdue: c.isOverdue(task),
+                    busy: _busy.contains(task.id),
+                    onToggle: () => _toggle(c, task),
+                    onEdit: () => openEditTaskSheet(context, task),
+                    onDelete: () => _delete(c, task),
+                    onDoAssessment: _needsAssessment(task)
+                        ? () => _doAssessment(task)
+                        : null,
+                    onDoHeatCheck: _needsHeatCheck(task)
+                        ? () => _doHeatCheck(task)
+                        : null,
+                    notNeeded: _heatNotNeeded(task),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-          ],
+              const SizedBox(height: 12),
+            ],
         ],
       ),
     );
@@ -809,8 +935,10 @@ class _Header extends StatelessWidget {
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   minimumSize: Size.zero,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   textStyle: const TextStyle(
                     fontSize: 14,
@@ -818,7 +946,7 @@ class _Header extends StatelessWidget {
                   ),
                 ),
                 onPressed: () => openCreateTaskSheet(context),
-                icon: const Icon(Icons.add, size: 16),
+                icon: const LucideIcon(Lucide.plus, size: 16),
                 label: Text(context.t('newTask')),
               ),
             ],
@@ -879,7 +1007,9 @@ class _FilterTab extends StatelessWidget {
       color: active ? AppColors.emerald600 : AppColors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: active ? AppColors.emerald600 : AppColors.neutral200),
+        side: BorderSide(
+          color: active ? AppColors.emerald600 : AppColors.neutral200,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -911,33 +1041,36 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final (title, subtitle) = switch (filter) {
       _Filter.completed => (
-          context.t('noCompletedTasks'),
-          context.t('completedTasksAppearHere'),
-        ),
+        context.t('noCompletedTasks'),
+        context.t('completedTasksAppearHere'),
+      ),
       _Filter.missing => (
-          context.t('noMissingTasks'),
-          context.t('onTrackMissingTasks'),
-        ),
+        context.t('noMissingTasks'),
+        context.t('onTrackMissingTasks'),
+      ),
       _Filter.dueToday => (
-          context.t('noTasksDueTodayTitle'),
-          context.t('noTasksDueTodayHint'),
-        ),
+        context.t('noTasksDueTodayTitle'),
+        context.t('noTasksDueTodayHint'),
+      ),
       _Filter.upcoming => (
-          context.t('noUpcomingTasksTitle'),
-          context.t('noUpcomingTasksHint'),
-        ),
+        context.t('noUpcomingTasksTitle'),
+        context.t('noUpcomingTasksHint'),
+      ),
       _Filter.all => (
-          context.t('noTasksFoundTitle'),
-          context.t('createTaskToStart'),
-        ),
+        context.t('noTasksFoundTitle'),
+        context.t('createTaskToStart'),
+      ),
     };
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 64, 24, 64),
       child: Column(
         children: [
-          const Icon(Icons.check_circle_rounded,
-              size: 64, color: AppColors.neutral300),
+          const LucideIcon(
+            Lucide.circleCheck,
+            size: 64,
+            color: AppColors.neutral300,
+          ),
           const SizedBox(height: 16),
           Text(
             title,
@@ -982,7 +1115,10 @@ class _ErrorBox extends StatelessWidget {
             style: const TextStyle(color: AppColors.red700),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
+          OutlinedButton(
+            onPressed: onRetry,
+            child: Text(context.t('tryAgain')),
+          ),
         ],
       ),
     );

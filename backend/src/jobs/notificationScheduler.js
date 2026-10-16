@@ -12,6 +12,7 @@ const {
   generateHeatCheckReminders,
   generateMyHeatCheckReminders,
   generateCareReminders,
+  generateMyCareReminders,
   loadWaitingBreedings,
 } = require("../controllers/notificationController");
 
@@ -137,6 +138,7 @@ const runCaretakerGeneration = async (today, now) => {
       await generateMyTaskNotifications(caretaker, settings, today, assignedSowIds, now, taskRows);
       await generateMySowAttentionAlerts(caretaker, settings, assignedSowIds, healthAssessmentRows);
       await generateMyHeatCheckReminders(caretaker, settings, today, assignedSowIds, waitingRows);
+      await generateMyCareReminders(caretaker, settings, today);
     }
   }
 };

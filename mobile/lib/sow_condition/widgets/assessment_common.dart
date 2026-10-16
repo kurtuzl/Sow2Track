@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 import '../../state/auth_controller.dart';
 import '../../services/my_home_api.dart';
 import '../../services/health_assessment_api.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Shared building blocks for the Sow Condition sheets — Figma Make
 /// `HealthAssessmentModal` / `AssessmentViewModal` / `AssessmentHistoryModal`
@@ -65,7 +66,7 @@ class RiskIndicators extends StatelessWidget {
   Widget build(BuildContext context) {
     if (indicators.isEmpty) {
       return _Row(
-        icon: Icons.check_circle_rounded,
+        icon: Lucide.circleCheck,
         color: AppColors.emerald700,
         iconColor: AppColors.emerald600,
         background: AppColors.emerald50,
@@ -99,7 +100,7 @@ class RiskIndicators extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(cfg.icon, size: 13, color: cfg.text),
+                    LucideIcon(cfg.icon, size: 13, color: cfg.text),
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
@@ -143,7 +144,7 @@ class _Row extends StatelessWidget {
     required this.text,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final Color color;
   final Color iconColor;
   final Color background;
@@ -162,7 +163,7 @@ class _Row extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 16, color: iconColor),
+          LucideIcon(icon, size: 16, color: iconColor),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -472,7 +473,7 @@ class AssessmentPhoto extends StatelessWidget {
     if (bytes == null) {
       return const AspectRatio(
         aspectRatio: 1,
-        child: Icon(Icons.broken_image_rounded, color: AppColors.neutral400),
+        child: LucideIcon(Lucide.imageOff, color: AppColors.neutral400),
       );
     }
     return AspectRatio(

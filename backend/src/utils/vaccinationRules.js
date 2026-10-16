@@ -227,10 +227,10 @@ const slotRangeOf = (type, timingKey, refDate) => {
 
 // ── Transfer to Farrowing Pen ────────────────────────────────────────────
 // Every pregnant sow is moved, so it's planned automatically when the
-// pregnancy is confirmed (7 Days Before farrowing). It's a normal Practice
-// record — editable, deletable (and then not re-created) — recognised by
-// its name + column. It's done from its day, 7 days before farrowing (the
-// same window rule as every other record).
+// pregnancy is confirmed (7 Days Before farrowing). A Practice record
+// recognised by its name + column, part of every pregnancy: it can't be
+// edited or deleted (its date follows her expected farrowing), and it's done
+// by whoever farrows her. Done from its day, 7 days before farrowing.
 const PEN_TRANSFER = { name: "Transfer to Farrowing Pen", category: "practice", timingKey: "7d-bf" };
 
 const isPenTransfer = (record) =>
@@ -278,6 +278,70 @@ const autoPlanPenTransfer = async (exec, breeding, today = manilaToday()) => {
   );
 };
 
+// ── Clean Farrowing Pen ──────────────────────────────────────────────────
+// The pen is cleaned and left to dry before she moves in, so it's planned
+// automatically with the pen move: 10 Days Before farrowing (3 days before
+// the move). Like the pen move: part of every pregnancy (not editable or
+// deletable), done by whoever farrows her. It can be marked cleaned from 14
+// days before farrowing (a pen cleaned a little early still counts).
+const PEN_CLEANING = { name: "Clean Farrowing Pen", category: "practice", timingKey: "10d-bf" };
+const PEN_CLEANING_FROM_DAYS = 14;
+
+const isPenCleaning = (record) =>
+  record?.type === "sow" &&
+  record.timingKey === PEN_CLEANING.timingKey &&
+  String(record.name || "").trim().toLowerCase() === PEN_CLEANING.name.toLowerCase();
+
+/** The pen cleaning or the pen move — part of every pregnancy. */
+const isPenPrep = (record) => isPenTransfer(record) || isPenCleaning(record);
+
+/** SQL: a vaccination_records row (alias `v`) is one of the two. */
+const PEN_PREP_SQL = (v = "v") => `(${v}.type = 'sow' AND (
+  (${v}.timing_key = '${PEN_TRANSFER.timingKey}' AND lower(trim(${v}.name)) = lower('${PEN_TRANSFER.name}'))
+  OR (${v}.timing_key = '${PEN_CLEANING.timingKey}' AND lower(trim(${v}.name)) = lower('${PEN_CLEANING.name}'))))`;
+
+const PEN_PREP_LOCKED =
+  "This is part of every pregnancy, so it can't be changed or removed. Its date follows her expected farrowing.";
+
+/**
+ * Plans "Clean Farrowing Pen" for a just-confirmed breeding, unless that
+ * cycle already has it. Dated 10 days before the expected farrowing (or
+ * today while it's still before her pen move); skipped once her pen move
+ * day has come. Run inside the confirmation transaction.
+ */
+const autoPlanPenCleaning = async (exec, breeding, today = manilaToday()) => {
+  const efd = breeding?.expected_farrowing_date;
+  if (!efd || breeding.completed) return;
+  const colDate = addDays(efd, -10);
+  const lastDay = addDays(efd, -8); // the day before her pen move
+  const date = colDate >= today ? colDate : lastDay >= today ? today : null;
+  if (!date) return;
+  const { rows } = await exec.query(
+    `SELECT 1 FROM vaccination_records
+     WHERE breeding_id = $1 AND type = 'sow' AND timing_key = $2 AND lower(trim(name)) = lower($3)
+     LIMIT 1`,
+    [breeding.id, PEN_CLEANING.timingKey, PEN_CLEANING.name]
+  );
+  if (rows && rows.length > 0) return;
+  await exec.query(
+    `INSERT INTO vaccination_records (
+       farm_id, owner_id, sow_id, breeding_id, type, name, category, notes, timing_key,
+       scheduled_date, completed, is_ad_hoc
+     )
+     VALUES ($1, $2, $3, $4, 'sow', $5, $6, '', $7, $8, false, false)`,
+    [
+      breeding.farm_id,
+      breeding.owner_id,
+      breeding.sow_id,
+      breeding.id,
+      PEN_CLEANING.name,
+      PEN_CLEANING.category,
+      PEN_CLEANING.timingKey,
+      date,
+    ]
+  );
+};
+
 /**
  * The expected farrowing date moved by `days` (breeding date / gestation
  * days corrected): open, dated before-farrowing records move with it, keeping
@@ -298,6 +362,7 @@ const shiftBeforeFarrowingDates = async (exec, breedingId, days) => {
 /** Earliest date a record may be marked done: its column's window start,
  *  else its own scheduled date. */
 const completableFrom = (record, refDate) => {
+  if (refDate && isPenCleaning(record)) return addDays(refDate, -PEN_CLEANING_FROM_DAYS);
   const range = slotRangeOf(record.type, record.timingKey, refDate);
   if (range) return range.minDate;
   return record.scheduledDate || null;
@@ -388,7 +453,8 @@ const colOf = (type, timingKey) => (type === "piglet" ? PIGLET_COLS : SOW_COLS).
 
 /** Something on a timeline slot — planned, or recorded as done there (not
  *  "other care" given off the timeline, not the automatic pen move). */
-const isOwnSlotPlan = (r) => Boolean(r.timingKey) && Boolean(colOf(r.type, r.timingKey)) && !isPenTransfer(r);
+const isOwnSlotPlan = (r) =>
+  Boolean(r.timingKey) && Boolean(colOf(r.type, r.timingKey)) && !isPenTransfer(r) && !isPenCleaning(r);
 
 /**
  * Pure: the date a carried-over plan gets on a cycle IN GESTATION — null
@@ -468,5 +534,11 @@ module.exports = {
   PEN_TRANSFER,
   isPenTransfer,
   autoPlanPenTransfer,
+  PEN_CLEANING,
+  isPenCleaning,
+  autoPlanPenCleaning,
+  isPenPrep,
+  PEN_PREP_SQL,
+  PEN_PREP_LOCKED,
   shiftBeforeFarrowingDates,
 };

@@ -17,7 +17,12 @@ import 'vaccination_timeline.dart';
 enum WorkState { overdue, dueToday, upcoming, completed, ended }
 
 sealed class OwnerWork {
-  const OwnerWork({required this.id, required this.date, required this.state, required this.doneKey});
+  const OwnerWork({
+    required this.id,
+    required this.date,
+    required this.state,
+    required this.doneKey,
+  });
 
   final String id;
   final String date;
@@ -70,75 +75,128 @@ class HeatWork extends OwnerWork {
 /// Same rule as the Calendar and Web: only her current cycle's plan can be
 /// changed.
 bool planWritable(VaccinationRecord r, List<Breeding> breedings, String today) {
-  final hers = [for (final b in breedings) if (b.sowId == r.sowId) b];
+  final hers = [
+    for (final b in breedings)
+      if (b.sowId == r.sowId) b,
+  ];
   // Her last litter's piglet care stays open until weaning, even after she
   // is bred again.
-  if (r.type == VaccinationRecord.typePiglet && litterOf(hers, today)?.id == r.breedingId) return true;
+  if (r.type == VaccinationRecord.typePiglet &&
+      litterOf(hers, today)?.id == r.breedingId) {
+    return true;
+  }
   final life = sowLifecycleOf(hers, today);
   return (life.status == SowLifecycle.lactating ||
-          (life.status == SowLifecycle.gestation && r.type == VaccinationRecord.typeSow)) &&
+          (life.status == SowLifecycle.gestation &&
+              r.type == VaccinationRecord.typeSow)) &&
       life.breeding?.id == r.breedingId;
 }
 
 /// Her own (sow) care left open when she was bred again while nursing: kept
 /// on Tasks until her litter's weaning, only to "Record as done". Same as Web.
-bool endedUntilWeaning(VaccinationRecord r, List<Breeding> breedings, String today) {
-  if (r.completed || r.type != VaccinationRecord.typeSow || (r.scheduledDate ?? '').isEmpty) return false;
-  final litter = litterOf([for (final b in breedings) if (b.sowId == r.sowId) b], today);
-  return litter != null && litter.id == r.breedingId && !planWritable(r, breedings, today);
+bool endedUntilWeaning(
+  VaccinationRecord r,
+  List<Breeding> breedings,
+  String today,
+) {
+  if (r.completed ||
+      r.type != VaccinationRecord.typeSow ||
+      (r.scheduledDate ?? '').isEmpty) {
+    return false;
+  }
+  final litter = litterOf([
+    for (final b in breedings)
+      if (b.sowId == r.sowId) b,
+  ], today);
+  return litter != null &&
+      litter.id == r.breedingId &&
+      !planWritable(r, breedings, today);
 }
 
 /// The date a plan's timing is counted from (her farrowing, else expected).
 String? planRefDate(VaccinationRecord r, List<Breeding> breedings) {
   final b = breedings.where((x) => x.id == r.breedingId).firstOrNull;
   if (b == null) return null;
-  return b.completed && b.farrowingDate != null ? b.farrowingDate : b.expectedFarrowingDate;
+  return b.completed && b.farrowingDate != null
+      ? b.farrowingDate
+      : b.expectedFarrowingDate;
 }
 
 WorkState _dateState(String date, String today) => date.compareTo(today) < 0
     ? WorkState.overdue
     : date == today
-        ? WorkState.dueToday
-        : WorkState.upcoming;
+    ? WorkState.dueToday
+    : WorkState.upcoming;
 
 /// Planned vaccines / medications / practices that aren't anyone's task:
-/// open ones of her current cycle, and done ones.
+/// open ones of her current cycle, and done ones. Her pen cleaning / pen
+/// move belongs to whoever farrows her: with [caretakerId], only those of
+/// the sows that caretaker farrows (their Tasks); without, the Owner's —
+/// not those of a sow a caretaker farrows.
 List<PlanWork> ownerPlanWork(
   List<VaccinationRecord> records,
   List<Sow> sows,
   List<Breeding> breedings,
-  String today,
-) {
+  String today, {
+  String? caretakerId,
+}) {
   final out = <PlanWork>[];
   for (final r in records) {
     // Given to someone as a task: the task is the item.
     final date = r.scheduledDate;
     if (r.task != null || date == null) continue;
+    final cycle = breedings.where((b) => b.id == r.breedingId).firstOrNull;
+    final penPrep = isPenPrep(
+      type: r.type,
+      timingKey: r.timingKey,
+      name: r.name,
+    );
+    final handedTo = cycle != null && !cycle.completed
+        ? cycle.farrowingCaretakerId
+        : null;
+    if (caretakerId != null
+        ? (!penPrep || handedTo != caretakerId)
+        : (penPrep && handedTo != null)) {
+      continue;
+    }
     final sow = sows.where((s) => s.id == r.sowId).firstOrNull;
     if (sow == null) continue;
-    if (isMissedBeforeFarrowing(r, breedings.where((b) => b.id == r.breedingId).firstOrNull)) continue;
+    if (isMissedBeforeFarrowing(
+      r,
+      breedings.where((b) => b.id == r.breedingId).firstOrNull,
+    )) {
+      continue;
+    }
     final writable = planWritable(r, breedings, today);
     final ended = !writable && endedUntilWeaning(r, breedings, today);
     if (!r.completed && !writable && !ended) continue;
     final ref = planRefDate(r, breedings);
     final from = r.completed
         ? null
-        : completableFromOf(type: r.type, timingKey: r.timingKey, scheduledDate: date, refDate: ref, name: r.name);
-    out.add(PlanWork(
-      id: 'plan-${r.id}',
-      date: date,
-      state: r.completed
-          ? WorkState.completed
-          : ended
-          ? WorkState.ended
-          : _dateState(date, today),
-      doneKey: r.completedDate ?? '',
-      record: r,
-      sow: sow,
-      writable: writable,
-      notBefore: from != null && from.compareTo(today) > 0 ? from : null,
-      refDate: ref,
-    ));
+        : completableFromOf(
+            type: r.type,
+            timingKey: r.timingKey,
+            scheduledDate: date,
+            refDate: ref,
+            name: r.name,
+          );
+    out.add(
+      PlanWork(
+        id: 'plan-${r.id}',
+        date: date,
+        state: r.completed
+            ? WorkState.completed
+            : ended
+            ? WorkState.ended
+            : _dateState(date, today),
+        doneKey: r.completedDate ?? '',
+        record: r,
+        sow: sow,
+        writable: writable,
+        notBefore: from != null && from.compareTo(today) > 0 ? from : null,
+        refDate: ref,
+      ),
+    );
   }
   return out;
 }
@@ -156,22 +214,27 @@ List<HeatWork> ownerHeatWork(
     final b = breedings.where((x) => x.id == heat.breedingId).firstOrNull;
     if (b == null) continue;
     final hasTask = allTasks.any(
-      (t) => t.isHeatCheck && t.sowId == heat.sowId && t.dueDate.compareTo(b.breedingDate) >= 0,
+      (t) =>
+          t.isHeatCheck &&
+          t.sowId == heat.sowId &&
+          t.dueDate.compareTo(b.breedingDate) >= 0,
     );
     if (hasTask) continue;
-    out.add(HeatWork(
-      id: heat.id,
-      date: heat.date,
-      state: switch (heat.state) {
-        'done' => WorkState.completed,
-        'missed' => WorkState.overdue,
-        'due' => WorkState.dueToday,
-        _ => WorkState.upcoming,
-      },
-      doneKey: heat.date,
-      heat: heat,
-      breeding: b,
-    ));
+    out.add(
+      HeatWork(
+        id: heat.id,
+        date: heat.date,
+        state: switch (heat.state) {
+          'done' => WorkState.completed,
+          'missed' => WorkState.overdue,
+          'due' => WorkState.dueToday,
+          _ => WorkState.upcoming,
+        },
+        doneKey: heat.date,
+        heat: heat,
+        breeding: b,
+      ),
+    );
   }
   return out;
 }

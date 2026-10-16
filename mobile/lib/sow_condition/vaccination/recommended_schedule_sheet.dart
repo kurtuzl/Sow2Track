@@ -6,6 +6,7 @@ import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import 'vax_record_card.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// "View Recommended Schedule" — Mobile port of Web's
 /// `RecommendedScheduleModal`: every pending suggestion, grouped by timeline
@@ -133,7 +134,7 @@ class _RecommendedRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(cat.icon, size: 18, color: AppColors.neutral400),
+          LucideIcon(cat.icon, size: 18, color: AppColors.neutral400),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -161,8 +162,8 @@ class _RecommendedRow extends StatelessWidget {
           const SizedBox(width: 8),
           OutlinedButton.icon(
             onPressed: onAdd,
-            icon: Icon(
-              passed ? Icons.check_circle_outline_rounded : Icons.add_rounded,
+            icon: LucideIcon(
+              passed ? Lucide.circleCheck : Lucide.plus,
               size: 16,
             ),
             label: Text(

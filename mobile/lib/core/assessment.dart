@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// Health-assessment checklist + scoring — a direct port of the Figma Make
 /// prototype's `src/app/utils/assessmentUtils.ts` (and the identical
@@ -252,7 +253,7 @@ class RiskStyle {
   /// Compact label key for chips / stat cards — "Normal" / "Monitoring" /
   /// "Attention".
   final String shortLabelKey;
-  final IconData icon;
+  final LucideGlyph icon;
   final Color text;
   final Color bg;
   final Color border;
@@ -265,7 +266,7 @@ class RiskStyle {
 const RiskStyle _lowStyle = RiskStyle(
   labelKey: 'normal',
   shortLabelKey: 'normalShort',
-  icon: Icons.check_circle_rounded,
+  icon: Lucide.circleCheck,
   text: AppColors.emerald700,
   bg: AppColors.emerald50,
   border: AppColors.emerald200,
@@ -276,7 +277,7 @@ const RiskStyle _lowStyle = RiskStyle(
 const RiskStyle _mediumStyle = RiskStyle(
   labelKey: 'needsMonitoringLabel',
   shortLabelKey: 'monitoringShort',
-  icon: Icons.warning_amber_rounded,
+  icon: Lucide.triangleAlert,
   text: AppColors.amber700,
   bg: AppColors.amber50,
   border: AppColors.amber200,
@@ -287,7 +288,7 @@ const RiskStyle _mediumStyle = RiskStyle(
 const RiskStyle _highStyle = RiskStyle(
   labelKey: 'needsAttention',
   shortLabelKey: 'attentionShort',
-  icon: Icons.error_rounded,
+  icon: Lucide.circleAlert,
   text: AppColors.red700,
   bg: AppColors.red50,
   border: AppColors.red200,

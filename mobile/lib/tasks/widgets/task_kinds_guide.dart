@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Create Task makes plain tasks only ("Feed the sows", "Clean pen 3"). The
 /// other kinds are made where that work lives — this box points there (tap
@@ -34,7 +35,7 @@ class TaskKindsGuide extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.info_outline_rounded, size: 14, color: AppColors.blue800),
+              const LucideIcon(Lucide.info, size: 14, color: AppColors.blue800),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(

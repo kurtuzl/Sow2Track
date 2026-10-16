@@ -19,6 +19,7 @@ import 'vax_record_card.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../core/vaccination_recommendations.dart';
 import 'farrowing_day_plan.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Opens the "Add Record" sheet — Mobile port of Web's
 /// `AddEditVaxRecordModal` in create mode. [timingKey] set = opened from a
@@ -152,8 +153,8 @@ Future<void> _showVaxSheet(
                       tooltip: MaterialLocalizations.of(sheetContext)
                           .closeButtonTooltip,
                       onPressed: () => Navigator.of(sheetContext).pop(),
-                      icon: const Icon(
-                        Icons.close,
+                      icon: const LucideIcon(
+                        Lucide.x,
                         size: 20,
                         color: AppColors.neutral600,
                       ),
@@ -565,8 +566,8 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
             children: [
               const Padding(
                 padding: EdgeInsets.only(top: 1),
-                child: Icon(
-                  Icons.event_rounded,
+                child: LucideIcon(
+                  Lucide.calendar,
                   size: 16,
                   color: AppColors.emerald600,
                 ),
@@ -720,8 +721,8 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
           ),
           child: Row(
             children: [
-              const Icon(
-                Icons.lock_rounded,
+              const LucideIcon(
+                Lucide.lock,
                 size: 18,
                 color: AppColors.neutral400,
               ),
@@ -820,7 +821,7 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
             Expanded(
               child: _ChoiceButton(
                 key: const Key('vaxStatusPlanned'),
-                icon: Icons.schedule_rounded,
+                icon: Lucide.clock,
                 label: context.t('vaxStatusPlanned'),
                 selected: !_isCompleted,
                 onTap: _saving || _planningClosed
@@ -831,7 +832,7 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
             const SizedBox(width: 8),
             Expanded(
               child: _ChoiceButton(
-                icon: Icons.check_circle_outline_rounded,
+                icon: Lucide.circleCheck,
                 label: context.t('vaxStatusCompleted'),
                 selected: _isCompleted,
                 onTap: _saving || _scheduledInFuture
@@ -849,7 +850,7 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
                   ? 'vaxDoneAfterFarrowingLabel'
                   : 'vaxCannotCompleteBeforeScheduledNote',
             ),
-            icon: Icons.info_outline_rounded,
+            icon: Lucide.info,
           ),
         ],
         if (_planningClosed) ...[
@@ -857,7 +858,7 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
           _Helper(
             context.t('vaxPlanningClosedNote'),
             key: const Key('vaxPlanningClosed'),
-            icon: Icons.info_outline_rounded,
+            icon: Lucide.info,
           ),
         ],
         const SizedBox(height: 14),
@@ -878,8 +879,8 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
             children: [
               Row(
                 children: [
-                  const Icon(
-                    Icons.check_circle_rounded,
+                  const LucideIcon(
+                    Lucide.circleCheck,
                     size: 16,
                     color: AppColors.emerald600,
                   ),
@@ -1045,7 +1046,7 @@ class _Label extends StatelessWidget {
 class _Helper extends StatelessWidget {
   const _Helper(this.text, {super.key, this.icon});
   final String text;
-  final IconData? icon;
+  final LucideGlyph? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -1063,7 +1064,7 @@ class _Helper extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 1),
-          child: Icon(icon, size: 14, color: AppColors.neutral400),
+          child: LucideIcon(icon!, size: 14, color: AppColors.neutral400),
         ),
         const SizedBox(width: 6),
         Expanded(child: label),
@@ -1086,7 +1087,7 @@ class _ChoiceButton extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback? onTap;
-  final IconData? icon;
+  final LucideGlyph? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -1115,7 +1116,7 @@ class _ChoiceButton extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (icon != null) ...[
-                    Icon(icon, size: 16, color: fg),
+                    LucideIcon(icon!, size: 16, color: fg),
                     const SizedBox(width: 5),
                   ],
                   Flexible(

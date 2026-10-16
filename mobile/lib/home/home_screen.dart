@@ -13,6 +13,7 @@ import '../state/pregnancy_check_controller.dart';
 import 'widgets/gestation_lists.dart';
 import 'widgets/home_hero.dart';
 import '../shared/widgets/manila_clock.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// Home / Sow in Gestation — Figma `pages/Home.tsx`.
 class HomeScreen extends StatefulWidget {
@@ -108,7 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onPressed: () => openCreateBreedingSheet(context),
         backgroundColor: AppColors.emerald600,
         foregroundColor: AppColors.white,
-        icon: const Icon(Icons.add),
+        icon: const LucideIcon(Lucide.plus),
         label: Text(context.t('newBreeding')),
       ),
       body: RefreshIndicator(

@@ -4,6 +4,7 @@ import '../../../core/app_colors.dart';
 import '../../../i18n/t.dart';
 import '../../../shared/widgets/app_bottom_sheet.dart';
 import '../../../shared/widgets/primary_button.dart';
+import '../../../shared/widgets/lucide_icons.dart';
 
 /// Caretaker completion flow — Figma `Tasks.tsx`'s "Complete Task" bottom
 /// sheet: an optional multi-line notes field, then Cancel / "Mark as
@@ -61,8 +62,8 @@ class _CompleteTaskFormState extends State<_CompleteTaskForm> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
-                  Icons.vaccines_rounded,
+                const LucideIcon(
+                  Lucide.syringe,
                   size: 16,
                   color: AppColors.emerald700,
                 ),

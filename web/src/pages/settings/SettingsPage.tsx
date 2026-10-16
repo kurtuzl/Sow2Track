@@ -16,7 +16,6 @@ import {
   Pencil,
   Plus,
   RotateCcw,
-  Sprout,
   Trash2,
   User,
 } from 'lucide-react'
@@ -36,6 +35,7 @@ import { HelpSupportModal } from '../../components/settings/HelpSupportModal'
 import { AboutModal } from '../../components/settings/AboutModal'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Farm } from '../../lib/types'
+import { FarmIcon } from '../../components/icons/FarmIcon'
 
 interface SettingsRow {
   icon: ComponentType<{ className?: string }>
@@ -292,7 +292,7 @@ export function SettingsPage() {
                     } ${isArchived ? 'opacity-50' : ''}`}
                   >
                     <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50">
-                      <Sprout className="size-5 text-emerald-600" />
+                      <FarmIcon className="size-5 text-emerald-600" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">

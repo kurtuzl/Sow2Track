@@ -10,6 +10,7 @@ import '../../models/health_assessment.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/snack.dart';
 import '../../shared/widgets/time_field.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Quick choices for when the recheck is due, in days from today.
 const List<int> recheckPresetDays = [1, 3, 7];
@@ -164,7 +165,7 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
         children: [
           OutlinedButton.icon(
             onPressed: null,
-            icon: const Icon(Icons.event_repeat_rounded, size: 16),
+            icon: const LucideIcon(Lucide.calendarClock, size: 16),
             label: Text(context.t('scheduleRecheck')),
             style: _buttonStyle(),
           ),
@@ -181,7 +182,7 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
       return OutlinedButton.icon(
         key: const Key('scheduleRecheck'),
         onPressed: _start,
-        icon: const Icon(Icons.event_repeat_rounded, size: 16),
+        icon: const LucideIcon(Lucide.calendarClock, size: 16),
         label: Text(context.t('scheduleRecheck')),
         style: _buttonStyle(),
       );
@@ -283,7 +284,7 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
               FilledButton.icon(
                 key: const Key('confirmScheduleRecheck'),
                 onPressed: _dueDate.isEmpty || _saving ? null : _schedule,
-                icon: const Icon(Icons.event_available_rounded, size: 16),
+                icon: const LucideIcon(Lucide.calendarCheck, size: 16),
                 label: Text(_saving ? context.t('savingEllipsis') : context.t('recheckScheduleButton')),
                 style: FilledButton.styleFrom(backgroundColor: AppColors.emerald600),
               ),
@@ -359,7 +360,7 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.event_available_rounded, size: 16, color: AppColors.blue700),
+          const LucideIcon(Lucide.calendarCheck, size: 16, color: AppColors.blue700),
           const SizedBox(width: 8),
           Expanded(
             child: Column(

@@ -25,12 +25,15 @@ import 'widgets/event_detail_sheet.dart';
 import 'widgets/calendar_controls.dart';
 import 'widgets/month_grid.dart';
 import 'widgets/upcoming_events.dart';
+
 import 'package:go_router/go_router.dart';
+
 import '../models/notification.dart';
 import '../state/pregnancy_check_controller.dart';
 import '../pregnancy_check/record_heat_check.dart';
 import 'widgets/heat_window_sheet.dart';
 import '../home/widgets/awaiting_confirmation_card.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// Calendar — Figma Make `pages/Calendar.tsx`. A month grid (day dots) over a
 /// filterable list of upcoming events, both projected from the live
@@ -64,7 +67,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
       final breedings = context.read<BreedingController>();
       final caretakers = context.read<CaretakerController>();
       if (!tasks.initialised) tasks.load();
-      if (!tasks.caretakerManagementInitialised) tasks.loadCaretakerManagement();
+      if (!tasks.caretakerManagementInitialised) {
+        tasks.loadCaretakerManagement();
+      }
       if (!breedings.initialised) breedings.load();
       if (!caretakers.initialised) caretakers.load();
       final plans = context.read<VaccinationController>();
@@ -116,9 +121,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
     setState(() => _selectedDay = _selectedDay == day ? null : day);
   }
 
-  List<({String label, CalCategory? value})> _filterOptions(BuildContext context) => [
-        for (final o in calendarKindOptions) (label: context.t(o.labelKey), value: o.value),
-      ];
+  List<({String label, CalCategory? value})> _filterOptions(
+    BuildContext context,
+  ) => [
+    for (final o in calendarKindOptions)
+      (label: context.t(o.labelKey), value: o.value),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -131,11 +139,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
     final loading =
         (!taskC.initialised && taskC.status == TaskLoadStatus.loading) ||
-            (!taskC.caretakerManagementInitialised &&
-                taskC.caretakerManagementStatus == TaskLoadStatus.loading) ||
-            (!breedingC.initialised && breedingC.loading);
-    final error = (!taskC.initialised ? taskC.error : null) ??
-        (!taskC.caretakerManagementInitialised ? taskC.caretakerManagementError : null) ??
+        (!taskC.caretakerManagementInitialised &&
+            taskC.caretakerManagementStatus == TaskLoadStatus.loading) ||
+        (!breedingC.initialised && breedingC.loading);
+    final error =
+        (!taskC.initialised ? taskC.error : null) ??
+        (!taskC.caretakerManagementInitialised
+            ? taskC.caretakerManagementError
+            : null) ??
         (!breedingC.initialised ? breedingC.error : null);
 
     // The Owner must see every task on the farm in Calendar, including ones
@@ -174,10 +185,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
           ];
 
     final now = nowInManila();
-    final todayDay =
-        (now.year == _current.year && now.month == _current.month)
-            ? now.day
-            : null;
+    final todayDay = (now.year == _current.year && now.month == _current.month)
+        ? now.day
+        : null;
 
     // Completed tasks don't add dots; the day gets a ✓ instead (they stay
     // listed under the day's events below).
@@ -185,7 +195,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
       final iso = dateString(DateTime(_current.year, _current.month, day));
       final cats = <CalCategory>[];
       for (final e in allEvents) {
-        if (e.date == iso && !e.completed && !isOpenHeatWindow(e) && !cats.contains(e.category)) cats.add(e.category);
+        if (e.date == iso &&
+            !e.completed &&
+            !isOpenHeatWindow(e) &&
+            !cats.contains(e.category)) {
+          cats.add(e.category);
+        }
       }
       return [for (final c in cats.take(2)) calCategoryConfig(c).dot];
     }
@@ -193,7 +208,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
     // Open heat check windows: a line under each of their days.
     bool heatForDay(int day) {
       final iso = dateString(DateTime(_current.year, _current.month, day));
-      return categoryFiltered.any((e) => isOpenHeatWindow(e) && calendarEventOnDay(e, iso));
+      return categoryFiltered.any(
+        (e) => isOpenHeatWindow(e) && calendarEventOnDay(e, iso),
+      );
     }
 
     bool doneForDay(int day) {
@@ -209,13 +226,16 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
     final heading = selectedDate != null
         ? (categoryLabel != null
-            ? '${DateFormat('MMMM d, yyyy').format(selectedDate)} · $categoryLabel'
-            : DateFormat('MMMM d, yyyy').format(selectedDate))
+              ? '${DateFormat('MMMM d, yyyy').format(selectedDate)} · $categoryLabel'
+              : DateFormat('MMMM d, yyyy').format(selectedDate))
         : switch (_filter) {
             null => context.t('allEvents'),
-            CalCategory.expectedFarrowing => context.t('expectedFarrowingTitle'),
-            final f => context.t('categoryEventsHeading',
-                {'category': context.t(calKindLabelKey(f))}),
+            CalCategory.expectedFarrowing => context.t(
+              'expectedFarrowingTitle',
+            ),
+            final f => context.t('categoryEventsHeading', {
+              'category': context.t(calKindLabelKey(f)),
+            }),
           };
 
     return AppScaffold(
@@ -243,15 +263,19 @@ class _CalendarScreenState extends State<CalendarScreen> {
             Container(
               decoration: const BoxDecoration(
                 color: AppColors.white,
-                border:
-                    Border(bottom: BorderSide(color: AppColors.neutral200)),
+                border: Border(bottom: BorderSide(color: AppColors.neutral200)),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (caretakerC.caretakers.any((c) => c.status == CaretakerStatus.active)) ...[
-                    _WhoFilter(value: _who, onChanged: (v) => setState(() => _who = v)),
+                  if (caretakerC.caretakers.any(
+                    (c) => c.status == CaretakerStatus.active,
+                  )) ...[
+                    _WhoFilter(
+                      value: _who,
+                      onChanged: (v) => setState(() => _who = v),
+                    ),
                     const SizedBox(height: 12),
                   ],
                   _FilterLabel(context.t('calFilterKind')),
@@ -272,16 +296,16 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       child: Center(child: CircularProgressIndicator()),
                     )
                   : error != null
-                      ? _ErrorBox(message: error, onRetry: _refresh)
-                      : CalendarEventList(
-                          heading: heading,
-                          events: filtered,
-                          onTap: (e) => _openDetail(taskC, caretakerC, e),
-                          onClear: selectedDate != null
-                              ? () => setState(() => _selectedDay = null)
-                              : null,
-                          assigneeName: (e) => caretakerC.byId(e.assignedTo)?.name,
-                        ),
+                  ? _ErrorBox(message: error, onRetry: _refresh)
+                  : CalendarEventList(
+                      heading: heading,
+                      events: filtered,
+                      onTap: (e) => _openDetail(taskC, caretakerC, e),
+                      onClear: selectedDate != null
+                          ? () => setState(() => _selectedDay = null)
+                          : null,
+                      assigneeName: (e) => caretakerC.byId(e.assignedTo)?.name,
+                    ),
             ),
           ],
         ),
@@ -296,11 +320,17 @@ class _CalendarScreenState extends State<CalendarScreen> {
   ) {
     final heat = event.heat;
     if (heat != null) {
-      final breeding =
-          context.read<BreedingController>().breedings.where((b) => b.id == heat.breedingId).firstOrNull;
+      final breeding = context
+          .read<BreedingController>()
+          .breedings
+          .where((b) => b.id == heat.breedingId)
+          .firstOrNull;
       final sow = taskC.sowById(heat.sowId);
       final caretaker = caretakerC.byId(sow?.assignedTo);
-      final active = caretaker != null && caretaker.status == CaretakerStatus.active ? caretaker : null;
+      final active =
+          caretaker != null && caretaker.status == CaretakerStatus.active
+          ? caretaker
+          : null;
       openHeatWindowSheet(
         context,
         heat: heat,
@@ -319,7 +349,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
     if (event.type == CalEventType.farrowing) {
       showAppBottomSheet<void>(
         context,
-        title: context.tRead(event.tentative ? 'expectedFarrowingIfPregnant' : 'expectedFarrowingTitle'),
+        title: context.tRead(
+          event.tentative
+              ? 'expectedFarrowingIfPregnant'
+              : 'expectedFarrowingTitle',
+        ),
         child: _ExpectedFarrowingSheet(breedingId: event.sourceId),
       );
       return;
@@ -329,11 +363,19 @@ class _CalendarScreenState extends State<CalendarScreen> {
     // else the plan itself, read-only.
     var taskId = event.sourceId;
     if (event.type == CalEventType.vaccination) {
-      final plan = context.read<VaccinationController>().records.where((r) => r.id == event.sourceId).firstOrNull;
+      final plan = context
+          .read<VaccinationController>()
+          .records
+          .where((r) => r.id == event.sourceId)
+          .firstOrNull;
       if (plan == null) return;
       final planTask = plan.task;
-      final known = planTask != null &&
-          [...taskC.tasks, ...taskC.caretakerManagementTasks].any((t) => t.id == planTask.id);
+      final known =
+          planTask != null &&
+          [
+            ...taskC.tasks,
+            ...taskC.caretakerManagementTasks,
+          ].any((t) => t.id == planTask.id);
       if (!known) {
         openPlanDetailSheet(
           context,
@@ -363,7 +405,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
       todayString(),
     );
 
-    final needsHeatCheck = taskNeedsHeatCheck(t, breedingC.initialised ? breedingC.breedings : null);
+    final needsHeatCheck = taskNeedsHeatCheck(
+      t,
+      breedingC.initialised ? breedingC.breedings : null,
+    );
     openTaskDetailSheet(
       context,
       heatOpenUntil: event.heatOpenUntil,
@@ -395,7 +440,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
           // Recorded for THIS sow, right here.
           ? () {
               final breeding = breedingC.breedings
-                  .where((b) => b.sowId == t.sowId && !b.completed && b.pregnancyStatus == Breeding.statusPending)
+                  .where(
+                    (b) =>
+                        b.sowId == t.sowId &&
+                        !b.completed &&
+                        b.pregnancyStatus == Breeding.statusPending,
+                  )
                   .firstOrNull;
               final checks = context.read<PregnancyCheckController?>();
               Navigator.of(context).pop();
@@ -433,7 +483,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (mounted) {
         showSnack(
           context,
-          context.tRead(wasCompleted ? 'taskMarkedIncomplete' : 'taskMarkedDone'),
+          context.tRead(
+            wasCompleted ? 'taskMarkedIncomplete' : 'taskMarkedDone',
+          ),
         );
       }
     } catch (error) {
@@ -466,12 +518,14 @@ class _WhoFilter extends StatelessWidget {
               color: on ? AppColors.emerald600 : Colors.transparent,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Text(label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: on ? AppColors.white : AppColors.neutral600,
-                )),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: on ? AppColors.white : AppColors.neutral600,
+              ),
+            ),
           ),
         ),
       );
@@ -480,7 +534,9 @@ class _WhoFilter extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _FilterLabel(context.t('calShowWorkFor').replaceFirst(RegExp(r':\s*$'), '')),
+        _FilterLabel(
+          context.t('calShowWorkFor').replaceFirst(RegExp(r':\s*$'), ''),
+        ),
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.all(3),
@@ -510,14 +566,14 @@ class _FilterLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-        text.toUpperCase(),
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.5,
-          color: AppColors.neutral500,
-        ),
-      );
+    text.toUpperCase(),
+    style: const TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.5,
+      color: AppColors.neutral500,
+    ),
+  );
 }
 
 /// The "Expected Farrowing" bottom-sheet body — Figma `Calendar.tsx` embeds the
@@ -553,7 +609,11 @@ class _ExpectedFarrowingSheet extends StatelessWidget {
     if (breeding.pregnancyStatus == Breeding.statusPending) {
       return AwaitingConfirmationCard(breeding: breeding);
     }
-    return GestationCard(breeding: breeding, lockFarrowingDateToToday: true, showDelete: false);
+    return GestationCard(
+      breeding: breeding,
+      lockFarrowingDateToToday: true,
+      showDelete: false,
+    );
   }
 }
 
@@ -624,14 +684,17 @@ class _CalendarHeader extends StatelessWidget {
             children: [
               CalendarTodayButton(onTap: onToday),
               const SizedBox(width: 4),
-              _NavButton(icon: Icons.chevron_left, onTap: onPrev),
-              _NavButton(icon: Icons.chevron_right, onTap: onNext),
+              _NavButton(icon: Lucide.chevronLeft, onTap: onPrev),
+              _NavButton(icon: Lucide.chevronRight, onTap: onNext),
               const Spacer(),
               InkWell(
                 onTap: onMonthLabelTap,
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -644,8 +707,11 @@ class _CalendarHeader extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      const Icon(Icons.keyboard_arrow_down,
-                          size: 18, color: AppColors.neutral500),
+                      const LucideIcon(
+                        Lucide.chevronDown,
+                        size: 18,
+                        color: AppColors.neutral500,
+                      ),
                     ],
                   ),
                 ),
@@ -672,7 +738,7 @@ class _CalendarHeader extends StatelessWidget {
 class _NavButton extends StatelessWidget {
   const _NavButton({required this.icon, required this.onTap});
 
-  final IconData icon;
+  final LucideGlyph icon;
   final VoidCallback onTap;
 
   @override
@@ -682,7 +748,7 @@ class _NavButton extends StatelessWidget {
       customBorder: const CircleBorder(),
       child: Padding(
         padding: const EdgeInsets.all(8),
-        child: Icon(icon, size: 20, color: AppColors.neutral700),
+        child: LucideIcon(icon, size: 20, color: AppColors.neutral700),
       ),
     );
   }

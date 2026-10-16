@@ -6,6 +6,7 @@ import '../core/assessment_rules.dart';
 import '../i18n/t.dart';
 import '../models/health_assessment.dart';
 import '../state/auth_controller.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// The signs to show, translated, with whether each can be normal for her
 /// stage. Falls back to the stored English labels (older records).
@@ -65,7 +66,7 @@ class SuggestedNextStep extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.lightbulb_outline_rounded, size: compact ? 16 : 18, color: AppColors.amber500),
+              LucideIcon(Lucide.lightbulb, size: compact ? 16 : 18, color: AppColors.amber500),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(

@@ -111,9 +111,11 @@ class _CaretakerNotificationCenterSheetState
       // The Owner changed Decide Pregnancy: no specific screen.
       case AppNotificationType.pregnancyDecisionChanged:
         return null;
-      // Owner-facing only — unreachable here.
+      // Their pen cleaning / pen move (a sow they farrow): her page.
       case AppNotificationType.careDue:
       case AppNotificationType.careOverdue:
+        return _sowScreenFor(notification);
+      // Owner-facing only — unreachable here.
       case AppNotificationType.pregnancyDecisionDue:
         return null;
       case AppNotificationType.farrowingReminder:

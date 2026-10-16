@@ -15,6 +15,7 @@ import '../shared/widgets/auth_scaffold.dart';
 import '../shared/widgets/app_text_field.dart';
 import '../shared/widgets/primary_button.dart';
 import '../shared/widgets/snack.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 // Short cooldown after a (re)send so the resend action can't be spammed —
 // same concept and duration as Web's ForgotPasswordPage.tsx.
@@ -234,7 +235,7 @@ class _SentView extends StatelessWidget {
                     height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.replay_rounded, size: 18),
+                : const LucideIcon(Lucide.rotateCcw, size: 18),
             label: Text(resendLabel),
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.neutral700,
@@ -277,8 +278,8 @@ class _MailBadge extends StatelessWidget {
           shape: circle ? BoxShape.circle : BoxShape.rectangle,
           borderRadius: circle ? null : BorderRadius.circular(16),
         ),
-        child: Icon(
-          Icons.mail_rounded,
+        child: LucideIcon(
+          Lucide.mail,
           size: iconSize,
           color: AppColors.emerald600,
         ),

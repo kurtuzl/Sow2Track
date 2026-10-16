@@ -160,17 +160,18 @@ test("runCaretakerGeneration — fetches each farm's domain data ONCE, shared ac
     { rows: [] }, // SELECT health_assessments for farm-1 (shared)
     { rows: [] }, // SELECT breedings waiting for their check (shared)
     { rows: [{ notification_settings: {} }] }, // settingsFor(caretaker-uid-1)
+    { rows: [] }, // their pen cleaning / pen move (sows they farrow)
     { rows: [{ notification_settings: {} }] }, // settingsFor(caretaker-uid-2)
+    { rows: [] }, // their pen cleaning / pen move
   ]);
 
   await runCaretakerGeneration("2026-01-01", Date.now());
 
-  // 1 caretaker query + 5 shared per-farm queries (incl. heat checks) + 1 settingsFor PER
-  // caretaker (2, here) = 8 total — the 5 shared farm-level queries are
-  // still the actual fix for the old "N times the reads for N caretakers"
-  // read-volume problem; only the per-caretaker settings lookup still scales
-  // with caretaker count, same as it always has.
-  assert.equal(calls.length, 8);
+  // 1 caretaker query + 5 shared per-farm queries (incl. heat checks) + per
+  // caretaker (2, here) their settings and their pen cleaning / pen move =
+  // 10 total — the 5 shared farm-level queries are still the actual fix for
+  // the old "N times the reads for N caretakers" read-volume problem.
+  assert.equal(calls.length, 10);
 });
 
 test("runCaretakerGeneration — a sow assigned to one caretaker produces no event for a different caretaker on the same farm", async () => {
@@ -189,7 +190,9 @@ test("runCaretakerGeneration — a sow assigned to one caretaker produces no eve
     { rows: [] }, // breedings waiting for their check
     { rows: [{ notification_settings: {} }] }, // settingsFor(c1)
     {}, // upsert — fires only for c1 (sow assigned to them), inside the caretaker loop
+    { rows: [] }, // c1's pen cleaning / pen move
     { rows: [{ notification_settings: {} }] }, // settingsFor(c2)
+    { rows: [] }, // c2's pen cleaning / pen move
   ]);
 
   await runCaretakerGeneration("2026-01-01", Date.now());

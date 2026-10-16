@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../farm_invitation_screen.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Shown in place of a Caretaker screen's normal content when the signed-in
 /// Caretaker has not yet joined any farm — `MyCaretakerController.record`
@@ -39,7 +40,7 @@ class NotJoinedFarmView extends StatelessWidget {
                 color: AppColors.neutral100,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.mail_rounded, size: 36, color: AppColors.neutral400),
+              child: const LucideIcon(Lucide.mail, size: 36, color: AppColors.neutral400),
             ),
             const SizedBox(height: 20),
             Text(

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Check, CheckCircle2, ChevronDown, Pencil, RotateCcw, Trash2, User, UserMinus, UserPlus } from 'lucide-react'
+import { Check, CheckCircle2, ChevronDown, Lock, Pencil, RotateCcw, Trash2, User, UserMinus, UserPlus } from 'lucide-react'
 import { useLanguage } from '../../../hooks/useLanguage'
 import { formatDate, getTodayString } from '../../../lib/dates'
-import { vaxRecordStatus, vaxStatusLabel, type VaxStatusKind } from '../../../lib/vaccinationTimeline'
+import { isPenPrep, vaxRecordStatus, vaxStatusLabel, type VaxStatusKind } from '../../../lib/vaccinationTimeline'
 import type { VaccinationRecord } from '../../../lib/types'
 import { CATEGORY_STYLES } from './categoryStyles'
 import { addedByLabelOf } from '../../../lib/careSummary'
@@ -110,9 +110,18 @@ export function VaxRecordCard({
   // The one shared status (same as the Calendar and the sow card).
   const status = vaxRecordStatus(record, { today, completableFrom, awaitingFarrowing, missed, ended: ended && !record.completed })
   const notYetCompletable = !record.completed && status.blockedReason !== null
+  // The pen cleaning / pen move: part of every pregnancy — not edited,
+  // deleted or given as a task (whoever farrows her does it).
+  const locked = isPenPrep(record)
   // A dated, open plan with no task yet can be handed to the sow's caretaker.
   const canAssign =
-    Boolean(onAssign) && !readOnly && !record.completed && !record.task && Boolean(record.scheduledDate) && !awaitingFarrowing
+    Boolean(onAssign) &&
+    !locked &&
+    !readOnly &&
+    !record.completed &&
+    !record.task &&
+    Boolean(record.scheduledDate) &&
+    !awaitingFarrowing
   // Who planned it: you, or which caretaker.
   const addedBy = addedByLabelOf(record)
   const addedByLine = (
@@ -227,6 +236,12 @@ export function VaxRecordCard({
         </p>
       )}
 
+      {locked ? (
+        <p data-testid="vax-record-locked" className="flex items-start justify-center gap-1.5 text-center text-[11px] text-neutral-500">
+          <Lock className="mt-px size-3 flex-shrink-0" aria-hidden="true" />
+          {t('penPrepLocked')}
+        </p>
+      ) : (
       <div className="flex gap-2">
         <button
           type="button"
@@ -247,6 +262,7 @@ export function VaxRecordCard({
           {t('delete')}
         </button>
       </div>
+      )}
     </div>
   )
 

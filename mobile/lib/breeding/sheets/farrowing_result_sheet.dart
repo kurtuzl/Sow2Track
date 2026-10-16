@@ -18,6 +18,7 @@ import '../../core/gestation.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../core/edit_consequences.dart';
 import '../widgets/edit_consequences_notes.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Figma `modals/FarrowingResultModal.tsx` → `POST /api/breedings/:id/farrow`.
 ///
@@ -77,7 +78,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
     final c = context.read<BreedingController>();
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.delete_outline_rounded,
+      icon: Lucide.trash2,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red50,
       title: context.tRead('removeFarrowingTitle'),
@@ -198,7 +199,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
     if (_editPreview(context, listen: false)?.warns ?? false) {
       final ok = await showConfirmDialog(
         context,
-        icon: Icons.warning_amber_rounded,
+        icon: Lucide.triangleAlert,
         iconColor: AppColors.amber600,
         iconBackground: AppColors.amber100,
         title: context.tRead('editSaveAnywayTitle'),
@@ -212,7 +213,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
     if (_int(_total) > bigLitter) {
       final ok = await showConfirmDialog(
         context,
-        icon: Icons.groups_rounded,
+        icon: Lucide.users,
         iconColor: AppColors.amber600,
         iconBackground: AppColors.amber100,
         title: context.tRead('bigLitterTitle', {'n': _int(_total)}),
@@ -546,7 +547,7 @@ class _SumHint extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_rounded, size: 16, color: color),
+          LucideIcon(Lucide.info, size: 16, color: color),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

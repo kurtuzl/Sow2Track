@@ -11,6 +11,7 @@ import '../../state/health_assessment_controller.dart';
 import '../action_taken.dart';
 import '../assessment_display.dart';
 import '../widgets/assessment_common.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Figma Make `SowDetails` → Reproductive History → "View Health Assessments":
 /// a read-only list of every health assessment recorded against ONE gestation
@@ -92,7 +93,7 @@ class _GestationAssessmentsSheet extends StatelessWidget {
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close,
+                  icon: const LucideIcon(Lucide.x,
                       size: 20, color: AppColors.neutral600),
                 ),
               ],
@@ -129,7 +130,7 @@ class _Empty extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 56, horizontal: 24),
       child: Column(
         children: [
-          const Icon(Icons.favorite_rounded,
+          const LucideIcon(Lucide.heart,
               size: 48, color: AppColors.neutral300),
           const SizedBox(height: 12),
           Text(
@@ -317,7 +318,7 @@ class _CycleCard extends StatelessWidget {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Icon(Icons.assignment_turned_in_rounded,
+                              const LucideIcon(Lucide.clipboardCheck,
                                   size: 14, color: AppColors.emerald600),
                               const SizedBox(width: 8),
                               Expanded(

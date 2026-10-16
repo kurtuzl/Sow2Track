@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
 import '../../i18n/t.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Shared building blocks of the Health page — used by both Owner's
 /// `SowConditionScreen` and the Caretaker's `CaretakerHealthScreen` so the
@@ -231,12 +232,12 @@ class HealthEmptyState extends StatelessWidget {
     super.key,
     required this.titleKey,
     required this.messageKey,
-    this.icon = Icons.monitor_heart_rounded,
+    this.icon = Lucide.activity,
   });
 
   final String titleKey;
   final String messageKey;
-  final IconData icon;
+  final LucideGlyph icon;
 
   @override
   Widget build(BuildContext context) {
@@ -250,7 +251,7 @@ class HealthEmptyState extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Icon(icon, size: 64, color: AppColors.neutral300),
+          LucideIcon(icon, size: 64, color: AppColors.neutral300),
           const SizedBox(height: 16),
           Text(
             context.t(titleKey),

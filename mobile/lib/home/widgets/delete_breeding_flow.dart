@@ -15,6 +15,7 @@ import '../../state/health_assessment_controller.dart';
 import '../../state/pregnancy_check_controller.dart';
 import '../../state/sow_controller.dart';
 import '../../state/vaccination_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Delete on a gestation / awaiting card (Owner). Still waiting for her
 /// check with nothing recorded: a quick "Delete?" that says which one and
@@ -29,8 +30,10 @@ Future<void> deleteBreedingFromCard(BuildContext context, Breeding b) async {
   if (!context.mounted) return;
   final assessments = health?.assessmentsForBreeding(b.id).length ?? 0;
   final vax = readVaxController<VaccinationController>(context);
-  final care = vax?.records.where((r) => r.breedingId == b.id).toList() ?? const [];
-  final hasRecords = checks > 0 || assessments > 0 || care.any((r) => r.completed);
+  final care =
+      vax?.records.where((r) => r.breedingId == b.id).toList() ?? const [];
+  final hasRecords =
+      checks > 0 || assessments > 0 || care.any((r) => r.completed);
   final pregnant = b.pregnancyStatus == Breeding.statusConfirmed;
 
   // Which breeding this is — the top lines of both popups.
@@ -43,7 +46,10 @@ Future<void> deleteBreedingFromCard(BuildContext context, Breeding b) async {
         ? context.tRead('deleteSummaryBred', {'date': bred, 'boar': boar})
         : context.tRead('deleteSummaryBredNoBoar', {'date': bred}),
     if (pregnant)
-      context.tRead('deleteSummaryPregnant', {'n': day, 'date': context.fmtDateRead(b.expectedFarrowingDate)})
+      context.tRead('deleteSummaryPregnant', {
+        'n': day,
+        'date': context.fmtDateRead(b.expectedFarrowingDate),
+      })
     else if (b.pregnancyStatus == Breeding.statusUnsuccessful)
       context.tRead('breedingUnsuccessful')
     else
@@ -81,8 +87,10 @@ Future<void> deleteBreedingFromCard(BuildContext context, Breeding b) async {
       items: [
         context.tRead('deleteLineBreeding'),
         if (checks > 0) context.tRead('deleteLineHeatChecks', {'n': checks}),
-        if (assessments > 0) context.tRead('deleteLineHealthChecks', {'n': assessments}),
-        if (care.isNotEmpty) context.tRead('deleteLineCareRecords', {'n': care.length}),
+        if (assessments > 0)
+          context.tRead('deleteLineHealthChecks', {'n': assessments}),
+        if (care.isNotEmpty)
+          context.tRead('deleteLineCareRecords', {'n': care.length}),
       ],
       notes: [
         pregnant
@@ -94,7 +102,7 @@ Future<void> deleteBreedingFromCard(BuildContext context, Breeding b) async {
       // Lost the pregnancy? Record that instead — it stays in her history.
       canArchiveInstead: pregnant,
       insteadLabel: context.tRead('pregnancyLostInstead'),
-      insteadIcon: Icons.heart_broken_outlined,
+      insteadIcon: Lucide.heartCrack,
     );
   }
   if (!context.mounted) return;
@@ -108,13 +116,22 @@ Future<void> deleteBreedingFromCard(BuildContext context, Breeding b) async {
     // care go too (the popup said so).
     await context.read<BreedingController>().deleteCycleWithRecords(b.id);
     if (!context.mounted) return;
-    showSnack(context, context.tRead(hasRecords || pregnant ? 'cycleDeletedToast' : 'breedingRecordDeletedShort'));
+    showSnack(
+      context,
+      context.tRead(
+        hasRecords || pregnant
+            ? 'cycleDeletedToast'
+            : 'breedingRecordDeletedShort',
+      ),
+    );
     vax?.load(silent: true).ignore();
     health?.load(silent: true).ignore();
     pregnancyChecks?.ensureLoaded(force: true).ignore();
     context.read<SowController?>()?.load(silent: true).ignore();
   } catch (error) {
-    if (context.mounted) showSnack(context, describeError(error), isError: true);
+    if (context.mounted) {
+      showSnack(context, describeError(error), isError: true);
+    }
   }
 }
 
@@ -128,7 +145,11 @@ class _QuickDeleteDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const small = TextStyle(fontSize: 14, height: 1.4, color: AppColors.neutral600);
+    const small = TextStyle(
+      fontSize: 14,
+      height: 1.4,
+      color: AppColors.neutral600,
+    );
     return Dialog(
       key: const Key('deleteBreedingQuick'),
       backgroundColor: AppColors.white,
@@ -147,8 +168,15 @@ class _QuickDeleteDialog extends StatelessWidget {
                   width: 40,
                   height: 40,
                   alignment: Alignment.center,
-                  decoration: const BoxDecoration(color: AppColors.red100, shape: BoxShape.circle),
-                  child: const Icon(Icons.delete_rounded, size: 20, color: AppColors.red600),
+                  decoration: const BoxDecoration(
+                    color: AppColors.red100,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const LucideIcon(
+                    Lucide.trash2,
+                    size: 20,
+                    color: AppColors.red600,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -158,7 +186,10 @@ class _QuickDeleteDialog extends StatelessWidget {
                       Text(
                         context.t('deleteBreedingQuickTitle'),
                         style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.neutral900,
+                        ),
                       ),
                       DeleteSummary(lines: summary),
                     ],
@@ -169,18 +200,32 @@ class _QuickDeleteDialog extends StatelessWidget {
             Container(
               key: const Key('deleteAlso'),
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: AppColors.neutral50, borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(
+                color: AppColors.neutral50,
+                borderRadius: BorderRadius.circular(12),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.info_outline_rounded, size: 16, color: AppColors.neutral400),
+                      const LucideIcon(
+                        Lucide.info,
+                        size: 16,
+                        color: AppColors.neutral400,
+                      ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          context.t(also.isEmpty ? 'deleteBackToOpen' : 'deleteAlsoRemoveTitle'),
-                          style: small.copyWith(fontWeight: FontWeight.w500, color: AppColors.neutral700),
+                          context.t(
+                            also.isEmpty
+                                ? 'deleteBackToOpen'
+                                : 'deleteAlsoRemoveTitle',
+                          ),
+                          style: small.copyWith(
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.neutral700,
+                          ),
                         ),
                       ),
                     ],
@@ -212,7 +257,9 @@ class _QuickDeleteDialog extends StatelessWidget {
                 Expanded(
                   child: ElevatedButton(
                     key: const Key('deleteBreedingQuickConfirm'),
-                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.red600),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.red600,
+                    ),
                     onPressed: () => Navigator.pop(context, true),
                     child: Text(context.t('delete')),
                   ),

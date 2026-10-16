@@ -52,6 +52,7 @@ import {
   timingLabelOf,
   PIGLET_COLS,
   SOW_COLS,
+  isPenPrep,
 } from '../../lib/vaccinationTimeline'
 import { AddEditVaxRecordModal } from '../../components/sowCondition/vaccination/AddEditVaxRecordModal'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -1699,7 +1700,7 @@ export function CalendarPage() {
                 </span>
               }
               footerLeft={
-                selVaxWritable ? (
+                selVaxWritable && !isPenPrep(selVaxRecord) ? (
                   <button type="button" onClick={() => setDeletingVaxId(selVaxRecord.id)} className={calBtn.danger}>
                     <Trash2 className="size-4" /> {t('delete')}
                   </button>
@@ -1708,7 +1709,7 @@ export function CalendarPage() {
               footer={
                 <>
                   {closeBtn}
-                  {selVaxWritable && (
+                  {selVaxWritable && !isPenPrep(selVaxRecord) && (
                     <button
                       type="button"
                       onClick={() => {

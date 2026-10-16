@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/assessment_rules.dart';
 import '../../i18n/t.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// The Health Assessment v2 checklist (Owner and Caretaker, new and edit):
 /// short sections, one tap per answer. Level questions take one answer; sign
@@ -71,10 +72,10 @@ class _AssessmentChecklistState extends State<AssessmentChecklist> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
+            LucideIcon(
               multi
-                  ? (selected ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded)
-                  : (selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded),
+                  ? (selected ? Lucide.squareCheckBig : Lucide.square)
+                  : (selected ? Lucide.circleDot : Lucide.circle),
               size: 18,
               color: selected ? AppColors.emerald600 : AppColors.neutral300,
             ),

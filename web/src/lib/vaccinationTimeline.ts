@@ -301,6 +301,34 @@ export function isPenTransfer(record: { type: 'sow' | 'piglet'; timingKey: strin
   )
 }
 
+/** "Clean Farrowing Pen" — planned automatically with the pen move, in
+ *  the 10 Days Before column (3 days before she moves in, so it can dry).
+ *  A normal Practice plan, recognised by its name + column. */
+export const PEN_CLEANING = { name: 'Clean Farrowing Pen', timingKey: '10d-bf', daysBefore: 10, lastDayBefore: 8 } as const
+export const PEN_TRANSFER = { name: PEN_TRANSFER_NAME, timingKey: '7d-bf', daysBefore: 7, lastDayBefore: 1 } as const
+/** The pen cleaning can be marked from this many days before farrowing. */
+export const PEN_CLEAN_FROM_DAYS = 14
+
+export function isPenCleaning(record: { type: 'sow' | 'piglet'; timingKey: string | null; name?: string }): boolean {
+  return (
+    record.type === 'sow' &&
+    record.timingKey === PEN_CLEANING.timingKey &&
+    (record.name ?? '').trim().toLowerCase() === PEN_CLEANING.name.toLowerCase()
+  )
+}
+
+/** The pen cleaning or the pen move — part of every pregnancy: not
+ *  editable or deletable, never given as a task; done by whoever farrows her. */
+export function isPenPrep(record: { type: 'sow' | 'piglet'; timingKey: string | null; name?: string }): boolean {
+  return isPenTransfer(record) || isPenCleaning(record)
+}
+
+/** The cycle's pen-cleaning plan (open first), or null when it has none. */
+export function penCleaningOf(records: VaccinationRecord[], breedingId: string): VaccinationRecord | null {
+  const mine = records.filter((r) => r.breedingId === breedingId && isPenCleaning(r))
+  return mine.find((r) => !r.completed) ?? mine[0] ?? null
+}
+
 /** The cycle's pen-transfer record (open first), or null when it has none. */
 export function penTransferOf(records: VaccinationRecord[], breedingId: string): VaccinationRecord | null {
   const mine = records.filter((r) => r.breedingId === breedingId && isPenTransfer(r))
@@ -564,6 +592,9 @@ export function completableFromOf(
   record: { type: 'sow' | 'piglet'; timingKey: string | null; scheduledDate: string | null; name?: string },
   refDate: string | null | undefined,
 ): string | null {
+  if (refDate && record.name !== undefined && isPenCleaning({ type: record.type, timingKey: record.timingKey, name: record.name })) {
+    return addDaysToDate(refDate, -PEN_CLEAN_FROM_DAYS)
+  }
   if (record.timingKey && refDate) {
     const range = slotDateRangeOf(record.type === 'piglet' ? PIGLET_COLS : SOW_COLS, record.timingKey, refDate)
     if (range) return range.minDate

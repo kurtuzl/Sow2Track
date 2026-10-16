@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import 'lucide_icons.dart';
 
 /// One short row on a card's list — an icon, a small grey label over the
 /// value, and at most one small button. A thin line above it separates it
@@ -18,7 +19,7 @@ class CardInfoRow extends StatelessWidget {
     this.trailing,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final Color iconColor;
   final String label;
   final String value;
@@ -37,17 +38,28 @@ class CardInfoRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: iconColor),
+          LucideIcon(icon, size: 18, color: iconColor),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+                if (label.isNotEmpty)
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.neutral500,
+                    ),
+                  ),
                 Text(
                   value,
                   key: valueKey,
-                  style: TextStyle(fontSize: 14, fontWeight: valueWeight, color: valueColor),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: valueWeight,
+                    color: valueColor,
+                  ),
                 ),
               ],
             ),
@@ -105,10 +117,12 @@ class CardRowButton extends StatelessWidget {
         foregroundColor: green
             ? AppColors.emerald700
             : muted
-                ? AppColors.neutral400
-                : AppColors.neutral600,
+            ? AppColors.neutral400
+            : AppColors.neutral600,
         backgroundColor: AppColors.white,
-        side: BorderSide(color: green ? AppColors.emerald200 : AppColors.neutral200),
+        side: BorderSide(
+          color: green ? AppColors.emerald200 : AppColors.neutral200,
+        ),
         minimumSize: size,
         padding: padding,
         textStyle: text,

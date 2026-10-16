@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import 'lucide_icons.dart';
 
 /// The small grey facts at the foot of a sow / boar card — each with its
 /// own little icon, side by side (they wrap on narrow phones). Empty facts
@@ -8,7 +9,7 @@ import '../../core/app_colors.dart';
 class CardFacts extends StatelessWidget {
   const CardFacts({super.key, required this.facts});
 
-  final List<(IconData, String)> facts;
+  final List<(LucideGlyph, String)> facts;
 
   @override
   Widget build(BuildContext context) {
@@ -20,7 +21,7 @@ class CardFacts extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 14, color: AppColors.neutral400),
+              LucideIcon(icon, size: 14, color: AppColors.neutral400),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(text, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),

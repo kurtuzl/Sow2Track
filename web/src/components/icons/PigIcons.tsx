@@ -1,8 +1,9 @@
 import type { SVGProps } from 'react'
 
-// Pig head icons, drawn in the same line style as the app's other icons
-// (24×24, round thin 1.5px strokes, currentColor) so they sit naturally next
-// to them. Same shapes as Mobile's `pig_icons.dart`.
+// Pig head icons — round face, soft rounded ears, a big snout, with a light
+// fill in the icon's own colour (so each card tints it), drawn in the same
+// line style as the app's other icons (24×24, round lines, currentColor).
+// Same shapes as Mobile's `pig_icons.dart`.
 
 type IconProps = SVGProps<SVGSVGElement>
 
@@ -11,23 +12,44 @@ const base = {
   viewBox: '0 0 24 24',
   fill: 'none',
   stroke: 'currentColor',
-  strokeWidth: 1.5,
+  strokeWidth: 1.75,
   strokeLinecap: 'round' as const,
   strokeLinejoin: 'round' as const,
 }
 
-/** The shared face: head, ears, snout with nostrils, eyes. */
-function Face({ cx = 12, cy = 13.5, s = 1 }: { cx?: number; cy?: number; s?: number }) {
+const SOFT = { fill: 'currentColor', fillOpacity: 0.14 }
+const SNOUT = { fill: 'currentColor', fillOpacity: 0.22 }
+
+/** The shared head: ears, face, snout — and, unless it's a piglet, the
+ *  nostrils and eyes (too small to show on a piglet). */
+function Head({ piglet = false }: { piglet?: boolean }) {
   return (
-    <g transform={`translate(${cx} ${cy}) scale(${s})`} strokeWidth={1.5 / s}>
-      <path d="M-5.6 -4.2 L-7 -9.5 L-1.8 -6.6" />
-      <path d="M5.6 -4.2 L7 -9.5 L1.8 -6.6" />
-      <ellipse cx="0" cy="0" rx="8" ry="7" />
-      <ellipse cx="0" cy="2.4" rx="3.3" ry="2.4" />
-      <circle cx="-1.2" cy="2.4" r="0.35" fill="currentColor" />
-      <circle cx="1.2" cy="2.4" r="0.35" fill="currentColor" />
-      <circle cx="-3.4" cy="-2" r="0.45" fill="currentColor" />
-      <circle cx="3.4" cy="-2" r="0.45" fill="currentColor" />
+    <>
+      <path d="M6.25 8.18 A2.7 2.7 0 1 1 10.06 5.76" {...SOFT} />
+      <path d="M17.75 8.18 A2.7 2.7 0 1 0 13.94 5.76" {...SOFT} />
+      <circle cx="12" cy="13" r="7.5" {...SOFT} />
+      <rect x="8.6" y="13.2" width="6.8" height="4.6" rx="2.3" {...SNOUT} />
+      {!piglet && (
+        <>
+          <path d="M10.9 14.8 v1.4 M13.1 14.8 v1.4" strokeWidth={1.4} />
+          <circle cx="9.2" cy="10.6" r="0.85" fill="currentColor" stroke="none" />
+          <circle cx="14.8" cy="10.6" r="0.85" fill="currentColor" stroke="none" />
+        </>
+      )}
+    </>
+  )
+}
+
+/** Her bow, between the ears. */
+function Bow() {
+  return <path d="M12 3.5 L9.5 2 V5 Z M12 3.5 L14.5 2 V5 Z" fill="currentColor" strokeWidth={1} />
+}
+
+/** A head drawn smaller at (x, y), keeping its lines `lineWidth` thick. */
+function Small({ x, y, s, lineWidth, children }: { x: number; y: number; s: number; lineWidth: number; children: React.ReactNode }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s}) translate(-12 -12)`} strokeWidth={lineWidth / s}>
+      {children}
     </g>
   )
 }
@@ -36,25 +58,20 @@ function Face({ cx = 12, cy = 13.5, s = 1 }: { cx?: number; cy?: number; s?: num
 export function SowHeadIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>
-      <Face />
-      {/* bow on top of her head */}
-      <path d="M12 6.3 L9.4 4.6 L9.4 8 Z" fill="currentColor" strokeWidth={1} />
-      <path d="M12 6.3 L14.6 4.6 L14.6 8 Z" fill="currentColor" strokeWidth={1} />
+      <Head />
+      <Bow />
     </svg>
   )
 }
 
-/** A boar: pig head with tusks and a stern brow. */
+/** A boar: pig head with a stern brow and tusks. */
 export function BoarHeadIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>
-      <Face />
-      {/* brows */}
-      <path d="M7.2 10.2 L10.2 11.1" strokeWidth={1.25} />
-      <path d="M16.8 10.2 L13.8 11.1" strokeWidth={1.25} />
-      {/* tusks */}
-      <path d="M8.4 17.2 Q7.6 18.8 8.4 20.2" strokeWidth={1.25} />
-      <path d="M15.6 17.2 Q16.4 18.8 15.6 20.2" strokeWidth={1.25} />
+      <Head />
+      <path d="M7.8 8.8 L10.2 9.7 M16.2 8.8 L13.8 9.7" />
+      <path d="M8.6 16.6 Q7.4 16.7 7.2 15.3" />
+      <path d="M15.4 16.6 Q16.6 16.7 16.8 15.3" />
     </svg>
   )
 }
@@ -63,8 +80,13 @@ export function BoarHeadIcon(props: IconProps) {
 export function SowWithPigletIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>
-      <Face cx={9.5} cy={11} s={0.78} />
-      <Face cx={18} cy={17.6} s={0.48} />
+      <Small x={9} y={10} s={0.74} lineWidth={1.75}>
+        <Head />
+        <Bow />
+      </Small>
+      <Small x={18.6} y={18.6} s={0.44} lineWidth={1.2}>
+        <Head piglet />
+      </Small>
     </svg>
   )
 }

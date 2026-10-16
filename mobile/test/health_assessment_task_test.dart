@@ -38,6 +38,7 @@ import 'package:mobile/state/my_task_controller.dart';
 import 'package:mobile/state/vaccination_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
+import 'test_helpers/lucide_finder.dart';
 
 Future<String?> _noToken() async => null;
 
@@ -656,7 +657,7 @@ void main() {
     expect(_inSheet(find.text('Checked temperature.')), findsOneWidget);
 
     // Edit Action Taken → saved on the assessment; the task stays completed.
-    final edit = _inSheet(find.byIcon(Icons.edit_rounded));
+    final edit = _inSheet(findLucide(Lucide.pencil));
     await tester.ensureVisible(edit.first);
     await tester.tap(edit.first);
     await tester.pump();
@@ -735,7 +736,7 @@ void main() {
     expect(inStrip('Health Assessment Task'), findsOneWidget);
     expect(inStrip('Due: ${formatDate(todayString())} · 2:00 PM'), findsOneWidget);
     expect(inStrip('Pending'), findsOneWidget);
-    expect(find.descendant(of: cardStrip('s1', 't1'), matching: find.byIcon(Icons.assignment_rounded)), findsOneWidget);
+    expect(find.descendant(of: cardStrip('s1', 't1'), matching: findLucide(Lucide.clipboardList)), findsOneWidget);
     // Just above the assessment actions.
     final indicatorY = tester.getTopLeft(cardStrip('s1', 't1')).dy;
     final assessY = tester.getTopLeft(find.descendant(of: card('s1'), matching: find.text('Start Assessment'))).dy;
@@ -791,7 +792,7 @@ void main() {
     await _pump(tester, CaretakerHealthScreen(task: _task()));
     await _settle(tester);
     expect(_inSheet(find.byKey(const Key('assessmentTaskContext'))), findsOneWidget); // auto-opened as before
-    await tester.tap(find.byIcon(Icons.close).last);
+    await tester.tap(findLucide(Lucide.x).last);
     await _settle(tester);
     expect(find.byKey(const Key('healthTaskStrip-t1')), findsOneWidget); // the banner above the card
     expect(cardStrip('s1', 't1'), findsNothing);

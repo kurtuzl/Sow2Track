@@ -24,6 +24,7 @@ import 'sheets/caretaker_assessment_view_sheet.dart';
 import 'sheets/caretaker_health_assessment_sheet.dart';
 import 'widgets/caretaker_condition_sow_card.dart';
 import '../../shared/widgets/highlight_frame.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Caretaker Health — the same page as Owner's Health (`SowConditionScreen`):
 /// the same [HealthPageHeader] (title, two tabs, risk stat cards + chips),
@@ -296,7 +297,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
               ),
             if (noAssignedSows)
               const HealthEmptyState(
-                icon: Icons.savings_rounded,
+                icon: Lucide.piggyBank,
                 titleKey: 'noSowsAssignedTitle',
                 messageKey: 'noSowsAssignedDesc',
               )
@@ -396,7 +397,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(context.t('viewAllSows')),
-                const Icon(Icons.chevron_right_rounded, size: 18),
+                const LucideIcon(Lucide.chevronRight, size: 18),
               ],
             ),
           ),
@@ -496,8 +497,8 @@ class _RulesNote extends StatelessWidget {
         children: [
           const Padding(
             padding: EdgeInsets.only(top: 1),
-            child: Icon(
-              Icons.info_outline_rounded,
+            child: LucideIcon(
+              Lucide.info,
               size: 16,
               color: AppColors.neutral400,
             ),

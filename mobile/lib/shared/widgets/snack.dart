@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import 'lucide_icons.dart';
 
 /// What kind of message: green ✓ (done), red (a problem), blue (for your
 /// info), amber (careful). Same four as Web's toasts.
@@ -79,22 +80,22 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final (Color bg, Color border, Color fg, Color iconColor, IconData icon) = switch (widget.tone) {
+    final (Color bg, Color border, Color fg, Color iconColor, LucideGlyph icon) = switch (widget.tone) {
       SnackTone.success => (
           AppColors.emerald50,
           AppColors.emerald200,
           AppColors.emerald800,
           AppColors.emerald600,
-          Icons.check_circle_rounded,
+          Lucide.circleCheck,
         ),
-      SnackTone.error => (AppColors.red50, AppColors.red200, AppColors.red700, AppColors.red600, Icons.error_rounded),
-      SnackTone.info => (AppColors.blue50, AppColors.blue200, AppColors.blue800, AppColors.blue600, Icons.info_rounded),
+      SnackTone.error => (AppColors.red50, AppColors.red200, AppColors.red700, AppColors.red600, Lucide.circleAlert),
+      SnackTone.info => (AppColors.blue50, AppColors.blue200, AppColors.blue800, AppColors.blue600, Lucide.info),
       SnackTone.warning => (
           AppColors.amber50,
           AppColors.amber200,
           AppColors.amber900,
           AppColors.amber600,
-          Icons.warning_rounded,
+          Lucide.triangleAlert,
         ),
     };
     final top = MediaQuery.paddingOf(context).top + kToolbarHeight + 8;
@@ -128,7 +129,7 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(top: 1),
-                        child: Icon(icon, size: 20, color: iconColor),
+                        child: LucideIcon(icon, size: 20, color: iconColor),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -149,7 +150,7 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                           iconSize: 16,
                           tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                           onPressed: widget.onClose,
-                          icon: Icon(Icons.close_rounded, color: fg.withValues(alpha: 0.7)),
+                          icon: LucideIcon(Lucide.x, color: fg.withValues(alpha: 0.7)),
                         ),
                       ),
                     ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// The calendar days for [month] — leading `null`s for the weekday offset of the
 /// 1st, then `1..daysInMonth`. Matches Figma `Calendar.tsx`: no leading/trailing
@@ -214,8 +215,8 @@ class _DayCell extends StatelessWidget {
                   if (done)
                     Padding(
                       padding: const EdgeInsets.only(left: 1),
-                      child: Icon(
-                        Icons.check_rounded,
+                      child: LucideIcon(
+                        Lucide.check,
                         key: ValueKey('dayDone-$day'),
                         size: 9,
                         color: isToday ? AppColors.white : AppColors.emerald600,

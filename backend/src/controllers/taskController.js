@@ -21,6 +21,7 @@ const {
   summarizeRecord,
 } = require("../utils/vaccinationRecordTasks");
 const vaccinationRecords = require("./vaccinationRecordController");
+const vaccinationRules = require("../utils/vaccinationRules");
 const {
   HEAT_CHECK_ACTION,
   HEAT_CHECK_CATEGORY,
@@ -552,6 +553,13 @@ const createTask = async (req, res) => {
       const record = await loadLinkableRecord(pool, body.vaccinationRecordId);
       if (!record || record.farm_id !== req.farmId || record.owner_id !== req.user.uid) {
         return res.status(400).json({ success: false, message: "Planned record not found." });
+      }
+      // The pen cleaning / pen move is done by whoever farrows her.
+      if (vaccinationRules.isPenPrep({ type: record.type, timingKey: record.timing_key, name: record.name })) {
+        return res.status(400).json({
+          success: false,
+          message: "Whoever farrows her does this — change who farrows her on her gestation card instead.",
+        });
       }
       if (!sowId) sowId = record.sow_id;
       const sowCaretaker = await sowAssignedTo(sowId);

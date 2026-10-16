@@ -6,6 +6,7 @@ import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
 import '../../models/sow.dart';
 import 'assigned_sows_tabs.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 String _formatDateTime(DateTime? value) {
   if (value == null) return '';
@@ -57,7 +58,7 @@ class PendingCaretakerCard extends StatelessWidget {
                 height: 40,
                 decoration: const BoxDecoration(color: AppColors.amber100, shape: BoxShape.circle),
                 alignment: Alignment.center,
-                child: const Icon(Icons.mail_rounded, size: 20, color: AppColors.amber700),
+                child: const LucideIcon(Lucide.mail, size: 20, color: AppColors.amber700),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -231,7 +232,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.error_rounded, size: 16, color: AppColors.amber700),
+                    const LucideIcon(Lucide.circleAlert, size: 16, color: AppColors.amber700),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -330,7 +331,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _StatCell(
-                      icon: Icons.savings_rounded,
+                      icon: Lucide.piggyBank,
                       value: '${assignedSows.length}',
                       label: context.t('assignedSowsLabel'),
                     ),
@@ -338,7 +339,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                   const _StatDivider(),
                   Expanded(
                     child: _StatCell(
-                      icon: Icons.assignment_rounded,
+                      icon: Lucide.clipboardList,
                       value: '$activeTaskCount',
                       label: context.t('activeTasksLabel'),
                     ),
@@ -346,7 +347,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                   const _StatDivider(),
                   Expanded(
                     child: _StatCell(
-                      icon: Icons.error_rounded,
+                      icon: Lucide.circleAlert,
                       value: '$overdueTaskCount',
                       label: context.t('overdueTasksLabel'),
                       iconColor: overdueTaskCount > 0 ? AppColors.red500 : AppColors.neutral300,
@@ -357,7 +358,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                   const _StatDivider(),
                   Expanded(
                     child: _StatCell(
-                      icon: Icons.check_circle_rounded,
+                      icon: Lucide.circleCheck,
                       value: '$completedTaskCount',
                       label: context.t('completedLabel'),
                       iconColor: AppColors.emerald500,
@@ -381,7 +382,7 @@ class ActiveCaretakerCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.savings_rounded, size: 14, color: AppColors.neutral400),
+                    const LucideIcon(Lucide.piggyBank, size: 14, color: AppColors.neutral400),
                     const SizedBox(width: 6),
                     Text(
                       context.t('assignedSowsLabel').toUpperCase(),
@@ -407,7 +408,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 15),
+                  icon: const LucideIcon(Lucide.userPlus, size: 15),
                   label: Text(
                     context.t('assignSows'),
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
@@ -438,7 +439,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                       backgroundColor: AppColors.neutral100,
                       foregroundColor: AppColors.neutral600,
                     ),
-                    icon: const Icon(Icons.assignment_rounded, size: 16),
+                    icon: const LucideIcon(Lucide.clipboardList, size: 16),
                     label: Text(
                       context.t('assignTaskButton'),
                       style: const TextStyle(fontWeight: FontWeight.w600),
@@ -453,7 +454,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                       backgroundColor: AppColors.emerald50,
                       foregroundColor: AppColors.emerald700,
                     ),
-                    icon: const Icon(Icons.add, size: 16),
+                    icon: const LucideIcon(Lucide.plus, size: 16),
                     label: Text(
                       context.t('newTaskButton'),
                       style: const TextStyle(fontWeight: FontWeight.w600),
@@ -474,7 +475,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                   children: [
                     Text(context.t('viewFullDetails')),
                     const SizedBox(width: 4),
-                    const Icon(Icons.chevron_right, size: 16),
+                    const LucideIcon(Lucide.chevronRight, size: 16),
                   ],
                 ),
               ),
@@ -487,7 +488,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.red600,
                 ),
-                icon: const Icon(Icons.person_remove_rounded, size: 16),
+                icon: const LucideIcon(Lucide.userMinus, size: 16),
                 label: Text(context.t('removeCaretaker')),
               ),
             ),
@@ -530,7 +531,7 @@ class _StatCell extends StatelessWidget {
     this.labelColor = AppColors.neutral500,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String value;
   final String label;
   final Color iconColor;
@@ -543,7 +544,7 @@ class _StatCell extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
       child: Column(
         children: [
-          Icon(icon, size: 16, color: iconColor),
+          LucideIcon(icon, size: 16, color: iconColor),
           const SizedBox(height: 4),
           Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: valueColor)),
           const SizedBox(height: 2),

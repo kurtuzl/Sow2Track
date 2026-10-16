@@ -15,6 +15,7 @@ import '../../shared/widgets/snack.dart';
 import '../../shared/widgets/sow_stage_chip.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/task_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Assigns one or more already-existing, unassigned tasks to [caretaker] by
 /// PATCHing each task's `assignedTo`. Only tasks that are both unassigned
@@ -97,7 +98,7 @@ class _AssignExistingTaskFormState extends State<_AssignExistingTaskForm> {
         padding: const EdgeInsets.symmetric(vertical: 32),
         child: Column(
           children: [
-            const Icon(Icons.check_circle_rounded,
+            const LucideIcon(Lucide.circleCheck,
                 size: 48, color: AppColors.neutral300),
             const SizedBox(height: 12),
             Text(

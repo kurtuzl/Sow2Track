@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/theme.dart';
+import 'lucide_icons.dart';
 
 /// Inline auth error, styled with the prototype's red-50 / red-200 / red-700
 /// convention (the auth mock has no explicit error state of its own).
@@ -23,7 +24,7 @@ class AuthErrorBanner extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.error_rounded, size: 18, color: AppColors.red700),
+          const LucideIcon(Lucide.circleAlert, size: 18, color: AppColors.red700),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

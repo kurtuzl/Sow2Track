@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mobile/core/app_colors.dart';
 import 'package:mobile/shared/widgets/snack.dart';
+import 'test_helpers/lucide_finder.dart';
+import 'package:mobile/shared/widgets/lucide_icons.dart';
 
 void main() {
   Future<void> pump(WidgetTester tester, void Function(BuildContext) onTap) async {
@@ -29,7 +31,7 @@ void main() {
     await pump(tester, (c) => showSnack(c, 'Task created'));
     expect(find.text('Task created'), findsOneWidget);
     expect(colorOf(tester, SnackTone.success), AppColors.emerald50);
-    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    expect(findLucide(Lucide.circleCheck), findsOneWidget);
     // Under the app bar, not at the bottom.
     expect(tester.getTopLeft(find.byKey(const Key('appToast-success'))).dy, lessThan(200));
     await tester.pump(const Duration(seconds: 5));

@@ -705,6 +705,52 @@ test("undoMyRecord — 200 when the caller is assigned the sow", async () => {
   assert.equal(res.statusCode, 200);
 });
 
+// ── The pen cleaning / pen move: part of every pregnancy ─────────────────
+
+const PEN_ROW = { ...RECORD_ROW, name: "Clean Farrowing Pen", category: "practice", timing_key: "10d-bf" };
+
+test("updateRecord / deleteRecord — the pen cleaning / pen move can't be changed or removed (400)", async () => {
+  for (const row of [PEN_ROW, { ...PEN_ROW, name: "Transfer to Farrowing Pen", timing_key: "7d-bf" }]) {
+    let calls = queuePool([{ rows: [row] }]);
+    let res = makeRes();
+    await updateRecord({ ...REQ, params: { id: "v1" }, body: { notes: "x" } }, res);
+    assert.equal(res.statusCode, 400);
+    assert.match(res.body.message, /part of every pregnancy/);
+    assert.equal(calls.length, 1);
+    calls = queuePool([{ rows: [row] }]);
+    res = makeRes();
+    await deleteRecord({ ...REQ, params: { id: "v1" } }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(calls.some((c) => /DELETE/.test(c.sql)), false);
+  }
+});
+
+test("completeMyRecord — the pen cleaning: 403 unless the caretaker farrows her", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [PEN_ROW] },
+    { rows: [{ assigned_to: "c1" }] }, // her caretaker…
+    { rows: [{ farrowing_caretaker_id: null }] }, // …but the Owner farrows her
+  ]);
+  const res = makeRes();
+  await completeMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" }, body: {} }, res);
+  assert.equal(res.statusCode, 403);
+  assert.match(res.body.message, /The Owner farrows her/);
+  assert.equal(calls.some((c) => /UPDATE vaccination_records/.test(c.sql)), false);
+});
+
+test("undoMyRecord — the pen move: 403 unless the caretaker farrows her", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
+    { rows: [{ ...PEN_ROW, name: "Transfer to Farrowing Pen", timing_key: "7d-bf", completed: true, completed_by_uid: "cg-1" }] },
+    { rows: [{ assigned_to: "c1" }] },
+    { rows: [{ farrowing_caretaker_id: "c2" }] },
+  ]);
+  const res = makeRes();
+  await undoMyRecord({ user: { uid: "cg-1" }, params: { id: "v1" } }, res);
+  assert.equal(res.statusCode, 403);
+});
+
 // ── deleteRecord / deleteMyRecord ────────────────────────────────────────
 
 test("deleteRecord — 404 when not found / wrong farm", async () => {

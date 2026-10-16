@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import 'lucide_icons.dart';
 
 /// The prototype's centred confirmation dialog: `rounded-2xl`, an icon circle,
 /// title + message, then Cancel / destructive-action buttons. Returns `true`
 /// when the action button is tapped.
 Future<bool> showConfirmDialog(
   BuildContext context, {
-  required IconData icon,
+  required LucideGlyph icon,
   required Color iconColor,
   required Color iconBackground,
   required String title,
@@ -38,7 +39,7 @@ Future<bool> showConfirmDialog(
                     color: iconBackground,
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(icon, size: 20, color: iconColor),
+                  child: LucideIcon(icon, size: 20, color: iconColor),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

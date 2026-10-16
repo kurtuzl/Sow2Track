@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import 'assessment_common.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// The "Photos (Optional)" capture field on the Health Assessment checklist —
 /// Figma Make `HealthAssessmentModal`. A label + "{n}/5 photos" counter, a
@@ -140,7 +141,7 @@ class _Thumb extends StatelessWidget {
                 color: Colors.black.withValues(alpha: 0.6),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.close, size: 14, color: AppColors.white),
+              child: const LucideIcon(Lucide.x, size: 14, color: AppColors.white),
             ),
           ),
         ),
@@ -179,7 +180,7 @@ class _AddButton extends StatelessWidget {
               if (loading)
                 _PulsingIcon(color: color)
               else
-                Icon(Icons.add_photo_alternate_rounded, size: 16, color: color),
+                LucideIcon(Lucide.imagePlus, size: 16, color: color),
               const SizedBox(width: 8),
               Text(
                 loading
@@ -227,7 +228,7 @@ class _PulsingIconState extends State<_PulsingIcon>
   Widget build(BuildContext context) {
     return FadeTransition(
       opacity: Tween<double>(begin: 0.4, end: 1).animate(_c),
-      child: Icon(Icons.photo_camera_rounded, size: 16, color: widget.color),
+      child: LucideIcon(Lucide.camera, size: 16, color: widget.color),
     );
   }
 }

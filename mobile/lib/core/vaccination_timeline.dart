@@ -329,6 +329,60 @@ bool isPenTransfer({
     timingKey == '7d-bf' &&
     (name ?? '').trim().toLowerCase() == penTransferName.toLowerCase();
 
+// ── Clean Farrowing Pen ───────────────────────────────────────────────────
+// Planned automatically with the pen move (server side), 10 Days Before
+// farrowing — 3 days before she moves in, so the pen can dry. A normal
+// Practice record recognised by name + slot (same as Web and the server).
+const String penCleaningName = 'Clean Farrowing Pen';
+const String penCleaningKey = '10d-bf';
+const int penCleaningDaysBefore = 10;
+
+/// The last day it can still be planned: the day before her pen move.
+const int penCleaningLastDayBefore = 8;
+
+/// A pen cleaned a little early still counts: from 14 days before farrowing.
+const int penCleanFromDays = 14;
+
+const String penTransferKey = '7d-bf';
+const int penTransferDaysBefore = 7;
+const int penTransferLastDayBefore = 1;
+
+/// The pen cleaning or the pen move — part of every pregnancy: not editable
+/// or deletable, never given as a task; done by whoever farrows her.
+bool isPenPrep({
+  required String type,
+  required String? timingKey,
+  required String? name,
+}) =>
+    isPenTransfer(type: type, timingKey: timingKey, name: name) ||
+    isPenCleaning(type: type, timingKey: timingKey, name: name);
+
+bool isPenCleaning({
+  required String type,
+  required String? timingKey,
+  required String? name,
+}) =>
+    type == VaccinationRecord.typeSow &&
+    timingKey == penCleaningKey &&
+    (name ?? '').trim().toLowerCase() == penCleaningName.toLowerCase();
+
+/// The cycle's pen-cleaning plan (open first), or null when it has none.
+VaccinationRecord? penCleaningOf(
+  List<VaccinationRecord> records,
+  String breedingId,
+) {
+  final mine = [
+    for (final r in records)
+      if (r.breedingId == breedingId &&
+          isPenCleaning(type: r.type, timingKey: r.timingKey, name: r.name))
+        r,
+  ];
+  for (final r in mine) {
+    if (!r.completed) return r;
+  }
+  return mine.firstOrNull;
+}
+
 /// The cycle's pen-transfer record (open first), or null when it has none.
 VaccinationRecord? penTransferOf(
   List<VaccinationRecord> records,
@@ -755,6 +809,10 @@ String? completableFromOf({
   required String? refDate,
   String? name,
 }) {
+  if (refDate != null &&
+      isPenCleaning(type: type, timingKey: timingKey, name: name)) {
+    return vaxAddDays(refDate, -penCleanFromDays);
+  }
   if (timingKey != null && refDate != null) {
     final range = slotDateRangeOf(
       type == VaccinationRecord.typePiglet ? pigletCols : sowCols,

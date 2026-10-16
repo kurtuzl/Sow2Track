@@ -31,6 +31,7 @@ import '../core/date_utils.dart';
 import '../core/vaccination_timeline.dart';
 import '../shared/widgets/sow_stage_chip.dart';
 import '../breeding/sheets/farrowing_result_sheet.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// Sow Details — Figma `pages/SowDetails.tsx`. Sow Information + Reproductive
 /// History, with Edit / Archive / Restore / Delete (Owner-only).
@@ -103,7 +104,12 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
     final active = context
         .read<BreedingController>()
         .breedings
-        .where((b) => b.sowId == sow.id && !b.completed && b.pregnancyStatus != Breeding.statusUnsuccessful)
+        .where(
+          (b) =>
+              b.sowId == sow.id &&
+              !b.completed &&
+              b.pregnancyStatus != Breeding.statusUnsuccessful,
+        )
         .firstOrNull;
     final String? warning;
     if (active == null) {
@@ -112,7 +118,10 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
       warning = context.tRead('archivePendingWarning', {'sow': sow.tagId});
     } else {
       final day = context.read<BreedingController>().gestationDay(active);
-      warning = context.tRead('archivePregnantWarning', {'sow': sow.tagId, 'n': day});
+      warning = context.tRead('archivePregnantWarning', {
+        'sow': sow.tagId,
+        'n': day,
+      });
     }
     // "Why is she leaving?" — Archive waits for an answer.
     final reason = await showArchiveSowDialog(context, warning: warning);
@@ -138,11 +147,13 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
       // Couldn't count: the simple confirm (the server still protects her).
     }
     if (!mounted) return;
-    if (impact != null && !impact.isEmpty) return _deleteWithRecords(sow, history, impact);
+    if (impact != null && !impact.isEmpty) {
+      return _deleteWithRecords(sow, history, impact);
+    }
 
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.delete_rounded,
+      icon: Lucide.trash2,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteSowTitle'),
@@ -162,17 +173,32 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
     }
   }
 
-  Future<void> _deleteWithRecords(Sow sow, List<Breeding> history, SowDeleteImpact impact) async {
+  Future<void> _deleteWithRecords(
+    Sow sow,
+    List<Breeding> history,
+    SowDeleteImpact impact,
+  ) async {
     final notes = <String>[];
     final active = history
-        .where((b) => !b.completed && b.pregnancyStatus != Breeding.statusUnsuccessful)
+        .where(
+          (b) =>
+              !b.completed && b.pregnancyStatus != Breeding.statusUnsuccessful,
+        )
         .firstOrNull;
     if (active?.pregnancyStatus == Breeding.statusConfirmed) {
-      notes.add(context.tRead('deletePregnantNote', {'day': context.read<SowController>().gestationDay(active!)}));
+      notes.add(
+        context.tRead('deletePregnantNote', {
+          'day': context.read<SowController>().gestationDay(active!),
+        }),
+      );
     } else if (active != null) {
       notes.add(context.tRead('deleteWaitingNote'));
     }
-    if (impact.openTasks > 0) notes.add(context.tRead('deleteCaretakerTasksNote', {'n': impact.openTasks}));
+    if (impact.openTasks > 0) {
+      notes.add(
+        context.tRead('deleteCaretakerTasksNote', {'n': impact.openTasks}),
+      );
+    }
 
     final choice = await showDeleteWithCodeDialog(
       context,
@@ -180,10 +206,16 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
       intro: context.tRead('deleteErasedForever'),
       items: [
         if (impact.breedings > 0)
-          context.tRead('deleteLineBreedings', {'n': impact.breedings, 'f': impact.farrowings}),
-        if (impact.heatChecks > 0) context.tRead('deleteLineHeatChecks', {'n': impact.heatChecks}),
-        if (impact.healthChecks > 0) context.tRead('deleteLineHealthChecks', {'n': impact.healthChecks}),
-        if (impact.careRecords > 0) context.tRead('deleteLineCareRecords', {'n': impact.careRecords}),
+          context.tRead('deleteLineBreedings', {
+            'n': impact.breedings,
+            'f': impact.farrowings,
+          }),
+        if (impact.heatChecks > 0)
+          context.tRead('deleteLineHeatChecks', {'n': impact.heatChecks}),
+        if (impact.healthChecks > 0)
+          context.tRead('deleteLineHealthChecks', {'n': impact.healthChecks}),
+        if (impact.careRecords > 0)
+          context.tRead('deleteLineCareRecords', {'n': impact.careRecords}),
       ],
       notes: notes,
       hint: context.tRead('deleteSowAllHint'),
@@ -205,14 +237,25 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
 
   /// "Delete cycle" on a Reproductive History card: what it holds, then the
   /// code. It goes with its farrowing, heat checks, health checks and care.
-  Future<void> _deleteCycle(Breeding b, int cycleNumber, List<VaccinationRecord> care) async {
-    final checks = context.read<PregnancyCheckController?>()?.forBreeding(b.id).length ?? 0;
-    final assessments = context.read<HealthAssessmentController>().assessmentsForBreeding(b.id).length;
+  Future<void> _deleteCycle(
+    Breeding b,
+    int cycleNumber,
+    List<VaccinationRecord> care,
+  ) async {
+    final checks =
+        context.read<PregnancyCheckController?>()?.forBreeding(b.id).length ??
+        0;
+    final assessments = context
+        .read<HealthAssessmentController>()
+        .assessmentsForBreeding(b.id)
+        .length;
     final careCount = care.where((r) => r.breedingId == b.id).length;
     final choice = await showDeleteWithCodeDialog(
       context,
       title: context.tRead('deleteCycleTitle', {'n': cycleNumber}),
-      intro: context.tRead('deleteCycleIntro', {'date': context.fmtDateRead(b.breedingDate)}),
+      intro: context.tRead('deleteCycleIntro', {
+        'date': context.fmtDateRead(b.breedingDate),
+      }),
       items: [
         context.tRead('deleteLineBreeding'),
         if (b.farrowingDate != null)
@@ -221,8 +264,10 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
             'n': b.totalBorn ?? 0,
           }),
         if (checks > 0) context.tRead('deleteLineHeatChecks', {'n': checks}),
-        if (assessments > 0) context.tRead('deleteLineHealthChecks', {'n': assessments}),
-        if (careCount > 0) context.tRead('deleteLineCareRecords', {'n': careCount}),
+        if (assessments > 0)
+          context.tRead('deleteLineHealthChecks', {'n': assessments}),
+        if (careCount > 0)
+          context.tRead('deleteLineCareRecords', {'n': careCount}),
       ],
       notes: [if (!b.completed) context.tRead('deleteCycleCurrentNote')],
       hint: context.tRead('deleteCycleHint'),
@@ -235,7 +280,10 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
       // Her other records changed too (checks, health, care).
       context.read<VaccinationController?>()?.load(silent: true).ignore();
       context.read<HealthAssessmentController>().load(silent: true).ignore();
-      context.read<PregnancyCheckController?>()?.ensureLoaded(force: true).ignore();
+      context
+          .read<PregnancyCheckController?>()
+          ?.ensureLoaded(force: true)
+          .ignore();
       context.read<SowController>().load(silent: true).ignore();
       _reload();
     } catch (error) {
@@ -324,41 +372,45 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                       children: [
                         _InfoCard(
                           sow: sow,
-                          totalFarrowings:
-                              history.where((b) => b.completed).length,
+                          totalFarrowings: history
+                              .where((b) => b.completed)
+                              .length,
                           stage: sowStageOf(history, todayString()),
                         ),
                         const SizedBox(height: 24),
                         // Her care for the stage she's in now.
                         if (vax != null)
                           SowStageCare(
-                          sowBreedings: history,
-                          records: care,
-                          controller: vax,
-                          dayOf: c.gestationDay,
-                          onOpenHealth: () => context.push(
-                            '/care',
-                            extra: HealthVaccinationLaunch(sowId: sow.id),
+                            sowBreedings: history,
+                            records: care,
+                            controller: vax,
+                            dayOf: c.gestationDay,
+                            onOpenHealth: () => context.push(
+                              '/care',
+                              extra: HealthVaccinationLaunch(sowId: sow.id),
+                            ),
                           ),
-                        ),
                         ReproductiveHistory(
                           onEditFarrowing: (b) =>
                               openFarrowingResultSheet(context, b, edit: true),
-                          onDeleteCycle: isOwner ? (b, n) => _deleteCycle(b, n, care) : null,
+                          onDeleteCycle: isOwner
+                              ? (b, n) => _deleteCycle(b, n, care)
+                              : null,
                           checksOf: (b) =>
-                              watchPregnancyChecks<PregnancyCheckController>(context)?.forBreeding(b.id) ??
+                              watchPregnancyChecks<PregnancyCheckController>(
+                                context,
+                              )?.forBreeding(b.id) ??
                               const [],
                           breedings: history,
                           dayOf: c.gestationDay,
                           progressOf: c.progressPercent,
-                          boarLabel:
-                              context.watch<BoarController>().labelFor,
+                          boarLabel: context.watch<BoarController>().labelFor,
                           onViewAssessments: (breeding, cycleNumber) =>
                               openGestationAssessmentsSheet(
-                            context,
-                            breeding: breeding,
-                            cycleNumber: cycleNumber,
-                          ),
+                                context,
+                                breeding: breeding,
+                                cycleNumber: cycleNumber,
+                              ),
                           careOf: (b) => careItemsOf(
                             care,
                             b,
@@ -435,9 +487,12 @@ class _BackButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
+            const LucideIcon(Lucide.arrowLeft, size: 20, color: AppColors.neutral600),
             const SizedBox(width: 8),
-            Text(context.t('back'), style: const TextStyle(color: AppColors.neutral600)),
+            Text(
+              context.t('back'),
+              style: const TextStyle(color: AppColors.neutral600),
+            ),
           ],
         ),
       ),
@@ -529,8 +584,11 @@ class _Header extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             child: Row(
               children: [
-                const Icon(Icons.archive_rounded,
-                    size: 16, color: AppColors.amber600),
+                const LucideIcon(
+                  Lucide.archive,
+                  size: 16,
+                  color: AppColors.amber600,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -538,7 +596,9 @@ class _Header extends StatelessWidget {
                         (sow.archivedAt != null
                             ? ' · ${context.fmtDate(sow.archivedAt!.toIso8601String())}'
                             : '') +
-                        (sow.archiveReason != null ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}' : ''),
+                        (sow.archiveReason != null
+                            ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}'
+                            : ''),
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w500,
@@ -575,7 +635,7 @@ class _Actions extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         _PillButton(
-          icon: Icons.edit_rounded,
+          icon: Lucide.pencil,
           label: context.t('edit'),
           color: AppColors.emerald600,
           onTap: onEdit,
@@ -583,20 +643,20 @@ class _Actions extends StatelessWidget {
         const SizedBox(width: 8),
         if (archived)
           _PillButton(
-            icon: Icons.restore,
+            icon: Lucide.archiveRestore,
             label: context.t('restore'),
             color: AppColors.blue600,
             onTap: onRestore,
           )
         else
           _PillButton(
-            icon: Icons.archive_rounded,
+            icon: Lucide.archive,
             label: context.t('archive'),
             color: AppColors.amber500,
             onTap: onArchive,
           ),
         PopupMenuButton<String>(
-          icon: const Icon(Icons.more_vert, color: AppColors.neutral600),
+          icon: const LucideIcon(Lucide.ellipsisVertical, color: AppColors.neutral600),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
@@ -608,7 +668,11 @@ class _Actions extends StatelessWidget {
               value: 'delete',
               child: Row(
                 children: [
-                  const Icon(Icons.delete_rounded, size: 18, color: AppColors.red600),
+                  const LucideIcon(
+                    Lucide.trash2,
+                    size: 18,
+                    color: AppColors.red600,
+                  ),
                   const SizedBox(width: 12),
                   Text(
                     context.tRead('deleteSowMenuItem'),
@@ -632,7 +696,7 @@ class _PillButton extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String label;
   final Color color;
   final VoidCallback onTap;
@@ -650,7 +714,7 @@ class _PillButton extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 16, color: AppColors.white),
+              LucideIcon(icon, size: 16, color: AppColors.white),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -709,7 +773,10 @@ class _InfoCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: _Kv(label: context.t('registrationDate'), value: registered),
+                child: _Kv(
+                  label: context.t('registrationDate'),
+                  value: registered,
+                ),
               ),
               Expanded(
                 child: _Kv(
@@ -746,10 +813,9 @@ class _InfoCard extends StatelessWidget {
                 child: _Kv(
                   label: context.t('previousGestation'),
                   value: sow.previousGestationDays != null
-                      ? context.t(
-                          'daysLeftShort',
-                          {'n': sow.previousGestationDays!},
-                        )
+                      ? context.t('daysLeftShort', {
+                          'n': sow.previousGestationDays!,
+                        })
                       : context.t('noPreviousGestationRecord'),
                 ),
               ),
@@ -816,7 +882,10 @@ class _ErrorState extends StatelessWidget {
           ),
           if (onRetry != null) ...[
             const SizedBox(height: 12),
-            OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
+            OutlinedButton(
+              onPressed: onRetry,
+              child: Text(context.t('tryAgain')),
+            ),
           ],
         ],
       ),

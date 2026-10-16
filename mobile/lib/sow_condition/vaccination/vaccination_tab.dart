@@ -220,7 +220,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
     final name = task.assigneeName ?? context.tRead('caretakerRoleWord');
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.person_remove_alt_1_rounded,
+      icon: Lucide.userMinus,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('vaxUnassignConfirmTitle', {'name': name}),
@@ -281,7 +281,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
     final task = r.task;
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.delete_rounded,
+      icon: Lucide.trash2,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteRecordConfirmTitle'),
@@ -346,7 +346,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
     final activeSows = _activeSows;
     if (activeSows.isEmpty) {
       return _EmptyCard(
-        icon: Icons.vaccines_rounded,
+        icon: Lucide.syringe,
         title: context.t('noSowRecordsVaxTitle'),
         message: context.t('noSowRecordsVaxMessage'),
       );
@@ -780,7 +780,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
     Future<void> applyAll(List<RecommendedVaxItem> items) async {
       final ok = await showConfirmDialog(
         context,
-        icon: Icons.auto_awesome_rounded,
+        icon: Lucide.sparkles,
         iconColor: AppColors.emerald600,
         iconBackground: AppColors.emerald100,
         title: context.tRead('vaxApplyScheduleConfirmTitle'),
@@ -953,7 +953,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
           note: _Notice(
             key: const Key('vaxGestationNote'),
             text: context.t('vaxGestationNote'),
-            icon: Icons.info_outline_rounded,
+            icon: Lucide.info,
             tone: _NoticeTone.gestation,
           ),
         ),
@@ -995,7 +995,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
             text: context.t('vaxLactatingNote', {
               'date': formatDate(lactationEnds),
             }),
-            icon: Icons.child_care_rounded,
+            icon: Lucide.baby,
             tone: _NoticeTone.lactating,
           ),
         ),
@@ -1020,7 +1020,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
                   ? 'vaxViewOnlyNote'
                   : 'vaxPastCycleViewOnlyNote',
             ),
-            icon: Icons.info_outline_rounded,
+            icon: Lucide.info,
             tone: _NoticeTone.info,
           ),
         );
@@ -1056,7 +1056,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
         children.add(
           _EmptyCard(
             key: const Key('vaxAwaitingConfirmation'),
-            icon: Icons.hourglass_top_rounded,
+            icon: Lucide.hourglass,
             message: context.t('vaxAwaitingConfirmationNote'),
           ),
         );
@@ -1065,7 +1065,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
           children.add(
             _EmptyCard(
               key: const Key('vaxHistoryEmpty'),
-              icon: Icons.vaccines_rounded,
+              icon: Lucide.syringe,
               message: context.t('vaxCycleNothingRecorded', {
                 'n': cycleNumbers[viewingBreeding.id] ?? '',
               }),
@@ -1088,7 +1088,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
             _Notice(
               key: const Key('careOwnerPlansNotice'),
               text: context.t('careOwnerPlansNotice'),
-              icon: Icons.info_outline_rounded,
+              icon: Lucide.info,
               tone: _NoticeTone.info,
             ),
           );
@@ -1208,7 +1208,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
       } else {
         children.add(
           _EmptyCard(
-            icon: Icons.vaccines_rounded,
+            icon: Lucide.syringe,
             message: context.t('vaxNoActiveCycleMessage'),
           ),
         );
@@ -1503,7 +1503,7 @@ class _VaxSection extends StatelessWidget {
                       child: OutlinedButton.icon(
                         key: Key('vaxSectionRecommended-$sectionKey'),
                         onPressed: busy ? null : onViewRecommended,
-                        icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                        icon: const LucideIcon(Lucide.sparkles, size: 16),
                         label: Text(
                           context.t('vaxRecommendedCount', {
                             'n': recommendedCount,
@@ -2343,8 +2343,8 @@ class _HistorySummary extends StatelessWidget {
           Row(
             key: const Key('vaxHistoryReadOnlyBanner'),
             children: [
-              const Icon(
-                Icons.history_rounded,
+              const LucideIcon(
+                Lucide.rotateCcwClock,
                 size: 16,
                 color: AppColors.amber600,
               ),
@@ -2676,7 +2676,7 @@ class _OtherCare extends StatelessWidget {
               child: OutlinedButton.icon(
                 key: Key('vaxRecordGiven-$sectionKey'),
                 onPressed: onRecordGiven,
-                icon: const Icon(Icons.add_task_rounded, size: 18),
+                icon: const LucideIcon(Lucide.calendarPlus, size: 18),
                 label: Text(context.t('careRecordGivenButton')),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.emerald700,
@@ -2695,12 +2695,12 @@ class _Notice extends StatelessWidget {
   const _Notice({
     super.key,
     required this.text,
-    this.icon = Icons.savings_rounded,
+    this.icon = Lucide.piggyBank,
     this.tone = _NoticeTone.neutral,
   });
 
   final String text;
-  final IconData icon;
+  final LucideGlyph icon;
   final _NoticeTone tone;
 
   @override
@@ -2741,7 +2741,7 @@ class _Notice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: iconColor),
+          LucideIcon(icon, size: 18, color: iconColor),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -2760,7 +2760,7 @@ class _EmptyCard extends StatelessWidget {
 
   final String message;
   final String? title;
-  final IconData? icon;
+  final LucideGlyph? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -2770,7 +2770,7 @@ class _EmptyCard extends StatelessWidget {
       child: Column(
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 56, color: AppColors.neutral300),
+            LucideIcon(icon!, size: 56, color: AppColors.neutral300),
             const SizedBox(height: 12),
           ],
           if (title != null) ...[

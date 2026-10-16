@@ -6,6 +6,7 @@ import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../models/assessment_history.dart';
 import '../../models/task.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Who is reading the Condition History — the Owner sees who a task was
 /// assigned TO and when it was created; the Caretaker sees who assigned it
@@ -61,7 +62,7 @@ class AssessmentAuditInfo extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.replay_rounded, size: 16, color: AppColors.amber700),
+              const LucideIcon(Lucide.rotateCcw, size: 16, color: AppColors.amber700),
               const SizedBox(width: 6),
               Expanded(
                 child: Column(
@@ -98,7 +99,7 @@ class AssessmentAuditInfo extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.assignment_turned_in_rounded, size: 16, color: AppColors.emerald700),
+                  const LucideIcon(Lucide.clipboardCheck, size: 16, color: AppColors.emerald700),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -280,7 +281,7 @@ class AssessmentTaskContext extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.assignment_turned_in_rounded, size: 16, color: AppColors.emerald700),
+              const LucideIcon(Lucide.clipboardCheck, size: 16, color: AppColors.emerald700),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -357,7 +358,7 @@ class AssessmentFromTaskLine extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.assignment_outlined, size: 14, color: AppColors.neutral400),
+          const LucideIcon(Lucide.clipboardList, size: 14, color: AppColors.neutral400),
           const SizedBox(width: 8),
           Expanded(
             child: Column(

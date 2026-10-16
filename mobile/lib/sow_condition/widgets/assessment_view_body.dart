@@ -19,6 +19,7 @@ import '../assessment_trend.dart';
 import 'assessment_audit_info.dart';
 import 'assessment_common.dart';
 import 'schedule_recheck.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Figma Make `AssessmentViewModal`, shared by the Owner and Caretaker sheets
 /// (they differ only in their endpoints), written for clarity: the sow with
@@ -180,7 +181,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(cfg.icon, size: 13, color: cfg.text),
+                      LucideIcon(cfg.icon, size: 13, color: cfg.text),
                       const SizedBox(width: 4),
                       Text(
                         context.t(cfg.labelKey),
@@ -194,7 +195,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
                   onPressed: () => Navigator.of(context).pop(),
                   tooltip: context.t('close'),
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close, size: 20, color: AppColors.neutral500),
+                  icon: const LucideIcon(Lucide.x, size: 20, color: AppColors.neutral500),
                 ),
               ],
             ),
@@ -227,7 +228,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
                                 color: AppColors.white.withValues(alpha: 0.2),
                                 shape: BoxShape.circle,
                               ),
-                              child: Icon(cfg.icon, size: 24, color: AppColors.white),
+                              child: LucideIcon(cfg.icon, size: 24, color: AppColors.white),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -243,11 +244,11 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        _heroMeta(const Key('assessmentWhen'), Icons.calendar_today_rounded, when),
+                        _heroMeta(const Key('assessmentWhen'), Lucide.calendar, when),
                         const SizedBox(height: 4),
                         _heroMeta(
                           const Key('assessedBy'),
-                          Icons.person_rounded,
+                          Lucide.user,
                           '${context.t('assessedByLabel')}: ${assessedByText(context, a)}',
                         ),
                         if (a.notImproving) ...[
@@ -262,7 +263,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.trending_down_rounded, size: 14, color: AppColors.red700),
+                                const LucideIcon(Lucide.trendingDown, size: 14, color: AppColors.red700),
                                 const SizedBox(width: 4),
                                 Text(
                                   context.t('notImprovingBadge'),
@@ -301,7 +302,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
                           Row(
                             key: const Key('noRiskIndicators'),
                             children: [
-                              const Icon(Icons.check_circle_outline_rounded, size: 16, color: AppColors.emerald700),
+                              const LucideIcon(Lucide.circleCheck, size: 16, color: AppColors.emerald700),
                               const SizedBox(width: 8),
                               Text(
                                 context.t('signsNoticedNone'),
@@ -379,9 +380,9 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
 
   Widget _trend(AssessmentTrend trend, HealthAssessment previous) {
     final (icon, key) = switch (trend) {
-      AssessmentTrend.better => (Icons.trending_up_rounded, 'trendBetter'),
-      AssessmentTrend.same => (Icons.trending_flat_rounded, 'trendSame'),
-      AssessmentTrend.worse => (Icons.trending_down_rounded, 'trendWorse'),
+      AssessmentTrend.better => (Lucide.trendingUp, 'trendBetter'),
+      AssessmentTrend.same => (Lucide.moveRight, 'trendSame'),
+      AssessmentTrend.worse => (Lucide.trendingDown, 'trendWorse'),
     };
     final prev = context.t('trendLastCheck', {
       'result': context.t(riskStyle(previous.riskLevel).labelKey),
@@ -400,7 +401,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: Icon(icon, size: 16, color: AppColors.white),
+            child: LucideIcon(icon, size: 16, color: AppColors.white),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -439,7 +440,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           foregroundColor: AppColors.neutral500,
         ),
-        icon: const Icon(Icons.edit_rounded, size: 12),
+        icon: const LucideIcon(Lucide.pencil, size: 12),
         label: Text(context.t('edit'), style: const TextStyle(fontSize: 12)),
       );
 
@@ -457,7 +458,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
             key: const Key('addActionNote'),
             onPressed: _startEditAction,
             style: TextButton.styleFrom(foregroundColor: AppColors.emerald700),
-            icon: const Icon(Icons.add_rounded, size: 16),
+            icon: const LucideIcon(Lucide.plus, size: 16),
             label: Text(
               context.t('addActionNote'),
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
@@ -570,7 +571,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
                             OutlinedButton.icon(
                               key: const Key('recordAction'),
                               onPressed: _startEditAction,
-                              icon: const Icon(Icons.add_rounded, size: 16),
+                              icon: const LucideIcon(Lucide.plus, size: 16),
                               label: Text(context.t('recordActionButton')),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: AppColors.emerald700,
@@ -636,8 +637,8 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
     );
   }
 
-  Widget _checkIcon(bool done) => Icon(
-        done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+  Widget _checkIcon(bool done) => LucideIcon(
+        done ? Lucide.circleCheck : Lucide.circle,
         size: 18,
         color: done ? AppColors.emerald600 : AppColors.neutral400,
       );
@@ -671,7 +672,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
             Expanded(
               child: ElevatedButton.icon(
                 onPressed: _saving ? null : _saveAction,
-                icon: const Icon(Icons.save_rounded, size: 14),
+                icon: const LucideIcon(Lucide.save, size: 14),
                 label: Text(_saving ? context.t('savingEllipsis') : context.t('save')),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.emerald600,
@@ -706,7 +707,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.assignment_turned_in_rounded, size: 16, color: AppColors.emerald600),
+          const LucideIcon(Lucide.clipboardCheck, size: 16, color: AppColors.emerald600),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -736,12 +737,12 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
     ];
   }
 
-  Widget _heroMeta(Key key, IconData icon, String text) {
+  Widget _heroMeta(Key key, LucideGlyph icon, String text) {
     const color = AppColors.white;
     return Row(
       key: key,
       children: [
-        Icon(icon, size: 14, color: color),
+        LucideIcon(icon, size: 14, color: color),
         const SizedBox(width: 6),
         Expanded(child: Text(text, style: const TextStyle(fontSize: 13, color: color))),
       ],

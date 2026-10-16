@@ -27,6 +27,7 @@ import 'sheets/edit_boar_sheet.dart';
 import 'widgets/boar_list_card.dart';
 import 'widgets/sow_list_card.dart';
 import 'widgets/sow_stat_card.dart';
+import '../shared/widgets/lucide_icons.dart';
 
 /// Sow & Boar Management — Figma `pages/SowProfile.tsx`. A Sows / Boars tab
 /// switch; each tab lists its herd from real data (`GET /api/sows`,
@@ -214,7 +215,7 @@ class _HeaderBand extends StatelessWidget {
                     ),
                   ),
                   onPressed: onRegister,
-                  icon: const Icon(Icons.add, size: 16),
+                  icon: const LucideIcon(Lucide.plus, size: 16),
                   label: Text(
                     tab == _Tab.sows
                         ? context.t('addSow')
@@ -391,8 +392,8 @@ class _SowsSection extends StatelessWidget {
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   hintText: context.t('searchSowPlaceholder'),
-                  prefixIcon: const Icon(
-                    Icons.search,
+                  prefixIcon: const LucideIcon(
+                    Lucide.search,
                     color: AppColors.neutral400,
                   ),
                 ),
@@ -444,7 +445,7 @@ class _SowsSection extends StatelessWidget {
             children: [
               if (c.sows.isEmpty)
                 _EmptyBox(
-                  icon: Icons.savings_rounded,
+                  icon: Lucide.piggyBank,
                   title: context.t('noSowsRegisteredYet'),
                   message: context.t('registerFirstSowPrompt'),
                 )
@@ -591,7 +592,7 @@ class _BoarsSection extends StatelessWidget {
                 child: FractionallySizedBox(
                   widthFactor: 0.5,
                   child: SowStatCard(
-                    icon: Icons.fitness_center,
+                    icon: Lucide.piggyBank,
                     pig: PigIconKind.boar,
                     label: context.t('totalBoars'),
                     value: c.activeBoars.length,
@@ -610,8 +611,8 @@ class _BoarsSection extends StatelessWidget {
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   hintText: context.t('searchBoarPlaceholder'),
-                  prefixIcon: const Icon(
-                    Icons.search,
+                  prefixIcon: const LucideIcon(
+                    Lucide.search,
                     color: AppColors.neutral400,
                   ),
                 ),
@@ -626,7 +627,7 @@ class _BoarsSection extends StatelessWidget {
             children: [
               if (c.boars.isEmpty)
                 _EmptyBox(
-                  icon: Icons.fitness_center,
+                  icon: Lucide.piggyBank,
                   title: context.t('noBoarsRegisteredYet'),
                   message: context.t('noBoarsRegisteredShort'),
                 )
@@ -714,7 +715,7 @@ class _BoarDetailView extends StatelessWidget {
   Future<void> _archive(BuildContext context, Boar boar) async {
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.archive_rounded,
+      icon: Lucide.archive,
       iconColor: AppColors.amber600,
       iconBackground: AppColors.amber100,
       title: context.tRead('archiveBoarTitle'),
@@ -779,7 +780,7 @@ class _BoarDetailView extends StatelessWidget {
     }
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.delete_rounded,
+      icon: Lucide.trash2,
       iconColor: AppColors.red600,
       iconBackground: AppColors.red100,
       title: context.tRead('deleteBoarTitle'),
@@ -871,7 +872,7 @@ class _BackButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.arrow_back, size: 20, color: AppColors.neutral600),
+            const LucideIcon(Lucide.arrowLeft, size: 20, color: AppColors.neutral600),
             const SizedBox(width: 8),
             Text(
               context.t('back'),
@@ -1059,8 +1060,8 @@ class _BoarDetailBodyState extends State<_BoarDetailBody> {
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             child: Row(
               children: [
-                const Icon(
-                  Icons.archive_rounded,
+                const LucideIcon(
+                  Lucide.archive,
                   size: 16,
                   color: AppColors.amber600,
                 ),
@@ -1236,7 +1237,7 @@ class _DetailActions extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         _PillButton(
-          icon: Icons.edit_rounded,
+          icon: Lucide.pencil,
           label: context.t('edit'),
           color: AppColors.emerald600,
           onTap: onEdit,
@@ -1244,20 +1245,20 @@ class _DetailActions extends StatelessWidget {
         const SizedBox(width: 8),
         if (archived)
           _PillButton(
-            icon: Icons.restore,
+            icon: Lucide.archiveRestore,
             label: context.t('restore'),
             color: AppColors.blue600,
             onTap: onRestore,
           )
         else
           _PillButton(
-            icon: Icons.archive_rounded,
+            icon: Lucide.archive,
             label: context.t('archive'),
             color: AppColors.amber500,
             onTap: onArchive,
           ),
         PopupMenuButton<String>(
-          icon: const Icon(Icons.more_vert, color: AppColors.neutral600),
+          icon: const LucideIcon(Lucide.ellipsisVertical, color: AppColors.neutral600),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
@@ -1269,8 +1270,8 @@ class _DetailActions extends StatelessWidget {
               value: 'delete',
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.delete_rounded,
+                  const LucideIcon(
+                    Lucide.trash2,
                     size: 18,
                     color: AppColors.red600,
                   ),
@@ -1300,7 +1301,7 @@ class _PillButton extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String label;
   final Color color;
   final VoidCallback onTap;
@@ -1318,7 +1319,7 @@ class _PillButton extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 16, color: AppColors.white),
+              LucideIcon(icon, size: 16, color: AppColors.white),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -1674,17 +1675,17 @@ class _BoarAttemptRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    IconData icon;
+    LucideGlyph icon;
     Color color;
     switch (attempt.result) {
       case Breeding.statusConfirmed:
-        icon = Icons.check_circle;
+        icon = Lucide.circleCheck;
         color = AppColors.emerald600;
       case Breeding.statusUnsuccessful:
-        icon = Icons.cancel;
+        icon = Lucide.circleX;
         color = AppColors.red500;
       default:
-        icon = Icons.schedule;
+        icon = Lucide.clock;
         color = AppColors.amber500;
     }
     final result = switch (attempt.result) {
@@ -1695,7 +1696,7 @@ class _BoarAttemptRow extends StatelessWidget {
 
     return Row(
       children: [
-        Icon(icon, size: 14, color: color),
+        LucideIcon(icon, size: 14, color: color),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
@@ -1909,8 +1910,8 @@ class _ArchivedShell extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: [
-                const Icon(
-                  Icons.archive_rounded,
+                const LucideIcon(
+                  Lucide.archive,
                   size: 16,
                   color: AppColors.neutral500,
                 ),
@@ -1963,7 +1964,7 @@ class _EmptyBox extends StatelessWidget {
     required this.message,
   });
 
-  final IconData icon;
+  final LucideGlyph icon;
   final String title;
   final String message;
 
@@ -1973,7 +1974,7 @@ class _EmptyBox extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 48),
       child: Column(
         children: [
-          Icon(icon, size: 64, color: AppColors.neutral300),
+          LucideIcon(icon, size: 64, color: AppColors.neutral300),
           const SizedBox(height: 16),
           Text(
             title,

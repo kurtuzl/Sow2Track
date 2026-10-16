@@ -7,6 +7,7 @@ import '../../models/boar.dart';
 import '../../shared/widgets/card_facts.dart';
 import '../../shared/widgets/pig_icons.dart';
 import '../../state/boar_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Active-herd card on the Sow & Boar Management "Boars" tab — Figma
 /// `SowProfile.tsx` (Boars tab), redesigned to match [SowListCard]: an
@@ -40,9 +41,9 @@ class BoarListCard extends StatelessWidget {
       }
     }
     final history = [
-      if (boar.weight.isNotEmpty) (Icons.monitor_weight_outlined, '${boar.weight} kg'),
+      if (boar.weight.isNotEmpty) (Lucide.scale, '${boar.weight} kg'),
       if (boar.registrationDate != null)
-        (Icons.event_available_outlined, context.t('sowCardRegistered', {'date': context.fmtDate(boar.registrationDate!)})),
+        (Lucide.calendarCheck, context.t('sowCardRegistered', {'date': context.fmtDate(boar.registrationDate!)})),
     ];
 
     return InkWell(

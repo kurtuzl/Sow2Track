@@ -14,7 +14,6 @@ import {
   PiggyBank,
   Plus,
   Settings,
-  Sprout,
   Users,
   type LucideIcon,
   Syringe,
@@ -25,6 +24,7 @@ import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
 import type { TranslationKey } from '../../lib/i18n/translations'
+import { FarmIcon } from '../icons/FarmIcon'
 
 interface NavItem {
   to: string
@@ -146,7 +146,7 @@ function FarmSwitcher() {
               }}
               className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-neutral-600 transition-colors hover:bg-neutral-50"
             >
-              <Sprout className="size-3.5 flex-shrink-0 text-neutral-400" />
+              <FarmIcon className="size-3.5 flex-shrink-0 text-neutral-400" />
               <span>{t('manageFarms')}</span>
             </button>
           </div>

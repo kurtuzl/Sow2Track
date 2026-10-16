@@ -10,6 +10,7 @@ import '../../shared/widgets/card_info_row.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/caretaker_controller.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// "Who will farrow her?" — You (default), unless you give it to her
 /// caretaker: then they get the farrowing reminders and can record it.
@@ -57,7 +58,7 @@ class _FarrowingSwitchState extends State<FarrowingSwitch> {
     // small button. Her caretaker's name is green once it's given to her.
     return CardInfoRow(
       key: Key('farrowingWho-${widget.breeding.id}'),
-      icon: Icons.person_outline_rounded,
+      icon: Lucide.user,
       iconColor: on ? AppColors.emerald600 : AppColors.neutral400,
       label: context.t('farrowingWhoLabel'),
       value: on

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import 'lucide_icons.dart';
 
 /// A rounded, full-width dropdown that mirrors the Figma `<select>` used by the
 /// Calendar (event filter) and Tasks (category filter):
@@ -32,7 +33,7 @@ class FilterDropdown<T> extends StatelessWidget {
           value: value,
           isExpanded: true,
           borderRadius: BorderRadius.circular(12),
-          icon: const Icon(Icons.keyboard_arrow_down,
+          icon: const LucideIcon(Lucide.chevronDown,
               size: 20, color: AppColors.neutral400),
           padding: const EdgeInsets.symmetric(vertical: 12),
           style: const TextStyle(

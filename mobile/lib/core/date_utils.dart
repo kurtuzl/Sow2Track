@@ -6,7 +6,8 @@ const Duration _phtOffset = Duration(hours: 8);
 
 /// Wall-clock "now" in the Philippines. [now] (an instant) is for tests —
 /// it defaults to the current time.
-DateTime nowInManila([DateTime? now]) => (now ?? DateTime.now()).toUtc().add(_phtOffset);
+DateTime nowInManila([DateTime? now]) =>
+    (now ?? DateTime.now()).toUtc().add(_phtOffset);
 
 /// `yyyy-MM-dd` for a day (defaults to today in Manila) — the format the
 /// backend expects for `breedingDate` / `farrowingDate`.
@@ -61,7 +62,11 @@ enum TaskStatus { completed, overdue, upcoming }
 /// over). Used by `TaskController` / `MyTaskController` (which both
 /// delegate their own `isOverdue` to this) and the Calendar screens, so they
 /// never compute it differently. Same as Web.
-TaskStatus taskStatus({required bool completed, required String dueDate, String? dueTime}) {
+TaskStatus taskStatus({
+  required bool completed,
+  required String dueDate,
+  String? dueTime,
+}) {
   if (completed) return TaskStatus.completed;
   final due = parseDate(dueDate);
   if (due == null) return TaskStatus.upcoming;
@@ -69,7 +74,8 @@ TaskStatus taskStatus({required bool completed, required String dueDate, String?
   final today = DateTime(now.year, now.month, now.day);
   if (due.isBefore(today)) return TaskStatus.overdue;
   if (dueTime != null && dueTime.length >= 5 && due == today) {
-    final hhmm = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final hhmm =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     if (dueTime.substring(0, 5).compareTo(hhmm) < 0) return TaskStatus.overdue;
   }
   return TaskStatus.upcoming;
@@ -96,7 +102,9 @@ const String _missingCompletedAtSortKey = '';
 /// completed on the same calendar day still sort correctly by time of day.
 /// Never sorts by dueDate, createdAt, title, or id.
 int compareByCompletedAtDesc(String? aCompletedAt, String? bCompletedAt) =>
-    (bCompletedAt ?? _missingCompletedAtSortKey).compareTo(aCompletedAt ?? _missingCompletedAtSortKey);
+    (bCompletedAt ?? _missingCompletedAtSortKey).compareTo(
+      aCompletedAt ?? _missingCompletedAtSortKey,
+    );
 
 /// Whole calendar days from [from] to [to] (both floored to midnight).
 int calendarDaysBetween(DateTime from, DateTime to) {
@@ -111,11 +119,26 @@ int daysFromToday(String isoDate) {
   final d = parseDate(isoDate);
   final today = parseDate(todayString())!;
   if (d == null) return 0;
-  return DateTime.utc(d.year, d.month, d.day).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
+  return DateTime.utc(
+    d.year,
+    d.month,
+    d.day,
+  ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
 }
 
 const List<String> _filipinoMonthsShort = [
-  'Ene', 'Peb', 'Mar', 'Abr', 'May', 'Hun', 'Hul', 'Ago', 'Set', 'Okt', 'Nob', 'Dis',
+  'Ene',
+  'Peb',
+  'Mar',
+  'Abr',
+  'May',
+  'Hun',
+  'Hul',
+  'Ago',
+  'Set',
+  'Okt',
+  'Nob',
+  'Dis',
 ];
 
 /// "Dec 25, 2026" (app language) for a `yyyy-MM-dd` date or an ISO
@@ -134,6 +157,8 @@ String formatDisplayDate(String? value, String language) {
 String formatReadableDate(String isoDate, String language) {
   final d = parseDate(isoDate);
   if (d == null) return isoDate;
-  if (language == 'tl') return '${_filipinoMonthsShort[d.month - 1]} ${d.day}, ${d.year}';
+  if (language == 'tl') {
+    return '${_filipinoMonthsShort[d.month - 1]} ${d.day}, ${d.year}';
+  }
   return DateFormat('MMM d, y', 'en_US').format(d);
 }

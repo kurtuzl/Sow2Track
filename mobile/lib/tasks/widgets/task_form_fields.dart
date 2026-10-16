@@ -9,6 +9,7 @@ import '../../models/sow.dart';
 import '../../models/task.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../shared/widgets/sow_stage_chip.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// `text-sm font-medium text-neutral-700` form label, with an optional
 /// "(Optional)" hint — matches the Sow form labels.
@@ -20,9 +21,7 @@ class TaskFormLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context)
-        .textTheme
-        .bodyMedium
+    final style = Theme.of(context).textTheme.bodyMedium
         ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500);
     if (!optional) return Text(text, style: style);
     return RichText(
@@ -108,13 +107,26 @@ class HealthAssessmentSowSelect extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mine = [for (final s in sows) if (s.assignedTo == caretakerId) s];
-    String? reason(Sow s) => taskSowIneligibility(s, true, caretakerId, stageOf(s.id));
-    final ok = [for (final s in mine) if (reason(s) == null) s];
-    final no = [for (final s in mine) if (reason(s) != null) s];
-    final safeValue = value != null && ok.any((s) => s.id == value) ? value : null;
+    final mine = [
+      for (final s in sows)
+        if (s.assignedTo == caretakerId) s,
+    ];
+    String? reason(Sow s) =>
+        taskSowIneligibility(s, true, caretakerId, stageOf(s.id));
+    final ok = [
+      for (final s in mine)
+        if (reason(s) == null) s,
+    ];
+    final no = [
+      for (final s in mine)
+        if (reason(s) != null) s,
+    ];
+    final safeValue = value != null && ok.any((s) => s.id == value)
+        ? value
+        : null;
 
-    DropdownMenuItem<String?> heading(String id, String label) => DropdownMenuItem<String?>(
+    DropdownMenuItem<String?> heading(String id, String label) =>
+        DropdownMenuItem<String?>(
           value: id,
           enabled: false,
           child: Text(
@@ -220,7 +232,11 @@ class SowSingleSelect extends StatelessWidget {
                 child: Text(
                   label,
                   key: Key('sowGroup-$key'),
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.neutral500),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.neutral500,
+                  ),
                 ),
               ),
               for (final sow in sows)
@@ -297,8 +313,9 @@ class CaretakerAssigneeDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = caretakers.where((c) => c.status == CaretakerStatus.active);
-    final currentInactive =
-        caretakers.where((c) => c.id == value && c.status != CaretakerStatus.active);
+    final currentInactive = caretakers.where(
+      (c) => c.id == value && c.status != CaretakerStatus.active,
+    );
     final assignable = [...currentInactive, ...active];
 
     // Guard against a stale id that is no longer in the list at all (e.g. a
@@ -318,22 +335,32 @@ class CaretakerAssigneeDropdown extends StatelessWidget {
             decoration: BoxDecoration(
               color: on ? AppColors.emerald50 : AppColors.white,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: on ? AppColors.emerald600 : AppColors.neutral200, width: 2),
+              border: Border.all(
+                color: on ? AppColors.emerald600 : AppColors.neutral200,
+                width: 2,
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(on ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                    size: 18, color: on ? AppColors.emerald600 : AppColors.neutral400),
+                LucideIcon(
+                  on
+                      ? Lucide.circleDot
+                      : Lucide.circle,
+                  size: 18,
+                  color: on ? AppColors.emerald600 : AppColors.neutral400,
+                ),
                 const SizedBox(width: 8),
                 Flexible(
-                  child: Text(label,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: on ? AppColors.emerald800 : AppColors.neutral700,
-                      )),
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: on ? AppColors.emerald800 : AppColors.neutral700,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -346,7 +373,8 @@ class CaretakerAssigneeDropdown extends StatelessWidget {
         runSpacing: 8,
         children: [
           option(null, context.t('taskWhoMe')),
-          for (final caretaker in assignable) option(caretaker.id, caretaker.name),
+          for (final caretaker in assignable)
+            option(caretaker.id, caretaker.name),
         ],
       );
     }
@@ -436,8 +464,7 @@ class SowMultiSelect extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final selectedSows =
-        sows.where((s) => selectedIds.contains(s.id)).toList();
+    final selectedSows = sows.where((s) => selectedIds.contains(s.id)).toList();
     final labelText = selectedIds.isEmpty
         ? context.t('selectSowsPlaceholder')
         : context.t(
@@ -467,7 +494,7 @@ class SowMultiSelect extends StatelessWidget {
                     ),
                   ),
                 ),
-                const Icon(Icons.expand_more, color: AppColors.neutral400),
+                const LucideIcon(Lucide.chevronDown, color: AppColors.neutral400),
               ],
             ),
           ),
@@ -502,13 +529,16 @@ class SowMultiSelect extends StatelessWidget {
                         borderRadius: BorderRadius.circular(999),
                         onTap: enabled
                             ? () => onChanged(
-                                  selectedIds
-                                      .where((id) => id != sow.id)
-                                      .toList(),
-                                )
+                                selectedIds
+                                    .where((id) => id != sow.id)
+                                    .toList(),
+                              )
                             : null,
-                        child: const Icon(Icons.close,
-                            size: 14, color: AppColors.emerald700),
+                        child: const LucideIcon(
+                          Lucide.x,
+                          size: 14,
+                          color: AppColors.emerald700,
+                        ),
                       ),
                     ],
                   ),
@@ -564,9 +594,11 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return widget.sows;
     return widget.sows
-        .where((s) =>
-            s.tagId.toLowerCase().contains(q) ||
-            s.breed.toLowerCase().contains(q))
+        .where(
+          (s) =>
+              s.tagId.toLowerCase().contains(q) ||
+              s.breed.toLowerCase().contains(q),
+        )
         .toList();
   }
 
@@ -575,8 +607,17 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
   bool get _healthMonitoring => widget.healthAssessment;
 
   String? _reason(Sow sow) => widget.heatCheck
-      ? heatCheckSowIneligibility(sow, widget.caretakerId, widget.stageOf?.call(sow.id))
-      : taskSowIneligibility(sow, widget.healthAssessment, widget.caretakerId, widget.stageOf?.call(sow.id));
+      ? heatCheckSowIneligibility(
+          sow,
+          widget.caretakerId,
+          widget.stageOf?.call(sow.id),
+        )
+      : taskSowIneligibility(
+          sow,
+          widget.healthAssessment,
+          widget.caretakerId,
+          widget.stageOf?.call(sow.id),
+        );
 
   String _caretakerName(String? id) {
     for (final c in widget.caretakers) {
@@ -586,33 +627,65 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
   }
 
   void _toggle(Sow sow) => setState(() {
-        if (_selected.remove(sow.id)) return;
-        if (_reason(sow) == null) _selected.add(sow.id);
-      });
+    if (_selected.remove(sow.id)) return;
+    if (_reason(sow) == null) _selected.add(sow.id);
+  });
 
   /// Assigned / Not Assigned; for Health Monitoring the Assigned section is
   /// split into Can be assessed (every active sow) / Not available (archived
   /// — hidden when there's none).
   List<(String, List<Sow>)> _sections(BuildContext context, List<Sow> sows) {
-    final assigned = [for (final s in sows) if (s.assignedTo != null) s];
-    final notAssigned = [for (final s in sows) if (s.assignedTo == null) s];
+    final assigned = [
+      for (final s in sows)
+        if (s.assignedTo != null) s,
+    ];
+    final notAssigned = [
+      for (final s in sows)
+        if (s.assignedTo == null) s,
+    ];
     final assignedLabel = context.t('assignedSowsLabel');
     if (widget.heatCheck) {
-      bool waiting(Sow s) => !s.archived && widget.stageOf?.call(s.id) == SowStage.awaiting;
-      final others = [for (final s in sows) if (!waiting(s)) s];
+      bool waiting(Sow s) =>
+          !s.archived && widget.stageOf?.call(s.id) == SowStage.awaiting;
+      final others = [
+        for (final s in sows)
+          if (!waiting(s)) s,
+      ];
       return [
-        (context.t('heatCheckSowsWaiting'), [for (final s in sows) if (waiting(s)) s]),
+        (
+          context.t('heatCheckSowsWaiting'),
+          [
+            for (final s in sows)
+              if (waiting(s)) s,
+          ],
+        ),
         if (others.isNotEmpty) (context.t('healthNotAssessable'), others),
       ];
     }
     return _healthMonitoring
         ? [
-            ('$assignedLabel · ${context.t('healthCanBeAssessed')}',
-                [for (final s in assigned) if (canBeAssessed(s, widget.stageOf?.call(s.id))) s]),
-            ('$assignedLabel · ${context.t('healthNotAssessable')}',
-                [for (final s in assigned) if (!canBeAssessed(s, widget.stageOf?.call(s.id))) s]),
-            (context.t('notAssignedSowsLabel'), notAssigned),
-          ].where((section) => !section.$1.endsWith(context.t('healthNotAssessable')) || section.$2.isNotEmpty).toList()
+                (
+                  '$assignedLabel · ${context.t('healthCanBeAssessed')}',
+                  [
+                    for (final s in assigned)
+                      if (canBeAssessed(s, widget.stageOf?.call(s.id))) s,
+                  ],
+                ),
+                (
+                  '$assignedLabel · ${context.t('healthNotAssessable')}',
+                  [
+                    for (final s in assigned)
+                      if (!canBeAssessed(s, widget.stageOf?.call(s.id))) s,
+                  ],
+                ),
+                (context.t('notAssignedSowsLabel'), notAssigned),
+              ]
+              .where(
+                (section) =>
+                    !section.$1.endsWith(context.t('healthNotAssessable')) ||
+                    section.$2.isNotEmpty,
+              )
+              .toList()
         : [
             (assignedLabel, assigned),
             (context.t('notAssignedSowsLabel'), notAssigned),
@@ -620,7 +693,9 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
   }
 
   String _status(BuildContext context, Sow sow, String? reason) {
-    if (reason != null) return context.t(reason, {'name': _caretakerName(widget.caretakerId)});
+    if (reason != null) {
+      return context.t(reason, {'name': _caretakerName(widget.caretakerId)});
+    }
     if (sow.assignedTo != null) {
       final name = _caretakerName(sow.assignedTo);
       return context.t('assignedToBadge', {'name': name.isEmpty ? '—' : name});
@@ -636,20 +711,22 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
       for (final (heading, group) in _sections(context, filtered)) ...[
         _SowSectionHeader(label: '$heading (${group.length})'),
         for (var i = 0; i < group.length; i++)
-          Builder(builder: (context) {
-            final sow = group[i];
-            final reason = _reason(sow);
-            return _SowPickerRow(
-              key: Key('sowOption-${sow.id}'),
-              sow: sow,
-              checked: _selected.contains(sow.id),
-              isLast: i == group.length - 1,
-              enabled: reason == null,
-              subtitle: _status(context, sow, reason),
-              stage: widget.stageOf?.call(sow.id),
-              onTap: () => _toggle(sow),
-            );
-          }),
+          Builder(
+            builder: (context) {
+              final sow = group[i];
+              final reason = _reason(sow);
+              return _SowPickerRow(
+                key: Key('sowOption-${sow.id}'),
+                sow: sow,
+                checked: _selected.contains(sow.id),
+                isLast: i == group.length - 1,
+                enabled: reason == null,
+                subtitle: _status(context, sow, reason),
+                stage: widget.stageOf?.call(sow.id),
+                onTap: () => _toggle(sow),
+              );
+            },
+          ),
       ],
     ];
 
@@ -682,150 +759,142 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
 
   // Header — "Select Sows" + close X, with a bottom hairline.
   Widget _header(BuildContext context) => Container(
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: AppColors.neutral200)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                context.t('selectSowsTitle'),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.neutral900,
-                ),
-              ),
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+    ),
+    padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            context.t('selectSowsTitle'),
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral900,
             ),
-            IconButton(
-              onPressed: _close,
-              visualDensity: VisualDensity.compact,
-              splashRadius: 22,
-              icon: const Icon(Icons.close,
-                  size: 20, color: AppColors.neutral600),
-            ),
-          ],
+          ),
         ),
-      );
+        IconButton(
+          onPressed: _close,
+          visualDensity: VisualDensity.compact,
+          splashRadius: 22,
+          icon: const LucideIcon(Lucide.x, size: 20, color: AppColors.neutral600),
+        ),
+      ],
+    ),
+  );
 
   // Search — neutral-50 pill with a leading magnifier and a trailing clear X.
   Widget _searchField(BuildContext context) => Container(
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: AppColors.neutral100)),
-        ),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Container(
-          decoration: BoxDecoration(
-            color: AppColors.neutral50,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.neutral200),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              const Icon(Icons.search, size: 16, color: AppColors.neutral400),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (v) => setState(() => _query = v),
-                  cursorColor: AppColors.emerald600,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: AppColors.neutral700,
-                  ),
-                  decoration: InputDecoration(
-                    isCollapsed: true,
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
-                    hintText: context.t('searchSowsPlaceholder'),
-                    hintStyle: const TextStyle(
-                      fontSize: 14,
-                      color: AppColors.neutral400,
-                    ),
-                  ),
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: AppColors.neutral100)),
+    ),
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+    child: Container(
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral200),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        children: [
+          const LucideIcon(Lucide.search, size: 16, color: AppColors.neutral400),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              onChanged: (v) => setState(() => _query = v),
+              cursorColor: AppColors.emerald600,
+              style: const TextStyle(fontSize: 14, color: AppColors.neutral700),
+              decoration: InputDecoration(
+                isCollapsed: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                hintText: context.t('searchSowsPlaceholder'),
+                hintStyle: const TextStyle(
+                  fontSize: 14,
+                  color: AppColors.neutral400,
                 ),
               ),
-              if (_query.isNotEmpty)
-                GestureDetector(
-                  onTap: () {
-                    _searchController.clear();
-                    setState(() => _query = '');
-                  },
-                  child: const Padding(
-                    padding: EdgeInsets.only(left: 4),
-                    child: Icon(Icons.close,
-                        size: 16, color: AppColors.neutral400),
-                  ),
-                ),
-            ],
+            ),
           ),
-        ),
-      );
+          if (_query.isNotEmpty)
+            GestureDetector(
+              onTap: () {
+                _searchController.clear();
+                setState(() => _query = '');
+              },
+              child: const Padding(
+                padding: EdgeInsets.only(left: 4),
+                child: LucideIcon(Lucide.x, size: 16, color: AppColors.neutral400),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 
   // "N of M selected" on the left, Select All | Clear All on the right.
   Widget _controlsRow(BuildContext context) => Container(
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: AppColors.neutral100)),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                context.t('sowsSelectedOfTotal', {
-                  'selected': _selected.length,
-                  'total': widget.sows.length,
-                }),
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.neutral500,
-                ),
-              ),
-            ),
-            _linkButton(
-              context.t('selectAll'),
-              AppColors.emerald600,
-              // Only sows that can be selected (Health Monitoring rule).
-              () => setState(
-                () => _selected.addAll([
-                  for (final s in _filtered)
-                    if (_reason(s) == null) s.id,
-                ]),
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12),
-              child: Text('|', style: TextStyle(color: AppColors.neutral300)),
-            ),
-            _linkButton(
-              context.t('clearAll'),
-              AppColors.neutral500,
-              () => setState(_selected.clear),
-            ),
-          ],
-        ),
-      );
-
-  Widget _linkButton(String label, Color color, VoidCallback onTap) => InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(4),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: AppColors.neutral100)),
+    ),
+    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+    child: Row(
+      children: [
+        Expanded(
           child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: color,
-            ),
+            context.t('sowsSelectedOfTotal', {
+              'selected': _selected.length,
+              'total': widget.sows.length,
+            }),
+            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
           ),
         ),
-      );
+        _linkButton(
+          context.t('selectAll'),
+          AppColors.emerald600,
+          // Only sows that can be selected (Health Monitoring rule).
+          () => setState(
+            () => _selected.addAll([
+              for (final s in _filtered)
+                if (_reason(s) == null) s.id,
+            ]),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12),
+          child: Text('|', style: TextStyle(color: AppColors.neutral300)),
+        ),
+        _linkButton(
+          context.t('clearAll'),
+          AppColors.neutral500,
+          () => setState(_selected.clear),
+        ),
+      ],
+    ),
+  );
+
+  Widget _linkButton(String label, Color color, VoidCallback onTap) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(4),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          color: color,
+        ),
+      ),
+    ),
+  );
 
   // Health Monitoring: why some sows are disabled.
   Widget _restrictionNote(BuildContext context) {
@@ -854,36 +923,33 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
 
   // Pinned "Done" button — stays visible while the sow list scrolls.
   Widget _doneBar(BuildContext context, MediaQueryData media) => Container(
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: AppColors.neutral200)),
-        ),
-        padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + media.padding.bottom),
-        child: SizedBox(
-          width: double.infinity,
-          child: ElevatedButton(
-            onPressed: _close,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.emerald600,
-              foregroundColor: AppColors.white,
-              elevation: 0,
-              minimumSize: const Size.fromHeight(0),
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              textStyle: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: Text(
-              _selected.isEmpty
-                  ? context.t('doneButton')
-                  : context.t('doneWithCountSelected', {'n': _selected.length}),
-            ),
+    decoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: AppColors.neutral200)),
+    ),
+    padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + media.padding.bottom),
+    child: SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: _close,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.emerald600,
+          foregroundColor: AppColors.white,
+          elevation: 0,
+          minimumSize: const Size.fromHeight(0),
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
           ),
         ),
-      );
+        child: Text(
+          _selected.isEmpty
+              ? context.t('doneButton')
+              : context.t('doneWithCountSelected', {'n': _selected.length}),
+        ),
+      ),
+    ),
+  );
 }
 
 /// One sow row in the picker: `size-5` checkbox, "TAG · breed" on one line,
@@ -895,19 +961,19 @@ class _SowSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        color: AppColors.neutral50,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-        child: Text(
-          label.toUpperCase(),
-          style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.4,
-            color: AppColors.neutral500,
-          ),
-        ),
-      );
+    width: double.infinity,
+    color: AppColors.neutral50,
+    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+    child: Text(
+      label.toUpperCase(),
+      style: const TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.4,
+        color: AppColors.neutral500,
+      ),
+    ),
+  );
 }
 
 class _SowPickerRow extends StatelessWidget {
@@ -951,9 +1017,7 @@ class _SowPickerRow extends StatelessWidget {
           color: checked ? AppColors.emerald50 : null,
           border: isLast
               ? null
-              : const Border(
-                  bottom: BorderSide(color: AppColors.neutral50),
-                ),
+              : const Border(bottom: BorderSide(color: AppColors.neutral50)),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         child: Row(
@@ -965,29 +1029,29 @@ class _SowPickerRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   RichText(
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                text: TextSpan(
-                  style: const TextStyle(fontSize: 14),
-                  children: [
-                    TextSpan(
-                      text: sow.tagId,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.neutral900,
-                      ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    text: TextSpan(
+                      style: const TextStyle(fontSize: 14),
+                      children: [
+                        TextSpan(
+                          text: sow.tagId,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.neutral900,
+                          ),
+                        ),
+                        const TextSpan(
+                          text: '  ·  ',
+                          style: TextStyle(color: AppColors.neutral400),
+                        ),
+                        TextSpan(
+                          text: sow.breed.isEmpty ? '—' : sow.breed,
+                          style: const TextStyle(color: AppColors.neutral600),
+                        ),
+                      ],
                     ),
-                    const TextSpan(
-                      text: '  ·  ',
-                      style: TextStyle(color: AppColors.neutral400),
-                    ),
-                    TextSpan(
-                      text: sow.breed.isEmpty ? '—' : sow.breed,
-                      style: const TextStyle(color: AppColors.neutral600),
-                    ),
-                  ],
-                ),
-              ),
+                  ),
                   if (subtitle != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
@@ -995,8 +1059,12 @@ class _SowPickerRow extends StatelessWidget {
                         subtitle!,
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: enabled ? FontWeight.w400 : FontWeight.w500,
-                          color: enabled ? AppColors.neutral500 : AppColors.amber700,
+                          fontWeight: enabled
+                              ? FontWeight.w400
+                              : FontWeight.w500,
+                          color: enabled
+                              ? AppColors.neutral500
+                              : AppColors.amber700,
                         ),
                       ),
                     ),
@@ -1035,7 +1103,10 @@ class _SowStatusText extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = stage;
     final (label, color) = s == null
-        ? (sow.status, sow.isInGestation ? AppColors.emerald600 : AppColors.blue500)
+        ? (
+            sow.status,
+            sow.isInGestation ? AppColors.emerald600 : AppColors.blue500,
+          )
         : (
             context.t(sowStageLabelKey(s)),
             switch (s) {
@@ -1074,7 +1145,7 @@ class _PickerCheckbox extends StatelessWidget {
         ),
       ),
       child: checked
-          ? const Icon(Icons.check, size: 14, color: AppColors.white)
+          ? const LucideIcon(Lucide.check, size: 14, color: AppColors.white)
           : null,
     );
   }
@@ -1085,14 +1156,14 @@ class _PickerEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 40),
-        child: Center(
-          child: Text(
-            context.t('noSowsFoundSearch'),
-            style: const TextStyle(fontSize: 14, color: AppColors.neutral400),
-          ),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 40),
+    child: Center(
+      child: Text(
+        context.t('noSowsFoundSearch'),
+        style: const TextStyle(fontSize: 14, color: AppColors.neutral400),
+      ),
+    ),
+  );
 }
 
 /// Why the selection can't be a Health Assessment task (a translation key +
@@ -1139,7 +1210,9 @@ class HealthAssessmentTaskToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (category != TaskCategory.healthMonitoring) return const SizedBox.shrink();
+    if (category != TaskCategory.healthMonitoring) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       // Its own Material (not a coloured Container) so the ListTile ink and
@@ -1159,7 +1232,11 @@ class HealthAssessmentTaskToggle extends StatelessWidget {
           activeColor: AppColors.emerald600,
           title: Text(
             context.t('healthTaskToggleLabel'),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: AppColors.emerald700,
+            ),
           ),
           subtitle: Text(
             context.t('healthTaskToggleHelp'),

@@ -13,6 +13,7 @@ import '../../../shared/widgets/snack.dart';
 import '../../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../../state/my_home_controller.dart';
 import '../../../state/vaccination_controller.dart';
+import '../../../shared/widgets/lucide_icons.dart';
 
 /// Caretaker farrowing-result sheet — Phase 7. Visually and functionally
 /// matches Owner's `breeding/sheets/farrowing_result_sheet.dart` /
@@ -282,7 +283,7 @@ class _SumHint extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_rounded, size: 16, color: color),
+          LucideIcon(Lucide.info, size: 16, color: color),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

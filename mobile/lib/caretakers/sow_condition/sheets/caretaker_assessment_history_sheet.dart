@@ -18,6 +18,7 @@ import '../../../sow_condition/widgets/assessment_common.dart';
 import '../../../sow_condition/action_taken.dart';
 import '../../../sow_condition/assessed_by.dart';
 import '../../../sow_condition/widgets/assessment_audit_info.dart';
+import '../../../shared/widgets/lucide_icons.dart';
 
 /// Caretaker Health — the current gestation cycle's assessment history.
 /// Generated from Owner's `openAssessmentHistorySheet`
@@ -291,7 +292,7 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close,
+                  icon: const LucideIcon(Lucide.x,
                       size: 20, color: AppColors.neutral600),
                 ),
               ],
@@ -351,7 +352,7 @@ class _EmptyHistory extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
       child: Column(
         children: [
-          const Icon(Icons.assignment_rounded,
+          const LucideIcon(Lucide.clipboardList,
               size: 48, color: AppColors.neutral300),
           const SizedBox(height: 12),
           Text(
@@ -495,8 +496,8 @@ class _HistoryCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Icon(
-                    expanded ? Icons.expand_less : Icons.expand_more,
+                  LucideIcon(
+                    expanded ? Lucide.chevronUp : Lucide.chevronDown,
                     size: 18,
                     color: AppColors.neutral400,
                   ),
@@ -568,7 +569,7 @@ class _HistoryCard extends StatelessWidget {
           if (!readOnly)
           OutlinedButton.icon(
             onPressed: busy ? null : onStartEdit,
-            icon: const Icon(Icons.edit_rounded, size: 14),
+            icon: const LucideIcon(Lucide.pencil, size: 14),
             label: Text(context.t('editAssessmentButton')),
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.neutral700,
@@ -622,7 +623,7 @@ class _HistoryCard extends StatelessWidget {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     foregroundColor: AppColors.neutral500,
                   ),
-                  icon: const Icon(Icons.edit_rounded, size: 12),
+                  icon: const LucideIcon(Lucide.pencil, size: 12),
                   label: Text(
                     a.actionTaken.isEmpty
                         ? context.t('add')
@@ -652,7 +653,7 @@ class _HistoryCard extends StatelessWidget {
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: busy ? null : onSaveAction,
-                    icon: const Icon(Icons.save_rounded, size: 12),
+                    icon: const LucideIcon(Lucide.save, size: 12),
                     label: Text(context.t('save')),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.emerald600,
@@ -697,7 +698,7 @@ class _HistoryCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.assignment_turned_in_rounded,
+                  const LucideIcon(Lucide.clipboardCheck,
                       size: 14, color: AppColors.emerald600),
                   const SizedBox(width: 8),
                   Expanded(
@@ -780,7 +781,7 @@ class _HistoryCard extends StatelessWidget {
               Expanded(
                 child: ElevatedButton.icon(
                   onPressed: isChecklistComplete(form, a.stage) && !busy ? onSaveEditV2 : null,
-                  icon: const Icon(Icons.save_rounded, size: 14),
+                  icon: const LucideIcon(Lucide.save, size: 14),
                   label: Text(context.t('saveChanges')),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.emerald600,
@@ -885,7 +886,7 @@ class _HistoryCard extends StatelessWidget {
                 child: ElevatedButton.icon(
                   onPressed:
                       form.isComplete && !busy ? onSaveEdit : null,
-                  icon: const Icon(Icons.save_rounded, size: 14),
+                  icon: const LucideIcon(Lucide.save, size: 14),
                   label: Text(context.t('saveChanges')),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.emerald600,

@@ -15,6 +15,7 @@ import '../assessment_display.dart';
 import '../photo_capture.dart';
 import '../widgets/assessment_checklist.dart';
 import '../widgets/assessment_photo_field.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// The Health Assessment v2 form, shared by the Owner and the Caretaker
 /// (they differ only in how it's saved and what the result shows): her
@@ -46,7 +47,12 @@ class AssessmentFormSheet extends StatefulWidget {
   final Breeding? breeding;
 
   /// Saves (Owner or Caretaker endpoint) → the saved record.
-  final Future<HealthAssessment> Function(Map<String, dynamic> answers, String notes, List<String> photos) submit;
+  final Future<HealthAssessment> Function(
+    Map<String, dynamic> answers,
+    String notes,
+    List<String> photos,
+  )
+  submit;
 
   /// The result screen for the saved record (an AssessmentViewBody).
   final Widget Function(HealthAssessment saved) resultBuilder;
@@ -83,7 +89,9 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
   }
 
   ({int day, int total, String weaningDate})? get _lactation =>
-      widget.stage == 'lactating' && widget.breeding != null ? lactationOf([widget.breeding!], todayString()) : null;
+      widget.stage == 'lactating' && widget.breeding != null
+      ? lactationOf([widget.breeding!], todayString())
+      : null;
 
   String _dayLine(BuildContext context) {
     final l = _lactation;
@@ -108,18 +116,26 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       backgroundColor: AppColors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.photo_camera_rounded, color: AppColors.neutral700),
+              leading: const LucideIcon(
+                Lucide.camera,
+                color: AppColors.neutral700,
+              ),
               title: Text(context.tRead('takePhoto')),
               onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
             ),
             ListTile(
-              leading: const Icon(Icons.photo_library_rounded, color: AppColors.neutral700),
+              leading: const LucideIcon(
+                Lucide.images,
+                color: AppColors.neutral700,
+              ),
               title: Text(context.tRead('chooseFromGallery')),
               onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
             ),
@@ -133,12 +149,20 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
       final dataUrl = await pickAssessmentPhoto(source);
       if (dataUrl == null) return;
       if (photosPayloadBytes([..._photos, dataUrl]) > maxPhotosPayloadBytes) {
-        if (mounted) showSnack(context, context.tRead('photoTooLargeError'), isError: true);
+        if (mounted) {
+          showSnack(
+            context,
+            context.tRead('photoTooLargeError'),
+            isError: true,
+          );
+        }
         return;
       }
       if (mounted) setState(() => _photos.add(dataUrl));
     } catch (_) {
-      if (mounted) showSnack(context, context.tRead('couldNotAddPhoto'), isError: true);
+      if (mounted) {
+        showSnack(context, context.tRead('couldNotAddPhoto'), isError: true);
+      }
     } finally {
       if (mounted) setState(() => _photoLoading = false);
     }
@@ -150,7 +174,11 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
     if (!_complete || _submitting) return;
     setState(() => _submitting = true);
     try {
-      final saved = await widget.submit(checklistBody(_form, widget.stage), _notes.text, List.of(_photos));
+      final saved = await widget.submit(
+        checklistBody(_form, widget.stage),
+        _notes.text,
+        List.of(_photos),
+      );
       if (!mounted) return;
       setState(() {
         _saved = saved;
@@ -168,7 +196,12 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
   Widget build(BuildContext context) {
     final saved = _saved;
     // The result: the same content as View Assessment.
-    if (saved != null) return KeyedSubtree(key: const Key('assessmentResult'), child: widget.resultBuilder(saved));
+    if (saved != null) {
+      return KeyedSubtree(
+        key: const Key('assessmentResult'),
+        child: widget.resultBuilder(saved),
+      );
+    }
 
     final media = MediaQuery.of(context);
     return Padding(
@@ -192,34 +225,43 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
   }
 
   Widget _header() => Container(
-        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.neutral200))),
-        padding: const EdgeInsets.fromLTRB(24, 12, 8, 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    context.t('healthAssessmentTitle'),
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.neutral900),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${widget.sowNumber} · ${_dayLine(context)}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-                  ),
-                ],
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+    ),
+    padding: const EdgeInsets.fromLTRB(24, 12, 8, 12),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.t('healthAssessmentTitle'),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral900,
+                ),
               ),
-            ),
-            IconButton(
-              onPressed: () => Navigator.of(context).pop(),
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.close, size: 20, color: AppColors.neutral600),
-            ),
-          ],
+              const SizedBox(height: 2),
+              Text(
+                '${widget.sowNumber} · ${_dayLine(context)}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.neutral500,
+                ),
+              ),
+            ],
+          ),
         ),
-      );
+        IconButton(
+          onPressed: () => Navigator.of(context).pop(),
+          visualDensity: VisualDensity.compact,
+          icon: const LucideIcon(Lucide.x, size: 20, color: AppColors.neutral600),
+        ),
+      ],
+    ),
+  );
 
   Widget _checklist() {
     final previous = widget.previousAssessment;
@@ -248,19 +290,35 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  context.t('previousAssessmentDash', {'date': formatDate(previous.assessmentDate)}).toUpperCase(),
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.neutral500),
+                  context.t('previousAssessmentDash', {
+                    'date': formatDate(previous.assessmentDate),
+                  }).toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.neutral500,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   context.t(riskStyle(previous.riskLevel).labelKey),
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: riskStyle(previous.riskLevel).text),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: riskStyle(previous.riskLevel).text,
+                  ),
                 ),
                 if (previous.riskIndicators.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
-                    assessmentSigns(context, previous).map((s) => s.label).join(' · '),
-                    style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+                    assessmentSigns(
+                      context,
+                      previous,
+                    ).map((s) => s.label).join(' · '),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.neutral600,
+                    ),
                   ),
                 ],
               ],
@@ -284,24 +342,46 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      widget.sowBreed.isEmpty ? widget.sowNumber : '${widget.sowNumber} — ${widget.sowBreed}',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+                      widget.sowBreed.isEmpty
+                          ? widget.sowNumber
+                          : '${widget.sowNumber} — ${widget.sowBreed}',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.emerald700,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       _dayLine(context),
                       key: const Key('assessmentStageLine'),
-                      style: const TextStyle(fontSize: 14, color: AppColors.emerald700),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.emerald700,
+                      ),
                     ),
                     if (l != null)
                       Text(
-                        context.t('weaningOnLabel', {'date': formatDate(l.weaningDate)}),
-                        style: const TextStyle(fontSize: 14, color: AppColors.emerald700),
+                        context.t('weaningOnLabel', {
+                          'date': formatDate(l.weaningDate),
+                        }),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: AppColors.emerald700,
+                        ),
                       )
-                    else if (widget.stage == 'gestation' && widget.breeding != null)
+                    else if (widget.stage == 'gestation' &&
+                        widget.breeding != null)
                       Text(
-                        context.t('expectedFarrowingInline', {'date': formatDate(widget.breeding!.expectedFarrowingDate)}),
-                        style: const TextStyle(fontSize: 14, color: AppColors.emerald700),
+                        context.t('expectedFarrowingInline', {
+                          'date': formatDate(
+                            widget.breeding!.expectedFarrowingDate,
+                          ),
+                        }),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: AppColors.emerald700,
+                        ),
                       ),
                   ],
                 ),
@@ -310,11 +390,21 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(context.t('assessmentDate'), style: const TextStyle(fontSize: 12, color: AppColors.emerald600)),
+                  Text(
+                    context.t('assessmentDate'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.emerald600,
+                    ),
+                  ),
                   const SizedBox(height: 2),
                   Text(
                     formatDate(todayString()),
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.emerald700,
+                    ),
                   ),
                 ],
               ),
@@ -333,21 +423,29 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
         const SizedBox(height: 24),
         Text(
           '${context.t('additionalNotesLabel')} (${context.t('optional')})',
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.neutral700),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: AppColors.neutral700,
+          ),
         ),
         const SizedBox(height: 8),
         TextField(
           controller: _notes,
           enabled: !_submitting,
           maxLines: 3,
-          decoration: InputDecoration(hintText: context.t('additionalObservationsPlaceholder')),
+          decoration: InputDecoration(
+            hintText: context.t('additionalObservationsPlaceholder'),
+          ),
         ),
         const SizedBox(height: 24),
         AssessmentPhotoField(
           photos: _photos,
           loading: _photoLoading,
           onAdd: _submitting ? () {} : _addPhoto,
-          onRemove: _submitting ? (_) {} : (i) => setState(() => _photos.removeAt(i)),
+          onRemove: _submitting
+              ? (_) {}
+              : (i) => setState(() => _photos.removeAt(i)),
         ),
         // Live preview — the server gives the final result (it also checks
         // whether she's improving since her last check).
@@ -366,11 +464,15 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
               children: [
                 Row(
                   children: [
-                    Icon(previewStyle.icon, size: 20, color: previewStyle.text),
+                    LucideIcon(previewStyle.icon, size: 20, color: previewStyle.text),
                     const SizedBox(width: 10),
                     Text(
                       context.t(previewStyle.labelKey),
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: previewStyle.text),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: previewStyle.text,
+                      ),
                     ),
                   ],
                 ),
@@ -379,12 +481,19 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
                   Text(
                     preview.codes
                         .map((c) {
-                          final label = signLabelKeys[c] != null ? context.t(signLabelKeys[c]!) : c;
-                          return preview.softCodes.contains(c) ? '$label (${context.t('canBeNormalNow')})' : label;
+                          final label = signLabelKeys[c] != null
+                              ? context.t(signLabelKeys[c]!)
+                              : c;
+                          return preview.softCodes.contains(c)
+                              ? '$label (${context.t('canBeNormalNow')})'
+                              : label;
                         })
                         .join(' · '),
                     key: const Key('assessmentPreviewSigns'),
-                    style: const TextStyle(fontSize: 12, color: AppColors.neutral700),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.neutral700,
+                    ),
                   ),
                 ],
               ],
@@ -404,14 +513,24 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
               disabledForegroundColor: AppColors.white,
               elevation: 0,
               padding: const EdgeInsets.symmetric(vertical: 16),
-              textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              textStyle: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             child: _submitting
                 ? const SizedBox(
                     height: 20,
                     width: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(AppColors.white)),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        AppColors.white,
+                      ),
+                    ),
                   )
                 : Text(context.t('submitAssessment')),
           ),
@@ -437,36 +556,40 @@ class AssessmentResultFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          OutlinedButton.icon(
-            onPressed: () {
-              Navigator.of(context).pop();
-              onViewHistory();
-            },
-            icon: const Icon(Icons.history, size: 16),
-            label: Text(context.t('viewHistoryButton')),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.emerald700,
-              side: const BorderSide(color: AppColors.emerald600, width: 2),
-              minimumSize: const Size.fromHeight(50),
-              textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      OutlinedButton.icon(
+        onPressed: () {
+          Navigator.of(context).pop();
+          onViewHistory();
+        },
+        icon: const LucideIcon(Lucide.rotateCcwClock, size: 16),
+        label: Text(context.t('viewHistoryButton')),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.emerald700,
+          side: const BorderSide(color: AppColors.emerald600, width: 2),
+          minimumSize: const Size.fromHeight(50),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
           ),
-          const SizedBox(height: 8),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.emerald600,
-              foregroundColor: AppColors.white,
-              elevation: 0,
-              minimumSize: const Size.fromHeight(50),
-              textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            child: Text(context.t('done')),
+        ),
+      ),
+      const SizedBox(height: 8),
+      ElevatedButton(
+        onPressed: () => Navigator.of(context).pop(),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.emerald600,
+          foregroundColor: AppColors.white,
+          elevation: 0,
+          minimumSize: const Size.fromHeight(50),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
           ),
-        ],
-      );
+        ),
+        child: Text(context.t('done')),
+      ),
+    ],
+  );
 }

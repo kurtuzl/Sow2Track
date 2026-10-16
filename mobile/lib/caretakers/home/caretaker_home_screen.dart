@@ -24,6 +24,7 @@ import 'widgets/caretaker_hero.dart';
 import '../../shared/widgets/manila_clock.dart';
 import '../../core/home_focus.dart';
 import '../../shared/widgets/highlight_frame.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Caretaker Home — a personalized dashboard that visually matches the Owner
 /// Flutter Home (`home/home_screen.dart`): white app bar with branding + bell
@@ -484,8 +485,8 @@ class _EmptyAssignedSows extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(
-            Icons.savings_rounded,
+          const LucideIcon(
+            Lucide.piggyBank,
             size: 64,
             color: AppColors.neutral300,
           ),

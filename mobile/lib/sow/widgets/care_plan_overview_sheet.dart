@@ -11,6 +11,7 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/vaccination_controller.dart';
 import 'stage_care_card.dart' show CareStatusPill;
+import '../../shared/widgets/lucide_icons.dart';
 
 /// Tapping the care row on a sow card: her whole plan for this stage at a
 /// glance — done ones ticked, the next one highlighted, overdue in red — with
@@ -81,10 +82,10 @@ class _CarePlanOverviewState extends State<_CarePlanOverview> {
     }
   }
 
-  IconData _icon(VaccinationRecord r) => switch (r.category) {
-        VaccinationRecord.categoryMedication => Icons.medication_rounded,
-        VaccinationRecord.categoryPractice => Icons.front_hand_rounded,
-        _ => Icons.vaccines_rounded,
+  LucideGlyph _icon(VaccinationRecord r) => switch (r.category) {
+        VaccinationRecord.categoryMedication => Lucide.pill,
+        VaccinationRecord.categoryPractice => Lucide.hand,
+        _ => Lucide.syringe,
       };
 
   @override
@@ -133,7 +134,7 @@ class _CarePlanOverviewState extends State<_CarePlanOverview> {
                     width: 32,
                     height: 32,
                     decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
-                    child: Icon(done ? Icons.check_circle_rounded : _icon(r), size: 17, color: iconFg),
+                    child: LucideIcon(done ? Lucide.circleCheck : _icon(r), size: 17, color: iconFg),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -170,7 +171,7 @@ class _CarePlanOverviewState extends State<_CarePlanOverview> {
                     FilledButton.icon(
                       key: Key('careOverviewDone-${r.id}'),
                       onPressed: _busyId == r.id ? null : () => _markDone(item),
-                      icon: const Icon(Icons.check_circle_rounded, size: 15),
+                      icon: const LucideIcon(Lucide.circleCheck, size: 15),
                       label: Text(context.t('markDone')),
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.emerald600,

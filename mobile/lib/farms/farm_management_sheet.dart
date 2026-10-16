@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../shared/widgets/lucide_icons.dart';
+
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
@@ -12,7 +13,7 @@ import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
 import '../shared/widgets/form_notes.dart';
 import '../state/farm_controller.dart';
-
+import '../shared/widgets/farm_icon.dart';
 
 /// Figma Make (mobile) `modals/FarmManagementModal.tsx` → real `/api/farms`.
 /// A bottom sheet with three views: the farm list, Add farm, and Edit farm.
@@ -67,7 +68,10 @@ class _FarmManagementSheetState extends State<_FarmManagementSheet> {
               description: data.description,
             );
             if (!context.mounted) return;
-            showSnackIn(overlay, context.tRead('farmCreatedSuccess', {'name': data.name}));
+            showSnackIn(
+              overlay,
+              context.tRead('farmCreatedSuccess', {'name': data.name}),
+            );
             setState(() => _view = _View.list);
           },
         );
@@ -157,7 +161,9 @@ class _FarmListView extends StatelessWidget {
   Future<void> _switch(BuildContext context, Farm farm) async {
     final overlay = Overlay.of(context, rootOverlay: true);
     final nav = Navigator.of(context);
-    final switchedMessage = context.tRead('switchedToFarm', {'name': farm.name});
+    final switchedMessage = context.tRead('switchedToFarm', {
+      'name': farm.name,
+    });
     try {
       await context.read<FarmController>().switchFarm(farm.id);
       nav.pop();
@@ -170,7 +176,7 @@ class _FarmListView extends StatelessWidget {
   Future<void> _archive(BuildContext context, Farm farm) async {
     final ok = await showConfirmDialog(
       context,
-      icon: Icons.warning_amber_rounded,
+      icon: Lucide.triangleAlert,
       iconColor: AppColors.amber600,
       iconBackground: AppColors.amber100,
       title: context.tRead('archiveThisFarmTitle'),
@@ -181,7 +187,9 @@ class _FarmListView extends StatelessWidget {
     if (!ok || !context.mounted) return;
     try {
       await context.read<FarmController>().archiveFarm(farm.id);
-      if (context.mounted) showSnack(context, context.tRead('farmArchivedToast'));
+      if (context.mounted) {
+        showSnack(context, context.tRead('farmArchivedToast'));
+      }
     } catch (error) {
       if (context.mounted) {
         showSnack(context, describeError(error), isError: true);
@@ -192,7 +200,9 @@ class _FarmListView extends StatelessWidget {
   Future<void> _restore(BuildContext context, Farm farm) async {
     try {
       await context.read<FarmController>().restoreFarm(farm.id);
-      if (context.mounted) showSnack(context, context.tRead('farmRestoredToast'));
+      if (context.mounted) {
+        showSnack(context, context.tRead('farmRestoredToast'));
+      }
     } catch (error) {
       if (context.mounted) {
         showSnack(context, describeError(error), isError: true);
@@ -213,7 +223,9 @@ class _FarmListView extends StatelessWidget {
     if (ok != true || !context.mounted) return;
     try {
       await context.read<FarmController>().deleteFarm(farm.id);
-      if (context.mounted) showSnack(context, context.tRead('farmDeletedToast'));
+      if (context.mounted) {
+        showSnack(context, context.tRead('farmDeletedToast'));
+      }
     } catch (error) {
       if (context.mounted) {
         showSnack(context, describeError(error), isError: true);
@@ -306,7 +318,10 @@ class _FarmListView extends StatelessWidget {
                 ],
                 const SizedBox(height: 12),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.neutral100,
                     borderRadius: BorderRadius.circular(16),
@@ -314,8 +329,11 @@ class _FarmListView extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.info_rounded,
-                          size: 16, color: AppColors.neutral400),
+                      const LucideIcon(
+                        Lucide.info,
+                        size: 16,
+                        color: AppColors.neutral400,
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
@@ -380,13 +398,17 @@ class _ActiveFarmCard extends StatelessWidget {
                 height: 40,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: isCurrent ? AppColors.emerald100 : AppColors.neutral100,
+                  color: isCurrent
+                      ? AppColors.emerald100
+                      : AppColors.neutral100,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: LucideIcon(
-                  Lucide.sprout,
+                  farmGlyph,
                   size: 20,
-                  color: isCurrent ? AppColors.emerald700 : AppColors.neutral500,
+                  color: isCurrent
+                      ? AppColors.emerald700
+                      : AppColors.neutral500,
                 ),
               ),
               const SizedBox(width: 12),
@@ -412,7 +434,9 @@ class _ActiveFarmCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.emerald100,
                               borderRadius: BorderRadius.circular(999),
@@ -420,8 +444,11 @@ class _ActiveFarmCard extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const LucideIcon(Lucide.check,
-                                    size: 10, color: AppColors.emerald700),
+                                const LucideIcon(
+                                  Lucide.check,
+                                  size: 10,
+                                  color: AppColors.emerald700,
+                                ),
                                 const SizedBox(width: 3),
                                 Text(
                                   context.t('current'),
@@ -478,8 +505,10 @@ class _ActiveFarmCard extends StatelessWidget {
                     side: const BorderSide(color: AppColors.emerald600),
                     foregroundColor: AppColors.emerald600,
                     minimumSize: Size.zero,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -489,7 +518,7 @@ class _ActiveFarmCard extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  icon: const Icon(Icons.sync, size: 14),
+                  icon: const LucideIcon(Lucide.refreshCw, size: 14),
                   label: Text(context.t('switchButton')),
                 ),
               ),
@@ -533,8 +562,11 @@ class _ArchivedFarmRow extends StatelessWidget {
                 color: AppColors.neutral200,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const LucideIcon(Lucide.archive,
-                  size: 16, color: AppColors.neutral500),
+              child: const LucideIcon(
+                Lucide.archive,
+                size: 16,
+                color: AppColors.neutral500,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -598,8 +630,11 @@ class _FarmActionsMenu extends StatelessWidget {
       height: 32,
       child: PopupMenuButton<String>(
         padding: EdgeInsets.zero,
-        icon:
-            const LucideIcon(Lucide.ellipsisVertical, size: 16, color: AppColors.neutral400),
+        icon: const LucideIcon(
+          Lucide.ellipsisVertical,
+          size: 16,
+          color: AppColors.neutral400,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         onSelected: (value) {
           switch (value) {
@@ -616,8 +651,11 @@ class _FarmActionsMenu extends StatelessWidget {
             value: 'edit',
             child: Row(
               children: [
-                const LucideIcon(Lucide.pencil,
-                    size: 18, color: AppColors.neutral700),
+                const LucideIcon(
+                  Lucide.pencil,
+                  size: 18,
+                  color: AppColors.neutral700,
+                ),
                 const SizedBox(width: 12),
                 Text(context.tRead('edit')),
               ],
@@ -626,25 +664,31 @@ class _FarmActionsMenu extends StatelessWidget {
           PopupMenuItem<String>(
             value: 'archive',
             enabled: archiveEnabled,
-            child: Builder(builder: (context) {
-              final color = !archiveEnabled
-                  ? AppColors.neutral300
-                  : isArchived
-                      ? AppColors.blue600
-                      : AppColors.amber700;
-              return Row(
-                children: [
-                  LucideIcon(isArchived ? Lucide.rotateCcw : Lucide.archive,
-                      size: 18, color: color),
-                  const SizedBox(width: 12),
-                  Text(
+            child: Builder(
+              builder: (context) {
+                final color = !archiveEnabled
+                    ? AppColors.neutral300
+                    : isArchived
+                    ? AppColors.blue600
+                    : AppColors.amber700;
+                return Row(
+                  children: [
+                    LucideIcon(
+                      isArchived ? Lucide.rotateCcw : Lucide.archive,
+                      size: 18,
+                      color: color,
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
                       isArchived
                           ? context.tRead('restore')
                           : context.tRead('archive'),
-                      style: TextStyle(color: color)),
-                ],
-              );
-            }),
+                      style: TextStyle(color: color),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
           // Delete does not require archiving first — it is always
           // available; the backend still refuses unless the farm has zero
@@ -653,10 +697,16 @@ class _FarmActionsMenu extends StatelessWidget {
             value: 'delete',
             child: Row(
               children: [
-                const LucideIcon(Lucide.trash2, size: 18, color: AppColors.red600),
+                const LucideIcon(
+                  Lucide.trash2,
+                  size: 18,
+                  color: AppColors.red600,
+                ),
                 const SizedBox(width: 12),
-                Text(context.tRead('delete'),
-                    style: const TextStyle(color: AppColors.red600)),
+                Text(
+                  context.tRead('delete'),
+                  style: const TextStyle(color: AppColors.red600),
+                ),
               ],
             ),
           ),
@@ -722,8 +772,11 @@ class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
                     color: AppColors.red100,
                     shape: BoxShape.circle,
                   ),
-                  child: const LucideIcon(Lucide.trash2,
-                      size: 20, color: AppColors.red600),
+                  child: const LucideIcon(
+                    Lucide.trash2,
+                    size: 20,
+                    color: AppColors.red600,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -805,7 +858,9 @@ class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
                       fontWeight: FontWeight.w600,
                       letterSpacing: 3,
                     ),
-                    decoration: InputDecoration(hintText: context.t('enterCodePlaceholder')),
+                    decoration: InputDecoration(
+                      hintText: context.t('enterCodePlaceholder'),
+                    ),
                   ),
                 ],
               ),
@@ -825,8 +880,9 @@ class _FarmDeleteDialogState extends State<_FarmDeleteDialog> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.red600,
                     ),
-                    onPressed:
-                        _matches ? () => Navigator.pop(context, true) : null,
+                    onPressed: _matches
+                        ? () => Navigator.pop(context, true)
+                        : null,
                     child: Text(context.t('deleteFarm')),
                   ),
                 ),
@@ -867,12 +923,15 @@ class _FarmForm extends StatefulWidget {
 
 class _FarmFormState extends State<_FarmForm> {
   late final _name = TextEditingController(text: widget.initial?.name ?? '');
-  late final _location =
-      TextEditingController(text: widget.initial?.location ?? '');
-  late final _contact =
-      TextEditingController(text: widget.initial?.contactNumber ?? '');
-  late final _description =
-      TextEditingController(text: widget.initial?.description ?? '');
+  late final _location = TextEditingController(
+    text: widget.initial?.location ?? '',
+  );
+  late final _contact = TextEditingController(
+    text: widget.initial?.contactNumber ?? '',
+  );
+  late final _description = TextEditingController(
+    text: widget.initial?.description ?? '',
+  );
   bool _saving = false;
 
   @override
@@ -936,27 +995,42 @@ class _FarmFormState extends State<_FarmForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _field(context.t('farmNameLabel'), _name,
-                    hint: context.t('farmNameExamplePlaceholder'), required: true),
+                _field(
+                  context.t('farmNameLabel'),
+                  _name,
+                  hint: context.t('farmNameExamplePlaceholder'),
+                  required: true,
+                ),
                 const SizedBox(height: 16),
-                _field(context.t('locationLabel'), _location,
-                    hint: context.t('locationExamplePlaceholder'),
-                    icon: Icons.place_rounded),
+                _field(
+                  context.t('locationLabel'),
+                  _location,
+                  hint: context.t('locationExamplePlaceholder'),
+                  icon: Lucide.mapPin,
+                ),
                 const SizedBox(height: 16),
-                _field(context.t('contactNumber'), _contact,
-                    hint: context.t('contactNumberExamplePlaceholder'),
-                    icon: Icons.phone_rounded),
+                _field(
+                  context.t('contactNumber'),
+                  _contact,
+                  hint: context.t('contactNumberExamplePlaceholder'),
+                  icon: Lucide.phone,
+                ),
                 const SizedBox(height: 16),
-                _field(context.t('descriptionLabel'), _description,
-                    hint: context.t('briefDescriptionPlaceholder'),
-                    icon: Icons.description_rounded,
-                    maxLines: 3),
+                _field(
+                  context.t('descriptionLabel'),
+                  _description,
+                  hint: context.t('briefDescriptionPlaceholder'),
+                  icon: Lucide.fileText,
+                  maxLines: 3,
+                ),
               ],
             ),
           ),
         ),
         // "Still needed: Farm Name" until it's typed.
-        StillNeeded(items: [if (_name.text.trim().isEmpty) context.t('farmNameLabel')]),
+        StillNeeded(
+          items: [if (_name.text.trim().isEmpty) context.t('farmNameLabel')],
+        ),
         Container(
           decoration: const BoxDecoration(
             border: Border(top: BorderSide(color: AppColors.neutral100)),
@@ -981,7 +1055,9 @@ class _FarmFormState extends State<_FarmForm> {
               const SizedBox(width: 12),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: _saving || _name.text.trim().isEmpty ? null : _save,
+                  onPressed: _saving || _name.text.trim().isEmpty
+                      ? null
+                      : _save,
                   style: ElevatedButton.styleFrom(
                     minimumSize: const Size.fromHeight(48),
                     shape: RoundedRectangleBorder(
@@ -994,8 +1070,9 @@ class _FarmFormState extends State<_FarmForm> {
                           width: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(AppColors.white),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              AppColors.white,
+                            ),
                           ),
                         )
                       : Text(context.t('saveFarmButton')),
@@ -1012,7 +1089,7 @@ class _FarmFormState extends State<_FarmForm> {
     String label,
     TextEditingController controller, {
     String? hint,
-    IconData? icon,
+    LucideGlyph? icon,
     bool required = false,
     int maxLines = 1,
   }) {
@@ -1046,7 +1123,7 @@ class _FarmFormState extends State<_FarmForm> {
             hintText: hint,
             prefixIcon: icon == null
                 ? null
-                : Icon(icon, size: 18, color: AppColors.neutral400),
+                : LucideIcon(icon, size: 18, color: AppColors.neutral400),
           ),
         ),
       ],
@@ -1096,8 +1173,11 @@ class _SheetHeader extends StatelessWidget {
               color: AppColors.emerald100,
               borderRadius: BorderRadius.circular(iconRadius),
             ),
-            child: LucideIcon(Lucide.sprout,
-                size: iconSize * 0.45, color: AppColors.emerald700),
+            child: LucideIcon(
+              farmGlyph,
+              size: iconSize * 0.45,
+              color: AppColors.emerald700,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1138,7 +1218,11 @@ class _SheetHeader extends StatelessWidget {
                 color: AppColors.neutral100,
                 shape: BoxShape.circle,
               ),
-              child: const LucideIcon(Lucide.x, size: 16, color: AppColors.neutral600),
+              child: const LucideIcon(
+                Lucide.x,
+                size: 16,
+                color: AppColors.neutral600,
+              ),
             ),
           ),
         ],

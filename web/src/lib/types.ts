@@ -799,7 +799,18 @@ export interface AppNotification {
     bornAlive?: number
     totalBorn?: number
     /** careUpdatedByCaretaker: what they did, to what, and how many. */
-    action?: 'recorded' | 'planned' | 'changed' | 'deleted' | 'cleaned' | 'moved'
+    action?: 'recorded' | 'planned' | 'changed' | 'deleted' | 'cleaned' | 'moved' | 'undone'
+    /** Task reminders: its time ("09:00") — Overdue once it passes. */
+    dueTime?: string | null
+    /** sowAttention: who did the health check. */
+    checkedBy?: string
+    /** healthAssessmentUpdated: the caretaker wrote what was done. */
+    actionTaken?: string
+    /** Task notifications: which kind of task (its icon and title). */
+    taskCategory?: string
+    taskAction?: string
+    /** A plan's task: vaccine / medication / practice. */
+    careCategory?: string
     name?: string
     count?: number
     /** heatCheckDue / secondHeatCheckDue: the window. */
@@ -816,6 +827,9 @@ export interface AppNotification {
     category?: string
   }
   read: boolean
+  /** Already dealt with (task done, decision made, sow archived…): no
+   *  label, not in "To do". Set by the server. */
+  settled?: boolean
   readAt: string | null
   createdAt: string | null
 }

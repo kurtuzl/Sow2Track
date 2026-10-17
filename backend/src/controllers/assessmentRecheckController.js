@@ -237,12 +237,16 @@ const scheduleRecheck = (resolve) => async (req, res) => {
           taskTitle: title,
           sowId: assessment.sow_id,
           taskId: saved.id,
+          taskCategory: "health-monitoring",
+          taskAction: "health_assessment",
         });
       } else {
         await tasks.notifyCaretaker(context.caretakerId, assessment.farm_id, "taskAssigned", {
           taskId: saved.id,
           taskTitle: title,
           sowId: assessment.sow_id,
+          taskCategory: "health-monitoring",
+          taskAction: "health_assessment",
         });
       }
     } catch (notifyError) {

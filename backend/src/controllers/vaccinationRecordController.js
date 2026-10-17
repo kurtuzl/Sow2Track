@@ -348,6 +348,8 @@ const buildCareNotification = ({ action, caretakerName, caretakerUid, record, so
     caretakerName: caretakerName || "",
     caretakerUid: caretakerUid || "",
     name: record.name || "",
+    // Vaccine / medicine / practice — the bell shows its own icon.
+    category: record.category || "",
     sowNumber: sowNumber || "",
     count: 1,
   },
@@ -379,6 +381,36 @@ const notifyCareChange = (req, caretaker, record, action) =>
     await pool.query(
       `INSERT INTO notifications (type, farm_id, owner_id, sow_id, data) VALUES ($1, $2, $3, $4, $5)`,
       [n.type, record.farm_id ?? caretaker.farm_id, caretaker.owner_id, n.sowId, JSON.stringify(n.data)]
+    );
+  });
+
+// ── Caretaker notification: the Owner planned / changed / gave / undid /
+// removed care on a sow the caretaker looks after (when no task of theirs
+// already says so). Same "careUpdatedByCaretaker" type (the bell already
+// knows it), sent to the caretaker with `byOwner` and the Owner's name.
+const notifyCaretakerOfOwnerCare = (req, record, action, count = 1) =>
+  notifySafely(async () => {
+    if (!record?.sow_id || rules.isPenPrep(recordOf(record))) return;
+    const { rows } = await pool.query(
+      `SELECT s.tag_id, s.assigned_to FROM sows s
+       JOIN caretakers c ON c.id = s.assigned_to AND c.status = 'active'
+       WHERE s.id = $1 AND NOT s.archived`,
+      [record.sow_id]
+    );
+    const sow = rows?.[0];
+    if (!sow?.assigned_to) return;
+    const data = {
+      action,
+      byOwner: true,
+      ownerName: req.userProfile?.displayName || req.userProfile?.email || "",
+      name: record.name || "",
+      category: record.category || "",
+      sowNumber: sow.tag_id || "",
+      count,
+    };
+    await pool.query(
+      `INSERT INTO notifications (type, farm_id, caretaker_id, sow_id, data) VALUES ('careUpdatedByCaretaker', $1, $2, $3, $4)`,
+      [record.farm_id ?? req.farmId, sow.assigned_to, record.sow_id, JSON.stringify(data)]
     );
   });
 
@@ -463,6 +495,7 @@ const createRecord = async (req, res) => {
         createdByUid: req.user.uid,
       });
       if (error) return res.status(error.status).json({ success: false, message: error.message });
+      await notifyCaretakerOfOwnerCare(req, row, row.is_ad_hoc ? "recorded" : "planned");
       return res.status(201).json({ success: true, record: serializeRecord(row) });
     }
 
@@ -487,6 +520,7 @@ const createRecord = async (req, res) => {
       createdByUid: req.user.uid,
     });
     if (error) return res.status(error.status).json({ success: false, message: error.message });
+    await notifyCaretakerOfOwnerCare(req, row, row.is_ad_hoc ? "recorded" : "planned");
     res.status(201).json({ success: true, record: serializeRecord(row) });
   } catch (error) {
     console.error(error);
@@ -581,6 +615,7 @@ const applyPreviousPlan = async (req, res) => {
     }
     const wanted = new Set(picked.map((p) => rules.planKeyOf(p || {})));
     const records = [];
+    const added = [];
     let skipped = 0;
     for (const item of plan.items) {
       if (!wanted.has(rules.planKeyOf(item))) continue;
@@ -595,8 +630,13 @@ const applyPreviousPlan = async (req, res) => {
         }
       );
       if (error) skipped++;
-      else records.push(serializeRecord(row));
+      else {
+        records.push(serializeRecord(row));
+        added.push(row);
+      }
     }
+    // One "planned N care items" for the caretaker, not one each.
+    if (added.length > 0) await notifyCaretakerOfOwnerCare(req, added[0], "planned", added.length);
     res.status(201).json({ success: true, records, skipped });
   } catch (error) {
     console.error(error);
@@ -779,6 +819,7 @@ const updateRecord = async (req, res) => {
     }
     const { error, row } = await applyRecordUpdate(req.body || {}, current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
+    if (!current.linked_task?.assigned_to) await notifyCaretakerOfOwnerCare(req, row, "changed");
     res.json({ success: true, record: serializeRecord(row) });
   } catch (error) {
     console.error(error);
@@ -888,6 +929,7 @@ const completeRecord = async (req, res) => {
     const { error, row } = await applyComplete(req, current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
     let saved = row;
+    if (!current.linked_task?.assigned_to) await notifyCaretakerOfOwnerCare(req, row, "recorded");
     if (current.linked_task && !current.linked_task.completed) {
       // The Owner did it: the caretaker's task for this plan is done too.
       const task = await completeLinkedTask(pool, current.id, null);
@@ -898,6 +940,9 @@ const completeRecord = async (req, res) => {
             taskTitle: task.title,
             sowId: task.sow_id,
             taskId: task.id,
+            taskCategory: "vaccination",
+            taskAction: "vaccination_record",
+            careCategory: current.category,
           })
         );
       }
@@ -933,9 +978,16 @@ const completeMyRecord = async (req, res) => {
     if (error) return res.status(error.status).json({ success: false, message: error.message });
     const current = resolved.current;
     let saved = row;
-    // The pen cleaned / she's moved: the Owner hears it (a task says so itself).
-    if (!current.linked_task && rules.isPenPrep(recordOf(current))) {
-      await notifyCareChange(req, resolved.caretaker, row, rules.isPenCleaning(recordOf(current)) ? "cleaned" : "moved");
+    // Done (the pen cleaned / she's moved / care given): the Owner hears it
+    // (a task says so itself).
+    if (!current.linked_task) {
+      const isPen = rules.isPenPrep(recordOf(current));
+      await notifyCareChange(
+        req,
+        resolved.caretaker,
+        row,
+        isPen ? (rules.isPenCleaning(recordOf(current)) ? "cleaned" : "moved") : "recorded"
+      );
     }
     if (current.linked_task && !current.linked_task.completed) {
       // Done from the Health page: the task for this plan is done too.
@@ -948,6 +1000,9 @@ const completeMyRecord = async (req, res) => {
             taskTitle: task.title,
             sowId: task.sow_id,
             taskId: task.id,
+            taskCategory: "vaccination",
+            taskAction: "vaccination_record",
+            careCategory: current.category,
           })
         );
       }
@@ -967,6 +1022,7 @@ const undoRecord = async (req, res) => {
     const { error, row } = await applyUndo(current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
     let saved = row;
+    if (!current.linked_task?.assigned_to) await notifyCaretakerOfOwnerCare(req, row, "undone");
     if (current.linked_task?.completed) {
       // Undone: the task for this plan is open again.
       const task = await reopenLinkedTask(pool, current.id);
@@ -977,6 +1033,9 @@ const undoRecord = async (req, res) => {
             taskTitle: task.title,
             sowId: task.sow_id,
             taskId: task.id,
+            taskCategory: "vaccination",
+            taskAction: "vaccination_record",
+            careCategory: current.category,
           })
         );
       }
@@ -1002,6 +1061,8 @@ const undoMyRecord = async (req, res) => {
     if (error) return res.status(error.status).json({ success: false, message: error.message });
     const current = resolved.current;
     let saved = row;
+    // Not done after all: the Owner hears it (a task says so itself).
+    if (!current.linked_task) await notifyCareChange(req, resolved.caretaker, row, "undone");
     if (current.linked_task?.completed) {
       const task = await reopenLinkedTask(pool, current.id);
       saved = { ...row, linked_task: { ...current.linked_task, completed: false } };
@@ -1012,6 +1073,9 @@ const undoMyRecord = async (req, res) => {
             taskTitle: task.title,
             sowId: task.sow_id,
             taskId: task.id,
+            taskCategory: "vaccination",
+            taskAction: "vaccination_record",
+            careCategory: current.category,
           })
         );
       }
@@ -1042,6 +1106,7 @@ const deleteRecord = async (req, res) => {
     if (result.rowCount === 0) {
       return res.status(404).json({ success: false, message: "Record not found." });
     }
+    if (!current.linked_task?.assigned_to) await notifyCaretakerOfOwnerCare(req, current, "deleted");
     // Its task was deleted with it (ON DELETE CASCADE): tell the caretaker.
     const task = current.linked_task;
     if (task?.assigned_to) {
@@ -1049,6 +1114,9 @@ const deleteRecord = async (req, res) => {
         taskNotify().notifyCaretaker(task.assigned_to, current.farm_id, "taskDeletedByOwner", {
           taskTitle: task.title,
           sowId: current.sow_id,
+          taskCategory: "vaccination",
+          taskAction: "vaccination_record",
+          careCategory: current.category,
         })
       );
     }
@@ -1086,6 +1154,9 @@ const deleteMyRecord = async (req, res) => {
           caretakerName: taskNotify().actingCaretakerName(req),
           taskTitle: task.title,
           sowId: c.sow_id,
+          taskCategory: "vaccination",
+          taskAction: "vaccination_record",
+          careCategory: c.category,
         })
       );
     }

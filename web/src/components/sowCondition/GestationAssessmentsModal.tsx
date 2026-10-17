@@ -9,7 +9,7 @@ import type { Breeding, HealthAssessment } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
 import { groupBySection } from '../../lib/assessmentSections'
 import { actionRecordedByText, assessmentDayText } from '../../lib/actionTaken'
-import { signsOf, suggestionFor } from '../../lib/assessmentRules'
+import { signsOf } from '../../lib/assessmentRules'
 import { AnswersGrid } from './AssessmentAnswers'
 import { AssessmentPhotos } from './AssessmentPhotos'
 
@@ -180,7 +180,7 @@ export function GestationAssessmentsModal({
                                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs ${cfg.bg} ${cfg.text} ${cfg.border}`}
                               >
                                 <cfg.Icon className={`size-3.5 ${cfg.text}`} />
-                                {sign.soft ? `${sign.label} · ${t('canBeNormalNow')}` : sign.label}
+                                {sign.label}
                               </span>
                             ))}
                           </div>
@@ -198,16 +198,6 @@ export function GestationAssessmentsModal({
                           {t('observationsLabel')}
                         </div>
                         <AnswersGrid assessment={assessment} />
-                      </div>
-
-                      {/* Recommendation */}
-                      <div>
-                        <div className="mb-1.5 text-xs font-semibold text-neutral-700">
-                          {t('suggestedNextStepLabel')}
-                        </div>
-                        <p className="rounded-xl bg-neutral-50 p-3 text-xs leading-relaxed text-neutral-700">
-                          {suggestionFor(assessment, 'owner', t).main}
-                        </p>
                       </div>
 
                       {/* Notes */}

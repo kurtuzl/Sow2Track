@@ -8,6 +8,7 @@ import '../../core/pregnancy_check.dart';
 import '../../models/breeding.dart';
 import '../../state/auth_controller.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/health_icon.dart';
 
 /// "Reproductive History" card on Sow Details — Figma `SowDetails.tsx`.
 /// One block per breeding cycle. The "Cycle #" label is the chronological cycle
@@ -406,7 +407,7 @@ class _ViewAssessmentsButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const LucideIcon(Lucide.activity,
+              const LucideIcon(healthGlyph,
                   size: 16, color: AppColors.emerald700),
               const SizedBox(width: 8),
               Text(

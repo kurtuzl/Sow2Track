@@ -239,7 +239,7 @@ test("evaluateTaskNotification — upcoming reminder once now reaches the taskRe
   assert.ok(result);
   assert.equal(result.eventKey, "taskReminder_task-1");
   assert.equal(result.notification.type, "taskReminder");
-  assert.deepEqual(result.notification.data, { taskTitle: "Feed sows", days: 1 });
+  assert.deepEqual(result.notification.data, { taskTitle: "Feed sows", days: 1, dueDate: "2026-01-02", dueTime: null });
 
   // A late tick well after the trigger instant still fires it (no upper
   // bound) — a missed exact minute must not mean a lost reminder.
@@ -311,7 +311,7 @@ test("evaluateTaskNotification — overdue once the due date has passed", () => 
   assert.ok(result);
   assert.equal(result.eventKey, "taskOverdue_task-1");
   assert.equal(result.notification.type, "taskOverdue");
-  assert.deepEqual(result.notification.data, { taskTitle: "Feed sows", dueDate: "2025-12-30" });
+  assert.deepEqual(result.notification.data, { taskTitle: "Feed sows", dueDate: "2025-12-30", dueTime: null });
 });
 
 test("evaluateTaskNotification — an overdue task never also produces a Task Reminder, regardless of now", () => {
@@ -378,7 +378,7 @@ test("evaluateSowAttention — fires for high or medium risk, not low (Phase 11 
   );
   assert.ok(high);
   assert.equal(high.eventKey, "sowAttention_assessment-1");
-  assert.deepEqual(high.notification.data, { sowNumber: "SW-001", riskLevel: "high" });
+  assert.deepEqual(high.notification.data, { sowNumber: "SW-001", riskLevel: "high", checkedBy: "" });
 
   const medium = evaluateSowAttention(
     { riskLevel: "medium", sowId: "sow-1", sowNumber: "SW-001" },
@@ -386,7 +386,7 @@ test("evaluateSowAttention — fires for high or medium risk, not low (Phase 11 
     SETTINGS,
   );
   assert.ok(medium);
-  assert.deepEqual(medium.notification.data, { sowNumber: "SW-001", riskLevel: "medium" });
+  assert.deepEqual(medium.notification.data, { sowNumber: "SW-001", riskLevel: "medium", checkedBy: "" });
 
   assert.equal(
     evaluateSowAttention({ riskLevel: "low", sowId: "sow-1" }, "assessment-1", SETTINGS),
@@ -424,8 +424,13 @@ test("isTaskVisibleToCaretaker — visible when directly assigned", () => {
 
 test("isTaskVisibleToCaretaker — visible when tied to one of the caretaker's assigned sows", () => {
   assert.equal(
-    isTaskVisibleToCaretaker({ assignedTo: null, sowId: "sow-1" }, "caretaker-1", true),
+    isTaskVisibleToCaretaker({ assignedTo: null, sowId: "sow-1", createdBy: "ct-uid", ownerId: "o1" }, "caretaker-1", true),
     true,
+  );
+  // The Owner's own ("Me") task: no reminders for the sow's caretaker.
+  assert.equal(
+    isTaskVisibleToCaretaker({ assignedTo: null, sowId: "sow-1", createdBy: "o1", ownerId: "o1" }, "caretaker-1", true),
+    false,
   );
 });
 
@@ -1153,4 +1158,44 @@ test("evaluatePregnancyDecisionDue — once, after her 2nd heat check window (Da
   assert.deepEqual(due.notification.data, { sowNumber: "SEP 22", day: 46 });
   // Heat check reminders off: nothing.
   assert.equal(evaluatePregnancyDecisionDue(row, { ...ON, heatCheckReminders: false }, "2026-10-17", 9), null);
+});
+
+test("serializeNotification — 'settled' (already dealt with) comes from the list query", () => {
+  const { serializeNotification } = require("../src/controllers/notificationController");
+  const base = { id: "n1", type: "pregnancyDecisionDue", data: {}, read: false, created_at: new Date() };
+  assert.equal(serializeNotification({ ...base, settled: true }).settled, true);
+  assert.equal(serializeNotification(base).settled, false);
+});
+
+test("SETTLED_SQL — covers each decision / reminder that can be dealt with", () => {
+  const { SETTLED_SQL } = require("../src/controllers/notificationController");
+  for (const type of [
+    "taskReminder", "pregnancyDecisionDue", "farrowingReminder", "farrowingHandedOver",
+    "heatCheckLastDay", "caretakerLeaveRequested", "farmInvitation", "sowAttention",
+  ]) {
+    assert.ok(SETTLED_SQL.includes(`'${type}'`), type);
+  }
+  // Archived / gone sow.
+  assert.ok(SETTLED_SQL.includes("s.archived"));
+});
+
+test("SUPERSEDED_SQL — one row per thing: a newer reminder about the same thing hides the older", () => {
+  const { SUPERSEDED_SQL } = require("../src/controllers/notificationController");
+  for (const type of ["taskOverdue", "careOverdue", "farrowingReminder", "farrowingHandedOver", "pregnancyDecisionDue", "heatCheckLastDay"]) {
+    assert.ok(SUPERSEDED_SQL.includes(`'${type}'`), type);
+  }
+  // Same person only, and only newer ones.
+  assert.ok(SUPERSEDED_SQL.includes("n2.created_at > n.created_at"));
+  // A risky assessment is ONE 'Sow attention' row, not also 'assessment done'.
+  assert.ok(SUPERSEDED_SQL.includes("'healthAssessmentCreated'"));
+});
+
+test("evaluateSowAttention — says who checked her; never alerts you about your own check", () => {
+  const a = { riskLevel: "high", sowId: "s1", sowNumber: "OCT 12", submittedBy: "ct-uid", submittedByName: "Kurtaker" };
+  const forOwner = evaluateSowAttention(a, "a1", SETTINGS, "owner-uid");
+  assert.equal(forOwner.notification.data.checkedBy, "Kurtaker");
+  assert.equal(evaluateSowAttention(a, "a1", SETTINGS, "ct-uid"), null);
+  const { evaluateMySowAttention } = require("../src/controllers/notificationController");
+  assert.equal(evaluateMySowAttention(a, "a1", SETTINGS, "c1", true, "ct-uid"), null);
+  assert.ok(evaluateMySowAttention({ ...a, submittedBy: "owner-uid" }, "a1", SETTINGS, "c1", true, "ct-uid"));
 });

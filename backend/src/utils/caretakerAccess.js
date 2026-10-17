@@ -96,6 +96,12 @@ const isTaskVisibleToCaretaker = (task, caretaker, sowIsMine) => {
   if (task.action === "health_assessment") return false;
   // …and so is a Heat Check task with no assignee.
   if (task.action === "heat_check") return false;
+  // …and so is ANY task the Owner made with no one assigned — "Who will do
+  // it? Me" saves no assignee. Only a task a caretaker made (for a sow they
+  // look after) stays shared with that sow's caretaker.
+  const createdBy = task.created_by !== undefined ? task.created_by : task.createdBy;
+  const ownerId = task.owner_id !== undefined ? task.owner_id : task.ownerId;
+  if (!createdBy || createdBy === ownerId) return false;
   return Boolean(sowId) && Boolean(sowIsMine);
 };
 

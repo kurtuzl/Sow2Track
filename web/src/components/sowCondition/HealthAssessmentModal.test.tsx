@@ -23,6 +23,7 @@ vi.mock('../../lib/api/healthAssessments', async (importOriginal) => {
     healthAssessmentApi: {
       ...actual.healthAssessmentApi,
       create: vi.fn(),
+      update: vi.fn(async (id: string, patch: { actionTaken?: string }) => ({ id, actionTaken: patch.actionTaken })),
       history: vi.fn(async () => []),
       historyForSow: vi.fn(async () => []),
       recheck: vi.fn(async () => ({ recheck: null, canSchedule: false, reason: 'notLatest', lastDay: null, today: '2026-10-12', caretakerName: null, canAssignToMe: true })),
@@ -180,7 +181,7 @@ describe('HealthAssessmentModal — the stage-aware checklist', () => {
     answerAllNormal('gestation')
     pick('opt-appetite-reduced')
     expect(screen.getByTestId('assessment-risk-preview').textContent).toContain(en.normal)
-    expect(screen.getByTestId('assessment-preview-signs').textContent).toBe(`Eating less (${en.canBeNormalNow})`)
+    expect(screen.getByTestId('assessment-preview-signs').textContent).toBe('Eating less')
   })
 
   it('submits v2 answers for the sow (no Action Taken), then shows the result like View Assessment', async () => {
@@ -204,16 +205,90 @@ describe('HealthAssessmentModal — the stage-aware checklist', () => {
       behavior: 'normal',
     })
     expect(onSaved).toHaveBeenCalledWith(SAVED)
-    // The result: the same content as View Assessment — header pill,
-    // translated signs, the Owner's suggested next step with tips.
+    // The result: the same content as View Assessment — header pill and
+    // translated signs (no app suggestion).
     expect(await screen.findByTestId('assessment-result')).toBeTruthy()
     expect(screen.getByTestId('assessment-header-result').textContent).toBe(en.needsMonitoringLabel)
     expect(screen.getByTestId('risk-indicator-list').textContent).toContain('Eating less')
-    const suggestion = screen.getByTestId('assessment-recommendation').textContent
-    expect(suggestion).toContain(en.suggestMediumOwner)
-    expect(suggestion).toContain(en.tipFeedWater)
-    expect(suggestion).toContain(en.suggestDisclaimer)
+    expect(screen.queryByTestId('assessment-recommendation')).toBeNull()
     expect(screen.getByRole('button', { name: en.viewHistoryButton })).toBeTruthy()
     expect(screen.getByRole('button', { name: en.done })).toBeTruthy()
+  })
+})
+
+describe('a new check after a risky one with nothing written', () => {
+  const lang = {
+    language: 'en' as const,
+    setLanguage: vi.fn(async () => {}),
+    t: (key: TranslationKey, values?: Record<string, string | number>) => {
+      const template = en[key] ?? key
+      return values ? formatTranslation(template, values) : template
+    },
+  }
+  const open = (previous: HealthAssessment, onPreviousUpdated = vi.fn()) => {
+    render(
+      <AuthContext.Provider value={{ user: { uid: 'owner-uid' } } as unknown as AuthContextValue}>
+        <LanguageContext.Provider value={lang}>
+          <HealthAssessmentModal
+            sow={SOW}
+            stage="gestation"
+            breeding={breeding()}
+            onClose={vi.fn()}
+            onSaved={vi.fn()}
+            onViewHistory={vi.fn()}
+            previousAssessment={previous}
+            onPreviousUpdated={onPreviousUpdated}
+          />
+        </LanguageContext.Provider>
+      </AuthContext.Provider>,
+    )
+    return { onPreviousUpdated }
+  }
+  const risky = { ...SAVED, id: 'p1', riskLevel: 'high' as const, actionTaken: '' }
+
+  it('your own: asks what happened (optional) — Skip goes straight on', () => {
+    open({ ...risky, submittedBy: 'owner-uid' })
+    expect(screen.getByTestId('previous-no-action').textContent).toContain('Your last check')
+    // Picks are about the sow — no "Told the caretaker" / "Informed the owner".
+    expect(screen.getByText(en.actionPickCalledVet)).toBeTruthy()
+    expect(screen.queryByText(en.actionPickToldCaretaker)).toBeNull()
+    expect(screen.queryByText(en.actionPickInformedOwner)).toBeNull()
+    fireEvent.click(screen.getByTestId('previous-skip'))
+    expect(screen.queryByTestId('previous-no-action')).toBeNull()
+  })
+
+  it('Save and continue stays off until something is picked or written', () => {
+    open({ ...risky, submittedBy: 'owner-uid' })
+    const save = screen.getByTestId('previous-save') as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.change(screen.getByTestId('action-note'), { target: { value: 'Gave water' } })
+    expect(save.disabled).toBe(false)
+  })
+
+  it('your own: Save and continue writes it on the last check', async () => {
+    const { onPreviousUpdated } = open({ ...risky, submittedBy: 'owner-uid' })
+    fireEvent.click(screen.getByText(en.actionPickCalledVet))
+    fireEvent.click(screen.getByTestId('previous-save'))
+    await waitFor(() => expect(onPreviousUpdated).toHaveBeenCalled())
+    expect(vi.mocked(healthAssessmentsApi.healthAssessmentApi.update)).toHaveBeenCalledWith('p1', {
+      actionTaken: en.actionPickCalledVet,
+    })
+    expect(screen.queryByTestId('previous-no-action')).toBeNull()
+  })
+
+  it("someone else's: just tells you, then continue", () => {
+    open({ ...risky, submittedBy: 'ct-uid', submittedByName: 'Kurtaker' })
+    expect(screen.getByTestId('previous-no-action').textContent).toContain("Kurtaker's last check")
+    expect(screen.queryByTestId('action-note')).toBeNull()
+    fireEvent.click(screen.getByTestId('previous-continue'))
+    expect(screen.queryByTestId('previous-no-action')).toBeNull()
+  })
+
+  it('no popup when it was fine, or something is written', () => {
+    open({ ...risky, riskLevel: 'low' })
+    expect(screen.queryByTestId('previous-no-action')).toBeNull()
+    cleanup()
+    open({ ...risky, actionTaken: 'Gave medicine' })
+    expect(screen.queryByTestId('previous-no-action')).toBeNull()
   })
 })

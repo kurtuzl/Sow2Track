@@ -209,6 +209,41 @@ describe('Health — follow-up still missing', () => {
     expect((await screen.findByTestId('sow-no-action-s1')).textContent).toBe(translations.en.noActionRecordedYet)
     expect(screen.queryByTestId('sow-no-action-s2')).toBeNull()
     expect(screen.queryByTestId('sow-no-action-s3')).toBeNull()
+    // Every card says where the follow-up stands.
+    expect(screen.getByTestId('sow-follow-up-s2').textContent).toContain(translations.en.noFollowUpNeeded)
+    expect(screen.getByTestId('sow-follow-up-s3').textContent).toContain(translations.en.actionRecordedShort + 'Called the vet')
+  })
+
+  it('All stages first: whole-farm counts; each stage tab shows its red/amber counts; a count card filters', async () => {
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([sow('s1', 'AYUN'), sow('s2', 'BELLA'), sow('s3', 'CORA'), sow('s4', 'DIDA')] as never)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      breeding('b1', 's1', 'AYUN'), breeding('b2', 's2', 'BELLA'), breeding('b3', 's3', 'CORA'),
+    ] as never)
+    vi.mocked(healthAssessmentsApi.healthAssessmentApi.list).mockResolvedValue([
+      assessment('a1', 'b1', 's1', 'high', ''),
+      assessment('a2', 'b2', 's2', 'low', ''),
+      assessment('a3', 'b3', 's3', 'medium', 'Called the vet'),
+    ] as never)
+    renderPage()
+    // "All" is open: the whole farm (DIDA is Open, never bred).
+    const all = await screen.findByTestId('health-stage-all')
+    expect(all.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('health-count-high').textContent).toContain('1')
+    expect(screen.getByTestId('health-count-medium').textContent).toContain('1')
+    expect(screen.getByTestId('health-count-low').textContent).toContain('1')
+    expect(screen.getByTestId('health-count-none').textContent).toContain('1')
+    // In Gestation's tab shows its 1 attention + 1 monitoring without opening it.
+    expect(screen.getByTestId('health-stage-gestation-attention').textContent).toBe('1')
+    expect(screen.getByTestId('health-stage-gestation-monitoring').textContent).toBe('1')
+    // Every card has its signs row in the same place: Normal says so; never checked says so.
+    expect(screen.getByTestId('health-signs-s2').textContent).toBe(translations.en.noWarningSigns)
+    expect(screen.getByTestId('health-signs-s4').textContent).toBe(translations.en.notAssessedYet)
+    // Only one check this cycle each: no timeline yet (it starts at two).
+    expect(screen.queryByTestId('health-timeline-s1')).toBeNull()
+    // Tap a count card: only those sows.
+    fireEvent.click(screen.getByTestId('health-count-high'))
+    expect(screen.queryByTestId('health-stage-line-s2')).toBeNull()
+    expect(screen.getByTestId('health-stage-line-s1')).toBeTruthy()
   })
 })
 
@@ -382,5 +417,54 @@ describe('Health — "Next check" on a sow card: Plan check / Change', () => {
       expect(tasksApi.taskApi.update).toHaveBeenCalledWith('mine', { dueDate: '2099-01-05', dueTime: '08:00', assignedTo: 'c1' }),
     )
     expect(tasksApi.taskApi.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('Health — her checks this cycle', () => {
+  it('shows a dot per check this cycle, oldest → newest, coloured by result', async () => {
+    const sow = { id: 's1', tagId: 'AYUN', breed: 'Landrace', weight: '', status: 'In Gestation', notes: '', archived: false, assignedTo: null, createdAt: '' }
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([sow] as never)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      { id: 'b1', sowId: 's1', sowNumber: 'AYUN', breed: 'Landrace', breedingDate: '2026-08-01', gestationDays: 114, expectedFarrowingDate: '2026-11-23', pregnancyStatus: 'confirmed', completed: false, breedingAttempts: [], boarId: '', notes: '' },
+    ] as never)
+    const check = (id: string, date: string, riskLevel: string) => ({
+      id, breedingId: 'b1', sowId: 's1', sowNumber: 'AYUN', assessmentDate: date, gestationDay: 60, riskLevel,
+      riskIndicators: [], recommendation: '', actionTaken: '', actionTakenBy: '', photos: [], notes: '',
+      submittedBy: 'u', submittedByName: 'U', ownerId: 'u', createdAt: '',
+    })
+    vi.mocked(healthAssessmentsApi.healthAssessmentApi.list).mockResolvedValue([
+      check('a3', '2026-10-12', 'low'),
+      check('a1', '2026-10-01', 'high'),
+      check('a2', '2026-10-06', 'medium'),
+    ] as never)
+    renderPage()
+    const timeline = await screen.findByTestId('health-timeline-s1')
+    const dots = [...timeline.querySelectorAll('[data-testid="health-timeline-dot"]')]
+    expect(dots.map((d) => d.getAttribute('data-risk'))).toEqual(['high', 'medium', 'low'])
+  })
+})
+
+describe('Health — the signs on a card', () => {
+  it('one line (count + first two + "+N more"); "See all" lists every sign', async () => {
+    const sow = { id: 's1', tagId: 'AYUN', breed: 'Landrace', weight: '', status: 'In Gestation', notes: '', archived: false, assignedTo: null, createdAt: '' }
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([sow] as never)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      { id: 'b1', sowId: 's1', sowNumber: 'AYUN', breed: 'Landrace', breedingDate: '2026-08-01', gestationDays: 114, expectedFarrowingDate: '2026-11-23', pregnancyStatus: 'confirmed', completed: false, breedingAttempts: [], boarId: '', notes: '' },
+    ] as never)
+    vi.mocked(healthAssessmentsApi.healthAssessmentApi.list).mockResolvedValue([
+      {
+        id: 'a1', breedingId: 'b1', sowId: 's1', sowNumber: 'AYUN', assessmentDate: '2026-10-12', gestationDay: 60, riskLevel: 'high',
+        riskIndicators: ['Not eating', 'Limping', 'Thin', 'Restless'], recommendation: '', actionTaken: '', actionTakenBy: '',
+        photos: [], notes: '', submittedBy: 'u', submittedByName: 'U', ownerId: 'u', createdAt: '',
+      },
+    ] as never)
+    renderPage()
+    const line = await screen.findByTestId('health-signs-s1')
+    expect(line.textContent).toContain('4 signs:')
+    expect(line.textContent).toContain('Not eating · Limping · +2 more')
+    expect(line.textContent).not.toContain('Restless')
+    fireEvent.click(screen.getByTestId('health-signs-all-s1'))
+    const modal = screen.getByTestId('health-signs-modal')
+    for (const s of ['Not eating', 'Limping', 'Thin', 'Restless']) expect(modal.textContent).toContain(s)
   })
 })

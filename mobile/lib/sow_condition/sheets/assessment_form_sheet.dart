@@ -71,6 +71,8 @@ class AssessmentFormSheet extends StatefulWidget {
 class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
   final ChecklistForm _form = ChecklistForm();
   final TextEditingController _notes = TextEditingController();
+  // The form's own scroll (the result has its own too).
+  final ScrollController _scroll = ScrollController(keepScrollOffset: false);
   final List<String> _photos = [];
   bool _photoLoading = false;
   bool _submitting = false;
@@ -107,6 +109,7 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _notes.dispose();
     super.dispose();
   }
@@ -214,6 +217,7 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
             _header(),
             Flexible(
               child: SingleChildScrollView(
+                controller: _scroll,
                 padding: const EdgeInsets.all(24),
                 child: _checklist(),
               ),
@@ -257,7 +261,11 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
         IconButton(
           onPressed: () => Navigator.of(context).pop(),
           visualDensity: VisualDensity.compact,
-          icon: const LucideIcon(Lucide.x, size: 20, color: AppColors.neutral600),
+          icon: const LucideIcon(
+            Lucide.x,
+            size: 20,
+            color: AppColors.neutral600,
+          ),
         ),
       ],
     ),
@@ -464,7 +472,11 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
               children: [
                 Row(
                   children: [
-                    LucideIcon(previewStyle.icon, size: 20, color: previewStyle.text),
+                    LucideIcon(
+                      previewStyle.icon,
+                      size: 20,
+                      color: previewStyle.text,
+                    ),
                     const SizedBox(width: 10),
                     Text(
                       context.t(previewStyle.labelKey),
@@ -484,9 +496,7 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
                           final label = signLabelKeys[c] != null
                               ? context.t(signLabelKeys[c]!)
                               : c;
-                          return preview.softCodes.contains(c)
-                              ? '$label (${context.t('canBeNormalNow')})'
-                              : label;
+                          return label;
                         })
                         .join(' · '),
                     key: const Key('assessmentPreviewSigns'),

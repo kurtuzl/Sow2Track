@@ -113,19 +113,22 @@ class CaretakerConditionSowCard extends StatelessWidget {
                               color: AppColors.neutral500,
                             ),
                           ),
-                          if (lactation != null || (row.assessStage == 'gestation' && b != null)) ...[
                           const SizedBox(height: 2),
+                          // Always this row (kept empty when nothing applies).
                           Text(
                             lactation != null
                                 ? context.t('weaningOnLabel', {'date': formatDate(lactation.weaningDate)})
-                                : context.t('expectedFarrowingInline',
-                                    {'date': formatDate(b!.expectedFarrowingDate)}),
+                                : row.assessStage == 'gestation' && b != null
+                                ? context.t('dueOnShort', {'date': formatDate(b.expectedFarrowingDate)})
+                                : row.assessStage == 'bred'
+                                ? context.t('groupWaitingCheck')
+                                : ' ',
+                            key: Key('healthSubLine-${row.sowId}'),
                             style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.neutral400,
                             ),
                           ),
-                          ],
                         ],
                       ),
                     ),
@@ -134,80 +137,48 @@ class CaretakerConditionSowCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
-                if (lactation != null && b != null)
-                  LactationProgress(key: ValueKey('lactation-${b.id}'), lactation: lactation)
-                else if (row.assessStage == 'gestation' && b != null) ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        context.t('gestationProgress'),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.neutral500,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      '$progressPercent%',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.emerald600,
-                      ),
-                    ),
-                  ],
+                SizedBox(
+                  height: 16,
+                  child: lactation != null && b != null
+                      ? LactationProgress(key: ValueKey('lactation-${b.id}'), lactation: lactation)
+                      : row.assessStage == 'gestation' && b != null
+                      ? Row(
+                          children: [
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                  value: (progressPercent / 100).clamp(0, 1).toDouble(),
+                                  minHeight: 8,
+                                  backgroundColor: AppColors.neutral100,
+                                  valueColor: const AlwaysStoppedAnimation<Color>(AppColors.emerald500),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              '$progressPercent% · ${context.t('weekOfTotalWeeks', {
+                                'week': gestationWeek(cappedGestationDay(gestationDay, b.gestationDays)),
+                                'total': totalGestationWeeks(b.gestationDays),
+                              })}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.emerald700,
+                              ),
+                            ),
+                          ],
+                        )
+                      : null,
                 ),
-                const SizedBox(height: 4),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: LinearProgressIndicator(
-                    value: (progressPercent / 100).clamp(0, 1).toDouble(),
-                    minHeight: 8,
-                    backgroundColor: AppColors.neutral100,
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppColors.emerald500),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    Text(
-                      context.t('dayOfTotalDays',
-                          {'day': cappedGestationDay(gestationDay, b.gestationDays), 'total': b.gestationDays}),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.neutral400,
-                      ),
-                    ),
-                    Container(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.emerald50,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        context.t('weekOfTotalWeeks', {
-                          'week': gestationWeek(cappedGestationDay(gestationDay, b.gestationDays)),
-                          'total': totalGestationWeeks(b.gestationDays),
-                        }),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.emerald700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                ],
-                if (latest != null) ...[
-                  const SizedBox(height: 8),
-                  Text.rich(
+                ...[
+                  const SizedBox(height: 12),
+                  const Divider(height: 1, color: AppColors.neutral100),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                  Expanded(
+                    child: Text.rich(
                     TextSpan(
                       style: const TextStyle(
                         fontSize: 12,
@@ -216,7 +187,7 @@ class CaretakerConditionSowCard extends StatelessWidget {
                       children: [
                         TextSpan(
                           text: context.t('lastAssessed', {
-                            'date': formatDate(latest.assessmentDate),
+                            'date': latest != null ? formatDate(latest.assessmentDate) : '—',
                           }),
                         ),
                         if (row.assessedToday)
@@ -230,11 +201,26 @@ class CaretakerConditionSowCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  ),
+                  // Her checks this cycle, oldest → newest.
+                  if (row.cycleChecks.length > 1)
+                    Flexible(
+                      child: HealthTimeline(
+                        key: Key('healthTimeline-${row.sowId}'),
+                        checks: row.cycleChecks,
+                      ),
+                    ),
+                    ],
+                  ),
                 ],
                 // Monitor / Needs Attention with no follow-up yet.
-                if (latest != null && latest.riskLevel != HealthAssessment.riskLow && latest.actionTaken.isEmpty) ...[
-                  const SizedBox(height: 8),
-                  Container(
+                const SizedBox(height: 8),
+                // Where the follow-up stands — every card has this line.
+                SizedBox(
+                  height: 30,
+                  child: latest == null || latest.riskLevel == HealthAssessment.riskLow || latest.actionTaken.isNotEmpty
+                      ? CardFollowUpLine(sowId: row.sowId, latest: latest)
+                      : Container(
                     key: Key('sowNoAction-${row.sowId}'),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
@@ -258,36 +244,15 @@ class CaretakerConditionSowCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                ],
+                ),
               ],
             ),
           ),
+          // Her signs on one line — "See all" lists every sign.
           if (latest != null && latest.riskIndicators.isNotEmpty && cfg != null)
-            Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: cfg.bg,
-                border: Border(top: BorderSide(color: cfg.border)),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  LucideIcon(cfg.icon, size: 16, color: cfg.text),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      assessmentSigns(context, latest).map((sign) => signText(context, sign)).join(' · '),
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: cfg.text,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            CardSignsLine(assessment: latest, sowNumber: row.sowNumber)
+          else
+            CardNoSignsLine(assessed: latest != null),
           Container(
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: AppColors.neutral100)),

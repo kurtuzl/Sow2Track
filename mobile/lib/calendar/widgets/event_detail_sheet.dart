@@ -13,6 +13,7 @@ import '../../sow_condition/vaccination/vax_record_card.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import 'cal_detail.dart';
 import '../../core/vaccination_timeline.dart' show isPenPrep;
+import '../../shared/widgets/health_icon.dart';
 
 /// A planned vaccine / medication / practice on the Calendar, read-only: its
 /// type, sow, date, status and who it's assigned to. (A plan that has a task
@@ -277,7 +278,7 @@ class _TaskDetail extends StatelessWidget {
             onPressed: onMarkDone,
             icon: LucideIcon(
               needsAssessment
-                  ? Lucide.stethoscope
+                  ? healthGlyph
                   : needsHeatCheck
                   ? Lucide.clipboardCheck
                   : Lucide.circleCheck,

@@ -188,7 +188,8 @@ enum AppNotificationType {
   /// exist; its "request completed" event is exactly "a caretaker submitted a
   /// Health Risk Assessment" (same sow/assessment ids), so it's read as that.
   static const Map<String, AppNotificationType> _legacyAliases = {
-    'healthAssessmentRequestCompleted': AppNotificationType.healthAssessmentCreated,
+    'healthAssessmentRequestCompleted':
+        AppNotificationType.healthAssessmentCreated,
   };
 
   static AppNotificationType? fromWire(String? value) {
@@ -219,6 +220,7 @@ class AppNotification {
     required this.read,
     required this.readAt,
     required this.createdAt,
+    this.settled = false,
   });
 
   final String id;
@@ -244,6 +246,10 @@ class AppNotification {
   final bool read;
   final DateTime? readAt;
   final DateTime? createdAt;
+
+  /// Already dealt with (task done, decision made, sow archived…): no
+  /// label, not in "To do". Set by the server.
+  final bool settled;
 
   String? get sowNumber => data['sowNumber'] as String?;
   String? get taskTitle => data['taskTitle'] as String?;
@@ -318,7 +324,8 @@ class AppNotification {
   /// Set on `breedingRecordedByOwner` — "YYYY-MM-DD", when known.
   String? get expectedFarrowingDate => data['expectedFarrowingDate'] as String?;
 
-  factory AppNotification.fromJson(Map<String, dynamic> json) => AppNotification(
+  factory AppNotification.fromJson(Map<String, dynamic> json) =>
+      AppNotification(
         id: json['id'] as String? ?? '',
         type: AppNotificationType.fromWire(json['type'] as String?),
         sowId: json['sowId'] as String?,
@@ -334,21 +341,23 @@ class AppNotification {
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)
             : null,
+        settled: json['settled'] as bool? ?? false,
       );
 
   AppNotification copyWith({bool? read}) => AppNotification(
-        id: id,
-        type: type,
-        sowId: sowId,
-        breedingId: breedingId,
-        taskId: taskId,
-        healthAssessmentId: healthAssessmentId,
-        caretakerId: caretakerId,
-        data: data,
-        read: read ?? this.read,
-        readAt: readAt,
-        createdAt: createdAt,
-      );
+    id: id,
+    type: type,
+    sowId: sowId,
+    breedingId: breedingId,
+    taskId: taskId,
+    healthAssessmentId: healthAssessmentId,
+    caretakerId: caretakerId,
+    data: data,
+    read: read ?? this.read,
+    readAt: readAt,
+    createdAt: createdAt,
+    settled: settled,
+  );
 }
 
 /// `GoRoute.extra` payload for a `/tasks` navigation that originated from a
@@ -385,8 +394,10 @@ class AwaitingNotificationLaunch {
 
 /// Only the notifications this client can render: unknown types (null
 /// [AppNotification.type]) are dropped rather than shown as something else.
-List<AppNotification> knownNotifications(List<AppNotification> list) =>
-    [for (final n in list) if (n.type != null) n];
+List<AppNotification> knownNotifications(List<AppNotification> list) => [
+  for (final n in list)
+    if (n.type != null) n,
+];
 
 /// `GoRoute.extra` for a `/sow-condition` navigation from a health
 /// notification (Health Assessment Created/Updated, Sow Attention): the

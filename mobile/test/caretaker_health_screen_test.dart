@@ -311,9 +311,40 @@ void main() {
 
       expect(find.text('S-001'), findsOneWidget);
       expect(find.text('S-999'), findsNothing);
-      // Same risk stat cards + filter chips as Owner.
-      expect(find.text('Needs Attention'), findsOneWidget);
-      expect(find.text('All Sows'), findsOneWidget);
+      // Same as Owner: All first, the count cards are the filter (no chip row).
+      expect(find.byKey(const ValueKey('healthStage-all')), findsOneWidget);
+      expect(find.byKey(const Key('healthCount-high')), findsOneWidget);
+      expect(find.byKey(const Key('healthCount-none')), findsOneWidget);
+      expect(find.text('All Sows'), findsNothing);
+    });
+
+    testWidgets('All first; no red count when she is fine; a count card filters', (tester) async {
+      await _pump(tester,
+          sows: [_sow('s1', 'S-001')],
+          breedings: [_breeding('b1', 's1', 'S-001')],
+          assessments: [_assessment('a1', 'b1', 's1', 'S-001')]);
+      // S-001's check is Normal: no red / amber count on her stage's tab.
+      expect(find.byKey(const Key('healthStage-gestation-attention')), findsNothing);
+      // Tap "Attention": she's not listed; tap again: back.
+      await tester.tap(find.byKey(const Key('healthCount-high')));
+      await tester.pumpAndSettle();
+      expect(find.text('S-001'), findsNothing);
+      await tester.tap(find.byKey(const Key('healthCount-high')));
+      await tester.pumpAndSettle();
+      expect(find.text('S-001'), findsOneWidget);
+    });
+
+    testWidgets('two checks this cycle: a dot for each on her card', (tester) async {
+      await _pump(tester,
+          sows: [_sow('s1', 'S-001')],
+          breedings: [_breeding('b1', 's1', 'S-001')],
+          assessments: [_assessment('a1', 'b1', 's1', 'S-001'), _assessment('a2', 'b1', 's1', 'S-001')]);
+      final timeline = find.byKey(const Key('healthTimeline-s1'));
+      expect(timeline, findsOneWidget);
+      expect(
+        find.descendant(of: timeline, matching: find.byKey(const Key('healthTimelineDot-low'))),
+        findsNWidgets(2),
+      );
     });
 
     testWidgets('no assigned sows: clean "No Sows Assigned" state, no farm-wide sows', (tester) async {

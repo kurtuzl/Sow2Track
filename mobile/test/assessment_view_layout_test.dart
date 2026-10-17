@@ -132,12 +132,11 @@ void main() {
     expect((decoration.border! as Border).top.color, AppColors.amber200);
   });
 
-  testWidgets('the header keeps the result; Signs noticed and the app\'s Suggested next step', (tester) async {
+  testWidgets('the header keeps the result; Signs noticed; no app suggestion', (tester) async {
     await _pump(tester, HealthAssessment.fromJson(_json('a2', 'medium', '2026-10-12')));
     expect(find.descendant(of: find.byKey(const Key('assessmentHeaderResult')), matching: find.text('Needs Monitoring')), findsOneWidget);
     expect(find.text('SIGNS NOTICED (1)'), findsOneWidget);
-    expect(find.text('SUGGESTED NEXT STEP'), findsOneWidget);
-    expect(find.text('from the app'), findsOneWidget);
+    expect(find.text('SUGGESTED NEXT STEP'), findsNothing);
   });
 
   testWidgets('Normal: Signs noticed — None; no checklist', (tester) async {

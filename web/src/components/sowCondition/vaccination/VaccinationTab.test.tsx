@@ -1063,6 +1063,20 @@ describe('VaccinationTab — one layout: Before Farrowing · After Farrowing · 
   const GESTATION_RECS = RECOMMENDED_SOW_SCHEDULE.filter((i) => SOW_GESTATION_COLS.some((c) => c.key === i.timingKey))
   const AFTER_RECS = RECOMMENDED_SOW_SCHEDULE.filter((i) => SOW_AFTER_COLS.some((c) => c.key === i.timingKey))
 
+  it('In Gestation: After Farrowing and Piglets have their own Other care — a note until she farrows, no button', async () => {
+    freezeToday('2026-03-01')
+    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])
+    renderTab([SOW_WITH_CYCLE], [BREEDING_ACTIVE], 's1')
+    await screen.findByTestId('vax-sections')
+    // Before Farrowing: its own list, with the button.
+    expect(within(section('before')).getByTestId('vax-record-given-before')).toBeTruthy()
+    for (const key of ['after', 'piglets']) {
+      const other = within(section(key)).getByTestId(`vax-other-care-${key}`)
+      expect(within(other).getByText(translations.en.careOtherAfterFarrowing)).toBeTruthy()
+      expect(within(other).queryByTestId(`vax-record-given-${key}`)).toBeNull()
+    }
+  })
+
   it('In Gestation: a filter of the same three sections — opens on Before Farrowing (Now); the others wait for farrowing', async () => {
     freezeToday('2026-03-01')
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([])

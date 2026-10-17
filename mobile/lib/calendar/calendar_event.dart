@@ -13,6 +13,7 @@ import '../core/heat_calendar.dart';
 import '../core/pregnancy_check.dart';
 import '../i18n/t.dart';
 import '../shared/widgets/pig_icons.dart';
+import '../shared/widgets/health_icon.dart';
 
 /// [vaccination]: a planned vaccine / medication / practice (a
 /// `vaccination_records` row) on its scheduled date.
@@ -105,8 +106,8 @@ const Map<CalCategory, CalCategoryConfig> _calConfig = {
   ),
   CalCategory.healthMonitoring: CalCategoryConfig(
     labelKey: 'categoryHealthMonitoring',
-    icon: Lucide.activity,
-    glyph: Lucide.activity,
+    icon: healthGlyph,
+    glyph: healthGlyph,
     pillBackground: AppColors.emerald100,
     pillForeground: AppColors.emerald800,
     pillBorder: AppColors.emerald300,

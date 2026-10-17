@@ -153,8 +153,11 @@ test("isCaretakerManagementTask — true only when assigned", () => {
 
 test("isTaskVisibleToCaretaker — directly assigned, or tied to their own sow", () => {
   assert.equal(isTaskVisibleToCaretaker({ assigned_to: "c1", sow_id: null }, "c1", false), true);
-  assert.equal(isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1" }, "c1", true), true);
-  assert.equal(isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1" }, "c1", false), false);
+  const byCaretaker = { created_by: "ct-uid", owner_id: "o1" };
+  assert.equal(isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", ...byCaretaker }, "c1", true), true);
+  assert.equal(isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", ...byCaretaker }, "c1", false), false);
+  // The Owner's own ("Me") task stays the Owner's.
+  assert.equal(isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", created_by: "o1", owner_id: "o1" }, "c1", true), false);
   assert.equal(isTaskVisibleToCaretaker({ assigned_to: "other", sow_id: null }, "c1", false), false);
 });
 
@@ -689,7 +692,7 @@ test("getMyTasks — Phase 1 fix: the sow-linkage branch is narrowed to unassign
   assert.ok(taskQuery, "expected a tasks query");
   assert.match(
     taskQuery.sql,
-    /assigned_to IS NULL AND \(action IS NULL OR action NOT IN \('health_assessment', 'heat_check'\)\)\s+AND sow_id IN/
+    /assigned_to IS NULL AND \(action IS NULL OR action NOT IN \('health_assessment', 'heat_check'\)\)[\s\S]*AND created_by IS DISTINCT FROM owner_id\s+AND sow_id IN/
   );
 });
 

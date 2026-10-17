@@ -77,7 +77,8 @@ class SowConditionScreen extends StatefulWidget {
 class _SowConditionScreenState extends State<SowConditionScreen> {
   HealthRiskFilter _filter = HealthRiskFilter.all;
   // In Gestation · After Farrowing · Open & waiting (none) — one at a time.
-  SowLifecycle _stage = SowLifecycle.gestation;
+  // null = All (the whole farm) — first.
+  SowLifecycle? _stage;
   HealthTab get _tab =>
       widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late String? _focusSowId = widget.focusSowId;
@@ -151,7 +152,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
   }
 
   bool _matches(ConditionRow row) =>
-      row.stage == _stage &&
+      (_stage == null || row.stage == _stage) &&
       matchesHealthRiskFilter(_filter, row.latest?.riskLevel);
 
   void _openHistory(ConditionRow row) => openAssessmentHistorySheet(
@@ -293,7 +294,38 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
               onStatTap: (level) => setState(() {
                 _filter = _filter == level ? HealthRiskFilter.all : level;
               }),
-              onChip: (f) => setState(() => _filter = f),
+              // All · In Gestation · After Farrowing · Not in Gestation,
+              // each with its red / amber counts — above the count cards.
+              stageFilter: _focusSowId == null
+                  ? HealthStageFilter(
+                      stage: _stage,
+                      gestationCount: c.rows
+                          .where((r) => r.stage == SowLifecycle.gestation)
+                          .length,
+                      lactatingCount: c.rows
+                          .where((r) => r.stage == SowLifecycle.lactating)
+                          .length,
+                      otherCount: c.rows
+                          .where((r) => r.stage == SowLifecycle.none)
+                          .length,
+                      risk: {
+                        for (final s in [
+                          SowLifecycle.gestation,
+                          SowLifecycle.lactating,
+                          SowLifecycle.none,
+                        ])
+                          s: (
+                            high: c.rows
+                                .where((r) => r.stage == s && r.latest?.riskLevel == 'high')
+                                .length,
+                            medium: c.rows
+                                .where((r) => r.stage == s && r.latest?.riskLevel == 'medium')
+                                .length,
+                          ),
+                      },
+                      onChanged: (s) => setState(() => _stage = s),
+                    )
+                  : null,
             ),
             if (onVaccination) _vaccinationBody(c) else _body(c),
           ],
@@ -358,18 +390,6 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
     final rows = grouped ? waitingForCheckFirst(matching, waiting) : matching;
     final header = <Widget>[
       if (focus == null) ...[
-        HealthStageFilter(
-          stage: _stage,
-          gestationCount: c.rows
-              .where((r) => r.stage == SowLifecycle.gestation)
-              .length,
-          lactatingCount: c.rows
-              .where((r) => r.stage == SowLifecycle.lactating)
-              .length,
-          otherCount: c.rows.where((r) => r.stage == SowLifecycle.none).length,
-          onChanged: (s) => setState(() => _stage = s),
-        ),
-        const SizedBox(height: 12),
       ],
       if (focus != null)
         // "See all" (forward), on the right — ← top-left is the only "back".

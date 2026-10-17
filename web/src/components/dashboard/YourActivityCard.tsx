@@ -6,12 +6,11 @@ import {
   ChevronRight,
   ClipboardList,
   PiggyBank,
-  Stethoscope,
-  UserPlus,
-} from 'lucide-react'
+  UserPlus } from 'lucide-react'
 import { useLanguage } from '../../hooks/useLanguage'
 import { formatDate, formatLongDate, formatTime12h, getManilaToday } from '../../lib/dates'
 import type { Boar, Breeding, Caretaker, HealthAssessment, Sow, Task } from '../../lib/types'
+import { HealthIcon } from '../icons/HealthIcon'
 
 type ActivityType =
   | 'task_created'
@@ -228,11 +227,11 @@ export function YourActivityCard({
   const ICON_CONFIG: Record<ActivityType, { bg: string; render: (riskLevel?: string) => React.ReactNode }> = {
     task_created: { bg: 'bg-neutral-100', render: () => <ClipboardList className="size-4 text-neutral-500" /> },
     task_completed: { bg: 'bg-emerald-50', render: () => <CheckCircle2 className="size-4 text-emerald-600" /> },
-    assessment: { bg: 'bg-emerald-50', render: () => <Stethoscope className="size-4 text-emerald-600" /> },
+    assessment: { bg: 'bg-emerald-50', render: () => <HealthIcon className="size-4 text-emerald-600" /> },
     assessment_alert: {
       bg: '',
       render: (risk) => (
-        <Stethoscope className={`size-4 ${risk === 'high' ? 'text-red-600' : 'text-amber-600'}`} />
+        <HealthIcon className={`size-4 ${risk === 'high' ? 'text-red-600' : 'text-amber-600'}`} />
       ),
     },
     breeding_created: { bg: 'bg-emerald-50', render: () => <PiggyBank className="size-4 text-emerald-600" /> },

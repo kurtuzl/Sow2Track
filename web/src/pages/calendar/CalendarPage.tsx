@@ -13,11 +13,9 @@ import {
   Lightbulb,
   PiggyBank,
   RotateCcw,
-  Stethoscope,
   Trash2,
   UserPlus,
-  X,
-} from 'lucide-react'
+  X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { EditTaskModal } from '../../components/tasks/EditTaskModal'
@@ -69,6 +67,7 @@ import { CalendarDetail, DetailList, DetailRow, StatusChip } from '../../compone
 import { calBtn } from '../../lib/calendarButtons'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { planWritable } from '../../lib/ownerWork'
+import { HealthIcon } from '../../components/icons/HealthIcon'
 
 const MONTH_PICKER_LABELS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -1580,7 +1579,7 @@ export function CalendarPage() {
                       }
                       className={calBtn.primary}
                     >
-                      <Stethoscope className="size-4" /> {t('doAssessmentButton')}
+                      <HealthIcon className="size-4" /> {t('doAssessmentButton')}
                     </button>
                   )}
                   {!selTask.completed && selHeatCheckOpen && (

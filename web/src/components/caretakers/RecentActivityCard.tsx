@@ -9,14 +9,13 @@ import {
   LogOut,
   PiggyBank,
   RotateCcw,
-  Stethoscope,
   Trash2,
   UserX,
-  Users,
-} from 'lucide-react'
+  Users } from 'lucide-react'
 import { useLanguage } from '../../hooks/useLanguage'
 import { formatDate, formatTime12h, getManilaToday } from '../../lib/dates'
 import type { AppNotification, HealthAssessment } from '../../lib/types'
+import { HealthIcon } from '../icons/HealthIcon'
 
 type ActivityType =
   | 'assessment'
@@ -236,11 +235,11 @@ export function RecentActivityCard({
     ActivityType,
     { bg: string; render: (riskLevel?: string) => React.ReactNode }
   > = {
-    assessment: { bg: 'bg-emerald-50', render: () => <Stethoscope className="size-4 text-emerald-600" /> },
+    assessment: { bg: 'bg-emerald-50', render: () => <HealthIcon className="size-4 text-emerald-600" /> },
     assessment_alert: {
       bg: '',
       render: (risk) => (
-        <Stethoscope className={`size-4 ${risk === 'high' ? 'text-red-600' : 'text-amber-600'}`} />
+        <HealthIcon className={`size-4 ${risk === 'high' ? 'text-red-600' : 'text-amber-600'}`} />
       ),
     },
     task_completed: { bg: 'bg-emerald-50', render: () => <CheckCircle2 className="size-4 text-emerald-600" /> },

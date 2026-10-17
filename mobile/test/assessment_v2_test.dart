@@ -210,7 +210,7 @@ void main() {
       await _pick(tester, 'opt-appetite-reduced');
       expect(
         tester.widget<Text>(find.byKey(const Key('assessmentPreviewSigns'))).data,
-        'Eating less (can be normal now)',
+        'Eating less',
       );
     });
   });
@@ -236,22 +236,17 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('the Owner never reads "tell the farm owner"; tips and the guide note follow', (tester) async {
+    testWidgets('no app suggestion or tips (removed) — the signs still show', (tester) async {
       await pumpView(tester, HealthAssessment.fromJson(_json(riskLevel: 'high')));
-      final s = find.byKey(const Key('assessmentRecommendation'));
-      expect(find.descendant(of: s, matching: find.textContaining('contact your veterinarian')), findsOneWidget);
-      expect(find.descendant(of: s, matching: find.textContaining('Tell the farm owner')), findsNothing);
-      expect(find.descendant(of: s, matching: find.textContaining('feeder and drinker')), findsOneWidget);
-      expect(find.descendant(of: s, matching: find.textContaining('not a diagnosis')), findsOneWidget);
+      expect(find.byKey(const Key('assessmentRecommendation')), findsNothing);
+      expect(find.textContaining('contact your veterinarian'), findsNothing);
       expect(find.text('Eating less'), findsOneWidget);
     });
 
-    testWidgets('a Caretaker is told to tell the farm owner', (tester) async {
+    testWidgets('a Caretaker sees no suggestion either', (tester) async {
       await pumpView(tester, HealthAssessment.fromJson(_json(riskLevel: 'high')), caretaker: true);
-      expect(
-        find.descendant(of: find.byKey(const Key('assessmentRecommendation')), matching: find.textContaining('Tell the farm owner now')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('assessmentRecommendation')), findsNothing);
+      expect(find.textContaining('Tell the farm owner now'), findsNothing);
     });
 
     testWidgets('not improving since her last check', (tester) async {

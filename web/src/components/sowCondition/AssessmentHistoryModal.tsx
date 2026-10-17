@@ -25,13 +25,12 @@ import type { HealthAssessment, HealthAssessmentHistoryEntry } from '../../lib/t
 import { RISK_STYLES } from './riskStyles'
 import { groupBySection } from '../../lib/assessmentSections'
 import { AssessmentAuditInfo } from './AssessmentAuditInfo'
-import { ActionQuickPicks, SavedAsYouHint } from './ActionTaken'
+import { ActionPicksAndNote, SavedActionText, SavedAsYouHint } from './ActionTaken'
 import { actionRecordedByText, assessmentDayText } from '../../lib/actionTaken'
 import {
   formFromAssessment,
   isFormV2Complete,
   signsOf,
-  suggestionFor,
   toInputV2,
   type AssessmentFormV2,
 } from '../../lib/assessmentRules'
@@ -354,6 +353,15 @@ export function AssessmentHistoryModal({
                                 {t('historyUndoneBadge')}
                               </span>
                             )}
+                            {/* Risky, and nothing written about what was done. */}
+                            {!isUndone && assessment.riskLevel !== 'low' && !assessment.actionTaken?.trim() && (
+                              <span
+                                data-testid="history-no-action"
+                                className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700"
+                              >
+                                {t('historyNoActionTag')}
+                              </span>
+                            )}
                             <span
                               className={`rounded-full border px-2.5 py-1 text-xs font-medium ${cfg.bg} ${cfg.text} ${cfg.border} ${isUndone ? 'opacity-60' : ''}`}
                             >
@@ -393,7 +401,7 @@ export function AssessmentHistoryModal({
                                   className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${cfg.bg} ${cfg.text} ${cfg.border}`}
                                 >
                                   <cfg.Icon className={`size-3.5 ${cfg.text}`} />
-                                  {sign.soft ? `${sign.label} · ${t('canBeNormalNow')}` : sign.label}
+                                  {sign.label}
                                 </div>
                               ))}
                             </div>
@@ -404,15 +412,6 @@ export function AssessmentHistoryModal({
                             {t('noRiskIndicatorsObserved')}
                           </div>
                         )}
-
-                        <div>
-                          <div className="mb-1.5 text-xs font-semibold text-neutral-700">
-                            {t('suggestedNextStepLabel')}
-                          </div>
-                          <p className="rounded-xl bg-neutral-50 p-3 text-xs leading-relaxed text-neutral-700">
-                            {suggestionFor(assessment, 'owner', t).main}
-                          </p>
-                        </div>
 
                         <AssessmentPhotos
                           assessment={assessment}
@@ -452,22 +451,14 @@ export function AssessmentHistoryModal({
 
                           {actionEditId === assessment.id ? (
                             <>
-                              <textarea
-                                rows={2}
-                                value={actionDraft}
-                                onChange={(e) => setActionDraft(e.target.value)}
-                                autoFocus
-                                className="w-full resize-none rounded-lg border border-neutral-300 px-2.5 py-2 text-xs transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                                placeholder={t('describeActionShortPlaceholder')}
-                              />
-                              <ActionQuickPicks draft={actionDraft} onChange={setActionDraft} />
+                              <ActionPicksAndNote value={actionDraft} onChange={setActionDraft} compact />
                               <div className="flex items-center justify-between gap-2">
                                 <SavedAsYouHint />
                                 <div className="flex gap-1.5">
                                   <button
                                     type="button"
                                     onClick={cancelEditAction}
-                                    className="rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100"
+                                    className="inline-flex h-8 items-center rounded-lg border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
                                   >
                                     {t('cancel')}
                                   </button>
@@ -475,7 +466,7 @@ export function AssessmentHistoryModal({
                                     type="button"
                                     onClick={() => saveAction(assessment)}
                                     disabled={!actionDraft.trim() || busy}
-                                    className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
+                                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-200"
                                   >
                                     <Save className="size-3" />
                                     {t('save')}
@@ -485,9 +476,7 @@ export function AssessmentHistoryModal({
                             </>
                           ) : assessment.actionTaken ? (
                             <div className="space-y-1.5">
-                              <p className="text-xs leading-relaxed text-neutral-700">
-                                {assessment.actionTaken}
-                              </p>
+                              <SavedActionText text={assessment.actionTaken} compact />
                               {assessment.actionTakenBy && (
                                 <div className="flex items-center gap-1 border-t border-neutral-200 pt-1">
                                   <User className="size-3 text-neutral-400" />

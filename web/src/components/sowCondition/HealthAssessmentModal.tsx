@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react'
-import { Camera, ClipboardList, History, ImagePlus, X } from 'lucide-react'
+import { useContext, useRef, useState } from 'react'
+import { AlertTriangle, Camera, ClipboardList, History, ImagePlus, X } from 'lucide-react'
+import { AuthContext } from '../../context/auth-context'
+import { ActionPicksAndNote } from './ActionTaken'
 import { toast } from 'sonner'
 import {
   EMPTY_FORM_V2,
@@ -34,12 +36,14 @@ interface Props {
   /** Her latest existing assessment, if any — shown as a reference card on
    *  the checklist when reassessing. */
   previousAssessment?: HealthAssessment
+  /** The previous assessment got its "what was done" from the popup. */
+  onPreviousUpdated?: (assessment: HealthAssessment) => void
   /** Opened from a Health Assessment task ("Do Assessment"): saving it
    *  completes that task too. */
   taskId?: string
 }
 
-type Step = 'checklist' | 'result'
+type Step = 'previous' | 'checklist' | 'result'
 
 // Compress a picked image to a <=900px JPEG data URL — ported verbatim from the
 // Figma Make `HealthAssessmentModal`.
@@ -86,10 +90,40 @@ export function HealthAssessmentModal({
   onSaved,
   onViewHistory,
   previousAssessment,
+  onPreviousUpdated,
   taskId,
 }: Props) {
   const { t } = useLanguage()
-  const [step, setStep] = useState<Step>('checklist')
+  const myUid = useContext(AuthContext)?.user?.uid ?? null
+  // Her last check was risky and nothing was written about what was done:
+  // ask first (never blocks — Skip goes straight on).
+  const askPrevious = Boolean(
+    previousAssessment &&
+      previousAssessment.riskLevel !== 'low' &&
+      !previousAssessment.undone &&
+      !previousAssessment.actionTaken?.trim(),
+  )
+  const previousMine = Boolean(previousAssessment && myUid && previousAssessment.submittedBy === myUid)
+  const [step, setStep] = useState<Step>(askPrevious ? 'previous' : 'checklist')
+  const [previousDraft, setPreviousDraft] = useState('')
+  const [previousSaving, setPreviousSaving] = useState(false)
+
+  async function savePrevious() {
+    if (!previousAssessment || !previousDraft.trim()) {
+      setStep('checklist')
+      return
+    }
+    setPreviousSaving(true)
+    try {
+      const updated = await healthAssessmentApi.update(previousAssessment.id, { actionTaken: previousDraft.trim() })
+      onPreviousUpdated?.(updated)
+      setStep('checklist')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotSaveAssessment'))
+    } finally {
+      setPreviousSaving(false)
+    }
+  }
   const [form, setForm] = useState<AssessmentFormV2>(EMPTY_FORM_V2)
   const [saved, setSaved] = useState<HealthAssessment | null>(null)
   const [photos, setPhotos] = useState<string[]>([])
@@ -197,6 +231,70 @@ export function HealthAssessmentModal({
         </div>
 
         <div className="overflow-y-auto">
+        {/* Before a new check: the last risky one has nothing written. */}
+        {step === 'previous' && previousAssessment && previousCfg && (
+          <div className="space-y-4 p-6" data-testid="previous-no-action">
+            {/* Her last check: whose, when, its result — nothing written. */}
+            <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+              <AlertTriangle className="mt-0.5 size-5 flex-shrink-0 text-amber-600" />
+              <div className="min-w-0">
+                <p className="font-semibold text-amber-900">
+                  {previousMine
+                    ? t('prevNoActionYours', { date: formatDate(previousAssessment.assessmentDate) })
+                    : t('prevNoActionTheirs', {
+                        name: previousAssessment.submittedByName,
+                        date: formatDate(previousAssessment.assessmentDate),
+                      })}
+                </p>
+                <span
+                  data-testid="previous-risk"
+                  className={`mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${previousCfg.bg} ${previousCfg.border} ${previousCfg.text}`}
+                >
+                  <previousCfg.Icon className="size-3.5" />
+                  {t(previousCfg.labelKey)}
+                </span>
+                <p className="mt-1.5 text-sm text-amber-800">{t('prevNoActionNothing')}</p>
+              </div>
+            </div>
+            {previousMine ? (
+              <>
+                <p className="text-sm font-semibold text-neutral-800">{t('prevNoActionAsk')}</p>
+                <ActionPicksAndNote value={previousDraft} onChange={setPreviousDraft} />
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    data-testid="previous-skip"
+                    onClick={() => setStep('checklist')}
+                    className="rounded-xl border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50"
+                  >
+                    {t('prevNoActionSkip')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="previous-save"
+                    // Nothing picked or written yet: nothing to save (Skip goes on).
+                    disabled={previousSaving || !previousDraft.trim()}
+                    onClick={() => void savePrevious()}
+                    className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
+                  >
+                    {t('prevNoActionSave')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  data-testid="previous-continue"
+                  onClick={() => setStep('checklist')}
+                  className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+                >
+                  {t('prevNoActionContinue')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {/* Checklist step */}
         {step === 'checklist' && (
           <div className="space-y-6 p-6">
@@ -372,7 +470,7 @@ export function HealthAssessmentModal({
                 {preview.codes.length > 0 && (
                   <p className="text-xs text-neutral-600" data-testid="assessment-preview-signs">
                     {preview.codes
-                      .map((c) => (preview.softCodes.includes(c) ? `${signLabel(c, t)} (${t('canBeNormalNow')})` : signLabel(c, t)))
+                      .map((c) => signLabel(c, t))
                       .join(' · ')}
                   </p>
                 )}

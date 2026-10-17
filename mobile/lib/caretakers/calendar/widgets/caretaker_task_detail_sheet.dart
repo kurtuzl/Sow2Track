@@ -9,6 +9,7 @@ import '../../../i18n/t.dart';
 import '../../../models/sow.dart';
 import '../../../models/task.dart';
 import '../../../shared/widgets/app_bottom_sheet.dart';
+import '../../../shared/widgets/health_icon.dart';
 
 /// "Task" sheet for the Caretaker Calendar — the same layout as the Owner's
 /// ([CalDetail]), minus Edit (Owner-only). The main action is wired by the
@@ -83,7 +84,7 @@ class _CaretakerTaskDetail extends StatelessWidget {
             onPressed: onMarkDone,
             icon: LucideIcon(
               task.isHealthAssessment
-                  ? Lucide.stethoscope
+                  ? healthGlyph
                   : task.isHeatCheck
                       ? Lucide.clipboardCheck
                       : Lucide.circleCheck,

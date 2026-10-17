@@ -117,7 +117,8 @@ AppNotification _notification({
       'data': <String, dynamic>{...data},
       'read': false,
       'readAt': null,
-      'createdAt': '2026-01-01T00:00:00.000Z',
+      // Recent — older than 30 days sits behind "Show older".
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
     });
 
 Future<void> _pump(WidgetTester tester, AppNotification notification) async {
@@ -175,7 +176,7 @@ void main() {
     // Tap the notification row by its title text (the InkWell beneath it,
     // _NotificationRow, private to that file, picks up the hit) — triggers
     // _onSelect's navigation.
-    await tester.tap(find.text('Farrowing Reminder'));
+    await tester.tap(find.text('Farrowing reminder'));
     await tester.pumpAndSettle();
 
     final detailScreens = tester.widgetList<CaretakerSowDetailScreen>(find.byType(CaretakerSowDetailScreen));
@@ -187,7 +188,7 @@ void main() {
   testWidgets('a notification whose sowId is now inaccessible (deleted/archived/wrong farm) still routes to the sow screen, which shows its own "not available" state rather than leaking anything', (tester) async {
     await _pump(tester, _notification(type: 'sowAssigned', sowId: 's1'));
 
-    await tester.tap(find.text('Sow Assigned'));
+    await tester.tap(find.text('Sow assigned'));
     await tester.pumpAndSettle();
 
     // CaretakerSowDetailScreen's own load failure handling (separately
@@ -201,8 +202,8 @@ void main() {
   // Health notifications open the caretaker's Health page focused on the
   // sow, with the notification's assessment (it opens once loaded).
   for (final (type, title) in [
-    ('sowAttention', 'Sow Attention'),
-    ('healthAssessmentCreatedByOwner', 'Health Assessment Submitted'),
+    ('sowAttention', 'Sow attention'),
+    ('healthAssessmentCreatedByOwner', 'Health assessment submitted'),
   ]) {
     testWidgets('$type → Caretaker Health focused on the sow + assessment, marked read', (tester) async {
       await _pump(tester, _notification(type: type, sowId: 's1', healthAssessmentId: 'a1'));
@@ -224,7 +225,7 @@ void main() {
 
   testWidgets('a task notification still opens Caretaker Tasks on that task', (tester) async {
     await _pump(tester, _notification(type: 'taskCompletedByOwner', taskId: 't1'));
-    await tester.tap(find.text('Task Completed'));
+    await tester.tap(find.text('Farm task done'));
     await tester.pumpAndSettle();
     final screen = tester.widget<CaretakerTasksScreen>(find.byType(CaretakerTasksScreen));
     expect(screen.initialOpenTaskId, 't1');
@@ -243,7 +244,7 @@ void main() {
       }),
     );
     expect(
-      find.text('The Owner did the health assessment for S-001 ("Health Assessment - S-001") — no need to do it again.'),
+      find.textContaining('no need to do it again'),
       findsOneWidget,
     );
   });

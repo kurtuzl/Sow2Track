@@ -30,6 +30,7 @@ import 'package:go_router/go_router.dart';
 import '../models/notification.dart';
 import 'widgets/assigned_sows_tabs.dart';
 import '../shared/widgets/lucide_icons.dart';
+import '../shared/widgets/health_icon.dart';
 
 /// Figma `Caretaker.tsx`'s "Caretaker Details" — pushed (not a modal, per
 /// Figma Mobile's own full-screen detail view): profile summary, a 3-stat
@@ -1106,7 +1107,7 @@ class _ActiveTaskTile extends StatelessWidget {
               _CompactTaskActionButton(
                 onPressed: onMarkDone,
                 icon: needsAssessment
-                    ? Lucide.activity
+                    ? healthGlyph
                     : needsHeatCheck
                     ? Lucide.clipboardCheck
                     : Lucide.circleCheck,

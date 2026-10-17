@@ -64,7 +64,8 @@ AppNotification _n(
       'data': data,
       'read': false,
       'readAt': null,
-      'createdAt': '2026-10-08T00:00:00.000Z',
+      // Recent — older than 30 days sits behind "Show older".
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
     });
 
 Task _task(String id, {String? assignedTo, bool completed = false}) => Task.fromJson({
@@ -378,7 +379,7 @@ void main() {
 
     testWidgets('Task Completed (a Health Assessment task) → Tasks with that task, marked read', (tester) async {
       final api = await pumpSheet(tester, _n('taskCompleted', id: 'n7', taskId: 't42', data: {'caretakerName': 'Maria', 'taskTitle': 'HA'}));
-      await tester.tap(find.text('Task Completed'));
+      await tester.tap(find.text('Farm task done'));
       await tester.pumpAndSettle();
 
       expect(find.text('probe:/tasks'), findsOneWidget);
@@ -388,7 +389,7 @@ void main() {
 
     testWidgets('Health Assessment Created → Health focused on the sow + that assessment', (tester) async {
       await pumpSheet(tester, _n('healthAssessmentCreated', sowId: 's1', healthAssessmentId: 'a1'));
-      await tester.tap(find.text('Health Assessment Submitted'));
+      await tester.tap(find.text('Health assessment done'));
       await tester.pumpAndSettle();
 
       expect(find.text('probe:/sow-condition'), findsOneWidget);
@@ -399,7 +400,7 @@ void main() {
 
     testWidgets('Sow Attention → Health focused on the sow + that assessment', (tester) async {
       await pumpSheet(tester, _n('sowAttention', sowId: 's2', healthAssessmentId: 'a2', data: {'riskLevel': 'high'}));
-      await tester.tap(find.text('Sow Attention'));
+      await tester.tap(find.text('Sow attention'));
       await tester.pumpAndSettle();
       final launch = extras.last as HealthNotificationLaunch;
       expect((launch.sowId, launch.assessmentId), ('s2', 'a2'));
@@ -407,7 +408,7 @@ void main() {
 
     testWidgets('Leave Request → that caretaker\'s leave review', (tester) async {
       await pumpSheet(tester, _n('caretakerLeaveRequested', data: {'caretakerName': 'Maria', 'caretakerId': 'c1'}));
-      await tester.tap(find.text('Leave Request'));
+      await tester.tap(find.text('Leave request'));
       await tester.pumpAndSettle();
       final launch = extras.last as CaretakerNotificationLaunch;
       expect((launch.caretakerId, launch.reviewLeave, launch.taskId), ('c1', true, null));
@@ -415,7 +416,7 @@ void main() {
 
     testWidgets('Caretaker Joined → that caretaker', (tester) async {
       await pumpSheet(tester, _n('caretakerJoined', data: {'caretakerName': 'Maria', 'caretakerId': 'c1'}));
-      await tester.tap(find.text('Caretaker Joined'));
+      await tester.tap(find.text('Caretaker joined'));
       await tester.pumpAndSettle();
       final launch = extras.last as CaretakerNotificationLaunch;
       expect((launch.caretakerId, launch.reviewLeave), ('c1', false));
@@ -435,7 +436,7 @@ void main() {
 
     testWidgets('Farrowing Recorded → that sow', (tester) async {
       await pumpSheet(tester, _n('farrowingRecorded', sowId: 's3', data: {'caretakerName': 'Maria'}));
-      await tester.tap(find.text('Farrowing Recorded'));
+      await tester.tap(find.text('Farrowing recorded'));
       await tester.pumpAndSettle();
       expect(find.text('probe:/sow/:id'), findsOneWidget);
     });

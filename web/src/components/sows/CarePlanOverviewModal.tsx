@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Activity, CheckCircle2, Heart, Syringe, type LucideIcon } from 'lucide-react'
+import { CheckCircle2, Hand, Pill, Syringe, type LucideIcon } from 'lucide-react'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -13,8 +13,8 @@ import type { VaccinationCategory, VaccinationRecord } from '../../lib/types'
 
 const CATEGORY_ICON: Record<VaccinationCategory, LucideIcon> = {
   vaccine: Syringe,
-  medication: Heart,
-  practice: Activity,
+  medication: Pill,
+  practice: Hand,
 }
 
 interface Props {

@@ -513,6 +513,13 @@ class _HistoryCard extends StatelessWidget {
                               const HistoryUndoneChip(),
                               const SizedBox(width: 6),
                             ],
+                            // Risky, and nothing written about what was done.
+                            if (!readOnly &&
+                                a.riskLevel != 'low' &&
+                                a.actionTaken.trim().isEmpty) ...[
+                              const HistoryNoActionChip(),
+                              const SizedBox(width: 6),
+                            ],
                             RiskBadge(riskLevel: a.riskLevel),
                           ],
                         ),
@@ -568,10 +575,6 @@ class _HistoryCard extends StatelessWidget {
             riskLevel: a.riskLevel,
             indicators: [for (final sign in assessmentSigns(context, a)) signText(context, sign)],
           ),
-          const SizedBox(height: 12),
-          AssessmentSectionLabel(context.t('suggestedNextStepLabel')),
-          const SizedBox(height: 6),
-          SuggestedNextStep(assessment: a, compact: true),
           if (a.photosTotal > 0) ...[
             const SizedBox(height: 12),
             AssessmentSectionLabel(
@@ -692,53 +695,61 @@ class _HistoryCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           if (actionEditing) ...[
-            TextField(
+            ActionPicksAndNote(
               controller: actionDraft,
-              maxLines: 2,
-              style: const TextStyle(fontSize: 12),
-              decoration: InputDecoration(
-                hintText: context.t('describeActionShortPlaceholder'),
-              ),
+              enabled: !busy,
+              compact: true,
             ),
-            const SizedBox(height: 8),
-            ActionQuickPicks(controller: actionDraft, enabled: !busy),
             const SizedBox(height: 8),
             const SavedAsYouHint(),
             const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: busy ? null : onSaveAction,
-                    icon: const LucideIcon(Lucide.save, size: 12),
-                    label: Text(context.t('save')),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.emerald600,
-                      foregroundColor: AppColors.white,
-                      disabledBackgroundColor: AppColors.neutral300,
-                      elevation: 0,
-                      minimumSize: const Size.fromHeight(32),
-                      textStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
                   child: OutlinedButton(
                     onPressed: busy ? null : onCancelEditAction,
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.neutral700,
                       side: const BorderSide(color: AppColors.neutral300),
-                      minimumSize: const Size.fromHeight(32),
+                      minimumSize: const Size.fromHeight(36),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                       textStyle: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     child: Text(context.t('cancel')),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  // Nothing picked or written yet: nothing to save.
+                  child: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: actionDraft,
+                    builder: (context, value, _) => ElevatedButton.icon(
+                      onPressed: busy || value.text.trim().isEmpty
+                          ? null
+                          : onSaveAction,
+                      icon: const LucideIcon(Lucide.save, size: 12),
+                      label: Text(context.t('save')),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.emerald600,
+                        foregroundColor: AppColors.white,
+                        disabledBackgroundColor: AppColors.emerald200,
+                        disabledForegroundColor: AppColors.white,
+                        elevation: 0,
+                        minimumSize: const Size.fromHeight(36),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -762,13 +773,7 @@ class _HistoryCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          a.actionTaken,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.emerald700,
-                          ),
-                        ),
+                        SavedActionText(text: a.actionTaken, compact: true),
                         if (a.actionTakenBy.isNotEmpty) ...[
                           const SizedBox(height: 4),
                           Text(

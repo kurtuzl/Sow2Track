@@ -408,9 +408,21 @@ const buildOwnerNotification = (type, fields) => {
   };
 };
 
+/** What kind of task it is — so the Owner's bell shows the task's own icon
+ *  (Farm Task, Health Assessment, Heat Check, a vaccine / medicine /
+ *  practice). Only what the caller passes; older notifications have none. */
+const taskKindOf = (fields) => ({
+  ...(fields.taskCategory ? { taskCategory: fields.taskCategory } : {}),
+  ...(fields.taskAction ? { taskAction: fields.taskAction } : {}),
+  ...(fields.careCategory ? { careCategory: fields.careCategory } : {}),
+});
+
+const TASK_TYPES = new Set(["taskCompleted", "taskReopened", "taskCreated", "taskEdited", "taskDeleted"]);
+
 const notifyOwner = async (ownerId, farmId, type, fields) => {
   const notification = buildOwnerNotification(type, fields);
   if (!notification) return;
+  if (TASK_TYPES.has(type)) notification.data = { ...notification.data, ...taskKindOf(fields) };
   await pool.query(
     `INSERT INTO notifications (type, farm_id, owner_id, sow_id, breeding_id, task_id, health_assessment_id, data)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -476,6 +488,8 @@ const buildCaretakerNotification = (type, fields) => {
 const notifyCaretaker = async (caretakerId, farmId, type, fields) => {
   const notification = buildCaretakerNotification(type, fields);
   if (!notification) return;
+  // Which kind of task — so the caretaker's bell shows its own icon too.
+  notification.data = { ...notification.data, ...taskKindOf(fields) };
   await pool.query(
     `INSERT INTO notifications (type, farm_id, caretaker_id, sow_id, breeding_id, task_id, health_assessment_id, data)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -664,6 +678,8 @@ const createTask = async (req, res) => {
           taskId: saved.id,
           taskTitle: title,
           sowId,
+          taskCategory: category,
+          taskAction: action,
         });
       } catch (notifyError) {
         console.error(notifyError);
@@ -852,6 +868,8 @@ const updateTask = async (req, res) => {
           taskId: req.params.id,
           taskTitle: titleForNotify,
           sowId: sowForNotify,
+          taskCategory: saved.category,
+          taskAction: saved.action ?? null,
         });
       } catch (notifyError) {
         console.error(notifyError);
@@ -862,6 +880,8 @@ const updateTask = async (req, res) => {
           taskId: req.params.id,
           taskTitle: titleForNotify,
           sowId: sowForNotify,
+          taskCategory: saved.category,
+          taskAction: saved.action ?? null,
         });
       } catch (notifyError) {
         console.error(notifyError);
@@ -879,6 +899,8 @@ const updateTask = async (req, res) => {
         await notifyCaretaker(previousAssignedTo, req.farmId, "taskUnassigned", {
           taskTitle: titleForNotify,
           sowId: sowForNotify,
+          taskCategory: saved.category,
+          taskAction: saved.action ?? null,
         });
       } catch (notifyError) {
         console.error(notifyError);
@@ -920,6 +942,8 @@ const updateTask = async (req, res) => {
               await notifyCaretaker(oldSowCaretaker, req.farmId, "taskUnassigned", {
                 taskTitle: titleForNotify,
                 sowId: oldSowId,
+                taskCategory: saved.category,
+                taskAction: saved.action ?? null,
               });
             } catch (notifyError) {
               console.error(notifyError);
@@ -932,6 +956,8 @@ const updateTask = async (req, res) => {
                 taskId: req.params.id,
                 taskTitle: titleForNotify,
                 sowId: newSowId,
+                taskCategory: saved.category,
+                taskAction: saved.action ?? null,
               });
             } catch (notifyError) {
               console.error(notifyError);
@@ -1013,6 +1039,8 @@ const completeTask = async (req, res) => {
           taskTitle: current.title,
           sowId: current.sow_id ?? null,
           taskId: req.params.id,
+          taskCategory: current.category,
+          taskAction: current.action ?? null,
         });
       } catch (notifyError) {
         console.error(notifyError);
@@ -1089,6 +1117,8 @@ const reopenTask = async (req, res) => {
           taskTitle: current.title,
           sowId: current.sow_id ?? null,
           taskId: req.params.id,
+          taskCategory: current.category,
+          taskAction: current.action ?? null,
         });
       } catch (notifyError) {
         console.error(notifyError);
@@ -1122,6 +1152,8 @@ const deleteTask = async (req, res) => {
         await notifyCaretaker(current.assigned_to, current.farm_id, "taskDeletedByOwner", {
           taskTitle: current.title,
           sowId: current.sow_id ?? null,
+          taskCategory: current.category,
+          taskAction: current.action ?? null,
         });
       } catch (notifyError) {
         console.error(notifyError);
@@ -1158,6 +1190,8 @@ const getMyTasks = async (req, res) => {
          AND (
            assigned_to = $2
            OR (assigned_to IS NULL AND (action IS NULL OR action NOT IN ('health_assessment', 'heat_check'))
+               -- The Owner's own ("Me") tasks stay the Owner's.
+               AND created_by IS NOT NULL AND created_by IS DISTINCT FROM owner_id
                AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived))
          )`,
       [caretaker.farm_id, caretaker.id]
@@ -1235,6 +1269,8 @@ const completeMyTask = async (req, res) => {
       await notifyOwner(caretaker.owner_id, caretaker.farm_id, "taskCompleted", {
         caretakerName: actingCaretakerName(req),
         taskTitle: row.title,
+        taskCategory: row.category,
+        taskAction: row.action ?? null,
         sowId: row.sow_id ?? null,
         taskId: req.params.id,
       });
@@ -1339,6 +1375,8 @@ const reopenMyTask = async (req, res) => {
       await notifyOwner(caretaker.owner_id, caretaker.farm_id, "taskReopened", {
         caretakerName: actingCaretakerName(req),
         taskTitle: row.title,
+        taskCategory: row.category,
+        taskAction: row.action ?? null,
         sowId: row.sow_id ?? null,
         taskId: req.params.id,
       });
@@ -1423,6 +1461,7 @@ const createMyTask = async (req, res) => {
       await notifyOwner(caretaker.owner_id, caretaker.farm_id, "taskCreated", {
         caretakerName: actingCaretakerName(req),
         taskTitle: title,
+        taskCategory: category,
         sowId,
         taskId: saved.id,
       });
@@ -1544,6 +1583,8 @@ const updateMyTask = async (req, res) => {
         await notifyOwner(caretaker.owner_id, caretaker.farm_id, "taskEdited", {
           caretakerName: actingCaretakerName(req),
           taskTitle: changedKeys.includes("title") ? saved.title : current.title,
+          taskCategory: saved.category,
+          taskAction: saved.action ?? null,
           sowId: nextSowId !== undefined ? nextSowId : current.sow_id ?? null,
           taskId: req.params.id,
         });
@@ -1587,6 +1628,8 @@ const deleteMyTask = async (req, res) => {
         caretakerName: actingCaretakerName(req),
         taskTitle: current.title,
         sowId: current.sow_id ?? null,
+        taskCategory: current.category,
+        taskAction: current.action ?? null,
       });
     } catch (notifyError) {
       console.error(notifyError);

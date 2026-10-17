@@ -711,6 +711,12 @@ class _TasksScreenState extends State<TasksScreen> {
       if (task.assignedTo != null && task.completedByRole == 'owner') {
         return context.t('completedByYouCaretakerTaskLabel');
       }
+      // The Owner did it themselves: "Completed by you on …".
+      if (task.completedByRole == 'owner') {
+        return context.t('completedByYouOnDate', {
+          'date': task.completedAt != null ? formatDate(task.completedAt!) : '',
+        });
+      }
       if (task.completedByName != null) {
         return context.t('completedByNameOnDate', {
           'name': task.completedByName!,

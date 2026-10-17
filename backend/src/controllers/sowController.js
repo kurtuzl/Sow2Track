@@ -644,6 +644,8 @@ const updateSow = async (req, res) => {
             sowId: req.params.id,
             taskId: task.id,
             taskTitle: task.title,
+            taskCategory: task.category,
+            taskAction: task.action ?? null,
           });
         } catch (notifyError) {
           console.error(notifyError);

@@ -594,6 +594,10 @@ class _VaccinationTabState extends State<VaccinationTab> {
         sec.editable &&
         layout != _Layout.history &&
         !(layout == _Layout.gestation && sec.key != 'before');
+    // Still pregnant: After Farrowing / Piglets have their own Other care too
+    // — shown with a note instead of the button, so it doesn't look missing.
+    bool otherCareWaits(_SectionData sec) =>
+        layout == _Layout.gestation && sec.key != 'before';
     final beforeOthers = othersIn(sowRecords, CareGroup.before);
     final afterOthers = othersIn(sowRecords, CareGroup.after);
     final pigletOthers = othersIn(pigletRecords, CareGroup.piglets);
@@ -1179,7 +1183,9 @@ class _VaccinationTabState extends State<VaccinationTab> {
                   // In gestation nothing can have been given after farrowing
                   // yet (and the piglets aren't born) — only Before Farrowing
                   // records care given.
-                  if (sec.others.isNotEmpty || canRecordGivenIn(sec))
+                  if (sec.others.isNotEmpty ||
+                      canRecordGivenIn(sec) ||
+                      otherCareWaits(sec))
                     _OtherCare(
                       key: Key('vaxOtherCare-${sec.key}'),
                       sectionKey: sec.key,
@@ -1188,6 +1194,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
                       ended: cycleEnded && !sec.editable,
                       onRecordDone: _recordDone,
                       canRecordGiven: canRecordGivenIn(sec),
+                      waitsForFarrowing: otherCareWaits(sec),
                       busyId: vax.busyId,
                       onRecordGiven: () => recordGiven(sec.type),
                       onComplete: _complete,
@@ -2590,6 +2597,7 @@ class _OtherCare extends StatelessWidget {
     this.ended = false,
     this.onRecordDone,
     required this.canRecordGiven,
+    this.waitsForFarrowing = false,
     required this.busyId,
     required this.onRecordGiven,
     required this.onComplete,
@@ -2604,6 +2612,9 @@ class _OtherCare extends StatelessWidget {
   final bool ended;
   final void Function(VaccinationRecord)? onRecordDone;
   final bool canRecordGiven;
+
+  /// Still pregnant: "You can record care given here once she farrows."
+  final bool waitsForFarrowing;
   final String? busyId;
   final VoidCallback onRecordGiven;
   final void Function(VaccinationRecord) onComplete;
@@ -2642,9 +2653,14 @@ class _OtherCare extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          if (records.isEmpty && canRecordGiven)
+          if (records.isEmpty && (canRecordGiven || waitsForFarrowing))
             Text(
-              context.t('careOtherEmpty'),
+              context.t(
+                waitsForFarrowing
+                    ? 'careOtherAfterFarrowing'
+                    : 'careOtherEmpty',
+              ),
+              key: Key('vaxOtherCareNote-$sectionKey'),
               style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
             ),
           for (final r in records)

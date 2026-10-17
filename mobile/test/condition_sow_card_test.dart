@@ -60,6 +60,46 @@ Future<void> _pump(WidgetTester tester, ConditionRow row, {({String text, bool l
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
+  testWidgets('never checked: the same rows, with "Not assessed yet" in the signs row', (tester) async {
+    await _pump(
+      tester,
+      ConditionRow(breeding: _breeding(), sow: null, latest: null, assessedToday: false, assessmentCount: 0),
+    );
+    expect(
+      find.descendant(of: find.byKey(const Key('cardNoSignsLine')), matching: find.text('Not assessed yet')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('healthSubLine-s1')), findsOneWidget);
+    // The follow-up line fills its row too.
+    expect(
+      find.descendant(of: find.byKey(const Key('sowFollowUp-s1')), matching: find.text('No health checks yet this cycle')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('signs on one line (count + first two + more); See all lists every sign', (tester) async {
+    final latest = HealthAssessment.fromJson({
+      'id': 'a1', 'breedingId': 'b1', 'sowId': 's1', 'sowNumber': 'AYUN',
+      'assessmentDate': '2026-10-12', 'gestationDay': 72, 'riskLevel': 'high',
+      'riskIndicators': ['Not eating', 'Limping', 'Thin', 'Restless'],
+      'recommendation': '', 'actionTaken': '', 'submittedBy': 'u', 'submittedByName': 'U', 'ownerId': 'u',
+    });
+    await _pump(
+      tester,
+      ConditionRow(breeding: _breeding(), sow: null, latest: latest, assessedToday: false, assessmentCount: 1),
+    );
+    final line = find.byKey(const Key('cardSignsLine'));
+    expect(find.descendant(of: line, matching: find.textContaining('4 signs:', findRichText: true)), findsOneWidget);
+    expect(find.descendant(of: line, matching: find.textContaining('+2 more', findRichText: true)), findsOneWidget);
+    expect(find.textContaining('Restless', findRichText: true), findsNothing);
+    await tester.tap(find.byKey(const Key('cardSignsSeeAll')));
+    await tester.pumpAndSettle();
+    final sheet = find.byKey(const Key('cardSignsSheet'));
+    for (final sign in ['Not eating', 'Limping', 'Thin', 'Restless']) {
+      expect(find.descendant(of: sheet, matching: find.text(sign)), findsOneWidget);
+    }
+  });
+
   testWidgets('In Gestation: gestation day and progress; Next check with Change when one is planned', (tester) async {
     await _pump(
       tester,
@@ -68,7 +108,7 @@ void main() {
       onPlanCheck: () {},
     );
     expect(find.textContaining('72'), findsWidgets);
-    expect(find.text('63%'), findsOneWidget);
+    expect(find.textContaining('63% · Week'), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('sowNextCheckValue-s1'))).data, 'Oct 23, 2026 · Maria');
     expect(find.descendant(of: find.byKey(const Key('planCheck-s1')), matching: find.text('Change')), findsOneWidget);
     expect(find.byKey(const Key('lactation-b1')), findsNothing);

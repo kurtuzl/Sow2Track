@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Circle,
   ClipboardCheck,
-  Lightbulb,
   Pencil,
   Plus,
   Save,
@@ -22,11 +21,11 @@ import { assessedByText } from '../../lib/assessedBy'
 import { compareWithPrevious } from '../../lib/assessmentTrend'
 import type { HealthAssessment, HealthAssessmentHistoryEntry } from '../../lib/types'
 import { AssessmentTaskContext } from './AssessmentAuditInfo'
-import { ActionQuickPicks, SavedAsYouHint } from './ActionTaken'
+import { ActionPicksAndNote, SavedActionText, SavedAsYouHint } from './ActionTaken'
 import { actionRecordedByText, assessmentDayText } from '../../lib/actionTaken'
 import { RISK_STYLES } from './riskStyles'
 import { NextCheckNote, type NextCheckStatus } from './NextCheckNote'
-import { signsOf, suggestionFor } from '../../lib/assessmentRules'
+import { signsOf } from '../../lib/assessmentRules'
 import { AssessmentPhotos } from './AssessmentPhotos'
 
 interface Props {
@@ -136,32 +135,17 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
   ].join(' · ')
   const sectionLabel = 'mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500'
   const signs = signsOf(assessment, t)
-  // Web is the Owner's — written for the Owner.
-  const suggestion = suggestionFor(assessment, 'owner', t)
 
   const actionEditor = (
     <>
-      <textarea
-        rows={3}
-        value={actionDraft}
-        onChange={(e) => setActionDraft(e.target.value)}
-        autoFocus
-        className="w-full resize-none rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-        placeholder={t('describeActionPlaceholder')}
-      />
-      <div>
-        <div className="mb-1.5 text-[11px] font-medium text-neutral-500">
-          {t('actionQuickPicksLabel')}
-        </div>
-        <ActionQuickPicks draft={actionDraft} onChange={setActionDraft} />
-      </div>
+      <ActionPicksAndNote value={actionDraft} onChange={setActionDraft} />
       <div className="flex items-center justify-between gap-3">
         <SavedAsYouHint />
         <div className="flex gap-2">
           <button
             type="button"
             onClick={cancelAction}
-            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-50"
+            className="inline-flex h-9 items-center rounded-lg border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
           >
             {t('cancel')}
           </button>
@@ -169,9 +153,9 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
             type="button"
             onClick={saveAction}
             disabled={!actionDraft.trim() || savingAction}
-            className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-200"
           >
-            <Save className="size-3" />
+            <Save className="size-3.5" />
             {savingAction ? t('savingEllipsis') : t('save')}
           </button>
         </div>
@@ -183,7 +167,7 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
     <div className="space-y-2">
       <div className="flex items-start gap-2.5">
         <ClipboardCheck className="mt-0.5 size-4 flex-shrink-0 text-emerald-600" />
-        <p className="text-sm leading-relaxed text-neutral-700">{action.text}</p>
+        <SavedActionText text={action.text} />
       </div>
       {(recordedBy || action.at) && (
         <div
@@ -225,6 +209,12 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
               </div>
               <div className="text-xl font-bold text-white">{t(cfg.labelKey)}</div>
             </div>
+            {/* Why this result: the answers it's based on (not advice). */}
+            <p data-testid="assessment-why" className="mt-2 text-sm font-medium text-white/90">
+              {signs.length > 0
+                ? t('resultBasedOn', { signs: signs.map((s) => s.label).join(' · ') })
+                : t('resultBasedOnNone')}
+            </p>
 
             <div className="mt-3 space-y-1 text-sm text-white">
               <div className="flex items-center gap-1.5" data-testid="assessment-when">
@@ -290,7 +280,6 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
                         className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-600"
                       >
                         {sign.label}
-                        <span className="text-neutral-400">· {t('canBeNormalNow')}</span>
                       </span>
                     ) : (
                       <span
@@ -309,32 +298,6 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
                   {t('signsNoticedNone')}
                 </div>
               )}
-            </div>
-
-            {/* The app's suggestion — not something anyone did */}
-            <div>
-              <div className="mb-2 flex items-baseline gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                  {t('suggestedNextStepLabel')}
-                </span>
-                <span className="text-[11px] text-neutral-400">{t('fromTheAppNote')}</span>
-              </div>
-              <div className="space-y-2 rounded-xl bg-neutral-50 p-3.5" data-testid="assessment-recommendation">
-                <div className="flex items-start gap-2.5">
-                  <Lightbulb className="mt-0.5 size-4 flex-shrink-0 text-amber-500" />
-                  <p className="text-sm leading-relaxed text-neutral-700">{suggestion.main}</p>
-                </div>
-                {suggestion.tips.length > 0 && (
-                  <ul className="space-y-1 pl-6" data-testid="assessment-tips">
-                    {suggestion.tips.map((tip) => (
-                      <li key={tip} className="list-disc text-sm leading-relaxed text-neutral-700">
-                        {tip}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <p className="pl-6 text-xs text-neutral-500">{suggestion.disclaimer}</p>
-              </div>
             </div>
 
             {/* Follow-up */}

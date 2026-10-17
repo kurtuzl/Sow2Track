@@ -72,6 +72,10 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
   // Action Taken is a follow-up: shown as "Not recorded yet" + "Add Action
   // Taken" until someone records it — never an open field by default.
   bool _editingAction = false;
+  // Its own scroll, always from the top — never the form's leftover
+  // position (both sat on the sheet's shared scroll before, so a long form
+  // scrolled to Submit could leave the result scrolled past its content).
+  final ScrollController _scroll = ScrollController(keepScrollOffset: false);
   late final TextEditingController _actionDraft =
       TextEditingController(text: widget.assessment.actionTaken);
   bool _saving = false;
@@ -100,6 +104,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _actionDraft.dispose();
     super.dispose();
   }
@@ -202,6 +207,8 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
           ),
           Flexible(
             child: SingleChildScrollView(
+              key: const Key('assessmentResultScroll'),
+              controller: _scroll,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -242,6 +249,21 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
                               ),
                             ),
                           ],
+                        ),
+                        // Why this result: the answers it's based on (not advice).
+                        const SizedBox(height: 8),
+                        Text(
+                          signs.isNotEmpty
+                              ? context.t('resultBasedOn', {
+                                  'signs': [for (final s in signs) signText(context, s)].join(' · '),
+                                })
+                              : context.t('resultBasedOnNone'),
+                          key: const Key('assessmentWhy'),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.white.withValues(alpha: 0.9),
+                          ),
                         ),
                         const SizedBox(height: 12),
                         _heroMeta(const Key('assessmentWhen'), Lucide.calendar, when),
@@ -310,21 +332,6 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
                               ),
                             ],
                           ),
-                        const SizedBox(height: 20),
-                        // The app's suggestion — not something anyone did.
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            AssessmentSectionLabel(context.t('suggestedNextStepLabel'), uppercase: true),
-                            const SizedBox(width: 8),
-                            Text(
-                              context.t('fromTheAppNote'),
-                              style: const TextStyle(fontSize: 11, color: AppColors.neutral400),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        SuggestedNextStep(assessment: a),
                         const SizedBox(height: 20),
                         _followUpBlock(),
                         if (a.notes.trim().isNotEmpty) ...[
@@ -649,52 +656,45 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
       );
 
   List<Widget> _editor() => [
-        TextField(
-          controller: _actionDraft,
-          maxLines: 3,
-          enabled: !_saving,
-          autofocus: true,
-          style: const TextStyle(fontSize: 14),
-          decoration: InputDecoration(hintText: context.t('describeActionPlaceholder')),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          context.t('actionQuickPicksLabel'),
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: AppColors.neutral500),
-        ),
-        const SizedBox(height: 6),
-        ActionQuickPicks(controller: _actionDraft, enabled: !_saving),
+        ActionPicksAndNote(controller: _actionDraft, enabled: !_saving),
         const SizedBox(height: 10),
         const SavedAsYouHint(),
         const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
-              child: ElevatedButton.icon(
-                onPressed: _saving ? null : _saveAction,
-                icon: const LucideIcon(Lucide.save, size: 14),
-                label: Text(_saving ? context.t('savingEllipsis') : context.t('save')),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.emerald600,
-                  foregroundColor: AppColors.white,
-                  disabledBackgroundColor: AppColors.neutral300,
-                  elevation: 0,
-                  minimumSize: const Size.fromHeight(40),
-                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
               child: OutlinedButton(
                 onPressed: _saving ? null : _cancelEditAction,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.neutral700,
                   side: const BorderSide(color: AppColors.neutral300),
-                  minimumSize: const Size.fromHeight(40),
-                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  minimumSize: const Size.fromHeight(44),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                 ),
                 child: Text(context.t('cancel')),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              // Nothing picked or written yet: nothing to save.
+              child: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _actionDraft,
+                builder: (context, value, _) => ElevatedButton.icon(
+                  onPressed: _saving || value.text.trim().isEmpty ? null : _saveAction,
+                  icon: const LucideIcon(Lucide.save, size: 15),
+                  label: Text(_saving ? context.t('savingEllipsis') : context.t('save')),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.emerald600,
+                    foregroundColor: AppColors.white,
+                    disabledBackgroundColor: AppColors.emerald200,
+                    disabledForegroundColor: AppColors.white,
+                    elevation: 0,
+                    minimumSize: const Size.fromHeight(44),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                ),
               ),
             ),
           ],
@@ -709,12 +709,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
         children: [
           const LucideIcon(Lucide.clipboardCheck, size: 16, color: AppColors.emerald600),
           const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              a.actionTaken,
-              style: const TextStyle(fontSize: 14, height: 1.4, color: AppColors.neutral700),
-            ),
-          ),
+          Expanded(child: SavedActionText(text: a.actionTaken)),
         ],
       ),
       if (recordedBy.isNotEmpty) ...[

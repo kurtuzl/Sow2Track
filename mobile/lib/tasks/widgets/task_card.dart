@@ -10,6 +10,7 @@ import '../../models/task.dart';
 import 'task_due_line.dart';
 import 'vax_plan_task.dart';
 import 'task_card_parts.dart';
+import '../../shared/widgets/health_icon.dart';
 
 /// One task row on the Tasks screen — Figma Make `Tasks.tsx` card (same
 /// design as Web's Tasks page). Checkbox toggles complete/reopen; edit is
@@ -253,7 +254,7 @@ class TaskCard extends StatelessWidget {
                     action: onDoAssessment != null
                         ? FooterButton(
                             key: Key('taskDoAssessment-${task.id}'),
-                            icon: Lucide.stethoscope,
+                            icon: healthGlyph,
                             label: context.t('doAssessmentButton'),
                             onPressed: busy ? null : onDoAssessment,
                           )

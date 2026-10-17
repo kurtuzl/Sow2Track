@@ -4,6 +4,7 @@ import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
 import '../../i18n/t.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/health_icon.dart';
 
 /// Shared building blocks of the Health page — used by both Owner's
 /// `SowConditionScreen` and the Caretaker's `CaretakerHealthScreen` so the
@@ -27,14 +28,6 @@ bool matchesHealthRiskFilter(HealthRiskFilter filter, String? riskLevel) =>
       HealthRiskFilter.high => riskLevel == 'high',
     };
 
-List<(HealthRiskFilter, String)> healthRiskChips(BuildContext context) => [
-      (HealthRiskFilter.all, context.t('allSowsFilter')),
-      (HealthRiskFilter.high, context.t('needsAttentionFilter')),
-      (HealthRiskFilter.medium, context.t('needsMonitoringFilter')),
-      (HealthRiskFilter.low, context.t('normalFilter')),
-      (HealthRiskFilter.none, context.t('notAssessedFilter')),
-    ];
-
 /// The page title + subtitle — "Health" (Health Risk Assessment, with the
 /// Low/Medium/High stat cards + risk filter chips) or "Vaccination,
 /// Medication, & Practice" (Vaccination & Care, its own menu item).
@@ -45,15 +38,20 @@ class HealthPageHeader extends StatelessWidget {
     required this.counts,
     required this.filter,
     required this.onStatTap,
-    required this.onChip,
+    this.stageFilter,
     this.showAssessmentControls = true,
   });
 
   final HealthTab tab;
   final ({int low, int medium, int high, int none}) counts;
   final HealthRiskFilter filter;
+
+  /// Tap a count card: only those sows (tap again for everyone).
   final ValueChanged<HealthRiskFilter> onStatTap;
-  final ValueChanged<HealthRiskFilter> onChip;
+
+  /// All · In Gestation · After Farrowing · Not in Gestation — above the
+  /// counts (same order as Web).
+  final Widget? stageFilter;
 
   /// False hides the stat cards + chips even on the assessment tab (e.g. a
   /// Caretaker with no assigned sows has nothing to filter).
@@ -83,9 +81,9 @@ class HealthPageHeader extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            context.t(onAssessment
-                ? 'dailyConditionMonitoring'
-                : 'navCareSubtitle'),
+            context.t(
+              onAssessment ? 'dailyConditionMonitoring' : 'navCareSubtitle',
+            ),
             style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
           ),
           if (withControls) ..._assessmentControls(context),
@@ -95,75 +93,32 @@ class HealthPageHeader extends StatelessWidget {
   }
 
   List<Widget> _assessmentControls(BuildContext context) {
-    final chips = healthRiskChips(context);
+    _StatCard card(String level, int count, HealthRiskFilter f) => _StatCard(
+      riskLevel: level,
+      count: count,
+      active: filter == f,
+      onTap: () => onStatTap(f),
+    );
     return [
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              _StatCard(
-                riskLevel: 'low',
-                count: counts.low,
-                active: filter == HealthRiskFilter.low,
-                onTap: () => onStatTap(HealthRiskFilter.low),
-              ),
-              const SizedBox(width: 12),
-              _StatCard(
-                riskLevel: 'medium',
-                count: counts.medium,
-                active: filter == HealthRiskFilter.medium,
-                onTap: () => onStatTap(HealthRiskFilter.medium),
-              ),
-              const SizedBox(width: 12),
-              _StatCard(
-                riskLevel: 'high',
-                count: counts.high,
-                active: filter == HealthRiskFilter.high,
-                onTap: () => onStatTap(HealthRiskFilter.high),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 38,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: chips.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, i) {
-                final (value, label) = chips[i];
-                final selected = filter == value;
-                return InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => onChip(value),
-                  child: Container(
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? AppColors.emerald600
-                          : AppColors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: selected
-                            ? AppColors.emerald600
-                            : AppColors.neutral200,
-                      ),
-                    ),
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: selected
-                            ? AppColors.white
-                            : AppColors.neutral600,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+      if (stageFilter != null) ...[const SizedBox(height: 16), stageFilter!],
+      const SizedBox(height: 16),
+      // Normal · Monitoring · Attention · Not assessed — tap one to show
+      // only those (tap again for everyone).
+      Row(
+        children: [
+          card('low', counts.low, HealthRiskFilter.low),
+          const SizedBox(width: 10),
+          card('medium', counts.medium, HealthRiskFilter.medium),
+        ],
+      ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          card('high', counts.high, HealthRiskFilter.high),
+          const SizedBox(width: 10),
+          card('none', counts.none, HealthRiskFilter.none),
+        ],
+      ),
     ];
   }
 }
@@ -183,20 +138,23 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cfg = riskStyle(riskLevel);
+    final none = riskLevel == 'none';
+    final cfg = riskStyle(none ? 'low' : riskLevel);
+    final bg = none ? AppColors.neutral50 : cfg.bg;
+    final border = none ? AppColors.neutral200 : cfg.border;
+    final activeBorder = none ? AppColors.neutral500 : cfg.dot;
+    final text = none ? AppColors.neutral700 : cfg.text;
     return Expanded(
       child: InkWell(
+        key: Key('healthCount-$riskLevel'),
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: cfg.bg,
+            color: bg,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: active ? cfg.dot : cfg.border,
-              width: 2,
-            ),
+            border: Border.all(color: active ? activeBorder : border, width: 2),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -206,16 +164,16 @@ class _StatCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
-                  color: cfg.text,
+                  color: text,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
-                context.t(cfg.shortLabelKey),
+                context.t(none ? 'notAssessed' : cfg.shortLabelKey),
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
-                  color: cfg.text.withValues(alpha: 0.8),
+                  color: text.withValues(alpha: 0.8),
                 ),
               ),
             ],
@@ -232,7 +190,7 @@ class HealthEmptyState extends StatelessWidget {
     super.key,
     required this.titleKey,
     required this.messageKey,
-    this.icon = Lucide.activity,
+    this.icon = healthGlyph,
   });
 
   final String titleKey;
@@ -275,7 +233,11 @@ class HealthEmptyState extends StatelessWidget {
 }
 
 class HealthErrorBox extends StatelessWidget {
-  const HealthErrorBox({super.key, required this.message, required this.onRetry});
+  const HealthErrorBox({
+    super.key,
+    required this.message,
+    required this.onRetry,
+  });
 
   final String message;
   final VoidCallback onRetry;
@@ -298,7 +260,10 @@ class HealthErrorBox extends StatelessWidget {
             style: const TextStyle(color: AppColors.red700),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
+          OutlinedButton(
+            onPressed: onRetry,
+            child: Text(context.t('tryAgain')),
+          ),
         ],
       ),
     );

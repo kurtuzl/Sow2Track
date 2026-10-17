@@ -10,6 +10,7 @@ import '../../state/health_assessment_controller.dart';
 import '../../state/task_controller.dart';
 import '../widgets/assessment_audit_info.dart';
 import '../widgets/assessment_view_body.dart';
+import '../previous_action_prompt.dart';
 import 'assessment_form_sheet.dart';
 
 /// Figma Make `HealthAssessmentModal` for the Owner: the Health Assessment v2
@@ -24,7 +25,15 @@ Future<void> openHealthAssessmentSheet(
   HealthAssessment? previousAssessment,
   required VoidCallback onViewHistory,
   String? taskId,
-}) {
+}) async {
+  // Her last risky check has nothing written: ask first (optional).
+  final assessments = context.read<HealthAssessmentController>();
+  final go = await askPreviousAction(
+    context,
+    previousAssessment,
+    save: (id, text) => assessments.updateAssessment(id, actionTaken: text),
+  );
+  if (!go || !context.mounted) return;
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -41,7 +50,9 @@ Future<void> openHealthAssessmentSheet(
         stage: stage,
         breeding: breeding,
         previousAssessment: previousAssessment,
-        successMessageKey: taskId != null ? 'assessTaskCompleted' : 'assessmentSavedToHistory',
+        successMessageKey: taskId != null
+            ? 'assessTaskCompleted'
+            : 'assessmentSavedToHistory',
         submit: (answers, notes, photos) async {
           final saved = await c.createAssessmentV2(
             sowId: sow.id,
@@ -67,7 +78,7 @@ Future<void> openHealthAssessmentSheet(
           recheck: RecheckActions(
             load: c.assessmentApi.recheck,
             schedule: c.assessmentApi.scheduleRecheck,
-          planFromCard: true,
+            planFromCard: true,
           ),
           footer: AssessmentResultFooter(onViewHistory: onViewHistory),
         ),

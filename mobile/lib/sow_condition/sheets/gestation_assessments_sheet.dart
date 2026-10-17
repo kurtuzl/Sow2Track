@@ -251,13 +251,6 @@ class _CycleCard extends StatelessWidget {
                     ],
                   ),
                 ],
-                const SizedBox(height: 12),
-                Text(
-                  context.t('suggestedNextStepLabel'),
-                  style: TextStyle(fontSize: 12, color: AppColors.neutral500),
-                ),
-                const SizedBox(height: 4),
-                SuggestedNextStep(assessment: a, compact: true),
                 if (a.notes.trim().isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Container(

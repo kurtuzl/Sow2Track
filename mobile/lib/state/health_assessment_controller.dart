@@ -24,6 +24,7 @@ class ConditionRow {
     required this.latest,
     required this.assessedToday,
     required this.assessmentCount,
+    this.cycleChecks = const [],
     this.stage = SowLifecycle.gestation,
     this.assessStage = 'gestation',
     this.lactation,
@@ -50,6 +51,9 @@ class ConditionRow {
   final HealthAssessment? latest;
   final bool assessedToday;
   final int assessmentCount;
+
+  /// Every check this cycle, oldest first — the dots on her card.
+  final List<HealthAssessment> cycleChecks;
 }
 
 /// Owns the Sow Condition / Health Assessment data — Figma Make
@@ -206,6 +210,10 @@ class HealthAssessmentController extends ChangeNotifier {
       latest: forSow.isEmpty ? null : forSow.first,
       assessedToday: forSow.any((a) => a.assessmentDate == today),
       assessmentCount: forSow.length,
+      cycleChecks: [
+        for (final a in forSow.reversed)
+          if (breeding != null ? a.breedingId == breeding.id : a.breedingId.isEmpty) a,
+      ],
     );
   }
 

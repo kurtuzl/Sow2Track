@@ -1,18 +1,17 @@
 import type { ComponentType } from 'react'
 import {
-  Activity,
   ClipboardCheck,
   ClipboardList,
   Droplets,
   Hand,
   Pill,
   Syringe,
-  Wheat,
-} from 'lucide-react'
+  Wheat } from 'lucide-react'
 import { SowHeadIcon } from '../components/icons/PigIcons'
 import { getManilaNow, getManilaToday, parseISODate, toISODate } from './dates'
 import type { Task, TaskCategory, VaccinationCategory } from './types'
 import type { TranslationKey } from './i18n/translations'
+import { HealthIcon } from '../components/icons/HealthIcon'
 
 /**
  * Category → color/icon/label config shared by the Calendar and Tasks pages.
@@ -86,7 +85,7 @@ const CATEGORY_CONFIG: Record<TaskCategory, CategoryConfig> = {
   },
   'health-monitoring': {
     labelKey: 'categoryHealthMonitoring',
-    Icon: Activity,
+    Icon: HealthIcon,
     textClass: 'text-emerald-800',
     bgClass: 'bg-emerald-100',
     dotClass: 'bg-emerald-700',

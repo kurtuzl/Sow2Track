@@ -3,22 +3,49 @@ import type { HealthAssessment } from './types'
 
 type T = (key: TranslationKey, values?: Record<string, string | number>) => string
 
-/** Common follow-ups — tapping one adds it to the Action Taken text. */
+/** What was done — tap to pick, tap again to drop (same for Owner and
+ *  caretaker; the same list on the phone). */
 export const ACTION_QUICK_PICKS: TranslationKey[] = [
-  'actionPickInformedOwner',
   'actionPickCalledVet',
   'actionPickGaveMedication',
   'actionPickIsolatedSow',
   'actionPickIncreasedMonitoring',
   'actionPickChangedFeedWater',
+  'actionPickNothingYet',
 ]
+/** "Nothing yet" can't sit with anything that was done. */
+export const NOTHING_YET_KEY: TranslationKey = 'actionPickNothingYet'
 
-/** Adds a quick pick to the draft (once), separated by "; ". */
-export function addQuickPick(draft: string, pick: string): string {
-  const current = draft.trim()
-  if (!current) return pick
-  if (current.toLowerCase().includes(pick.toLowerCase())) return current
-  return `${current.replace(/[.;,\s]+$/, '')}; ${pick}`
+/** Between the picks and the free note in the saved text. */
+const NOTE_JOIN = ' — '
+
+/** One saved text: "Called the vet; Gave medication — vet comes tomorrow". */
+export function composeAction(picks: string[], note: string): string {
+  const head = picks.join('; ')
+  const tail = note.trim()
+  if (head && tail) return `${head}${NOTE_JOIN}${tail}`
+  return head || tail
+}
+
+/** Back into picks (the known labels, in their order) and the free note —
+ *  older notes simply land in the note. */
+export function splitAction(text: string, labels: string[]): { picks: string[]; note: string } {
+  const value = text.trim()
+  if (!value) return { picks: [], note: '' }
+  const known = new Map(labels.map((l) => [l.toLowerCase(), l]))
+  const at = value.indexOf(NOTE_JOIN)
+  const head = at >= 0 ? value.slice(0, at) : value
+  const rest = at >= 0 ? value.slice(at + NOTE_JOIN.length) : ''
+  const parts = head.split(';').map((p) => p.trim()).filter(Boolean)
+  const picks: string[] = []
+  const other: string[] = []
+  for (const p of parts) {
+    // A pick may have picked up a full stop; a note keeps its own.
+    const label = known.get(p.replace(/\.$/, '').toLowerCase())
+    if (label && !picks.includes(label)) picks.push(label)
+    else other.push(p)
+  }
+  return { picks, note: [...other, rest.trim()].filter(Boolean).join('; ') }
 }
 
 /**

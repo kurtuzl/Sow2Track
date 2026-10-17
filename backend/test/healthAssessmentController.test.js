@@ -798,3 +798,16 @@ test("serialized assessment: daysAfterFarrowing only for an After Farrowing asse
   await updateAssessment({ params: { id: "a1" }, ...REQ, body: { notes: "x" } }, res2);
   assert.equal(res2.body.assessment.daysAfterFarrowing, null);
 });
+
+test("buildOwnerNotification — a caretaker's written action rides along, so the Owner sees what was done", () => {
+  const { buildOwnerNotification } = require("../src/controllers/healthAssessmentController");
+  const n = buildOwnerNotification("healthAssessmentUpdated", {
+    caretakerName: "Kurtaker",
+    sowNumber: "AUG 31",
+    riskLevel: "high",
+    actionTaken: "Informed the owner; Gave medication",
+  });
+  assert.equal(n.data.actionTaken, "Informed the owner; Gave medication");
+  // A plain edit: no action text.
+  assert.equal(buildOwnerNotification("healthAssessmentUpdated", { caretakerName: "K" }).data.actionTaken, undefined);
+});

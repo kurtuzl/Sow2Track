@@ -81,7 +81,8 @@ class CaretakerHealthScreen extends StatefulWidget {
 class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
   HealthRiskFilter _filter = HealthRiskFilter.all;
   // In Gestation · After Farrowing — one stage at a time.
-  SowLifecycle _stage = SowLifecycle.gestation;
+  // null = All (all their sows) — first.
+  SowLifecycle? _stage;
   HealthTab get _tab =>
       widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late String? _focusSowId = widget.focusSowId ?? widget.task?.sowId;
@@ -282,7 +283,38 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
               onStatTap: (level) => setState(() {
                 _filter = _filter == level ? HealthRiskFilter.all : level;
               }),
-              onChip: (f) => setState(() => _filter = f),
+              // All · In Gestation · After Farrowing · Not in Gestation,
+              // each with its red / amber counts — above the count cards.
+              stageFilter: _focusSowId == null
+                  ? HealthStageFilter(
+                      stage: _stage,
+                      gestationCount: c.rows
+                          .where((r) => r.stage == SowLifecycle.gestation)
+                          .length,
+                      lactatingCount: c.rows
+                          .where((r) => r.stage == SowLifecycle.lactating)
+                          .length,
+                      otherCount: c.rows
+                          .where((r) => r.stage == SowLifecycle.none)
+                          .length,
+                      risk: {
+                        for (final s in [
+                          SowLifecycle.gestation,
+                          SowLifecycle.lactating,
+                          SowLifecycle.none,
+                        ])
+                          s: (
+                            high: c.rows
+                                .where((r) => r.stage == s && r.latest?.riskLevel == 'high')
+                                .length,
+                            medium: c.rows
+                                .where((r) => r.stage == s && r.latest?.riskLevel == 'medium')
+                                .length,
+                          ),
+                      },
+                      onChanged: (s) => setState(() => _stage = s),
+                    )
+                  : null,
             ),
             // What they can do here, in one line (health: any time; care:
             // the owner plans unless Care Planning is on).
@@ -361,7 +393,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       for (final row in c.rows)
         if (focus != null
             ? row.sowId == focus
-            : row.stage == _stage &&
+            : (_stage == null || row.stage == _stage) &&
                   matchesHealthRiskFilter(_filter, row.latest?.riskLevel))
           row,
     ];
@@ -369,18 +401,6 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
     final task = _pendingTask;
     final header = <Widget>[
       if (focus == null) ...[
-        HealthStageFilter(
-          stage: _stage,
-          gestationCount: c.rows
-              .where((r) => r.stage == SowLifecycle.gestation)
-              .length,
-          lactatingCount: c.rows
-              .where((r) => r.stage == SowLifecycle.lactating)
-              .length,
-          otherCount: c.rows.where((r) => r.stage == SowLifecycle.none).length,
-          onChanged: (s) => setState(() => _stage = s),
-        ),
-        const SizedBox(height: 12),
       ],
       if (focus != null)
         // "See all" (forward), on the right — ← top-left is the only "back".

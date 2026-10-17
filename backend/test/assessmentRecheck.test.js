@@ -234,8 +234,11 @@ test("A caretaker can't take an Owner-only recheck: assignTo 'me' is ignored for
 test("The Owner's own Health Assessment task is never visible to the sow's caretaker", () => {
   const caretaker = { id: "c1" };
   assert.equal(isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", action: "health_assessment" }, caretaker, true), false);
-  // Other unassigned sow tasks: unchanged.
-  assert.equal(isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", action: null }, caretaker, true), true);
+  // Other unassigned sow tasks a caretaker made: still shared.
+  assert.equal(
+    isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", action: null, created_by: "ct-uid", owner_id: "o1" }, caretaker, true),
+    true,
+  );
   assert.equal(isTaskVisibleToCaretaker({ assignedTo: null, sowId: "s1", action: "health_assessment" }, caretaker, true), false);
 });
 

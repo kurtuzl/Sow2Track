@@ -13,11 +13,9 @@ import {
   Plus,
   RotateCcw,
   Shield,
-  Stethoscope,
   Trash2,
   UserPlus,
-  UserX,
-} from 'lucide-react'
+  UserX } from 'lucide-react'
 import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
 import { EditTaskModal } from '../tasks/EditTaskModal'
@@ -34,6 +32,7 @@ import { canBeAssessed } from '../../lib/taskSowEligibility'
 import { useSowStages } from '../../hooks/useSowStages'
 import { VaxPlanTaskChip } from '../tasks/VaxPlanTaskPicker'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { HealthIcon } from '../icons/HealthIcon'
 
 interface Props {
   caretaker: Caretaker
@@ -315,7 +314,7 @@ export function CaretakerDetailModal({
               onClick={() => openAssessment(task)}
               className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700"
             >
-              <Stethoscope className="size-3.5" />
+              <HealthIcon className="size-3.5" />
               {t('doAssessmentButton')}
             </button>
           ) : (
@@ -383,7 +382,7 @@ export function CaretakerDetailModal({
               onClick={() => openAssessment(task)}
               className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700"
             >
-              <Stethoscope className="size-3.5" />
+              <HealthIcon className="size-3.5" />
               {t('doAssessmentButton')}
             </button>
           ) : (

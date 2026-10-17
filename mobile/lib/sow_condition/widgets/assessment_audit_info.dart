@@ -37,6 +37,28 @@ class HistoryUndoneChip extends StatelessWidget {
   }
 }
 
+/// A risky check with nothing written about what was done (same as Web).
+class HistoryNoActionChip extends StatelessWidget {
+  const HistoryNoActionChip({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('historyNoAction'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.amber50,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppColors.amber200),
+      ),
+      child: Text(
+        context.t('historyNoActionTag'),
+        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.amber700),
+      ),
+    );
+  }
+}
+
 /// Inside an expanded Condition History card (existing History UI, both
 /// roles): whether the assessment was undone (it stays listed — history is
 /// never erased), the Task it was performed for (task created vs. actually

@@ -43,6 +43,7 @@ abstract final class AppColors {
   static const Color amber500 = Color(0xFFF59E0B);
   static const Color amber600 = Color(0xFFD97706);
   static const Color amber700 = Color(0xFFB45309);
+  static const Color amber800 = Color(0xFF92400E);
   static const Color amber900 = Color(0xFF78350F);
 
   // Orange — "near farrowing" (8–14 days)

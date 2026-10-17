@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/task.dart';
 import 'app_colors.dart';
 import '../shared/widgets/lucide_icons.dart';
+import '../shared/widgets/health_icon.dart';
 
 /// Category → colour / icon / label config shared by the Tasks and Calendar
 /// screens. Mirrors the Web `web/src/lib/taskCategories.ts` — colours and
@@ -79,8 +80,8 @@ const Map<TaskCategory, CategoryConfig> _config = {
   // Health Assessment: a deeper green, #047857.
   TaskCategory.healthMonitoring: CategoryConfig(
     labelKey: 'categoryHealthMonitoring',
-    icon: Lucide.activity,
-    glyph: Lucide.activity,
+    icon: healthGlyph,
+    glyph: healthGlyph,
     foreground: AppColors.emerald800,
     background: AppColors.emerald100,
     border: AppColors.emerald300,

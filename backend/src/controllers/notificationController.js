@@ -138,7 +138,7 @@ const evaluateTaskNotification = (task, taskId, settings, today, now = Date.now(
         breedingId: null,
         taskId,
         healthAssessmentId: null,
-        data: { taskTitle: task.title || "", dueDate: task.dueDate },
+        data: { taskTitle: task.title || "", dueDate: task.dueDate, dueTime: task.dueTime || null },
       },
     };
   }
@@ -159,16 +159,18 @@ const evaluateTaskNotification = (task, taskId, settings, today, now = Date.now(
       breedingId: null,
       taskId,
       healthAssessmentId: null,
-      data: { taskTitle: task.title || "", days: daysUntil },
+      data: { taskTitle: task.title || "", days: daysUntil, dueDate: task.dueDate, dueTime: task.dueTime || null },
     },
   };
 };
 
 /** Sow Attention Alerts — one per health assessment flagged "high" or
  *  "medium" risk. */
-const evaluateSowAttention = (assessment, assessmentId, settings) => {
+const evaluateSowAttention = (assessment, assessmentId, settings, myUid = null) => {
   if (!settings.sowAttentionAlerts) return null;
   if (assessment.riskLevel !== "high" && assessment.riskLevel !== "medium") return null;
+  // Your own check: you already saw the result — no alert for yourself.
+  if (myUid && assessment.submittedBy === myUid) return null;
 
   return {
     eventKey: `sowAttention_${assessmentId}`,
@@ -178,7 +180,8 @@ const evaluateSowAttention = (assessment, assessmentId, settings) => {
       breedingId: assessment.breedingId ?? null,
       taskId: null,
       healthAssessmentId: assessmentId,
-      data: { sowNumber: assessment.sowNumber || "", riskLevel: assessment.riskLevel },
+      // Who checked her, so the alert says it.
+      data: { sowNumber: assessment.sowNumber || "", riskLevel: assessment.riskLevel, checkedBy: assessment.submittedByName || "" },
     },
   };
 };
@@ -195,6 +198,8 @@ const serializeNotification = (row) => ({
   caretakerId: row.caretaker_id ?? null,
   data: row.data || {},
   read: Boolean(row.read),
+  // Already dealt with: no label, not in "To do" (see SETTLED_SQL).
+  settled: Boolean(row.settled),
   readAt: toISO(row.read_at),
   createdAt: toISO(row.created_at),
 });
@@ -278,8 +283,8 @@ const WAITING_BREEDINGS_SQL = `
   WHERE b.farm_id = $1 AND NOT b.completed AND b.pregnancy_status = 'pending'
   GROUP BY b.id`;
 
-// An unread "due soon" / "overdue" for a task that's done or gone — hidden.
-const STALE_TASK_REMINDER = `(NOT n.read AND n.type IN ('taskReminder', 'taskOverdue')
+// A "due soon" / "overdue" for a task that's done or gone — hidden (read or not).
+const STALE_TASK_REMINDER = `(n.type IN ('taskReminder', 'taskOverdue')
                            AND (t.id IS NULL OR t.completed))`;
 
 const loadWaitingBreedings = async (farmId) => (await pool.query(WAITING_BREEDINGS_SQL, [farmId])).rows;
@@ -372,13 +377,20 @@ const generateTaskNotifications = async (req, settings, today, now = Date.now())
 
 const generateSowAttentionAlerts = async (req, settings) => {
   const { rows } = await pool.query(
-    `SELECT id, sow_id, breeding_id, sow_number, risk_level
+    `SELECT id, sow_id, breeding_id, sow_number, risk_level, submitted_by, submitted_by_name
      FROM health_assessments WHERE farm_id = $1 AND owner_id = $2 AND risk_level IN ('high', 'medium') AND undone_at IS NULL`,
     [req.farmId, req.user.uid]
   );
   for (const row of rows) {
-    const assessment = { sowId: row.sow_id, breedingId: row.breeding_id, sowNumber: row.sow_number, riskLevel: row.risk_level };
-    const result = evaluateSowAttention(assessment, row.id, settings);
+    const assessment = {
+      sowId: row.sow_id,
+      breedingId: row.breeding_id,
+      sowNumber: row.sow_number,
+      riskLevel: row.risk_level,
+      submittedBy: row.submitted_by,
+      submittedByName: row.submitted_by_name,
+    };
+    const result = evaluateSowAttention(assessment, row.id, settings, req.user.uid);
     if (result) await upsertNotification(req, result.eventKey, result.notification);
   }
 };
@@ -439,8 +451,10 @@ const OWNER_CARE_PLANS_SQL = `
       OR (b.completed AND b.farrowing_date IS NOT NULL
           AND b.farrowing_date >= ($3::date - ${CARE_LACTATION_DAYS})
           AND NOT (v.type = 'sow' AND v.scheduled_date < b.farrowing_date)
-          -- Bred again: her last litter's plans are view-only now.
-          AND NOT EXISTS (SELECT 1 FROM breedings b2 WHERE b2.sow_id = v.sow_id AND NOT b2.completed))
+          -- Bred again: HER last-cycle plans are view-only now — but piglets
+          -- still nursing keep their care open (same as the Tasks page).
+          AND (v.type = 'piglet'
+               OR NOT EXISTS (SELECT 1 FROM breedings b2 WHERE b2.sow_id = v.sow_id AND NOT b2.completed)))
     )`;
 
 const generateCareReminders = async (req, settings, today, hour = manilaHour()) => {
@@ -465,7 +479,7 @@ const generateCareReminders = async (req, settings, today, hour = manilaHour()) 
 
 // An unread care reminder whose plan is done, gone, or now a caretaker's
 // task — hidden (same as a done task's reminder).
-const STALE_CARE_REMINDER = `(NOT n.read AND n.type IN ('careDue', 'careOverdue')
+const STALE_CARE_REMINDER = `(n.type IN ('careDue', 'careOverdue')
   AND NOT EXISTS (SELECT 1 FROM vaccination_records v
                   JOIN breedings b ON b.id = v.breeding_id
                   WHERE v.id = n.data->>'planId' AND NOT v.completed
@@ -513,12 +527,83 @@ const generateMyCareReminders = async (caretaker, settings, today, hour = manila
 };
 
 // A caretaker's care reminder whose plan is done, gone, or no longer theirs.
-const STALE_MY_CARE_REMINDER = `(NOT n.read AND n.type IN ('careDue', 'careOverdue')
+const STALE_MY_CARE_REMINDER = `(n.type IN ('careDue', 'careOverdue')
   AND NOT EXISTS (SELECT 1 FROM vaccination_records v
                   JOIN breedings b ON b.id = v.breeding_id
                   WHERE v.id = n.data->>'planId' AND NOT v.completed
                     AND b.farrowing_caretaker_id = n.caretaker_id
                     AND NOT EXISTS (SELECT 1 FROM tasks t2 WHERE t2.vaccination_record_id = v.id)))`;
+
+// A notification that's already dealt with (display only — nothing deleted):
+// her sow is archived or gone; a newer reminder for the same task exists;
+// the decision was made (pregnancy, leave request, farrowing hand-over,
+// farm invitation); she farrowed or lost the pregnancy; the heat check
+// was recorded; or a newer assessment says she's fine.
+const SETTLED_SQL = `(CASE
+  WHEN n.sow_id IS NOT NULL AND (s.id IS NULL OR s.archived) THEN true
+  WHEN n.type IN ('taskReminder', 'taskOverdue') THEN EXISTS (
+    SELECT 1 FROM notifications n2
+    WHERE n2.task_id = n.task_id AND n2.type IN ('taskReminder', 'taskOverdue')
+      AND n2.created_at > n.created_at
+      AND n2.owner_id IS NOT DISTINCT FROM n.owner_id
+      AND n2.caretaker_id IS NOT DISTINCT FROM n.caretaker_id)
+  WHEN n.type = 'pregnancyDecisionDue' THEN NOT EXISTS (
+    SELECT 1 FROM breedings b WHERE b.id = n.breeding_id AND NOT b.completed AND b.pregnancy_status = 'pending')
+  WHEN n.type = 'farrowingReminder' THEN NOT EXISTS (
+    SELECT 1 FROM breedings b WHERE b.id = n.breeding_id AND NOT b.completed AND b.pregnancy_status = 'confirmed')
+  WHEN n.type = 'farrowingHandedOver' THEN NOT EXISTS (
+    SELECT 1 FROM breedings b WHERE b.id = n.breeding_id AND NOT b.completed
+      AND b.pregnancy_status <> 'unsuccessful' AND b.farrowing_caretaker_id = n.caretaker_id)
+  WHEN n.type IN ('heatCheckDue', 'secondHeatCheckDue', 'heatCheckLastDay') THEN (
+    NOT EXISTS (SELECT 1 FROM breedings b WHERE b.id = n.breeding_id AND NOT b.completed AND b.pregnancy_status = 'pending')
+    OR EXISTS (SELECT 1 FROM pregnancy_checks pc WHERE pc.breeding_id = n.breeding_id
+      AND n.data ? 'from' AND n.data ? 'to'
+      AND pc.check_date BETWEEN (n.data->>'from')::date AND (n.data->>'to')::date))
+  WHEN n.type = 'caretakerLeaveRequested' THEN NOT EXISTS (
+    SELECT 1 FROM caretakers c WHERE c.id = n.data->>'caretakerId'
+      AND c.leave_request_status = 'pending' AND c.leave_request_at <= n.created_at)
+  WHEN n.type = 'farmInvitation' THEN NOT EXISTS (
+    SELECT 1 FROM caretakers c WHERE c.id = n.caretaker_id AND c.status = 'pending')
+  WHEN n.type = 'sowAttention' THEN NOT EXISTS (
+    SELECT 1 FROM health_assessments h WHERE h.id = n.health_assessment_id)
+    OR EXISTS (SELECT 1 FROM notifications n2 WHERE n2.type = 'sowAttention'
+      AND n2.sow_id = n.sow_id AND n2.created_at > n.created_at
+      AND n2.owner_id IS NOT DISTINCT FROM n.owner_id AND n2.caretaker_id IS NOT DISTINCT FROM n.caretaker_id)
+    OR EXISTS (SELECT 1 FROM health_assessments h JOIN health_assessments a
+      ON a.sow_id = h.sow_id AND a.created_at > h.created_at AND a.risk_level = 'low'
+      WHERE h.id = n.health_assessment_id)
+  ELSE false
+END)`;
+
+// One row per thing: an older reminder about the SAME thing (task, care
+// plan, farrowing, heat check, hand-over, pregnancy decision) is hidden once
+// a newer one exists — "Due soon" → "Due today" → "Overdue" reads as one
+// row that changes, never a pile. Display only: nothing is deleted.
+const SAME_PERSON = `n2.owner_id IS NOT DISTINCT FROM n.owner_id AND n2.caretaker_id IS NOT DISTINCT FROM n.caretaker_id
+      AND n2.created_at > n.created_at`;
+const SUPERSEDED_SQL = `(
+  (n.type IN ('taskReminder', 'taskOverdue') AND n.task_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM notifications n2 WHERE n2.task_id = n.task_id
+      AND n2.type IN ('taskReminder', 'taskOverdue') AND ${SAME_PERSON}))
+  OR (n.type IN ('careDue', 'careOverdue') AND n.data ? 'planId' AND EXISTS (
+    SELECT 1 FROM notifications n2 WHERE n2.type IN ('careDue', 'careOverdue')
+      AND n2.data->>'planId' = n.data->>'planId' AND ${SAME_PERSON}))
+  OR (n.type IN ('farrowingReminder', 'farrowingHandedOver', 'pregnancyDecisionDue') AND n.breeding_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM notifications n2 WHERE n2.type = n.type
+      AND n2.breeding_id = n.breeding_id AND ${SAME_PERSON}))
+  OR (n.type IN ('healthAssessmentCreated', 'healthAssessmentCreatedByOwner') AND n.health_assessment_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM notifications n2 WHERE n2.type = 'sowAttention'
+      AND n2.health_assessment_id = n.health_assessment_id
+      AND n2.owner_id IS NOT DISTINCT FROM n.owner_id AND n2.caretaker_id IS NOT DISTINCT FROM n.caretaker_id))
+  -- An alert about your OWN health check (from before that stopped): you saw the result.
+  OR (n.type = 'sowAttention' AND EXISTS (
+    SELECT 1 FROM health_assessments h WHERE h.id = n.health_assessment_id
+      AND (h.submitted_by = n.owner_id
+           OR h.submitted_by = (SELECT c.caretaker_uid FROM caretakers c WHERE c.id = n.caretaker_id))))
+  OR (n.type IN ('heatCheckDue', 'secondHeatCheckDue', 'heatCheckLastDay') AND n.breeding_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM notifications n2 WHERE n2.type IN ('heatCheckDue', 'secondHeatCheckDue', 'heatCheckLastDay')
+      AND n2.breeding_id = n.breeding_id AND ${SAME_PERSON}))
+)`;
 
 // GET /api/notifications — generates any notifications now due for the
 // caller's own farm (lazy/on-demand), then returns every notification for
@@ -535,10 +620,12 @@ const listNotifications = async (req, res) => {
     await generateCareReminders(req, settings, today);
 
     const { rows } = await pool.query(
-      `SELECT n.* FROM notifications n LEFT JOIN tasks t ON t.id = n.task_id
+      `SELECT n.*, ${SETTLED_SQL} AS settled
+       FROM notifications n LEFT JOIN tasks t ON t.id = n.task_id LEFT JOIN sows s ON s.id = n.sow_id
        WHERE n.farm_id = $1 AND n.owner_id = $2
          AND NOT (${STALE_TASK_REMINDER}
                   OR ${STALE_CARE_REMINDER}
+                  OR ${SUPERSEDED_SQL}
                   OR (NOT n.read AND n.type = 'taskReminder' AND t.assigned_to IS NOT NULL))
        ORDER BY n.created_at DESC`,
       [req.farmId, req.user.uid]
@@ -704,7 +791,7 @@ const evaluateMyTaskReminder = (task, taskId, settings, today, caretakerId, visi
       breedingId: null,
       taskId,
       healthAssessmentId: null,
-      data: { taskTitle: task.title || "", days: daysUntil },
+      data: { taskTitle: task.title || "", days: daysUntil, dueDate: task.dueDate, dueTime: task.dueTime || null },
     },
   };
 };
@@ -728,7 +815,7 @@ const evaluateMyTaskOverdue = (task, taskId, settings, today, caretakerId, visib
       breedingId: null,
       taskId,
       healthAssessmentId: null,
-      data: { taskTitle: task.title || "", dueDate: task.dueDate },
+      data: { taskTitle: task.title || "", dueDate: task.dueDate, dueTime: task.dueTime || null },
     },
   };
 };
@@ -740,10 +827,12 @@ const evaluateMyTaskOverdue = (task, taskId, settings, today, caretakerId, visib
  *  — fixed to match evaluateSowAttention's own gating exactly, including
  *  carrying riskLevel in the payload so the client can render the correct
  *  Medium/High body text instead of defaulting to one of them. */
-const evaluateMySowAttention = (assessment, assessmentId, settings, caretakerId, sowIsMine) => {
+const evaluateMySowAttention = (assessment, assessmentId, settings, caretakerId, sowIsMine, myUid = null) => {
   if (!sowIsMine) return null;
   if (!settings.sowAttentionAlerts) return null;
   if (assessment.riskLevel !== "high" && assessment.riskLevel !== "medium") return null;
+  // Your own check: you already saw the result — no alert for yourself.
+  if (myUid && assessment.submittedBy === myUid) return null;
 
   return {
     eventKey: `mySowAttention_${caretakerId}_${assessmentId}`,
@@ -753,7 +842,7 @@ const evaluateMySowAttention = (assessment, assessmentId, settings, caretakerId,
       breedingId: assessment.breedingId ?? null,
       taskId: null,
       healthAssessmentId: assessmentId,
-      data: { sowNumber: assessment.sowNumber || "", riskLevel: assessment.riskLevel },
+      data: { sowNumber: assessment.sowNumber || "", riskLevel: assessment.riskLevel, checkedBy: assessment.submittedByName || "" },
     },
   };
 };
@@ -829,7 +918,7 @@ const generateMyTaskNotifications = async (caretaker, settings, today, assignedS
     taskRows ??
     (
       await pool.query(
-        `SELECT id, sow_id, assigned_to, title, due_date::text AS due_date, due_time, action
+        `SELECT id, sow_id, assigned_to, created_by, owner_id, title, due_date::text AS due_date, due_time, action
          FROM tasks WHERE farm_id = $1 AND NOT completed`,
         [caretaker.farmId]
       )
@@ -838,6 +927,8 @@ const generateMyTaskNotifications = async (caretaker, settings, today, assignedS
     const task = {
       sowId: row.sow_id,
       assignedTo: row.assigned_to,
+      createdBy: row.created_by ?? null,
+      ownerId: row.owner_id ?? null,
       action: row.action ?? null,
       title: row.title,
       dueDate: row.due_date,
@@ -863,15 +954,22 @@ const generateMySowAttentionAlerts = async (caretaker, settings, assignedSowIds,
     assessmentRows ??
     (
       await pool.query(
-        `SELECT id, sow_id, breeding_id, sow_number, risk_level
+        `SELECT id, sow_id, breeding_id, sow_number, risk_level, submitted_by, submitted_by_name
          FROM health_assessments WHERE farm_id = $1 AND risk_level IN ('high', 'medium') AND undone_at IS NULL`,
         [caretaker.farmId]
       )
     ).rows;
   for (const row of rows) {
-    const assessment = { sowId: row.sow_id, breedingId: row.breeding_id, sowNumber: row.sow_number, riskLevel: row.risk_level };
+    const assessment = {
+      sowId: row.sow_id,
+      breedingId: row.breeding_id,
+      sowNumber: row.sow_number,
+      riskLevel: row.risk_level,
+      submittedBy: row.submitted_by,
+      submittedByName: row.submitted_by_name,
+    };
     const sowIsMine = Boolean(assessment.sowId) && assignedSowIds.has(assessment.sowId);
-    const result = evaluateMySowAttention(assessment, row.id, settings, caretaker.id, sowIsMine);
+    const result = evaluateMySowAttention(assessment, row.id, settings, caretaker.id, sowIsMine, caretaker.caretakerUid ?? null);
     if (result) {
       await upsertMyNotification(caretaker.id, caretaker.farmId, result.eventKey, result.notification);
     }
@@ -893,7 +991,7 @@ const getMyNotifications = async (req, res) => {
     // Reminder-style generation only runs for a genuinely active relationship.
     const caretakerRow = await findMyActiveCaretaker(req.user.uid);
     if (caretakerRow) {
-      const caretaker = { id: caretakerRow.id, farmId: caretakerRow.farm_id };
+      const caretaker = { id: caretakerRow.id, farmId: caretakerRow.farm_id, caretakerUid: req.user.uid };
 
       const settings = await loadNotificationSettings(req.user.uid);
 
@@ -916,10 +1014,12 @@ const getMyNotifications = async (req, res) => {
     // the SERVER's own resolved req.user.uid — never client-supplied — so
     // this can only ever match the caller's own direct-uid notifications.
     const { rows } = await pool.query(
-      `SELECT n.* FROM notifications n LEFT JOIN tasks t ON t.id = n.task_id
+      `SELECT n.*, ${SETTLED_SQL} AS settled
+       FROM notifications n LEFT JOIN tasks t ON t.id = n.task_id LEFT JOIN sows s ON s.id = n.sow_id
        WHERE (n.caretaker_id = ANY($1::text[]) OR recipient_uid = $2)
          AND NOT (${STALE_TASK_REMINDER}
                   OR ${STALE_MY_CARE_REMINDER}
+                  OR ${SUPERSEDED_SQL}
                   OR (NOT n.read AND n.type IN ('taskReminder', 'taskOverdue')
                       AND t.assigned_to IS NOT NULL AND t.assigned_to IS DISTINCT FROM n.caretaker_id))
        ORDER BY n.created_at DESC`,
@@ -1022,6 +1122,9 @@ module.exports = {
   inFarm,
   DEFAULT_NOTIFICATION_SETTINGS,
   normalizeTaskReminderMinutes,
+  serializeNotification,
+  SETTLED_SQL,
+  SUPERSEDED_SQL,
   // Exported for reuse by the proactive scheduler (backend/src/jobs/
   // notificationScheduler.js) — the SAME generation path GET /api/notifications
   // and GET /api/notifications/mine use, so a scheduler tick and an on-demand

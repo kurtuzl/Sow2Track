@@ -1,15 +1,14 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
-  Activity,
   ArrowLeft,
   CalendarClock,
   ClipboardCheck,
   Eye,
   History,
   RefreshCw,
-  ChevronRight,
-} from 'lucide-react'
+  X,
+  ChevronRight } from 'lucide-react'
 import { PlanHealthCheckModal } from '../../components/sowCondition/PlanHealthCheckModal'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
@@ -33,22 +32,14 @@ import {
 } from '../../lib/gestation'
 import { lactationOf, sowLifecycleOf } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { TranslationKey } from '../../lib/i18n/translations'
 import { signsOf } from '../../lib/assessmentRules'
 import { cycleNumbersOf } from '../../lib/cycles'
 import type { AssessmentStage, Breeding, Caretaker, HealthAssessment, RiskLevel, Sow, Task } from '../../lib/types'
 import { TaskBanner } from '../../components/ui/TaskBanner'
 import { flashElement } from '../../lib/flash'
+import { HealthIcon } from '../../components/icons/HealthIcon'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
-
-const FILTER_CHIPS: { value: RiskFilter; labelKey: TranslationKey }[] = [
-  { value: 'all', labelKey: 'allSowsFilter' },
-  { value: 'high', labelKey: 'needsAttentionFilter' },
-  { value: 'medium', labelKey: 'needsMonitoringFilter' },
-  { value: 'low', labelKey: 'normalFilter' },
-  { value: 'none', labelKey: 'notAssessedFilter' },
-]
 
 /** Her stage now and the cycle a new assessment belongs to — the same rule
  *  as the server (utils/assessmentStage.resolveAssessmentStage). */
@@ -63,8 +54,8 @@ function assessmentStageOf(list: Breeding[], today: string): { stage: Assessment
   return { stage: 'open', breeding: latest }
 }
 
-type StageTab = 'gestation' | 'lactating' | 'other'
-const tabOf = (stage: AssessmentStage): StageTab =>
+type StageTab = 'all' | 'gestation' | 'lactating' | 'other'
+const tabOf = (stage: AssessmentStage): Exclude<StageTab, 'all'> =>
   stage === 'gestation' || stage === 'lactating' ? stage : 'other'
 
 // Figma Make `SowCondition.tsx` — daily health-risk monitoring for every
@@ -112,6 +103,8 @@ export function SowConditionPage() {
     sowNumber: string
   } | null>(null)
   const [viewing, setViewing] = useState<HealthAssessment | null>(null)
+  // "See all" on a card's signs: every sign in a small window.
+  const [signsFor, setSignsFor] = useState<{ sow: Sow; assessment: HealthAssessment } | null>(null)
   // Caretakers' Health Assessment tasks — assessing a sow with one pending
   // completes it (same as on the caretaker's Health page). Extra: the page
   // loads without them.
@@ -214,7 +207,8 @@ export function SowConditionPage() {
 
   // Every active sow, at every stage — In Gestation, After Farrowing, and
   // Open & waiting (weaned / not bred, or bred and waiting for her check).
-  const [stageTab, setStageTab] = useState<StageTab>('gestation')
+  // "All" first: the counts cover the whole farm.
+  const [stageTab, setStageTab] = useState<StageTab>('all')
   const stageRows = useMemo(() => {
     const today = getTodayString()
     return sows
@@ -222,16 +216,41 @@ export function SowConditionPage() {
       .map((sow) => ({ sow, ...assessmentStageOf(breedings.filter((b) => b.sowId === sow.id), today) }))
   }, [sows, breedings, focusedSowId])
   const stageCounts = {
+    all: stageRows.length,
     gestation: stageRows.filter((r) => tabOf(r.stage) === 'gestation').length,
     lactating: stageRows.filter((r) => tabOf(r.stage) === 'lactating').length,
     other: stageRows.filter((r) => tabOf(r.stage) === 'other').length,
   }
+  // Each stage's sows needing attention / monitoring — shown on its tab, so
+  // you see where the problems are without opening it.
+  const riskByTab = useMemo(() => {
+    const latest = new Map<string, RiskLevel>()
+    for (const a of [...assessments].sort((x, y) =>
+      `${x.assessmentDate}${x.createdAt}`.localeCompare(`${y.assessmentDate}${y.createdAt}`),
+    )) {
+      latest.set(a.sowId, a.riskLevel)
+    }
+    const out: Record<StageTab, { high: number; medium: number }> = {
+      all: { high: 0, medium: 0 },
+      gestation: { high: 0, medium: 0 },
+      lactating: { high: 0, medium: 0 },
+      other: { high: 0, medium: 0 },
+    }
+    for (const r of stageRows) {
+      const risk = latest.get(r.sow.id)
+      if (risk === 'high' || risk === 'medium') {
+        out[tabOf(r.stage)][risk]++
+        out.all[risk]++
+      }
+    }
+    return out
+  }, [stageRows, assessments])
 
   const sowData = useMemo(() => {
     const rank: Record<RiskLevel, number> = { high: 0, medium: 1, low: 2 }
     // One stage at a time (a sow-focused link shows her whatever her stage).
     return stageRows
-      .filter((r) => focusedSowId || tabOf(r.stage) === stageTab)
+      .filter((r) => focusedSowId || stageTab === 'all' || tabOf(r.stage) === stageTab)
       .map(({ sow, stage, breeding }) => {
         // Her latest assessment, whatever the stage it was made in.
         const forSow = assessments
@@ -245,6 +264,10 @@ export function SowConditionPage() {
           latestAssessment,
           hasAssessmentToday: forSow.some((a) => a.assessmentDate === getTodayString()),
           assessmentCount: forSow.length,
+          // Every check this cycle, oldest first — the dots on her card.
+          cycleChecks: forSow
+            .filter((a) => (breeding ? a.breedingId === breeding.id : !a.breedingId))
+            .reverse(),
         }
       })
       .sort((a, b) => {
@@ -373,25 +396,57 @@ export function SowConditionPage() {
 
         {/* In Gestation · After Farrowing · Open & waiting */}
         {!focusedSowId && (
-          <div role="group" data-testid="health-stage-filter" className="mt-4 flex w-fit gap-1 rounded-xl bg-neutral-100 p-1">
-            {(['gestation', 'lactating', 'other'] as const).map((stage) => (
+          <div
+            role="group"
+            data-testid="health-stage-filter"
+            className="mt-4 flex max-w-full gap-1 overflow-x-auto rounded-xl bg-neutral-100 p-1 sm:w-fit [&::-webkit-scrollbar]:hidden"
+            style={{ scrollbarWidth: 'none' }}
+          >
+            {(['all', 'gestation', 'lactating', 'other'] as const).map((stage) => (
               <button
                 key={stage}
                 type="button"
                 data-testid={`health-stage-${stage}`}
                 aria-pressed={stageTab === stage}
                 onClick={() => setStageTab(stage)}
-                className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+                className={`flex flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
                   stageTab === stage ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-700'
                 }`}
               >
-                <span
-                  className={`size-2 rounded-full ${
-                    stage === 'gestation' ? 'bg-emerald-500' : stage === 'lactating' ? 'bg-pink-500' : 'bg-neutral-400'
-                  }`}
-                />
-                {t(stage === 'gestation' ? 'inGestation' : stage === 'lactating' ? 'lactatingSectionTitle' : 'otherStagesTab')} (
-                {stageCounts[stage]})
+                {stage !== 'all' && (
+                  <span
+                    className={`size-2 rounded-full ${
+                      stage === 'gestation' ? 'bg-emerald-500' : stage === 'lactating' ? 'bg-pink-500' : 'bg-neutral-400'
+                    }`}
+                  />
+                )}
+                {t(
+                  stage === 'all'
+                    ? 'allStagesTab'
+                    : stage === 'gestation'
+                      ? 'inGestation'
+                      : stage === 'lactating'
+                        ? 'lactatingSectionTitle'
+                        : 'otherStagesTab',
+                )}{' '}
+                ({stageCounts[stage]})
+                {/* Where the problems are, without opening the tab. */}
+                {stage !== 'all' && riskByTab[stage].high > 0 && (
+                  <span
+                    data-testid={`health-stage-${stage}-attention`}
+                    className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-red-100 px-1 text-[10px] font-bold text-red-700"
+                  >
+                    {riskByTab[stage].high}
+                  </span>
+                )}
+                {stage !== 'all' && riskByTab[stage].medium > 0 && (
+                  <span
+                    data-testid={`health-stage-${stage}-monitoring`}
+                    className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-amber-100 px-1 text-[10px] font-bold text-amber-800"
+                  >
+                    {riskByTab[stage].medium}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -399,8 +454,9 @@ export function SowConditionPage() {
 
         {!focusedSowId && (
           <>
-            {/* Today's condition stats */}
-            <div className="mt-5 grid grid-cols-3 gap-3">
+            {/* Normal · Monitoring · Attention · Not assessed — tap one to
+                show only those (tap again for everyone). */}
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {(['low', 'medium', 'high'] as const).map((level) => {
                 const cfg = RISK_STYLES[level]
                 const isActive = filter === level
@@ -408,6 +464,8 @@ export function SowConditionPage() {
                   <button
                     key={level}
                     type="button"
+                    data-testid={`health-count-${level}`}
+                    aria-pressed={isActive}
                     onClick={() => setFilter(isActive ? 'all' : level)}
                     className={`rounded-xl border-2 p-3 text-left transition-all ${cfg.bg} ${
                       isActive
@@ -426,27 +484,18 @@ export function SowConditionPage() {
                   </button>
                 )
               })}
-            </div>
-
-            {/* Filter chips */}
-            <div
-              className="mt-4 flex gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden"
-              style={{ scrollbarWidth: 'none' }}
-            >
-              {FILTER_CHIPS.map((chip) => (
-                <button
-                  key={chip.value}
-                  type="button"
-                  onClick={() => setFilter(chip.value)}
-                  className={`min-w-[9rem] flex-shrink-0 whitespace-nowrap rounded-xl border px-4 py-2 text-center text-sm font-medium transition-colors ${
-                    filter === chip.value
-                      ? 'border-emerald-600 bg-emerald-600 text-white'
-                      : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
-                  }`}
-                >
-                  {t(chip.labelKey)}
-                </button>
-              ))}
+              <button
+                type="button"
+                data-testid="health-count-none"
+                aria-pressed={filter === 'none'}
+                onClick={() => setFilter(filter === 'none' ? 'all' : 'none')}
+                className={`rounded-xl border-2 bg-neutral-50 p-3 text-left transition-all ${
+                  filter === 'none' ? 'border-neutral-500 ring-2 ring-neutral-200' : 'border-neutral-200'
+                }`}
+              >
+                <div className="text-2xl font-bold text-neutral-700">{counts.none}</div>
+                <div className="mt-1 text-xs font-medium text-neutral-500">{t('notAssessed')}</div>
+              </button>
             </div>
           </>
         )}
@@ -479,7 +528,7 @@ export function SowConditionPage() {
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
             {filteredData.length === 0 ? (
               <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center">
-                <Activity className="mx-auto mb-4 size-16 text-neutral-300" />
+                <HealthIcon className="mx-auto mb-4 size-16 text-neutral-300" />
                 <p className="mb-2 font-semibold text-neutral-900">
                   {t('noSowsFoundTitle')}
                 </p>
@@ -489,7 +538,7 @@ export function SowConditionPage() {
               </div>
             ) : (
               displayData.map(
-                ({ sow, stage, breeding, latestAssessment, hasAssessmentToday }, index) => {
+                ({ sow, stage, breeding, latestAssessment, hasAssessmentToday, cycleChecks }, index) => {
                   const group = groupOf(stage)
                   const groupStarts =
                     showGroups && (index === 0 || groupOf(displayData[index - 1].stage) !== group)
@@ -538,15 +587,16 @@ export function SowConditionPage() {
                                       ? t('stageNeedsRebreeding')
                                       : t('stageOpen')}
                             </div>
-                            {(lactation || (stage === 'gestation' && breeding)) && (
-                              <div className="mt-0.5 text-xs text-neutral-400">
-                                {lactation
-                                  ? t('weaningOnLabel', { date: formatDate(lactation.weaningDate) })
-                                  : t('expectedFarrowingInline', {
-                                      date: formatDate(breeding!.expectedFarrowingDate),
-                                    })}
-                              </div>
-                            )}
+                            {/* Always this row (kept empty when nothing applies). */}
+                            <div className="mt-0.5 min-h-4 text-xs text-neutral-400">
+                              {lactation
+                                ? t('weaningOnLabel', { date: formatDate(lactation.weaningDate) })
+                                : stage === 'gestation' && breeding
+                                  ? t('dueOnShort', { date: formatDate(breeding.expectedFarrowingDate) })
+                                  : stage === 'bred'
+                                    ? t('groupWaitingCheck')
+                                    : ' '}
+                            </div>
                           </div>
 
                           {cfg && latestAssessment ? (
@@ -573,96 +623,169 @@ export function SowConditionPage() {
                         </div>
 
                         {/* After Farrowing: lactation progress (until weaning) */}
+                        <div className="mt-3 h-4">
                         {lactation && breeding ? (
-                          <div className="mt-3" data-testid={`health-lactation-${breeding.id}`}>
-                            <div className="mb-1 flex justify-between text-xs text-neutral-500">
-                              <span>{t('dayXofY', { day: lactation.day, total: lactation.total })}</span>
-                              <span className="font-semibold text-pink-700">
-                                {t('weaningOnLabel', { date: formatDate(lactation.weaningDate) })}
-                              </span>
-                            </div>
-                            <div className="h-2 overflow-hidden rounded-full bg-neutral-100">
+                          <div className="flex h-4 items-center gap-3" data-testid={`health-lactation-${breeding.id}`}>
+                            <div className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-100">
                               <div
                                 className="h-full rounded-full bg-pink-500"
                                 style={{ width: `${Math.min(100, Math.round((lactation.day / lactation.total) * 100))}%` }}
                               />
                             </div>
+                            <span className="flex-shrink-0 text-xs font-medium text-pink-700">
+                              {t('dayXofY', { day: lactation.day, total: lactation.total })}
+                            </span>
                           </div>
                         ) : stage === 'gestation' && breeding ? (
                         /* Gestation progress */
-                        <div className="mt-3">
-                          <div className="mb-1 flex justify-between text-xs text-neutral-500">
-                            <span>{t('gestationProgress')}</span>
-                            <span className="font-semibold text-emerald-600">
-                              {progress}%
-                            </span>
-                          </div>
-                          <div className="h-2 overflow-hidden rounded-full bg-neutral-100">
+                        <div className="flex h-4 items-center gap-3" title={t('dayOfTotalDays', { day: cappedGestationDay(day, breeding.gestationDays), total: breeding.gestationDays })}>
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-100">
                             <div
                               className="h-full rounded-full bg-emerald-500"
                               style={{ width: `${progress}%` }}
                             />
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-400">
-                            <span>{t('dayOfTotalDays', { day: cappedGestationDay(day, breeding.gestationDays), total: breeding.gestationDays })}</span>
-                            <span className="flex-shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 font-medium leading-normal text-emerald-700">
-                              {t('weekOfTotalWeeks', {
-                                week: gestationWeek(cappedGestationDay(day, breeding.gestationDays)),
-                                total: totalGestationWeeks(breeding.gestationDays),
-                              })}
-                            </span>
-                          </div>
+                          <span className="flex-shrink-0 text-xs font-medium text-emerald-700">
+                            {progress}% ·{' '}
+                            {t('weekOfTotalWeeks', {
+                              week: gestationWeek(cappedGestationDay(day, breeding.gestationDays)),
+                              total: totalGestationWeeks(breeding.gestationDays),
+                            })}
+                          </span>
                         </div>
                         ) : null}
+                        </div>
 
-                        {latestAssessment && (
-                          <div className="mt-2 text-xs text-neutral-500">
-                            {t('lastAssessed', { date: formatDate(latestAssessment.assessmentDate) })}
-                            {hasAssessmentToday && (
-                              <span className="ml-2 font-medium text-emerald-600">
-                                ✓ {t('doneToday')}
-                              </span>
-                            )}
+                        {(
+                          <div className="mt-3 flex min-h-[2.25rem] flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-neutral-100 pt-3 text-xs text-neutral-500">
+                            <span>
+                              {t('lastAssessed', {
+                                date: latestAssessment ? formatDate(latestAssessment.assessmentDate) : '—',
+                              })}
+                              {hasAssessmentToday && (
+                                <span className="ml-2 font-medium text-emerald-600">
+                                  ✓ {t('doneToday')}
+                                </span>
+                              )}
+                            </span>
+                        {/* Her checks this cycle as dots, oldest → newest. */}
+                        {cycleChecks.length > 1 && (
+                          <div data-testid={`health-timeline-${sow.id}`} className="flex items-center gap-2">
+                            <span>{t('healthTimelineLabel')}</span>
+                            <span className="flex flex-wrap items-center gap-1">
+                              {cycleChecks.length > 12 && <span className="mr-0.5">+{cycleChecks.length - 12}</span>}
+                              {cycleChecks.slice(-12).map((a) => (
+                                <span
+                                  key={a.id}
+                                  data-testid="health-timeline-dot"
+                                  data-risk={a.riskLevel}
+                                  title={`${formatDate(a.assessmentDate)} · ${t(RISK_STYLES[a.riskLevel].labelKey)}`}
+                                  className={`size-2.5 rounded-full ${RISK_STYLES[a.riskLevel].dot}`}
+                                />
+                              ))}
+                            </span>
+                          </div>
+                        )}
                           </div>
                         )}
                         {/* Monitor / Needs Attention with no follow-up yet */}
-                        {latestAssessment && latestAssessment.riskLevel !== 'low' && !latestAssessment.actionTaken && (
+                        {/* Where the follow-up stands — every card has this line. */}
+                        <div className="mt-2 h-7">
+                          {!latestAssessment ? (
+                            <div
+                              data-testid={`sow-follow-up-${sow.id}`}
+                              className="flex h-7 items-center gap-1.5 rounded-lg bg-neutral-50 px-2.5 text-xs font-medium text-neutral-500"
+                            >
+                              <span className="size-1.5 rounded-full bg-neutral-300" />
+                              {t('noChecksThisCycle')}
+                            </div>
+                          ) : latestAssessment.riskLevel === 'low' ? (
+                            <div
+                              data-testid={`sow-follow-up-${sow.id}`}
+                              className="flex h-7 items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 text-xs font-medium text-emerald-700"
+                            >
+                              <span aria-hidden="true">✓</span>
+                              {t('noFollowUpNeeded')}
+                            </div>
+                          ) : latestAssessment.actionTaken ? (
+                            <div
+                              data-testid={`sow-follow-up-${sow.id}`}
+                              className="flex h-7 min-w-0 items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 text-xs text-emerald-800"
+                              title={latestAssessment.actionTaken}
+                            >
+                              <span aria-hidden="true">✓</span>
+                              <span className="flex-shrink-0 font-semibold">{t('actionRecordedShort')}</span>
+                              <span className="truncate">{latestAssessment.actionTaken.replace(/; /g, ' · ')}</span>
+                            </div>
+                          ) : (
+                            <div
+                              data-testid={`sow-no-action-${sow.id}`}
+                              className="flex h-7 items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 text-xs font-medium text-amber-800"
+                            >
+                              <span className="size-1.5 rounded-full bg-amber-500" />
+                              {t('noActionRecordedYet')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Signs — always right above the buttons. */}
+                      <div className="mt-auto">
+                      {latestAssessment &&
+                        latestAssessment.riskIndicators.length > 0 &&
+                        cfg ? (
                           <div
-                            data-testid={`sow-no-action-${sow.id}`}
-                            className="mt-2 flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800"
+                            data-testid={`health-signs-${sow.id}`}
+                            className={`flex items-center gap-2 border-t px-4 py-2.5 ${cfg.bg} ${cfg.border}`}
                           >
-                            <span className="size-1.5 rounded-full bg-amber-500" />
-                            {t('noActionRecordedYet')}
+                            <cfg.Icon className={`size-4 flex-shrink-0 ${cfg.text}`} />
+                            {(() => {
+                              const labels = signsOf(latestAssessment, t).map((sign) => sign.label)
+                              const more = labels.length - 2
+                              return (
+                                <p className={`min-w-0 flex-1 truncate text-xs ${cfg.text}`}>
+                                  <span className="font-semibold">
+                                    {t(labels.length === 1 ? 'signsCountOne' : 'signsCount', { n: labels.length })}
+                                  </span>{' '}
+                                  {labels.slice(0, 2).join(' · ')}
+                                  {more > 0 && ` · ${t('signsMore', { n: more })}`}
+                                </p>
+                              )
+                            })()}
+                            <button
+                              type="button"
+                              data-testid={`health-signs-all-${sow.id}`}
+                              onClick={() => setSignsFor({ sow, assessment: latestAssessment })}
+                              className={`flex flex-shrink-0 items-center gap-0.5 text-xs font-semibold underline-offset-2 hover:underline ${cfg.text}`}
+                            >
+                              {t('seeAllSigns')}
+                              <ChevronRight className="size-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          // Normal: no warning signs. Never checked: not assessed yet.
+                          <div
+                            data-testid={`health-signs-${sow.id}`}
+                            className={`flex items-center gap-2 border-t px-4 py-2.5 text-xs ${
+                              latestAssessment
+                                ? 'border-emerald-100 bg-emerald-50/60 text-emerald-700'
+                                : 'border-neutral-100 bg-neutral-50 text-neutral-500'
+                            }`}
+                          >
+                            <span
+                              className={`size-2 flex-shrink-0 rounded-full ${latestAssessment ? 'bg-emerald-500' : 'bg-neutral-300'}`}
+                            />
+                            {latestAssessment ? t('noWarningSigns') : t('notAssessedYet')}
                           </div>
                         )}
                       </div>
-
-                      {/* Risk indicators strip */}
-                      {latestAssessment &&
-                        latestAssessment.riskIndicators.length > 0 &&
-                        cfg && (
-                          <div
-                            className={`border-t px-4 py-2.5 ${cfg.bg} ${cfg.border}`}
-                          >
-                            <div className="flex items-start gap-1.5">
-                              <cfg.Icon
-                                className={`mt-0.5 size-4 flex-shrink-0 ${cfg.text}`}
-                              />
-                              <p
-                                className={`text-xs leading-relaxed ${cfg.text}`}
-                              >
-                                {signsOf(latestAssessment, t).map((sign) => sign.label).join(' · ')}
-                              </p>
-                            </div>
-                          </div>
-                        )}
 
                       {/* Actions — mt-auto pins this to the bottom of the
                           card regardless of how much content sits above it
                           (e.g. a missing risk strip or "Last assessed" line
                           on a Not Assessed card), so every card in a row
                           lines its buttons up at the same height. */}
-                      <div className="mt-auto space-y-2 border-t border-neutral-100 px-4 py-3">
+                      <div className="space-y-2 border-t border-neutral-100 px-4 py-3">
                         {/* Next check: her open Health Assessment task (mine
                             or her caretaker's) — assessing her completes it.
                             Planned / changed right here. */}
@@ -794,6 +917,7 @@ export function SowConditionPage() {
               .sort((a, b) => `${b.assessmentDate}${b.createdAt}`.localeCompare(`${a.assessmentDate}${a.createdAt}`))[0]
           }
           taskId={assessTaskId ?? undefined}
+          onPreviousUpdated={handleChanged}
           onClose={() => {
             setAssessingSowId(null)
             setAssessTaskId(null)
@@ -834,6 +958,53 @@ export function SowConditionPage() {
           onChanged={handleChanged}
           onDeleted={handleDeleted}
         />
+      )}
+
+      {/* Every sign of a card's latest check. */}
+      {signsFor && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setSignsFor(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            data-testid="health-signs-modal"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-neutral-100 px-5 py-4">
+              <div className="min-w-0">
+                <h2 className="truncate text-base font-semibold text-neutral-900">{signsFor.sow.tagId}</h2>
+                <p className="text-xs text-neutral-500">
+                  {t('lastAssessed', { date: formatDate(signsFor.assessment.assessmentDate) })} ·{' '}
+                  {t(RISK_STYLES[signsFor.assessment.riskLevel].labelKey)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSignsFor(null)}
+                aria-label={t('close')}
+                className="rounded-full p-1.5 text-neutral-500 hover:bg-neutral-100"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="max-h-[60vh] overflow-y-auto px-5 py-4">
+              <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                {t('signsNoticedLabel')} ({signsOf(signsFor.assessment, t).length})
+              </div>
+              <ul className="space-y-1.5">
+                {signsOf(signsFor.assessment, t).map((sign) => (
+                  <li key={sign.code} className="flex items-start gap-2 text-sm text-neutral-800">
+                    <span className={`mt-1.5 size-2 flex-shrink-0 rounded-full ${RISK_STYLES[signsFor.assessment.riskLevel].dot}`} />
+                    {sign.label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
       )}
 
       {viewing && (

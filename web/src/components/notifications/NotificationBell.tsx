@@ -4,12 +4,15 @@ import { useNavigate } from 'react-router-dom'
 import { useLanguage } from '../../hooks/useLanguage'
 import { useNotifications } from '../../hooks/useNotifications'
 import { notificationDestination } from '../../lib/notifications'
+import { isToDo } from '../../lib/notificationStyle'
 import type { AppNotification } from '../../lib/types'
 import { NotificationPanel } from './NotificationPanel'
 
 export function NotificationBell() {
   const { t } = useLanguage()
-  const { unreadCount, refresh, markRead } = useNotifications()
+  const { notifications, refresh, markRead } = useNotifications()
+  // The red badge: how many things need you (not how much news is unread).
+  const toDoCount = notifications.filter((n) => isToDo(n)).length
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const wrapperRef = useRef<HTMLDivElement>(null)
@@ -52,9 +55,12 @@ export function NotificationBell() {
         className="relative rounded-xl p-2 text-neutral-600 transition-colors hover:bg-neutral-100"
       >
         <Bell className="size-5" />
-        {unreadCount > 0 && (
-          <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white">
-            {unreadCount > 9 ? '9+' : unreadCount}
+        {toDoCount > 0 && (
+          <span
+            data-testid="notifications-badge"
+            className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white"
+          >
+            {toDoCount > 9 ? '9+' : toDoCount}
           </span>
         )}
       </button>

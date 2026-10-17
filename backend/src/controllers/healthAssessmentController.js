@@ -191,6 +191,8 @@ const buildOwnerNotification = (type, fields) => {
       sowNumber: fields.sowNumber || "",
       riskLevel: fields.riskLevel || "",
       ...(fields.taskTitle ? { taskTitle: fields.taskTitle } : {}),
+      // A caretaker wrote what was done (only that changed): say what.
+      ...(fields.actionTaken ? { actionTaken: fields.actionTaken } : {}),
     },
   };
 };
@@ -1363,6 +1365,7 @@ const updateMyAssessment = async (req, res) => {
 
     const body = req.body || {};
     const meaningfulChange = isMeaningfulAssessmentChange(body, current);
+    const actionOnly = isActionTakenOnlyEdit(body, current);
 
     const { error, row } = await updateWithHistory(req, body, current, {
       name: req.userProfile?.displayName || req.userProfile?.email || "Caretaker",
@@ -1385,6 +1388,7 @@ const updateMyAssessment = async (req, res) => {
           healthAssessmentId: current.id,
           sowNumber: current.sow_number,
           riskLevel: row.risk_level,
+          actionTaken: actionOnly ? row.action_taken || "" : "",
         });
       } catch (notifyError) {
         console.error(notifyError);

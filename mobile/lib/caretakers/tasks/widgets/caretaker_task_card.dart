@@ -10,6 +10,7 @@ import '../../../models/task.dart';
 import '../../../tasks/widgets/task_card_parts.dart';
 import '../../../tasks/widgets/task_due_line.dart';
 import '../../../tasks/widgets/vax_plan_task.dart';
+import '../../../shared/widgets/health_icon.dart';
 
 /// One task row on the Caretaker Tasks screen — the same Figma card design
 /// as the Owner `TaskCard` (`tasks/widgets/task_card.dart`): Overdue (red),
@@ -75,6 +76,12 @@ class CaretakerTaskCard extends StatelessWidget {
   // (e.g. a deleted account), falls back to a truthful generic "Completed by
   // Owner/Caretaker" label rather than guessing a name.
   String _completionLine(BuildContext context) {
+    // Done by the person looking at it: "Completed by you on …".
+    if (task.completedBy != null && task.completedBy == currentUid) {
+      return context.t('completedByYouOnDate', {
+        'date': task.completedAt != null ? formatDate(task.completedAt!) : '',
+      });
+    }
     if (task.completedByName != null) {
       return context.t('completedByNameOnDate', {
         'name': task.completedByName!,
@@ -321,7 +328,7 @@ class CaretakerTaskCard extends StatelessWidget {
                             onPressed: busy ? null : onToggle,
                           )
                         : FooterButton(
-                            icon: Lucide.stethoscope,
+                            icon: healthGlyph,
                             label: context.t('openAssessmentLabel'),
                             onPressed: busy ? null : onToggle,
                           ),

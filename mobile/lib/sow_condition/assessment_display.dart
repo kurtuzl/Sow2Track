@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
+import '../core/assessment.dart';
 import '../core/assessment_rules.dart';
+import '../core/date_utils.dart';
 import '../i18n/t.dart';
 import '../models/health_assessment.dart';
 import '../state/auth_controller.dart';
@@ -24,9 +26,8 @@ List<({String code, String label, bool soft})> assessmentSigns(BuildContext cont
   ];
 }
 
-/// A sign's label, with "can be normal now" when it can be for her stage.
-String signText(BuildContext context, ({String code, String label, bool soft}) sign) =>
-    sign.soft ? '${sign.label} · ${context.t('canBeNormalNow')}' : sign.label;
+/// A sign's label (as answered — no interpretation added).
+String signText(BuildContext context, ({String code, String label, bool soft}) sign) => sign.label;
 
 /// Whether the viewer is the farm owner (else a caretaker) — the Suggested
 /// next step is written for who's reading it.
@@ -78,9 +79,10 @@ class SuggestedNextStep extends StatelessWidget {
           ),
           if (!compact && tips.isNotEmpty) ...[
             const SizedBox(height: 8),
-            for (final tip in tips)
+            // Each tip its own key — the same key twice blanks the screen.
+            for (final (i, tip) in tips.indexed)
               Padding(
-                key: const Key('assessmentTip'),
+                key: Key('assessmentTip-$i'),
                 padding: const EdgeInsets.only(left: 28, bottom: 4),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -105,6 +107,290 @@ class SuggestedNextStep extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// A card's signs on ONE line — "4 signs: Not eating · Limping · +2 more"
+/// — with "See all" opening every sign (same as Web).
+class CardSignsLine extends StatelessWidget {
+  const CardSignsLine({super.key, required this.assessment, required this.sowNumber});
+
+  final HealthAssessment assessment;
+  final String sowNumber;
+
+  @override
+  Widget build(BuildContext context) {
+    final cfg = riskStyle(assessment.riskLevel);
+    final labels = [for (final s in assessmentSigns(context, assessment)) s.label];
+    final more = labels.length - 2;
+    return Container(
+      key: const Key('cardSignsLine'),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: cfg.bg,
+        border: Border(top: BorderSide(color: cfg.border)),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+      child: Row(
+        children: [
+          LucideIcon(cfg.icon, size: 16, color: cfg.text),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: context.t(labels.length == 1 ? 'signsCountOne' : 'signsCount', {'n': labels.length}),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  TextSpan(
+                    text: ' ${labels.take(2).join(' · ')}'
+                        '${more > 0 ? ' · ${context.t('signsMore', {'n': more})}' : ''}',
+                  ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: cfg.text),
+            ),
+          ),
+          TextButton(
+            key: const Key('cardSignsSeeAll'),
+            onPressed: () => _showAll(context, labels),
+            style: TextButton.styleFrom(
+              foregroundColor: cfg.text,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(context.t('seeAllSigns')),
+                LucideIcon(Lucide.chevronRight, size: 14, color: cfg.text),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAll(BuildContext context, List<String> labels) {
+    final cfg = riskStyle(assessment.riskLevel);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Padding(
+          key: const Key('cardSignsSheet'),
+          padding: const EdgeInsets.fromLTRB(24, 16, 16, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          sowNumber,
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${sheetContext.t('lastAssessed', {'date': formatDate(assessment.assessmentDate)})} · '
+                          '${sheetContext.t(cfg.labelKey)}',
+                          style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    tooltip: sheetContext.t('close'),
+                    icon: const LucideIcon(Lucide.x, size: 20, color: AppColors.neutral500),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '${sheetContext.t('signsNoticedLabel').toUpperCase()} (${labels.length})',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.neutral500),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final label in labels)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                margin: const EdgeInsets.only(top: 6),
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(color: cfg.dot, shape: BoxShape.circle),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  label,
+                                  style: const TextStyle(fontSize: 14, color: AppColors.neutral800),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The follow-up line on a sow card when it isn't "No action recorded yet":
+/// "No health checks yet this cycle" (grey), "✓ No follow-up needed"
+/// (Normal), or "✓ Action recorded: Called the vet · Gave medication".
+class CardFollowUpLine extends StatelessWidget {
+  const CardFollowUpLine({super.key, required this.sowId, required this.latest});
+
+  final String sowId;
+  final HealthAssessment? latest;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = latest;
+    final (bg, fg, lead, text) = a == null
+        ? (AppColors.neutral50, AppColors.neutral500, '•', context.t('noChecksThisCycle'))
+        : a.riskLevel == HealthAssessment.riskLow
+        ? (AppColors.emerald50, AppColors.emerald700, '✓', context.t('noFollowUpNeeded'))
+        : (AppColors.emerald50, AppColors.emerald800, '✓', '${context.t('actionRecordedShort')} ${a.actionTaken.replaceAll('; ', ' · ')}');
+    return Container(
+      key: Key('sowFollowUp-$sowId'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+      child: Row(
+        children: [
+          Text(lead, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: fg),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The signs row when there are none to list: green "No warning signs"
+/// for a Normal check, grey "Not assessed yet" if never checked — so every
+/// card has its signs row in the same place.
+class CardNoSignsLine extends StatelessWidget {
+  const CardNoSignsLine({super.key, required this.assessed});
+
+  final bool assessed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('cardNoSignsLine'),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: assessed ? AppColors.emerald50 : AppColors.neutral50,
+        border: Border(top: BorderSide(color: assessed ? AppColors.emerald100 : AppColors.neutral100)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: assessed ? AppColors.emerald500 : AppColors.neutral300,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            context.t(assessed ? 'noWarningSigns' : 'notAssessedYet'),
+            style: TextStyle(fontSize: 12, color: assessed ? AppColors.emerald700 : AppColors.neutral500),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Her checks this cycle as dots, oldest → newest, coloured by result
+/// (same as Web) — "This cycle: ● ● ●". Hold one for its date and result.
+class HealthTimeline extends StatelessWidget {
+  const HealthTimeline({super.key, required this.checks});
+
+  final List<HealthAssessment> checks;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = checks.length > 12 ? checks.sublist(checks.length - 12) : checks;
+    return Row(
+      children: [
+        Text(
+          context.t('healthTimelineLabel'),
+          style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+        ),
+        const SizedBox(width: 8),
+        if (checks.length > 12)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Text(
+              '+${checks.length - 12}',
+              style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+            ),
+          ),
+        Flexible(
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final a in shown)
+                Tooltip(
+                  message: '${formatDate(a.assessmentDate)} · ${context.t(riskStyle(a.riskLevel).labelKey)}',
+                  child: Container(
+                    key: Key('healthTimelineDot-${a.riskLevel}'),
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: riskStyle(a.riskLevel).dot,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

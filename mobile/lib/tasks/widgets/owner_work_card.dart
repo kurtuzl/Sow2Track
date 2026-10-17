@@ -122,8 +122,16 @@ class OwnerWorkCard extends StatelessWidget {
             ? context.t('dueInDaysMany', {'n': days})
             : null;
         dueText = relative == null ? dateText : '$dateText ($relative)';
+        // Done by the person looking at it: "Completed by you on …".
+        final mine =
+            r.completedByUid != null &&
+            r.completedByUid == context.read<AuthController>().user?.uid;
         subline = done && (r.completedBy != null || r.completedDate != null)
-            ? (r.completedBy != null
+            ? (mine
+                  ? context.t('completedByYouOnDate', {
+                      'date': formatDate(r.completedDate),
+                    })
+                  : r.completedBy != null
                   ? context.t('completedByNameOnDate', {
                       'name': r.completedBy!,
                       'date': formatDate(r.completedDate),

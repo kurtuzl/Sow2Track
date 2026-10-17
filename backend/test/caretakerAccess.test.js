@@ -98,8 +98,23 @@ test("isTaskVisibleToCaretaker — visible when explicitly assigned to this care
   assert.equal(isTaskVisibleToCaretaker({ assignedTo: "c1", sowId: null }, CARETAKER, false), true);
 });
 
-test("isTaskVisibleToCaretaker — visible when unassigned AND the linked sow is theirs", () => {
-  assert.equal(isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1" }, CARETAKER, true), true);
+test("isTaskVisibleToCaretaker — visible when a caretaker made it unassigned AND the linked sow is theirs", () => {
+  assert.equal(
+    isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", created_by: "ct-uid", owner_id: "o1" }, CARETAKER, true),
+    true,
+  );
+});
+
+test("isTaskVisibleToCaretaker — the Owner's own (\"Me\") task never shows to the sow's caretaker", () => {
+  // "Who will do it? Me" saves no assignee — it stays the Owner's.
+  assert.equal(
+    isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", created_by: "o1", owner_id: "o1" }, CARETAKER, true),
+    false,
+  );
+  assert.equal(
+    isTaskVisibleToCaretaker({ assignedTo: null, sowId: "s1", createdBy: "o1", ownerId: "o1" }, CARETAKER, true),
+    false,
+  );
 });
 
 test("isTaskVisibleToCaretaker — not visible when unassigned and the sow is NOT theirs", () => {

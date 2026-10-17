@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
-  Activity,
   Calendar,
   Check,
   CheckSquare,
@@ -16,8 +15,7 @@ import {
   Settings,
   Users,
   type LucideIcon,
-  Syringe,
-} from 'lucide-react'
+  Syringe } from 'lucide-react'
 import { BrandMark } from '../BrandMark'
 import { useAuth } from '../../hooks/useAuth'
 import { useFarm } from '../../hooks/useFarm'
@@ -25,11 +23,12 @@ import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import { FarmIcon } from '../icons/FarmIcon'
+import { HealthIcon } from '../icons/HealthIcon'
 
 interface NavItem {
   to: string
   labelKey: TranslationKey
-  icon: LucideIcon
+  icon: LucideIcon | typeof HealthIcon
   /** Modules not yet built render but are not navigable. */
   enabled: boolean
 }
@@ -41,7 +40,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/sows', labelKey: 'navSowBoarManagement', icon: PiggyBank, enabled: true },
   { to: '/calendar', labelKey: 'navCalendar', icon: Calendar, enabled: true },
   { to: '/tasks', labelKey: 'navTasks', icon: CheckSquare, enabled: true },
-  { to: '/sow-condition', labelKey: 'navSowCondition', icon: Activity, enabled: true },
+  { to: '/sow-condition', labelKey: 'navSowCondition', icon: HealthIcon, enabled: true },
   { to: '/care', labelKey: 'navCare', icon: Syringe, enabled: true },
   { to: '/caretaker', labelKey: 'navCaretaker', icon: Users, enabled: true },
   { to: '/settings', labelKey: 'navSettings', icon: Settings, enabled: true },

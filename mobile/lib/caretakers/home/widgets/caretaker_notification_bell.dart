@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../../core/app_colors.dart';
 import '../../../state/my_notification_controller.dart';
 import '../../notifications/caretaker_notification_center_sheet.dart';
+import '../../../notifications/notification_look.dart';
+import '../../../shared/widgets/lucide_icons.dart';
 
 /// Phase 10 — real Caretaker counterpart to the Owner app bar's
 /// `_NotificationBell` (`shared/widgets/app_scaffold.dart`): reads
@@ -15,15 +17,17 @@ class CaretakerNotificationBell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final count =
-        context.select<MyNotificationController, int>((c) => c.unreadCount);
+    // The red badge: how many things need you (not how much news is unread).
+    final count = context.select<MyNotificationController, int>(
+      (c) => c.notifications.where(notificationToDo).length,
+    );
 
     return Stack(
       alignment: Alignment.center,
       children: [
         IconButton(
           onPressed: () => openCaretakerNotificationCenterSheet(context),
-          icon: const Icon(Icons.notifications_rounded, color: AppColors.neutral700),
+          icon: const LucideIcon(Lucide.bell, color: AppColors.neutral700),
         ),
         if (count > 0)
           Positioned(

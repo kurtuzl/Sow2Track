@@ -155,6 +155,31 @@ const recordCheck = async (req, res) => {
     const { check, error } = checkFromBody(req.body, breeding, today);
     if (error) return res.status(400).json({ success: false, message: error });
     const saved = await insertCheck(breeding, check, { uid: req.user.uid, role: "Owner", name: nameOf(req, "Owner") });
+    // The sow's caretaker hears what the Owner saw (same "heatCheckRecorded",
+    // sent to them with `byOwner`).
+    try {
+      await pool.query(
+        `INSERT INTO notifications (type, farm_id, caretaker_id, sow_id, breeding_id, data)
+         SELECT 'heatCheckRecorded', $1, s.assigned_to, s.id, $3, $4
+         FROM sows s JOIN caretakers c ON c.id = s.assigned_to AND c.status = 'active'
+         WHERE s.id = $2`,
+        [
+          breeding.farm_id,
+          breeding.sow_id,
+          breeding.id,
+          JSON.stringify({
+            byOwner: true,
+            ownerName: nameOf(req, "Owner"),
+            sowNumber: breeding.sow_number,
+            method: check.method,
+            result: check.result,
+            day: dayOf(breeding.breeding_date, check.checkDate),
+          }),
+        ]
+      );
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
     await respondSaved(res, breeding, saved, today);
   } catch (error) {
     console.error(error);

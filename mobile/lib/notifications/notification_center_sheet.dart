@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../i18n/t.dart';
 import '../models/notification.dart';
 import '../state/notification_controller.dart';
+import 'notification_look.dart';
 
 /// Phase 4 — in-app Notification Center. Opens as a bottom sheet from the
 /// app bar's bell (see `shared/widgets/app_scaffold.dart`). Mirrors the Web
@@ -221,13 +221,13 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
     final media = MediaQuery.of(context);
     final c = context.watch<NotificationController>();
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: media.size.height * 0.85),
+    // One fixed height on every tab, so it doesn't jump.
+    return SizedBox(
+      height: media.size.height * 0.85,
       child: Column(
-        mainAxisSize: MainAxisSize.min,
         children: [
           _header(context, c),
-          Flexible(child: _body(context, c)),
+          Expanded(child: _body(context, c)),
         ],
       ),
     );
@@ -241,16 +241,7 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       padding: const EdgeInsets.fromLTRB(20, 16, 8, 12),
       child: Row(
         children: [
-          Expanded(
-            child: Text(
-              context.t('notificationsTitle'),
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: AppColors.neutral900,
-              ),
-            ),
-          ),
+          Expanded(child: NotificationHeaderTitle(unreadCount: c.unreadCount)),
           if (c.unreadCount > 0)
             TextButton(
               onPressed: () => c.markAllRead(),
@@ -315,225 +306,28 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       );
     }
 
-    return ListView.separated(
-      shrinkWrap: true,
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
-      itemCount: c.notifications.length,
-      separatorBuilder: (_, _) =>
-          const Divider(height: 1, color: AppColors.neutral100),
-      itemBuilder: (context, i) =>
-          _NotificationRow(notification: c.notifications[i], onTap: _onSelect),
+    return NotificationListView(
+      ownerSide: true,
+      notifications: c.notifications,
+      rowBuilder: (n, withDate) => _NotificationRow(
+        notification: n,
+        onTap: _onSelect,
+        withDate: withDate,
+      ),
     );
   }
 }
 
 class _NotificationRow extends StatelessWidget {
-  const _NotificationRow({required this.notification, required this.onTap});
+  const _NotificationRow({
+    required this.notification,
+    required this.onTap,
+    this.withDate = true,
+  });
 
   final AppNotification notification;
   final ValueChanged<AppNotification> onTap;
-
-  ({IconData icon, Color background, Color foreground}) _style() {
-    switch (notification.type) {
-      case AppNotificationType.careUpdatedByCaretaker:
-        return (
-          icon: Icons.vaccines_rounded,
-          background: AppColors.teal50,
-          foreground: AppColors.teal700,
-        );
-      case AppNotificationType.carePlanningChanged:
-        return (
-          icon: Icons.vaccines_rounded,
-          background: AppColors.teal50,
-          foreground: AppColors.teal700,
-        );
-      case AppNotificationType.heatCheckDue:
-      case AppNotificationType.secondHeatCheckDue:
-        return (
-          icon: Icons.assignment_turned_in_outlined,
-          background: AppColors.blue50,
-          foreground: AppColors.blue600,
-        );
-      case AppNotificationType.heatCheckRecorded:
-        return (
-          icon: Icons.assignment_turned_in_outlined,
-          background: AppColors.purple50,
-          foreground: AppColors.purple600,
-        );
-      case AppNotificationType.heatCheckLastDay:
-        return (
-          icon: Icons.assignment_turned_in_outlined,
-          background: AppColors.amber50,
-          foreground: AppColors.amber600,
-        );
-      case AppNotificationType.pregnancyDecisionDue:
-        return (
-          icon: Icons.assignment_turned_in_outlined,
-          background: AppColors.amber50,
-          foreground: AppColors.amber600,
-        );
-      case AppNotificationType.careDue:
-        return (
-          icon: Icons.vaccines_rounded,
-          background: AppColors.pink50,
-          foreground: AppColors.pink600,
-        );
-      case AppNotificationType.careOverdue:
-        return (
-          icon: Icons.vaccines_rounded,
-          background: AppColors.red50,
-          foreground: AppColors.red600,
-        );
-      case AppNotificationType.pregnancyConfirmedByCaretaker:
-      case AppNotificationType.breedingUnsuccessfulByCaretaker:
-      case AppNotificationType.pregnancyDecisionChanged:
-        return (
-          icon: Icons.pregnant_woman_rounded,
-          background: AppColors.purple50,
-          foreground: AppColors.purple600,
-        );
-      case AppNotificationType.farrowingReminder:
-        return (
-          icon: Icons.savings_rounded,
-          background: AppColors.emerald50,
-          foreground: AppColors.emerald600,
-        );
-      case AppNotificationType.taskReminder:
-        // Teal, not blue — Task Reminder and Task Completed used to share
-        // the exact same blue, distinguishable only by icon shape at a
-        // glance. taskEdited keeps blue; this and Completed (below) now each
-        // have their own color too.
-        return (
-          icon: Icons.event_rounded,
-          background: AppColors.teal50,
-          foreground: AppColors.teal600,
-        );
-      case AppNotificationType.taskOverdue:
-        return (
-          icon: Icons.event_busy_rounded,
-          background: AppColors.red50,
-          foreground: AppColors.red600,
-        );
-      case AppNotificationType.sowAttention:
-        return notification.riskLevel == 'medium'
-            ? (
-                icon: Icons.monitor_heart_rounded,
-                background: AppColors.amber50,
-                foreground: AppColors.amber600,
-              )
-            : (
-                icon: Icons.monitor_heart_rounded,
-                background: AppColors.red50,
-                foreground: AppColors.red600,
-              );
-      // Phase 11 — Owner-notify-on-Caretaker-action, icons/colors matching
-      // the Figma spec exactly (Users/MailX/LogOut/ClipboardList/PiggyBank).
-      case AppNotificationType.caretakerJoined:
-        return (
-          icon: Icons.people_rounded,
-          background: AppColors.purple50,
-          foreground: AppColors.purple600,
-        );
-      case AppNotificationType.invitationDeclined:
-        return (
-          // Matches Web's MailX (lucide-react) — a declined/rejected
-          // envelope, not a "marked as read" one.
-          icon: Icons.unsubscribe_rounded,
-          background: AppColors.purple50,
-          foreground: AppColors.purple600,
-        );
-      case AppNotificationType.caretakerLeaveRequested:
-        return (
-          icon: Icons.logout,
-          background: AppColors.purple50,
-          foreground: AppColors.purple600,
-        );
-      case AppNotificationType.taskCompleted:
-        // Emerald (success/done), not blue — see Task Reminder above.
-        // Icon matches Web's CheckCircle2 (and this app's own
-        // recent_activity_card.dart for the same event).
-        return (
-          icon: Icons.check_circle_rounded,
-          background: AppColors.emerald50,
-          foreground: AppColors.emerald600,
-        );
-      case AppNotificationType.farrowingRecorded:
-        return (
-          icon: Icons.savings_rounded,
-          background: AppColors.pink50,
-          foreground: AppColors.pink700,
-        );
-      // Requirement 17 — the rest of the Caretaker actions that notify the
-      // Owner.
-      case AppNotificationType.taskReopened:
-        return (
-          icon: Icons.replay_rounded,
-          background: AppColors.amber50,
-          foreground: AppColors.amber600,
-        );
-      case AppNotificationType.taskCreated:
-        return (
-          icon: Icons.assignment_rounded,
-          background: AppColors.purple50,
-          foreground: AppColors.purple600,
-        );
-      case AppNotificationType.taskEdited:
-        return (
-          icon: Icons.edit_rounded,
-          background: AppColors.blue50,
-          foreground: AppColors.blue600,
-        );
-      case AppNotificationType.taskDeleted:
-        return (
-          icon: Icons.delete_rounded,
-          background: AppColors.red50,
-          foreground: AppColors.red600,
-        );
-      case AppNotificationType.healthAssessmentCreated:
-      case AppNotificationType.healthAssessmentUpdated:
-        return (
-          icon: Icons.health_and_safety_rounded,
-          background: AppColors.emerald50,
-          foreground: AppColors.emerald600,
-        );
-      // taskAssigned/farmInvitation/taskCompletedByOwner/taskEditedByOwner/
-      // taskDeletedByOwner/sowAssigned/taskReopenedByOwner/taskUnassigned/
-      // sowUnassigned/farrowingRecordedByOwner/
-      // healthAssessmentCreatedByOwner/leaveRequestDeclined only ever appear
-      // in a Caretaker's own list; unreachable here, but the switch must stay
-      // exhaustive.
-      case AppNotificationType.taskAssigned:
-      case AppNotificationType.taskCompletedByOwner:
-      case AppNotificationType.taskEditedByOwner:
-      case AppNotificationType.taskDeletedByOwner:
-      case AppNotificationType.sowAssigned:
-      case AppNotificationType.farmInvitation:
-      case AppNotificationType.taskReopenedByOwner:
-      case AppNotificationType.taskUnassigned:
-      case AppNotificationType.sowUnassigned:
-      case AppNotificationType.farrowingHandedOver:
-      case AppNotificationType.farrowingTakenBack:
-      case AppNotificationType.farrowingRecordedByOwner:
-      case AppNotificationType.healthAssessmentCreatedByOwner:
-      case AppNotificationType.leaveRequestDeclined:
-      case AppNotificationType.removedFromFarm:
-      case AppNotificationType.breedingRecordedByOwner:
-      case AppNotificationType.pregnancyConfirmedByOwner:
-      case AppNotificationType.gestationReopenedByOwner:
-      case AppNotificationType.breedingRemovedByOwner:
-      case AppNotificationType.healthAssessmentUpdatedByOwner:
-      case AppNotificationType.healthAssessmentDeletedByOwner:
-      case AppNotificationType.breedingUpdatedByOwner:
-      case AppNotificationType.breedingUnsuccessfulByOwner:
-      case AppNotificationType.rebreedingRecordedByOwner:
-      case null:
-        return (
-          icon: Icons.notifications_rounded,
-          background: AppColors.amber50,
-          foreground: AppColors.amber600,
-        );
-    }
-  }
+  final bool withDate;
 
   String _title(BuildContext context) {
     switch (notification.type) {
@@ -627,26 +421,11 @@ class _NotificationRow extends StatelessWidget {
   }
 
   String _body(BuildContext context) {
-    final days = notification.days;
+    // As of today — "in 2 days" sent two days ago is "today" now.
+    final days = notifDaysNow(notification);
     switch (notification.type) {
       case AppNotificationType.careUpdatedByCaretaker:
-        final values = <String, Object>{
-          'name': notification.caretakerName ?? '',
-          'care': notification.careName ?? '',
-          'sow': notification.sowNumber ?? '',
-          'n': notification.careCount,
-        };
-        return context.t(switch (notification.careAction) {
-          'cleaned' => 'notifPenCleanedBody',
-          'moved' => 'notifPenMovedBody',
-          'recorded' => 'notifCareRecordedBody',
-          'changed' => 'notifCareChangedBody',
-          'deleted' => 'notifCareDeletedBody',
-          _ =>
-            notification.careCount > 1
-                ? 'notifCarePlannedManyBody'
-                : 'notifCarePlannedBody',
-        }, values);
+        return notifCareText(context, notification);
       case AppNotificationType.carePlanningChanged:
         return '';
       case AppNotificationType.heatCheckDue:
@@ -657,24 +436,12 @@ class _NotificationRow extends StatelessWidget {
               : 'notifSecondHeatCheckDueBody',
           {
             'sow': notification.sowNumber ?? '',
-            'from': _formatDueDate(notification.windowFrom),
-            'to': _formatDueDate(notification.windowTo),
+            'from': notifShortDay(notification.windowFrom),
+            'to': notifShortDay(notification.windowTo),
           },
         );
       case AppNotificationType.heatCheckRecorded:
-        return context.t(
-          switch (notification.checkResult) {
-            'heat' => 'notifHeatCheckRecordedHeat',
-            'pregnant' => 'notifScanRecordedPregnant',
-            'not-pregnant' => 'notifScanRecordedNotPregnant',
-            _ => 'notifHeatCheckRecordedNoHeat',
-          },
-          {
-            'name': notification.caretakerName ?? '',
-            'sow': notification.sowNumber ?? '',
-            'day': notification.checkDay,
-          },
-        );
+        return notifHeatCheckText(context, notification);
       case AppNotificationType.heatCheckLastDay:
         return context.t(
           notification.checkRound == 2
@@ -707,7 +474,7 @@ class _NotificationRow extends StatelessWidget {
           {
             'care': notification.careName ?? '',
             'sow': notification.sowNumber ?? '',
-            'date': context.fmtDate(notification.dueDate),
+            'date': notifRelDay(context, notification.dueDate),
           },
         );
       case AppNotificationType.pregnancyDecisionChanged:
@@ -731,7 +498,20 @@ class _NotificationRow extends StatelessWidget {
         return context.t('notifFarrowingBodyMany', {'sow': sow, 'days': days});
       case AppNotificationType.taskReminder:
         final task = notification.taskTitle ?? '';
-        if (days <= 0) {
+        if (days < 0) {
+          return context.t('notifTaskOverdueBody', {
+            'task': task,
+            'date': notifRelDay(context, notifDueDate(notification)),
+          });
+        }
+        // Its time today has passed: "was due today".
+        if (days == 0 && notifPastDueTime(notification)) {
+          return context.t('notifTaskOverdueBody', {
+            'task': task,
+            'date': notifRelDay(context, notification.dueDate),
+          });
+        }
+        if (days == 0) {
           return context.t('notifTaskReminderBodyToday', {'task': task});
         }
         if (days == 1) {
@@ -744,18 +524,10 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.taskOverdue:
         return context.t('notifTaskOverdueBody', {
           'task': notification.taskTitle ?? '',
-          'date': _formatDueDate(notification.dueDate),
+          'date': notifRelDay(context, notification.dueDate),
         });
       case AppNotificationType.sowAttention:
-        // Phase 11 — riskLevel is absent on any notification generated before
-        // this change; treat that as "high" (the only band that existed then).
-        return notification.riskLevel == 'medium'
-            ? context.t('notifSowAttentionBodyMedium', {
-                'sow': notification.sowNumber ?? '',
-              })
-            : context.t('notifSowAttentionBody', {
-                'sow': notification.sowNumber ?? '',
-              });
+        return notifSowAttentionText(context, notification);
       // Phase 11 — Owner-notify-on-Caretaker-action bodies.
       case AppNotificationType.caretakerJoined:
         return context.t('notifCaretakerJoinedBody', {
@@ -766,11 +538,25 @@ class _NotificationRow extends StatelessWidget {
           'name': notification.caretakerName ?? '',
         });
       case AppNotificationType.caretakerLeaveRequested:
-        return context.t('notifCaretakerLeaveRequestedBody', {
+        // "Still assigned to them: 8 sows, 7 tasks." — plain counts.
+        final sows = notification.assignedSowCount;
+        final tasks = notification.activeTaskCount;
+        final what = [
+          if (sows > 0)
+            sows == 1
+                ? context.t('notifCountSowOne')
+                : context.t('notifCountSows', {'n': sows}),
+          if (tasks > 0)
+            tasks == 1
+                ? context.t('notifCountTaskOne')
+                : context.t('notifCountTasks', {'n': tasks}),
+        ];
+        final asked = context.t('notifCaretakerLeaveRequestedBody', {
           'name': notification.caretakerName ?? '',
-          'sows': notification.assignedSowCount,
-          'tasks': notification.activeTaskCount,
         });
+        return what.isEmpty
+            ? asked
+            : '$asked ${context.t('notifLeaveStillAssigned', {'what': what.join(', ')})}';
       case AppNotificationType.taskCompleted:
         return context.t('notifTaskCompletedBody', {
           'name': notification.caretakerName ?? '',
@@ -809,6 +595,15 @@ class _NotificationRow extends StatelessWidget {
           'sow': notification.sowNumber ?? '',
         });
       case AppNotificationType.healthAssessmentUpdated:
+        // What the caretaker wrote was done, when that's all that changed.
+        final action = notification.data['actionTaken'] as String? ?? '';
+        if (action.isNotEmpty) {
+          return context.t('notifActionWrittenBody', {
+            'name': notification.caretakerName ?? '',
+            'sow': notification.sowNumber ?? '',
+            'action': action,
+          });
+        }
         return context.t('notifHealthAssessmentUpdatedBody', {
           'name': notification.caretakerName ?? '',
           'sow': notification.sowNumber ?? '',
@@ -850,93 +645,12 @@ class _NotificationRow extends StatelessWidget {
     }
   }
 
-  String _formatDueDate(String? value) {
-    if (value == null) return '';
-    final parsed = DateTime.tryParse(value);
-    if (parsed == null) return value;
-    return DateFormat('MM/dd/yyyy').format(parsed);
-  }
-
-  String _formatCreatedAt(DateTime? value) {
-    if (value == null) return '';
-    // The server's time is UTC — show it in the phone's own (Philippine) time.
-    return DateFormat('MM/dd/yyyy · h:mm a').format(value.toLocal());
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final style = _style();
-    return InkWell(
-      onTap: () => onTap(notification),
-      child: Container(
-        color: notification.read
-            ? null
-            : AppColors.emerald50.withValues(alpha: 0.4),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: style.background,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(style.icon, size: 18, color: style.foreground),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _title(context),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.neutral900,
-                          ),
-                        ),
-                      ),
-                      if (!notification.read)
-                        Container(
-                          width: 8,
-                          height: 8,
-                          margin: const EdgeInsets.only(left: 8, top: 4),
-                          decoration: const BoxDecoration(
-                            color: AppColors.emerald600,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _body(context),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.neutral600,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _formatCreatedAt(notification.createdAt),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.neutral400,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => NotificationRowView(
+    notification: notification,
+    title: notificationKindTitle(context, notification) ?? _title(context),
+    body: _body(context),
+    onTap: () => onTap(notification),
+    withDate: withDate,
+  );
 }

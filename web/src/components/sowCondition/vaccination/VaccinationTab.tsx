@@ -409,6 +409,9 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
   // piglets aren't born) — only Before Farrowing can record care given.
   const canRecordGivenIn = (sec: VaxSectionData) =>
     sec.editable && layout !== 'history' && !(layout === 'gestation' && sec.key !== 'before')
+  // Still pregnant: After farrowing / Piglets have their own "Other care" too
+  // — shown with a note instead of the button, so it doesn't look missing.
+  const otherCareWaits = (sec: VaxSectionData) => layout === 'gestation' && sec.key !== 'before'
   const beforeOthers = othersIn(sowRecords, 'before')
   const afterOthers = othersIn(sowRecords, 'after')
   const pigletOthers = othersIn(pigletRecords, 'piglets')
@@ -1186,7 +1189,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
                 />
                 {/* Care that isn't on the schedule — e.g. medicine for a sick
                     sow — in the section its date falls in. */}
-                {(sec.others.length > 0 || canRecordGivenIn(sec)) && (
+                {(sec.others.length > 0 || canRecordGivenIn(sec) || otherCareWaits(sec)) && (
                   <div data-testid={`vax-other-care-${sec.key}`} className="border-t border-neutral-100 px-4 py-3">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs font-bold uppercase tracking-wider text-neutral-400">
@@ -1206,7 +1209,9 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
                       )}
                     </div>
                     {sec.others.length === 0 ? (
-                      <p className="text-xs text-neutral-400">{t('careOtherEmpty')}</p>
+                      <p data-testid={`vax-other-care-note-${sec.key}`} className="text-xs text-neutral-400">
+                        {t(otherCareWaits(sec) ? 'careOtherAfterFarrowing' : 'careOtherEmpty')}
+                      </p>
                     ) : (
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {sec.others.map((record) => (

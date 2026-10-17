@@ -14,6 +14,7 @@ import '../../settings/caretaker_settings_screen.dart';
 import '../../sow_condition/caretaker_health_screen.dart';
 import '../../sows/caretaker_sow_management_screen.dart';
 import '../../tasks/caretaker_tasks_screen.dart';
+import '../../../shared/widgets/health_icon.dart';
 
 /// Which Caretaker screen the drawer is currently opened from — drives the
 /// active-row highlight, mirroring Owner's `AppScaffold(currentRoute: ...)`.
@@ -244,7 +245,7 @@ class CaretakerDrawer extends StatelessWidget {
                 ),
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Lucide.activity,
+                    icon: healthGlyph,
                     // "Health Assessment" — same label as the Owner nav item and the
                     // page's own title; subtitle "Health monitoring".
                     labelKey: 'healthPageTitle',

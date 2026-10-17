@@ -1,5 +1,7 @@
 import { CalendarDays, CheckCircle2, Circle, ClipboardCheck, Edit, Trash2, User } from 'lucide-react'
 import { daysFromToday, formatDate, formatReadableDate, getTodayString } from '../../lib/dates'
+import { useContext } from 'react'
+import { AuthContext } from '../../context/auth-context'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { OwnerWork, WorkState } from '../../lib/ownerWork'
 import { CardFooter, FooterButton, FooterLink, KindChip, SowTag, StatusPill } from './TaskCardParts'
@@ -40,6 +42,8 @@ const iconButton = 'rounded-full p-2 text-neutral-400 transition-colors'
  *  title + status, kind + sow, when, a note, then one button and a link. */
 export function OwnerWorkCard({ work, busy, highlighted = false, onTogglePlan, onEditPlan, onDeletePlan, onRecordHeat, onEditHeat, onOpen, onRecordDone }: Props) {
   const { t, language } = useLanguage()
+  // Who's looking — their own completions say "you". (Optional: works without an AuthProvider.)
+  const myUid = useContext(AuthContext)?.user?.uid ?? null
   const card = highlighted ? 'border-emerald-400 bg-emerald-50/60 ring-2 ring-emerald-400 ring-offset-2' : STATE_CARD[work.state]
   const done = work.state === 'completed'
   const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
@@ -118,7 +122,10 @@ export function OwnerWorkCard({ work, busy, highlighted = false, onTogglePlan, o
         <div className="mt-2 flex items-center gap-1.5 text-xs text-neutral-500">
           <User className="size-3" />
           <span>
-            {record.completedBy
+            {/* Done by the person looking at it: "Completed by you on …". */}
+            {record.completedByUid && record.completedByUid === myUid
+              ? t('completedByYouOnDate', { date: formatDate(record.completedDate) })
+              : record.completedBy
               ? t('completedByNameOnDate', { name: record.completedBy, date: formatDate(record.completedDate) })
               : t('completedOnDateLabel', { date: formatDate(record.completedDate) })}
           </span>

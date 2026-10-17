@@ -134,7 +134,7 @@ describe('AssessmentViewModal — Action Taken is an optional follow-up', () => 
     await screen.findByTestId('assessment-task-context')
     expect(screen.getByText(translations.en.actionTakenNotRecorded)).toBeTruthy()
     expect(screen.getByRole('button', { name: translations.en.recordActionButton })).toBeTruthy()
-    expect(screen.queryByPlaceholderText(translations.en.describeActionPlaceholder)).toBeNull()
+    expect(screen.queryByTestId('action-note')).toBeNull()
   })
 
   it('Add Action Taken → Save: saved through the existing update (only actionTaken), then shown with its time', async () => {
@@ -149,7 +149,7 @@ describe('AssessmentViewModal — Action Taken is an optional follow-up', () => 
     renderModal(COMPLETED_WITHOUT_ACTION, onChanged)
 
     fireEvent.click(screen.getByRole('button', { name: translations.en.recordActionButton }))
-    fireEvent.change(screen.getByPlaceholderText(translations.en.describeActionPlaceholder), {
+    fireEvent.change(screen.getByTestId('action-note'), {
       target: { value: 'Checked temperature and continued monitoring.' },
     })
     fireEvent.click(screen.getByRole('button', { name: translations.en.save }))
@@ -178,7 +178,8 @@ describe('AssessmentViewModal — Action Taken is an optional follow-up', () => 
     })
     renderModal(ASSESSMENT)
     fireEvent.click(screen.getByRole('button', { name: translations.en.edit }))
-    fireEvent.change(screen.getByPlaceholderText(translations.en.describeActionPlaceholder), {
+    // The old note shows in "Other details"; replace it.
+    fireEvent.change(screen.getByTestId('action-note'), {
       target: { value: 'Checked temperature and informed the Owner.' },
     })
     fireEvent.click(screen.getByRole('button', { name: translations.en.save }))
@@ -219,13 +220,38 @@ describe('AssessmentViewModal — who recorded Action Taken', () => {
     expect(screen.queryByText('Kurtaker')).toBeNull()
   })
 
-  it('quick picks add to the text', () => {
+  it('picks toggle on and off; the note stays separate; saved as one text, shown as tags + note', async () => {
+    vi.mocked(healthAssessmentsApi.healthAssessmentApi.update).mockImplementation(async (_id, patch) => ({
+      ...ASSESSMENT,
+      riskLevel: 'high',
+      actionTaken: patch.actionTaken ?? '',
+    }))
     renderModal({ ...ASSESSMENT, riskLevel: 'high', riskIndicators: ['No appetite'], actionTaken: '', actionTakenBy: '' })
     fireEvent.click(screen.getByRole('button', { name: translations.en.recordActionButton }))
-    fireEvent.click(screen.getByRole('button', { name: translations.en.actionPickCalledVet }))
+    const vet = screen.getByRole('button', { name: translations.en.actionPickCalledVet })
+    fireEvent.click(vet)
     fireEvent.click(screen.getByRole('button', { name: translations.en.actionPickGaveMedication }))
-    const box = screen.getByPlaceholderText(translations.en.describeActionPlaceholder) as HTMLTextAreaElement
-    expect(box.value).toBe('Called the vet; Gave medication')
+    // Tap again: off.
+    fireEvent.click(vet)
+    expect(vet.getAttribute('aria-pressed')).toBe('false')
+    // The note box only has what you type.
+    const note = screen.getByTestId('action-note') as HTMLTextAreaElement
+    expect(note.value).toBe('')
+    fireEvent.change(note, { target: { value: 'Vet comes tomorrow' } })
+    // "Nothing yet" can't sit with what was done.
+    fireEvent.click(screen.getByRole('button', { name: translations.en.actionPickNothingYet }))
+    expect(screen.getByRole('button', { name: translations.en.actionPickGaveMedication }).getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: translations.en.actionPickGaveMedication }))
+    expect(screen.getByRole('button', { name: translations.en.actionPickNothingYet }).getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: translations.en.save }))
+    await waitFor(() =>
+      expect(healthAssessmentsApi.healthAssessmentApi.update).toHaveBeenCalledWith('a1', {
+        actionTaken: 'Gave medication — Vet comes tomorrow',
+      }),
+    )
+    const saved = await screen.findByTestId('saved-action')
+    expect(saved.textContent).toContain('Gave medication')
+    expect(saved.textContent).toContain('Vet comes tomorrow')
   })
 })
 
@@ -377,11 +403,13 @@ describe('AssessmentViewModal — clarity', () => {
     expect(screen.getByTestId('assessment-header-result').textContent).toBe('Needs Monitoring')
   })
 
-  it('"Signs noticed" and the app\'s "Suggested next step" (not something anyone did)', () => {
+  it('"Signs noticed" — and no app suggestion (removed)', () => {
     renderModal(MONITOR)
     expect(screen.getByText('Signs noticed (1)')).toBeTruthy()
-    expect(screen.getByText('Suggested next step')).toBeTruthy()
-    expect(screen.getByText('from the app')).toBeTruthy()
+    expect(screen.queryByText('Suggested next step')).toBeNull()
+    // Why this result: the answers it's based on.
+    expect(screen.getByTestId('assessment-why').textContent).toMatch(/^Based on: /)
+    expect(screen.queryByTestId('assessment-recommendation')).toBeNull()
   })
 
   it('Normal: Signs noticed — None', () => {
@@ -416,7 +444,7 @@ describe('AssessmentViewModal — clarity', () => {
 })
 
 describe('AssessmentViewModal — suggested next step & task line (who is who)', () => {
-  it("written for the Owner: never \"inform the farm owner\"; tips and the guide note follow", () => {
+  it('no suggestion or tips — just the signs', () => {
     renderModal({
       ...ASSESSMENT,
       taskId: null,
@@ -425,11 +453,8 @@ describe('AssessmentViewModal — suggested next step & task line (who is who)',
       indicatorCodes: ['movement.cannotStand'],
       advice: { tips: ['tip.cannotStand'], softCodes: [], nearFarrowing: false, earlyPostpartum: false },
     })
-    const s = screen.getByTestId('assessment-recommendation').textContent ?? ''
-    expect(s).toContain(translations.en.suggestHighOwner)
-    expect(s).not.toContain('farm owner')
-    expect(s).toContain(translations.en.tipCannotStand)
-    expect(s).toContain(translations.en.suggestDisclaimer)
+    expect(screen.queryByTestId('assessment-recommendation')).toBeNull()
+    expect(screen.queryByText(translations.en.tipCannotStand)).toBeNull()
     expect(screen.getByTestId('risk-indicator-list').textContent).toContain("Can't stand")
   })
 
@@ -441,7 +466,8 @@ describe('AssessmentViewModal — suggested next step & task line (who is who)',
       indicatorCodes: ['appetite.reduced'],
       advice: { tips: ['tip.nearFarrowing'], softCodes: ['appetite.reduced'], nearFarrowing: true, earlyPostpartum: false },
     })
-    expect(screen.getByTestId('sign-soft').textContent).toContain(translations.en.canBeNormalNow)
+    // Shown plainly — no "can be normal now" interpretation added.
+    expect(screen.getByTestId('sign-soft').textContent).not.toContain(translations.en.canBeNormalNow)
   })
 
   it('not improving since her last check', () => {

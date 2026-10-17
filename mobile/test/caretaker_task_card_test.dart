@@ -23,6 +23,7 @@ Task _task(
   String category = 'general',
   String? notes,
   String? createdBy = 'owner-uid',
+  String? completedBy,
   String? title,
   String description = '',
 }) =>
@@ -36,6 +37,7 @@ Task _task(
       'dueTime': '09:00',
       'completed': completed,
       'completedAt': completed ? '2026-10-08T01:00:00.000Z' : null,
+      'completedBy': completedBy,
       'completedByName': completed ? 'Maria' : null,
       'completedByRole': completed ? 'caretaker' : null,
       'completionNotes': notes,
@@ -116,6 +118,12 @@ void main() {
     // Completed: the plain date, no relative hint.
     expect(_dueDate(tester).data, 'Jan 2, 2000');
     expect(find.byKey(const Key('taskDueRelative')), findsNothing);
+  });
+
+  testWidgets('done by the person looking at it: "Completed by you"', (tester) async {
+    await _pump(tester, _task('mine', '2000-01-02', completed: true, completedBy: 'ct-uid'));
+    expect(find.textContaining('Completed by you'), findsOneWidget);
+    expect(find.textContaining('Completed by Maria'), findsNothing);
   });
 
   // ── Readable due line ────────────────────────────────────────────────

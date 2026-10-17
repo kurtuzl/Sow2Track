@@ -195,7 +195,7 @@ test("buildCareNotification — says who, what, which sow and how", () => {
   assert.deepEqual(n, {
     type: "careUpdatedByCaretaker",
     sowId: "s1",
-    data: { action: "planned", caretakerName: "Kurtaker", caretakerUid: ME, name: "Deworming", sowNumber: "115 ngani", count: 1 },
+    data: { action: "planned", caretakerName: "Kurtaker", caretakerUid: ME, name: "Deworming", category: "medication", sowNumber: "115 ngani", count: 1 },
   });
 });
 

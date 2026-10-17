@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/widgets/lucide_icons.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -13,6 +14,8 @@ import '../../state/farm_controller.dart';
 import '../../state/notification_controller.dart';
 import 'app_logo.dart';
 import 'snack.dart';
+import 'health_icon.dart';
+import '../../notifications/notification_look.dart';
 
 /// The prototype's app chrome (`Layout.tsx`): a thin white top bar
 /// (hamburger · centred logo + "Sow2Track" · bell + badge) and a left drawer
@@ -68,7 +71,10 @@ class AppScaffold extends StatelessWidget {
               )
             : Builder(
                 builder: (context) => IconButton(
-                  icon: const LucideIcon(Lucide.menu, color: AppColors.neutral700),
+                  icon: const LucideIcon(
+                    Lucide.menu,
+                    color: AppColors.neutral700,
+                  ),
                   onPressed: () => Scaffold.of(context).openDrawer(),
                 ),
               ),
@@ -107,8 +113,9 @@ class _NotificationBell extends StatelessWidget {
   Widget build(BuildContext context) {
     // Phase 4 — real unread count from the Notification Center (replaces the
     // Phase 1 "near-farrowing + overdue gestations" placeholder heuristic).
+    // The red badge: how many things need you (not how much news is unread).
     final count = context.select<NotificationController, int>(
-      (c) => c.unreadCount,
+      (c) => c.notifications.where(notificationToDo).length,
     );
 
     return Stack(
@@ -116,10 +123,7 @@ class _NotificationBell extends StatelessWidget {
       children: [
         IconButton(
           onPressed: () => openNotificationCenterSheet(context),
-          icon: const LucideIcon(
-            Lucide.bell,
-            color: AppColors.neutral700,
-          ),
+          icon: const LucideIcon(Lucide.bell, color: AppColors.neutral700),
         ),
         if (count > 0)
           Positioned(
@@ -205,7 +209,7 @@ class _AppDrawerState extends State<_AppDrawer> {
       enabled: true,
     ),
     _NavDestination(
-      icon: Lucide.activity,
+      icon: healthGlyph,
       // Nav label matches the page's own title ("Health Assessment") — the Caretaker
       // drawer uses the same key.
       labelKey: 'healthPageTitle',
@@ -315,7 +319,11 @@ class _AppDrawerState extends State<_AppDrawer> {
               children: [
                 // The current farm gets a check; the others a blank space (same as Web).
                 f.id == currentFarmId
-                    ? const LucideIcon(Lucide.check, size: 16, color: AppColors.emerald600)
+                    ? const LucideIcon(
+                        Lucide.check,
+                        size: 16,
+                        color: AppColors.emerald600,
+                      )
                     : const SizedBox(width: 16, height: 16),
                 const SizedBox(width: 12),
                 Expanded(
@@ -342,7 +350,11 @@ class _AppDrawerState extends State<_AppDrawer> {
           height: 44,
           child: Row(
             children: [
-              const LucideIcon(Lucide.plus, size: 16, color: AppColors.emerald600),
+              const LucideIcon(
+                Lucide.plus,
+                size: 16,
+                color: AppColors.emerald600,
+              ),
               const SizedBox(width: 12),
               Text(
                 context.tRead('addOrManageFarms'),

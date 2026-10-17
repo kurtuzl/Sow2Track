@@ -10,10 +10,8 @@ import {
   Edit,
   ListFilter,
   Plus,
-  Stethoscope,
   Trash2,
-  User,
-} from 'lucide-react'
+  User } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Button } from '../../components/ui/Button'
@@ -65,6 +63,7 @@ import {
   type HeatWork,
   type OwnerWork,
 } from '../../lib/ownerWork'
+import { HealthIcon } from '../../components/icons/HealthIcon'
 
 type Filter = 'all' | 'due-today' | 'missing' | 'upcoming' | 'completed'
 
@@ -330,13 +329,16 @@ export function TasksPage() {
     if (task.assignedTo && task.completedByRole === 'owner') {
       return t('completedByYouCaretakerTaskLabel')
     }
+    // The Owner did it themselves: "Completed by you on …".
+    if (task.completedByRole === 'owner') {
+      return t('completedByYouOnDate', { date: task.completedAt ? formatDate(task.completedAt) : '' })
+    }
     if (task.completedByName) {
       return t('completedByNameOnDate', {
         name: task.completedByName,
         date: task.completedAt ? formatDate(task.completedAt) : '',
       })
     }
-    if (task.completedByRole === 'owner') return t('completedByOwnerLabel')
     if (task.completedByRole === 'caretaker') return t('completedByCaretakerLabel')
     return ''
   }
@@ -959,7 +961,7 @@ export function TasksPage() {
                               <FooterButton
                                 testId={`task-do-assessment-${task.id}`}
                                 onClick={() => doAssessment(task)}
-                                icon={<Stethoscope className="size-3.5" />}
+                                icon={<HealthIcon className="size-3.5" />}
                               >
                                 {t('doAssessmentButton')}
                               </FooterButton>

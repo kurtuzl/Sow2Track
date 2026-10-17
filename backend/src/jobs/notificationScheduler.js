@@ -116,12 +116,12 @@ const runCaretakerGeneration = async (today, now) => {
       [farmId]
     );
     const { rows: taskRows } = await pool.query(
-      `SELECT id, sow_id, assigned_to, title, due_date::text AS due_date, due_time, action
+      `SELECT id, sow_id, assigned_to, created_by, owner_id, title, due_date::text AS due_date, due_time, action
        FROM tasks WHERE farm_id = $1 AND NOT completed`,
       [farmId]
     );
     const { rows: healthAssessmentRows } = await pool.query(
-      `SELECT id, sow_id, breeding_id, sow_number, risk_level
+      `SELECT id, sow_id, breeding_id, sow_number, risk_level, submitted_by, submitted_by_name
        FROM health_assessments WHERE farm_id = $1 AND risk_level IN ('high', 'medium') AND undone_at IS NULL`,
       [farmId]
     );

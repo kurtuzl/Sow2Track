@@ -16,6 +16,7 @@ import '../../../state/my_caretaker_controller.dart';
 import '../../../state/my_sow_condition_controller.dart';
 import '../../../state/my_task_controller.dart';
 import '../../../shared/widgets/lucide_icons.dart';
+import '../../../sow_condition/previous_action_prompt.dart';
 
 /// Caretaker's own "Start Assessment"/"Reassess" — the same Health
 /// Assessment v2 form as the Owner's ([AssessmentFormSheet]), saved through
@@ -31,7 +32,15 @@ Future<void> openCaretakerHealthAssessmentSheet(
   HealthAssessment? previousAssessment,
   required VoidCallback onViewHistory,
   Task? task,
-}) {
+}) async {
+  // Her last risky check has nothing written: ask first (optional).
+  final mine = context.read<MySowConditionController>();
+  final go = await askPreviousAction(
+    context,
+    previousAssessment,
+    save: (id, text) => mine.updateAssessment(id, actionTaken: text),
+  );
+  if (!go || !context.mounted) return;
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -49,7 +58,9 @@ Future<void> openCaretakerHealthAssessmentSheet(
         breeding: breeding,
         // With a task, its strip shows when she was last assessed instead.
         previousAssessment: task == null ? previousAssessment : null,
-        successMessageKey: task != null ? 'taskCompletedTitle' : 'assessmentSavedToHistory',
+        successMessageKey: task != null
+            ? 'taskCompletedTitle'
+            : 'assessmentSavedToHistory',
         // Why this assessment: the Owner's task.
         top: task == null
             ? null
@@ -58,7 +69,10 @@ Future<void> openCaretakerHealthAssessmentSheet(
                 // Health Assessment tasks are only ever created by the Owner.
                 assignedByName: (task.createdByName ?? '').isNotEmpty
                     ? task.createdByName
-                    : sheetContext.read<MyCaretakerController>().record?.ownerName,
+                    : sheetContext
+                          .read<MyCaretakerController>()
+                          .record
+                          ?.ownerName,
                 previousAssessmentAt: previousAssessment?.createdAt,
               ),
         submit: (answers, notes, photos) async {
@@ -93,7 +107,12 @@ Future<void> openCaretakerHealthAssessmentSheet(
                   taskTitle: task.title,
                   completedBy: saved.submittedByName.isNotEmpty
                       ? saved.submittedByName
-                      : (sheetContext.read<AuthController>().profile?.displayName.trim() ?? ''),
+                      : (sheetContext
+                                .read<AuthController>()
+                                .profile
+                                ?.displayName
+                                .trim() ??
+                            ''),
                 ),
         ),
       );
@@ -103,46 +122,64 @@ Future<void> openCaretakerHealthAssessmentSheet(
 
 /// "Health Assessment Completed · Task Completed: … · Completed by: …".
 class _TaskCompletedBanner extends StatelessWidget {
-  const _TaskCompletedBanner({required this.taskTitle, required this.completedBy});
+  const _TaskCompletedBanner({
+    required this.taskTitle,
+    required this.completedBy,
+  });
 
   final String taskTitle;
   final String completedBy;
 
   @override
   Widget build(BuildContext context) => Container(
-        key: const Key('taskCompletedBanner'),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.emerald50,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.emerald200),
+    key: const Key('taskCompletedBanner'),
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: AppColors.emerald50,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: AppColors.emerald200),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const LucideIcon(
+          Lucide.circleCheck,
+          color: AppColors.emerald600,
+          size: 22,
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const LucideIcon(Lucide.circleCheck, color: AppColors.emerald600, size: 22),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    context.t('assessmentCompletedTitle'),
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.emerald700),
-                  ),
-                  Text(
-                    '${context.t('taskCompletedTitle')}: $taskTitle',
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.emerald700),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${context.t('historyCompletedBy')}: ${completedBy.isEmpty ? '—' : completedBy}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.emerald700),
-                  ),
-                ],
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.t('assessmentCompletedTitle'),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.emerald700,
+                ),
               ),
-            ),
-          ],
+              Text(
+                '${context.t('taskCompletedTitle')}: $taskTitle',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.emerald700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${context.t('historyCompletedBy')}: ${completedBy.isEmpty ? '—' : completedBy}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.emerald700,
+                ),
+              ),
+            ],
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }

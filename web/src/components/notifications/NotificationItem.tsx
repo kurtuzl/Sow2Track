@@ -1,20 +1,21 @@
+import type React from 'react'
+import type { ReactNode } from 'react'
+import { SowHeadIcon } from '../icons/PigIcons'
 import {
-  Bell,
-  CalendarClock,
-  CheckCircle2,
-  ClipboardCheck,
-  ClipboardList,
-  Edit,
-  HeartPulse,
-  LogOut,
-  MailX,
-  PiggyBank,
-  RotateCcw,
-  Stethoscope,
-  Syringe,
-  Trash2,
-  Users,
-} from 'lucide-react'
+  careKind,
+  daysNow,
+  dueDateOf,
+  KIND,
+  notificationStyle,
+  pastDueTime,
+  relDay,
+  riskLabelOf,
+  shortDay,
+  taskKind,
+  type Colour,
+  type NameFilter,
+  type Urgency,
+} from '../../lib/notificationStyle'
 import { formatDate, formatTime12h } from '../../lib/dates'
 import type { AppNotification } from '../../lib/types'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -31,42 +32,26 @@ function formatNotificationTime(iso: string | null | undefined): string {
   return `${formatDate(iso)} · ${formatTime12h(date)}`
 }
 
-// Icon + tint per type — no new colours invented, reuses the app's existing
-// emerald/blue/red/amber/teal palette the same way riskStyles.ts /
-// taskCategories.ts do. Phase 11 adds purple for the Owner-notify-on-
-// Caretaker-action types and pink for Farrowing Recorded, matching the Figma
-// spec's icon/colour choices. Task Reminder (teal) and Task Completed
-// (emerald) were previously both blue, distinguishable only by icon shape —
-// each now has its own colour, matching mobile's notification_center_sheet.dart.
-const TYPE_STYLE: Record<AppNotification['type'], { Icon: typeof Bell; className: string }> = {
-  farrowingReminder: { Icon: PiggyBank, className: 'bg-emerald-50 text-emerald-600' },
-  taskReminder: { Icon: CalendarClock, className: 'bg-teal-50 text-teal-600' },
-  taskOverdue: { Icon: CalendarClock, className: 'bg-red-50 text-red-600' },
-  // HeartPulse, not the generic Bell (which doubles as this file's own
-  // fallback icon type) — matches mobile's monitor_heart_rounded.
-  sowAttention: { Icon: HeartPulse, className: 'bg-amber-50 text-amber-600' },
-  caretakerJoined: { Icon: Users, className: 'bg-purple-50 text-purple-600' },
-  invitationDeclined: { Icon: MailX, className: 'bg-purple-50 text-purple-600' },
-  caretakerLeaveRequested: { Icon: LogOut, className: 'bg-purple-50 text-purple-600' },
-  taskCompleted: { Icon: CheckCircle2, className: 'bg-emerald-50 text-emerald-600' },
-  farrowingRecorded: { Icon: PiggyBank, className: 'bg-pink-50 text-pink-700' },
-  // Requirement 17 — the rest of the Caretaker actions that notify the Owner.
-  taskReopened: { Icon: RotateCcw, className: 'bg-amber-50 text-amber-600' },
-  taskCreated: { Icon: ClipboardList, className: 'bg-purple-50 text-purple-600' },
-  taskEdited: { Icon: Edit, className: 'bg-blue-50 text-blue-600' },
-  taskDeleted: { Icon: Trash2, className: 'bg-red-50 text-red-600' },
-  healthAssessmentCreated: { Icon: Stethoscope, className: 'bg-emerald-50 text-emerald-600' },
-  healthAssessmentUpdated: { Icon: Stethoscope, className: 'bg-emerald-50 text-emerald-600' },
-  careUpdatedByCaretaker: { Icon: Syringe, className: 'bg-teal-50 text-teal-700' },
-  heatCheckDue: { Icon: ClipboardCheck, className: 'bg-blue-50 text-blue-600' },
-  secondHeatCheckDue: { Icon: ClipboardCheck, className: 'bg-blue-50 text-blue-600' },
-  heatCheckRecorded: { Icon: ClipboardCheck, className: 'bg-purple-50 text-purple-600' },
-  heatCheckLastDay: { Icon: ClipboardCheck, className: 'bg-amber-50 text-amber-600' },
-  pregnancyConfirmedByCaretaker: { Icon: CheckCircle2, className: 'bg-purple-50 text-purple-600' },
-  breedingUnsuccessfulByCaretaker: { Icon: PiggyBank, className: 'bg-purple-50 text-purple-600' },
-  careDue: { Icon: Syringe, className: 'bg-pink-50 text-pink-600' },
-  careOverdue: { Icon: Syringe, className: 'bg-red-50 text-red-600' },
-  pregnancyDecisionDue: { Icon: ClipboardCheck, className: 'bg-amber-50 text-amber-600' },
+/** The icon's own colour — the same as on Tasks and the Calendar. */
+const COLOUR_CLASS: Record<Colour, string> = {
+  farm: 'bg-cyan-50 text-cyan-700',
+  health: 'bg-emerald-100 text-emerald-800',
+  heat: 'bg-amber-50 text-amber-700',
+  care: 'bg-pink-50 text-pink-700',
+  sow: 'bg-emerald-50 text-emerald-700',
+  litter: 'bg-pink-50 text-pink-700',
+  people: 'bg-neutral-100 text-neutral-600',
+}
+// A light tint on the row while it still needs acting on (red when overdue,
+// amber otherwise) — gone, like the label, once read or dealt with.
+const RED_ROW = 'bg-red-50/70 hover:bg-red-50'
+const AMBER_ROW = 'bg-amber-50/70 hover:bg-amber-50'
+/** The word label, only when it needs acting on. */
+const URGENCY: Record<Urgency, { labelKey: TranslationKey; className: string; rowClassName: string }> = {
+  overdue: { labelKey: 'notifLabelOverdue', className: 'border-red-200 bg-red-50 text-red-700', rowClassName: RED_ROW },
+  dueToday: { labelKey: 'notifLabelDueToday', className: 'border-amber-200 bg-amber-50 text-amber-800', rowClassName: AMBER_ROW },
+  dueSoon: { labelKey: 'notifLabelDueSoon', className: 'border-amber-200 bg-amber-50 text-amber-800', rowClassName: AMBER_ROW },
+  actionNeeded: { labelKey: 'notifLabelActionNeeded', className: 'border-amber-200 bg-amber-50 text-amber-800', rowClassName: AMBER_ROW },
 }
 
 // Resolves a notification's translated title/body. The sow number / task
@@ -75,7 +60,8 @@ const TYPE_STYLE: Record<AppNotification['type'], { Icon: typeof Bell; className
 function useNotificationText(notification: AppNotification): { title: string; body: string } {
   const { t } = useLanguage()
   const { type, data } = notification
-  const days = data.days ?? 0
+  // As of today — "in 2 days" sent two days ago is "today" now.
+  const days = daysNow(notification)
 
   const titleKeys: Record<AppNotification['type'], TranslationKey> = {
     farrowingReminder: 'farrowingReminderLabel',
@@ -104,7 +90,50 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     careOverdue: 'careOverdueLabel',
     pregnancyDecisionDue: 'pregnancyDecisionDueLabel',
   }
-  const title = t(titleKeys[type])
+  // Task and care notifications say which kind and what happened, e.g.
+  // "Farm Task overdue", "Vaccine given".
+  const kind = t(KIND[taskKind(data)].labelKey)
+  const care = t(KIND[careKind(data.category)].labelKey)
+  const title =
+    type === 'taskReminder'
+      ? t('notifTitleUpcoming', { kind })
+      : type === 'taskOverdue'
+        ? t('notifTitleOverdue', { kind })
+        : type === 'taskCompleted'
+          ? t('notifTitleDone', { kind })
+          : type === 'taskReopened'
+            ? t('notifTitleReopened', { kind })
+            : type === 'taskCreated'
+              ? t('notifTitleNew', { kind })
+              : type === 'taskEdited'
+                ? t('notifTitleChanged', { kind })
+                : type === 'taskDeleted'
+                  ? t('notifTitleDeleted', { kind })
+                  : type === 'healthAssessmentCreated'
+                    ? t('notifTitleDone', { kind: t('kindHealthCheck') })
+                    : type === 'healthAssessmentUpdated'
+                      ? data.actionTaken
+                        ? t('notifTitleActionWritten')
+                        : t('notifTitleChanged', { kind: t('kindHealthCheck') })
+                      : type === 'careDue'
+                        ? t('notifTitleDueToday', { kind: care })
+                        : type === 'careOverdue'
+                          ? t('notifTitleOverdue', { kind: care })
+                          : type === 'careUpdatedByCaretaker'
+                            ? data.action === 'cleaned'
+                              ? t('notifTitlePenCleaned')
+                              : data.action === 'moved'
+                                ? t('notifTitlePenMoved')
+                                : data.action === 'recorded'
+                                  ? t('notifTitleGiven', { kind: care })
+                                  : data.action === 'changed'
+                                    ? t('notifTitleChanged', { kind: care })
+                                    : data.action === 'deleted'
+                                      ? t('notifTitleRemoved', { kind: care })
+                                      : data.action === 'undone'
+                                        ? t('notifTitleReopened', { kind: care })
+                                        : t('notifTitlePlanned', { kind: care })
+                            : t(titleKeys[type])
 
   let body = ''
   switch (type) {
@@ -120,7 +149,10 @@ function useNotificationText(notification: AppNotification): { title: string; bo
       break
     case 'taskReminder':
       body =
-        days <= 0
+        // Past its day — or its time today: "was due today / yesterday".
+        days < 0 || (days === 0 && pastDueTime(notification))
+          ? t('notifTaskOverdueBody', { task: data.taskTitle || '', date: relDay(t, data.dueDate || dueDateOf(notification)) })
+          : days === 0
           ? t('notifTaskReminderBodyToday', { task: data.taskTitle || '' })
           : days === 1
             ? t('notifTaskReminderBodyOne', { task: data.taskTitle || '' })
@@ -129,14 +161,19 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     case 'taskOverdue':
       body = t('notifTaskOverdueBody', {
         task: data.taskTitle || '',
-        date: formatDate(data.dueDate),
+        date: relDay(t, data.dueDate),
       })
       break
     case 'sowAttention':
       // Phase 11 — riskLevel is absent on any notification generated before
       // this change; treat that as "high" (the only band that existed then).
-      body =
-        data.riskLevel === 'medium'
+      // Who checked her, when known: "Kurtaker checked OCT 12: high risk."
+      body = data.checkedBy
+        ? t(data.riskLevel === 'medium' ? 'notifSowAttentionByBodyMedium' : 'notifSowAttentionByBody', {
+            name: data.checkedBy,
+            sow: data.sowNumber || '',
+          })
+        : data.riskLevel === 'medium'
           ? t('notifSowAttentionBodyMedium', { sow: data.sowNumber || '' })
           : t('notifSowAttentionBody', { sow: data.sowNumber || '' })
       break
@@ -147,13 +184,18 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     case 'invitationDeclined':
       body = t('notifInvitationDeclinedBody', { name: data.caretakerName || '' })
       break
-    case 'caretakerLeaveRequested':
-      body = t('notifCaretakerLeaveRequestedBody', {
-        name: data.caretakerName || '',
-        sows: data.assignedSowCount ?? 0,
-        tasks: data.activeTaskCount ?? 0,
-      })
+    case 'caretakerLeaveRequested': {
+      // "Still assigned to them: 8 sows, 7 tasks." — plain counts.
+      const sows = data.assignedSowCount ?? 0
+      const tasks = data.activeTaskCount ?? 0
+      const what = [
+        sows > 0 ? (sows === 1 ? t('notifCountSowOne') : t('notifCountSows', { n: sows })) : '',
+        tasks > 0 ? (tasks === 1 ? t('notifCountTaskOne') : t('notifCountTasks', { n: tasks })) : '',
+      ].filter(Boolean)
+      body = t('notifCaretakerLeaveRequestedBody', { name: data.caretakerName || '' })
+      if (what.length > 0) body += ' ' + t('notifLeaveStillAssigned', { what: what.join(', ') })
       break
+    }
     case 'taskCompleted':
       body = t('notifTaskCompletedBody', {
         name: data.caretakerName || '',
@@ -187,17 +229,24 @@ function useNotificationText(notification: AppNotification): { title: string; bo
       })
       break
     case 'healthAssessmentUpdated':
-      body = t('notifHealthAssessmentUpdatedBody', {
-        name: data.caretakerName || '',
-        sow: data.sowNumber || '',
-      })
+      // What the caretaker wrote was done, when that's all that changed.
+      body = data.actionTaken
+        ? t('notifActionWrittenBody', {
+            name: data.caretakerName || '',
+            sow: data.sowNumber || '',
+            action: data.actionTaken,
+          })
+        : t('notifHealthAssessmentUpdatedBody', {
+            name: data.caretakerName || '',
+            sow: data.sowNumber || '',
+          })
       break
     case 'heatCheckDue':
     case 'secondHeatCheckDue':
       body = t(type === 'heatCheckDue' ? 'notifHeatCheckDueBody' : 'notifSecondHeatCheckDueBody', {
         sow: data.sowNumber || '',
-        from: formatDate(data.from),
-        to: formatDate(data.to),
+        from: shortDay(data.from),
+        to: shortDay(data.to),
       })
       break
     case 'heatCheckLastDay':
@@ -236,7 +285,7 @@ function useNotificationText(notification: AppNotification): { title: string; bo
       body = t(type === 'careDue' ? 'notifCareDueBody' : 'notifCareOverdueBody', {
         care: data.name || '',
         sow: data.sowNumber || '',
-        date: formatDate(data.dueDate),
+        date: relDay(t, data.dueDate),
       })
       break
     case 'careUpdatedByCaretaker': {
@@ -252,7 +301,9 @@ function useNotificationText(notification: AppNotification): { title: string; bo
             ? t('notifCareChangedBody', values)
             : data.action === 'deleted'
               ? t('notifCareDeletedBody', values)
-              : (data.count ?? 1) > 1
+              : data.action === 'undone'
+                ? t('notifCareUndoneBody', values)
+                : (data.count ?? 1) > 1
                 ? t('notifCarePlannedManyBody', values)
                 : t('notifCarePlannedBody', values)
       break
@@ -262,38 +313,170 @@ function useNotificationText(notification: AppNotification): { title: string; bo
   return { title, body }
 }
 
+/** "2:23 PM" for today and yesterday (the group already says the day),
+ *  else "Oct 12" — one width, so all times line up. */
+function shortTime(iso: string | null | undefined, withDate: boolean): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return formatNotificationTime(iso)
+  if (!withDate) return formatTime12h(date)
+  return formatDate(iso).replace(/,? \d{4}$/, '')
+}
+
+/** One title style everywhere: "Farm task overdue", "Leave request". */
+/** Who and which sow stand out: the caretaker in bold after a small teal
+ *  circle with their initial (like a profile picture — teal means
+ *  "caretaker" across the app), the sow in bold after a small pig head
+ *  (in a small pink badge, like the logo). A task / care name in quotes is
+ *  a little darker, so it reads as a name. */
+function highlightNames(
+  text: string,
+  caretaker: string | null | undefined,
+  sow: string | null | undefined,
+  onPickName?: (filter: NameFilter) => void,
+): ReactNode {
+  // Tap a name: only that sow's / caretaker's notifications (not the row's own tap).
+  const pick = (filter: NameFilter) =>
+    onPickName
+      ? {
+          onClick: (event: React.MouseEvent) => {
+            event.stopPropagation()
+            onPickName(filter)
+          },
+          className: 'cursor-pointer hover:underline',
+        }
+      : { className: '' }
+  const names = [caretaker, sow].filter((n): n is string => Boolean(n && n.trim()))
+  const escaped = [...names]
+    .sort((a, b) => b.length - a.length)
+    .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const parts = text.split(new RegExp(`(${[...escaped, '"[^"]+"'].join('|')})`, 'g'))
+  // Only the first mention of each name gets its badge.
+  const seen = new Set<string>()
+  const first = (part: string) => (seen.has(part) ? false : (seen.add(part), true))
+  return parts.map((part, i) =>
+    part && part === caretaker && first(part) ? (
+      <strong
+        key={i}
+        data-testid="notification-caretaker"
+        onClick={pick({ kind: 'caretaker', name: part }).onClick}
+        className={`whitespace-nowrap font-semibold text-neutral-900 ${pick({ kind: 'caretaker', name: part }).className}`}
+      >
+        <span
+          aria-hidden="true"
+          data-testid="notification-caretaker-initial"
+          className="mr-1 inline-flex size-[18px] -translate-y-px items-center justify-center rounded-full bg-teal-600 align-middle text-[10px] font-bold text-white"
+        >
+          {part.trim().charAt(0).toUpperCase()}
+        </span>
+        {part}
+      </strong>
+    ) : part && part === sow && first(part) ? (
+      <strong
+        key={i}
+        data-testid="notification-sow"
+        onClick={pick({ kind: 'sow', name: part }).onClick}
+        className={`whitespace-nowrap font-semibold text-neutral-900 ${pick({ kind: 'sow', name: part }).className}`}
+      >
+        {/* A small pink pig badge (like the logo) — a pair with the caretaker's "K". */}
+        <span
+          aria-hidden="true"
+          data-testid="notification-sow-badge"
+          className="mr-1 inline-flex size-[18px] -translate-y-px items-center justify-center rounded-full bg-pink-100 align-middle text-pink-600"
+        >
+          <SowHeadIcon className="size-3" />
+        </span>
+        {part}
+      </strong>
+    ) : part.length > 2 && part.startsWith('"') && part.endsWith('"') ? (
+      <span key={i} data-testid="notification-quoted" className="font-medium text-neutral-800">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  )
+}
+
+function sentenceCase(text: string): string {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1).toLowerCase() : text
+}
+
 export function NotificationItem({
   notification,
   onSelect,
+  withDate = true,
+  onPickName,
 }: {
   notification: AppNotification
   onSelect: (notification: AppNotification) => void
+  /** Tap a sow / caretaker name to see only theirs. */
+  onPickName?: (filter: NameFilter) => void
+  /** Show the date next to the time (not needed under Today / Yesterday). */
+  withDate?: boolean
 }) {
+  const { t } = useLanguage()
   const { title, body } = useNotificationText(notification)
-  const { Icon, className } = TYPE_STYLE[notification.type]
+  // The icon (in its own colour) says what it's about; a word label says
+  // when it needs acting on.
+  const { Icon, colour, urgency } = notificationStyle(notification)
+  const unread = !notification.read
+  const risk = riskLabelOf(notification)
+  const label = urgency
+    ? URGENCY[urgency]
+    : risk === 'high'
+      ? { labelKey: 'notifLabelHighRisk' as const, className: 'border-red-200 bg-red-50 text-red-700', rowClassName: '' }
+      : risk === 'medium'
+        ? { labelKey: 'notifLabelMediumRisk' as const, className: 'border-amber-200 bg-amber-50 text-amber-800', rowClassName: '' }
+        : null
 
   return (
     <button
       type="button"
+      data-testid="notification-item"
+      data-colour={colour}
+      data-urgency={urgency ?? 'none'}
+      data-unread={unread ? 'yes' : 'no'}
       onClick={() => onSelect(notification)}
-      className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 ${
-        notification.read ? '' : 'bg-emerald-50/40'
-      }`}
+      className={`relative flex min-h-[68px] w-full items-start gap-3 px-4 py-3 text-left transition-colors ${label?.rowClassName || 'hover:bg-neutral-50'}`}
     >
-      <div className={`flex size-9 flex-shrink-0 items-center justify-center rounded-full ${className}`}>
-        <Icon className="size-4" />
+      {/* Unread: one green bar on the left. */}
+      {unread && <span aria-hidden="true" className="absolute inset-y-3 left-0 w-[3px] rounded-r bg-emerald-600" />}
+      {/* Every icon the same size, in the same round tile. */}
+      <div className={`flex size-9 flex-shrink-0 items-center justify-center rounded-full ${COLOUR_CLASS[colour]}`}>
+        <Icon className="size-[18px]" />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-neutral-900">{title}</span>
-          {!notification.read && (
-            <span className="size-1.5 flex-shrink-0 rounded-full bg-emerald-600" />
-          )}
+        <div className="flex items-start justify-between gap-3">
+          {/* One line — a long title ends with "…". */}
+          <span className={`min-w-0 flex-1 truncate text-sm leading-snug text-neutral-900 ${unread ? 'font-semibold' : 'font-medium'}`}>
+            {sentenceCase(title)}
+          </span>
+          {/* Right: the label just left of the time — same line, same place on every row. */}
+          <span className="flex flex-shrink-0 items-center gap-2">
+            {label && (
+              <span
+                data-testid="notification-label"
+                className={`whitespace-nowrap rounded-full border px-2 py-px text-[11px] font-semibold ${label.className}`}
+              >
+                {t(label.labelKey)}
+              </span>
+            )}
+            {/* The time in one fixed column, so all times line up. */}
+            <span data-testid="notification-time" className="w-14 text-right text-xs text-neutral-400">
+              {shortTime(notification.createdAt, withDate)}
+            </span>
+          </span>
         </div>
-        <p className="mt-0.5 line-clamp-2 text-sm text-neutral-600">{body}</p>
-        <p className="mt-1 text-xs text-neutral-400">{formatNotificationTime(notification.createdAt)}</p>
+        <p className="mt-0.5 line-clamp-2 text-[13px] leading-relaxed text-neutral-600">
+          {highlightNames(
+            body,
+            notification.data.caretakerName || notification.data.checkedBy,
+            notification.data.sowNumber,
+            onPickName,
+          )}
+        </p>
       </div>
-      {!notification.read && <CheckCircle2 className="mt-1 size-4 flex-shrink-0 text-neutral-300" />}
     </button>
   )
 }

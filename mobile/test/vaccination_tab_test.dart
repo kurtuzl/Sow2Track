@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/api_client.dart';
 import 'package:mobile/core/date_utils.dart';
 import 'package:mobile/core/vaccination_timeline.dart';
 import 'package:mobile/i18n/translations.dart';
 import 'package:mobile/models/breeding.dart';
+import 'package:mobile/models/notification.dart' show HealthVaccinationLaunch;
 import 'package:mobile/models/sow.dart';
 import 'package:mobile/models/vaccination_record.dart';
 import 'package:mobile/services/vaccination_record_api.dart';
@@ -201,6 +203,39 @@ void main() {
   setUp(resetVaxSowMemory);
 
   setUpAll(setUpFirebaseAuthTestMocks);
+
+  testWidgets(
+    'compact phone layout: one grey status bar, legend behind ⓘ, empty slots on one thin line',
+    (tester) async {
+      await tester.pumpWidget(
+        _host(
+          auth: fakeAuthController(),
+          vax: VaccinationController(api: _FakeVaxApi()),
+          breedings: ValueNotifier([_breeding()]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('vaxStatusBar')), findsOneWidget);
+      // Her care plan in one block, titled with its cycle.
+      expect(find.byKey(const Key('vaxBlockPlan')), findsOneWidget);
+      expect(
+        find.textContaining(
+          _en('vaxCarePlanTitle').split(' ·').first.toUpperCase(),
+        ),
+        findsOneWidget,
+      );
+      // The colour key only when asked.
+      expect(find.byKey(const Key('vaxLegend')), findsNothing);
+      await tester.ensureVisible(
+        find.byKey(const Key('vaxLegendToggle')).first,
+      );
+      await tester.tap(find.byKey(const Key('vaxLegendToggle')).first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('vaxLegend')), findsOneWidget);
+      // Nothing planned 4 weeks before: one thin line.
+      expect(find.byKey(const Key('vaxSlotThin-4w-bf')), findsOneWidget);
+    },
+  );
 
   testWidgets('re-fetches records every time the tab opens, like Web', (
     tester,
@@ -399,7 +434,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final addChip = find.text(_en('vaxAddShort'));
+    // The small round "+" on each timeline row.
+    final addChip = find.byKey(const Key('vaxAddChip'));
     final note = find.text(_en('vaxViewOnlyNote'));
     final awaitingNote = find.text(_en('vaxAwaitingConfirmationNote'));
     Finder section(String key) => find.byKey(Key('vaxSection-$key'));
@@ -473,7 +509,8 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(badgeOf(tester, 'before'), _en('vaxSectionNow'));
+        // "Now" is said once, on the tab — no badge on the section.
+        expect(find.byKey(const Key('vaxSectionBadge-before')), findsNothing);
         expect(inSection('before', addChip), findsWidgets);
 
         // Every section can add and has its own Recommended.
@@ -483,7 +520,11 @@ void main() {
           ('piglets', 'vaxDateAfterFarrowing'),
         ]) {
           await pick(tester, k);
-          expect(badgeOf(tester, k), _en(badge));
+          if (badge == 'vaxSectionNow') {
+            expect(find.byKey(Key('vaxSectionBadge-$k')), findsNothing);
+          } else {
+            expect(badgeOf(tester, k), _en(badge));
+          }
           expect(inSection(k, addChip), findsWidgets);
           expect(find.byKey(Key('vaxSectionRecommended-$k')), findsOneWidget);
           expect(find.byKey(Key('vaxSectionApplyAll-$k')), findsOneWidget);
@@ -799,7 +840,7 @@ void main() {
       );
       // Farrowing Day sits in Before Farrowing.
       expect(
-        inSection('before', find.text(_en('vaxWhenSheFarrows'))),
+        inSection('before', find.textContaining(_en('vaxWhenSheFarrows'))),
         findsOneWidget,
       );
       expect(
@@ -890,6 +931,10 @@ void main() {
           find.byKey(const Key('vaxAwaitingConfirmation')),
           findsOneWidget,
         );
+        // Her cycle says what she is: waiting for her pregnancy check —
+        // and the plan says where to check her.
+        expect(find.byKey(const Key('vaxWaitingCheck')), findsOneWidget);
+        expect(find.byKey(const Key('vaxGoCheckHer')), findsOneWidget);
         expect(section('before'), findsNothing);
         expect(addChip, findsNothing);
       },
@@ -925,10 +970,12 @@ void main() {
         expect(note, findsNothing);
         // Opens on After Farrowing.
         expect(section('after'), findsOneWidget);
-        expect(badgeOf(tester, 'after'), _en('vaxSectionNow'));
+        // "Now" is said once, on the tab — no badge on the section.
+        expect(find.byKey(const Key('vaxSectionBadge-after')), findsNothing);
         expect(inSection('after', addChip), findsWidgets);
         await pick(tester, 'piglets');
-        expect(badgeOf(tester, 'piglets'), _en('vaxSectionNow'));
+        // "Now" is said once, on the tab — no badge on the section.
+        expect(find.byKey(const Key('vaxSectionBadge-piglets')), findsNothing);
         expect(inSection('piglets', addChip), findsWidgets);
         expect(
           find.byKey(const Key('vaxSectionRecommended-piglets')),
@@ -1511,19 +1558,35 @@ void main() {
                 value: VaccinationController(api: _FakeVaxApi()),
               ),
             ],
-            child: MaterialApp(
-              home: Scaffold(
-                body: SingleChildScrollView(
-                  child: VaccinationTab(
-                    sows: [
-                      _sow('s1', tagId: 'AYUNS'),
-                      _sow('s2', tagId: 'OTHER'),
-                    ],
-                    breedings: [litter('bL', 5, completed: true)],
-                    initialSowId: 's1',
-                    focused: true,
+            // "View all sows" goes to the Vaccination & Care page itself.
+            child: MaterialApp.router(
+              routerConfig: GoRouter(
+                routes: [
+                  GoRoute(
+                    path: '/',
+                    builder: (_, _) => Scaffold(
+                      body: SingleChildScrollView(
+                        child: VaccinationTab(
+                          sows: [
+                            _sow('s1', tagId: 'AYUNS'),
+                            _sow('s2', tagId: 'OTHER'),
+                          ],
+                          breedings: [litter('bL', 5, completed: true)],
+                          initialSowId: 's1',
+                          focused: true,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  GoRoute(
+                    path: '/care',
+                    builder: (_, state) => Scaffold(
+                      body: Text(
+                        'care:${(state.extra as HealthVaccinationLaunch).sowId}',
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1531,12 +1594,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('vaxFocusedSow')), findsOneWidget);
         expect(find.byKey(const Key('vaxSowPicker')), findsNothing);
-        expect(find.byKey(const Key('vaxBackToGestation')), findsOneWidget);
-        // View all sows: the usual page (Select Sow back).
+        // The app bar ← is the way back — no second back link.
+        expect(find.byKey(const Key('vaxBackToGestation')), findsNothing);
+        // View all sows: the Vaccination & Care page itself, her selected.
         await tester.tap(find.byKey(const Key('vaxViewAllSows')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('vaxSowPicker')), findsOneWidget);
-        expect(find.byKey(const Key('vaxFocusedSow')), findsNothing);
+        expect(find.text('care:s1'), findsOneWidget);
       },
     );
 
@@ -1633,7 +1696,10 @@ void main() {
           ),
           findsOneWidget,
         );
-        await tester.tap(find.byKey(const Key('vaxOpenLitterCycle')));
+        // Her last litter is its own cycle card: tap it to open that cycle.
+        await tester.ensureVisible(find.byKey(const Key('vaxCycle-bL')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('vaxCycle-bL')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('vaxPastCycleStrip')), findsOneWidget);
         expect(find.textContaining('weaning'), findsWidgets);
@@ -1707,33 +1773,38 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final strip = find.byKey(const Key('vaxLitterOpenStrip'));
-        expect(strip, findsOneWidget);
-        // One weaning date: her Weaning task's.
+        // Not mixed into the cycle she's in now: her last litter is its own
+        // cycle card, red with what's overdue.
+        final tile = find.byKey(const Key('vaxCycle-bL'));
+        expect(tile, findsOneWidget);
         expect(
           find.descendant(
-            of: strip,
-            matching: find.text(
-              _en('vaxLitterStillOpen', {
-                'date': formatDate(vaxAddDays(todayString(), 10)),
-              }),
-            ),
+            of: tile,
+            matching: find.text(_en('vaxCycleLitterOverdueSub', {'n': 1})),
           ),
           findsOneWidget,
         );
-        expect(find.byKey(const Key('vaxLitterRow-own')), findsOneWidget);
-        expect(find.byKey(const Key('vaxLitterRow-pig')), findsOneWidget);
+        expect(find.text('Deworming'), findsNothing);
+        // Tap it: that cycle opens on the section with the overdue care.
+        await tester.ensureVisible(tile);
+        await tester.pumpAndSettle();
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('vaxPastCycleStrip')), findsOneWidget);
+        expect(find.byKey(const Key('vaxSection-after')), findsOneWidget);
+        // Flushing: not needed, she's bred again.
         expect(
-          find.byKey(const Key('vaxLitterNotNeeded-flush')),
-          findsOneWidget,
+          find.textContaining(_en('vaxNotNeededAlreadyBred')),
+          findsWidgets,
         );
-        // Her own after-farrowing care: Mark done right here.
-        await tester.tap(
-          find.descendant(
-            of: find.byKey(const Key('vaxLitterRow-own')),
-            matching: find.byKey(const Key('vaxLitterDone')),
-          ),
-        );
+        // Mark done her own after-farrowing care, on its card.
+        await tester.ensureVisible(find.text('Deworming'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Deworming'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const Key('vaxMarkDone')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('vaxMarkDone')));
         await tester.pumpAndSettle();
         expect(api.completed, ['own']);
         // Select Sow says both: nursing and bred again.

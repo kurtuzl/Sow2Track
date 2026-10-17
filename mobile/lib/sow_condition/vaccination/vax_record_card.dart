@@ -150,7 +150,11 @@ class VaxRecordCard extends StatefulWidget {
     this.onAssign,
     this.assignBlockedReason,
     this.onUnassign,
+    this.showDate = true,
   });
+
+  /// False on a timeline row, which already shows the date.
+  final bool showDate;
 
   /// "Assign to caretaker" — opens Create Task for this plan (a dated, open
   /// plan with no task yet).
@@ -268,7 +272,8 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
         if ((r.completedBy ?? '').isNotEmpty) r.completedBy!,
       ] else ...[
         statusText,
-        if ((r.scheduledDate ?? '').isNotEmpty) formatDate(r.scheduledDate),
+        if (widget.showDate && (r.scheduledDate ?? '').isNotEmpty)
+          formatDate(r.scheduledDate),
       ],
     ].join(' · ');
 
@@ -291,15 +296,15 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                 Container(width: 4, color: accent),
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+                    padding: const EdgeInsets.fromLTRB(8, 7, 6, 7),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Row(
                           children: [
                             Container(
-                              width: 32,
-                              height: 32,
+                              width: 26,
+                              height: 26,
                               decoration: BoxDecoration(
                                 color: AppColors.white,
                                 shape: BoxShape.circle,
@@ -307,21 +312,23 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                               ),
                               child: LucideIcon(
                                 r.completed ? Lucide.check : cat.icon,
-                                size: 16,
+                                size: 14,
                                 color: r.completed
                                     ? AppColors.emerald600
                                     : AppColors.neutral500,
                               ),
                             ),
-                            const SizedBox(width: 10),
+                            const SizedBox(width: 8),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
                                     r.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 14,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.neutral800,
                                     ),
@@ -369,35 +376,44 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                                     ),
                                   // Farrowing-day care is ticked on the
                                   // Farrowing Result form.
-                                  if (widget.awaitingFarrowing &&
-                                      !r.completed &&
-                                      isFarrowingDayKey(r.type, r.timingKey))
-                                    Padding(
-                                      key: const Key('vaxFarrowingFormHint'),
-                                      padding: const EdgeInsets.only(top: 2),
-                                      child: Text(
-                                        context.t('farrowingDayFormHint'),
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w500,
-                                          color: AppColors.pink700,
-                                        ),
-                                      ),
+                                  // The small extras — where it's ticked
+                                  // and who added it — share one line.
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 1),
+                                    child: Wrap(
+                                      spacing: 8,
+                                      children: [
+                                        if (widget.awaitingFarrowing &&
+                                            !r.completed &&
+                                            isFarrowingDayKey(
+                                              r.type,
+                                              r.timingKey,
+                                            ))
+                                          Text(
+                                            context.t('farrowingDayFormHint'),
+                                            key: const Key(
+                                              'vaxFarrowingFormHint',
+                                            ),
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w500,
+                                              color: AppColors.pink700,
+                                            ),
+                                          ),
+                                        if (careAddedByText(context, r)
+                                            case final addedBy?)
+                                          Text(
+                                            addedBy,
+                                            key: const Key('vaxRecordAddedBy'),
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AppColors.neutral500,
+                                            ),
+                                          ),
+                                      ],
                                     ),
-                                  if (careAddedByText(context, r)
-                                      case final addedBy?)
-                                    Padding(
-                                      key: const Key('vaxRecordAddedBy'),
-                                      padding: const EdgeInsets.only(top: 2),
-                                      child: Text(
-                                        addedBy,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          color: AppColors.neutral500,
-                                        ),
-                                      ),
-                                    ),
+                                  ),
                                   if (canDoEarly)
                                     Container(
                                       key: const Key('vaxCanDoEarly'),

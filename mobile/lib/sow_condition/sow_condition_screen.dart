@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../state/breeding_controller.dart';
@@ -7,6 +8,7 @@ import 'widgets/health_stage_filter.dart';
 import '../core/date_utils.dart';
 import '../i18n/t.dart';
 import '../models/breeding.dart';
+import '../models/notification.dart' show HealthHighlightLaunch;
 import '../models/health_assessment.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/snack.dart';
@@ -37,6 +39,7 @@ class SowConditionScreen extends StatefulWidget {
   const SowConditionScreen({
     super.key,
     this.focusSowId,
+    this.highlightSowId,
     this.viewAssessmentId,
     this.vaxSowId,
     this.vaxRecordId,
@@ -59,6 +62,9 @@ class SowConditionScreen extends StatefulWidget {
   /// only this sow's card, with "View All Sows" to clear the focus — the same
   /// focus the Caretaker Health page uses.
   final String? focusSowId;
+
+  /// "View all sows" from a one-sow view: her card outlined on the page.
+  final String? highlightSowId;
 
   /// The assessment that notification is about — opened in the existing view
   /// sheet once the data has loaded (or a message if it was undone/deleted).
@@ -85,10 +91,10 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
   SowLifecycle? _stage;
   HealthTab get _tab =>
       widget.care ? HealthTab.vaccination : HealthTab.assessment;
-  late String? _focusSowId = widget.focusSowId;
+  late final String? _focusSowId = widget.focusSowId;
 
   /// After "View all sows": the sow you were on, outlined.
-  String? _highlightSowId;
+  late final String? _highlightSowId = widget.highlightSowId;
 
   @override
   void initState() {
@@ -399,28 +405,35 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
         if (focus != null ? row.sowId == focus : _matches(row)) row,
     ];
     final rows = grouped ? waitingForCheckFirst(matching, waiting) : matching;
+    // Opened from a Health check task (its banner on top).
+    final fromTask =
+        focus != null &&
+        widget.assessTaskId != null &&
+        focus == widget.focusSowId &&
+        launchTask != null;
+    // "View all sows": the Health page itself (like a heat check's "View
+    // all sows" → Awaiting Check), her card outlined.
+    void viewAll() => context.go(
+      '/sow-condition',
+      extra: HealthHighlightLaunch(sowId: focus ?? ''),
+    );
     final header = <Widget>[
-      if (focus == null) ...[
-      ],
-      if (focus != null)
+      // From a task: "View all sows ›" is inside the banner below.
+      if (focus != null && !fromTask)
         // "See all" (forward), on the right — ← top-left is the only "back".
         Align(
           alignment: Alignment.centerRight,
           child: ViewAllSowsButton(
             key: const Key('healthViewAll'),
-            onPressed: () => setState(() {
-              _highlightSowId = _focusSowId;
-              _focusSowId = null;
-            }),
+            onPressed: viewAll,
           ),
         ),
       // Opened from a Health check task: the same green banner as the
       // caretaker's and a heat check task's.
-      if (focus != null &&
-          widget.assessTaskId != null &&
-          focus == widget.focusSowId &&
-          launchTask != null) ...[
+      if (fromTask) ...[
         TaskBanner(
+          onViewAll: viewAll,
+          viewAllKey: const Key('healthViewAll'),
           title: launchTask.title,
           when: [
             formatDate(launchTask.dueDate),
@@ -451,7 +464,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
     }
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, header.isEmpty ? 16 : 8, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, header.isEmpty ? 16 : 12, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

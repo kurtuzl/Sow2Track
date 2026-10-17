@@ -552,9 +552,10 @@ void main() {
       await tasks.loadCaretakerManagement();
       await pumpHealth(tester, const SowConditionScreen(focusSowId: 's1', assessTaskId: 'ha1'), tasks: tasks);
       expect(find.byKey(const Key('taskBanner')), findsOneWidget);
-      expect(find.text('Task: Health check - AYUN'), findsOneWidget);
-      expect(find.text('Doing this health check completes the task.'), findsOneWidget);
-      expect(find.text('View all sows'), findsOneWidget);
+      expect(find.text('Health check - AYUN'), findsOneWidget);
+      expect(find.textContaining('Doing this health check completes the task.'), findsOneWidget);
+      // "View all sows ›" sits inside the banner.
+      expect(find.text('View all sows ›'), findsOneWidget);
       expect(find.text('BELLA'), findsNothing);
       // The form waits for "Do health assessment" (on her card).
       expect(find.byType(BottomSheet), findsNothing);

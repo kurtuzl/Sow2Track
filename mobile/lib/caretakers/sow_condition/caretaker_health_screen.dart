@@ -402,10 +402,14 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
     ];
     final rows = grouped ? waitingForCheckFirst(matching, waiting) : matching;
     final task = _pendingTask;
+    final fromTask = task != null && focus == task.sowId;
+    void viewAll() => setState(() {
+      _highlightSowId = _focusSowId;
+      _focusSowId = null;
+    });
     final header = <Widget>[
-      if (focus == null) ...[
-      ],
-      if (focus != null)
+      // From a task: "View all sows ›" is inside the banner below.
+      if (focus != null && !fromTask)
         // "See all" (forward), on the right — ← top-left is the only "back".
         Align(
           alignment: Alignment.centerRight,
@@ -417,8 +421,12 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
             }),
           ),
         ),
-      if (task != null && focus == task.sowId) ...[
-        HealthTaskStrip(task: task),
+      if (fromTask) ...[
+        HealthTaskStrip(
+          task: task,
+          onViewAll: viewAll,
+          viewAllKey: const Key('healthViewAll'),
+        ),
         const SizedBox(height: 12),
       ],
     ];

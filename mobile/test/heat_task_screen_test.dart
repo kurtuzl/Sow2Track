@@ -5,6 +5,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/state/notification_controller.dart';
+import 'package:mobile/state/farm_controller.dart';
+import 'package:mobile/services/notification_api.dart';
+import 'package:mobile/services/farm_api.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -79,19 +83,19 @@ class _CheckApi extends PregnancyCheckApi {
       (checks: <PregnancyCheck>[], openTasks: open);
 }
 
-Task _task(String sowId) => Task.fromJson({
+Task _task(String sowId, {int dueInDays = 3}) => Task.fromJson({
       'id': 't1',
       'title': 'Heat check - SOW-a',
       'category': 'breeding',
       'action': 'heat_check',
       'sowId': sowId,
-      'dueDate': addCheckDays(todayString(), 3),
+      'dueDate': addCheckDays(todayString(), dueInDays),
       'dueTime': '06:00',
       'completed': false,
       'ownerId': 'owner-1',
     });
 
-Future<_CheckApi> _pump(WidgetTester tester, {required List<OpenHeatTask> open}) async {
+Future<_CheckApi> _pump(WidgetTester tester, {required List<OpenHeatTask> open, int dueInDays = 3}) async {
   tester.view.physicalSize = const Size(393 * 3, 2400 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -104,6 +108,11 @@ Future<_CheckApi> _pump(WidgetTester tester, {required List<OpenHeatTask> open})
       ChangeNotifierProvider(create: (_) => BreedingController(sowApi: _SowApi(), breedingApi: breedingApi)),
       ChangeNotifierProvider(create: (_) => BoarController(boarApi: _BoarApi(), breedingApi: breedingApi)),
       ChangeNotifierProvider<PregnancyCheckController>.value(value: checks),
+      // The app bar (logo, bell, ←) reads the farm and the notifications.
+      ChangeNotifierProvider<FarmController>.value(
+          value: FarmController(farmApi: FarmApi(ApiClient(tokenProvider: _noToken)))),
+      ChangeNotifierProvider<NotificationController>.value(
+          value: NotificationController(notificationApi: NotificationApi(ApiClient(tokenProvider: _noToken)))),
     ],
     child: MaterialApp.router(
       routerConfig: GoRouter(
@@ -116,7 +125,7 @@ Future<_CheckApi> _pump(WidgetTester tester, {required List<OpenHeatTask> open})
               return Text('home:${extra is AwaitingNotificationLaunch ? extra.highlightSowId : ''}');
             },
           ),
-          GoRoute(path: '/heat', builder: (_, _) => HeatTaskScreen.forTask(task: _task('sow-a'), caretaker: false)),
+          GoRoute(path: '/heat', builder: (_, _) => HeatTaskScreen.forTask(task: _task('sow-a', dueInDays: dueInDays), caretaker: false)),
         ],
       ),
     ),
@@ -133,8 +142,9 @@ void main() {
       OpenHeatTask(taskId: 't1', sowId: 'sow-a', dueDate: addCheckDays(todayString(), 3)),
     ]);
     expect(find.byKey(const Key('taskBanner')), findsOneWidget);
-    expect(find.text('Task: Heat check - SOW-a'), findsOneWidget);
-    expect(find.text('Recording a heat check completes this task.'), findsOneWidget);
+    // "From your task", the task, and what completes it.
+    expect(find.text('Heat check - SOW-a'), findsOneWidget);
+    expect(find.textContaining('Recording a heat check completes this task.'), findsOneWidget);
     // Day 5: her window opens on Day 18.
     expect(find.byKey(const Key('taskBannerExtra')), findsOneWidget);
     expect(find.text('SOW-a'), findsOneWidget);
@@ -144,6 +154,15 @@ void main() {
     await tester.tap(find.byKey(const Key('heatTaskViewAll')));
     await tester.pumpAndSettle();
     expect(find.text('home:sow-a'), findsOneWidget);
+  });
+
+  testWidgets('a 2nd heat check task before her 1st window: says her 1st check comes first', (tester) async {
+    // Day 5 now; the task is due in her 2nd window (Day 40).
+    await _pump(tester, open: [
+      OpenHeatTask(taskId: 't1', sowId: 'sow-a', dueDate: addCheckDays(todayString(), 35)),
+    ], dueInDays: 35);
+    final extra = tester.widget<Text>(find.byKey(const Key('taskBannerExtra'))).data!;
+    expect(extra, startsWith('Her 1st heat check comes first'));
   });
 
   testWidgets('her task is gone (check recorded): "✓ Task done"', (tester) async {

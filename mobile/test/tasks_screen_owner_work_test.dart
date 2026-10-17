@@ -263,7 +263,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('taskBanner')), findsOneWidget);
     expect(find.textContaining('SEP 22'), findsWidgets);
-    await tester.tap(find.byType(BackButton));
+    // The app's own bar: its ← goes back.
+    await tester.tap(find.byKey(const Key('appBarBack')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('taskBanner')), findsNothing);
     expect(find.byKey(const Key('workRecordHeat-b2')), findsOneWidget);

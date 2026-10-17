@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -13,6 +14,7 @@ import '../../models/breeding.dart';
 import '../../models/caretaker.dart';
 import '../../models/sow.dart';
 import '../../models/vaccination_record.dart';
+import '../../models/notification.dart' show HealthVaccinationLaunch;
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/caretaker_controller.dart';
@@ -30,6 +32,7 @@ import 'record_done_sheet.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/highlight_frame.dart';
 import '../../core/owner_work.dart' show planWritable;
+import '../../shared/widgets/task_banner.dart';
 import '../../shared/widgets/view_all_sows_button.dart';
 import '../../core/litter_care.dart'
     show flushingKey, flushingNotNeeded, litterWeanedOn, litterWeaningDate;
@@ -205,7 +208,12 @@ class _VaccinationTabState extends State<VaccinationTab> {
   }
 
   /// Sows view, on the active cycle if there is one, else the most recent.
+  /// Tapping her last litter's cycle card: open on the section with its
+  /// open care (e.g. Piglets).
+  String? _jumpSection;
+
   void _resetForSow() {
+    _jumpSection = null;
     final sb = _sowBreedings;
     final hasCurrent = sb.any((b) => !b.completed);
     _cycleId = hasCurrent ? 'current' : (sb.isEmpty ? 'current' : sb.last.id);
@@ -555,12 +563,6 @@ class _VaccinationTabState extends State<VaccinationTab> {
                   planWritable(r, widget.breedings, today, records))
                 r,
           ]..sort((a, b) => a.scheduledDate!.compareTo(b.scheduledDate!)));
-    final litterNotNeeded = !litterOpen
-        ? <VaccinationRecord>[]
-        : [
-            for (final r in records)
-              if (r.breedingId == litter.id && notNeededOf(r)) r,
-          ];
     // A past cycle that has ended: its open plans are history ("Not done ·
     // cycle ended"), with "Record as done".
     final cycleEnded = (viewingBreeding?.completed ?? false) && !sowWritable;
@@ -820,6 +822,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
         : 'before';
     final defaultSection =
         openedForSection ??
+        _jumpSection ??
         (layout == _Layout.lactating
             ? 'after'
             : historyCounts != null
@@ -966,27 +969,49 @@ class _VaccinationTabState extends State<VaccinationTab> {
 
     // ---- layout ----
 
+    // Her last litter's care still to do: on its own cycle card (red when
+    // overdue) — not mixed into the cycle she's in now.
+    final litterOverdue = [
+      for (final r in litterToDo)
+        if ((r.scheduledDate ?? '').compareTo(today) < 0) r,
+    ];
+    String? sectionOf(VaccinationRecord r) =>
+        r.type == VaccinationRecord.typePiglet ? 'piglets' : 'after';
     // Her cycles: the current one first, then the past ones, newest first.
     final cycleChips = [
       if (currentBreeding != null)
         (
           key: 'current',
           current: true,
+          alert: false,
           title: context.t('vaxCycleNumberLabel', {
             'n': cycleNumbers[currentBreeding.id] ?? 0,
           }),
-          sub: context.t('vaxCycleNowSub', {
-            'date': formatDate(currentBreeding.breedingDate),
-          }),
+          sub: !currentBreeding.isConfirmed
+              ? context.t('vaxCycleWaitingCheck')
+              : '${context.t('inGestationSectionTitle')} · ${context.t('vaxDayN', {'n': computeGestationInfo(currentBreeding, false, today).gestationDay})}',
         ),
       for (final b in completedDesc)
         (
           key: b.id,
           current: false,
+          alert: litterOpen && b.id == litter.id && litterOverdue.isNotEmpty,
           title: context.t('vaxCycleNumberLabel', {
             'n': cycleNumbers[b.id] ?? 0,
           }),
-          sub: (b.farrowingDate ?? '').isNotEmpty
+          sub:
+              litterOpen &&
+                  b.id == litter.id &&
+                  litterWeaning != null &&
+                  currentBreeding != null
+              ? litterOverdue.isNotEmpty
+                    ? context.t('vaxCycleLitterOverdueSub', {
+                        'n': litterOverdue.length,
+                      })
+                    : context.t('vaxCycleLitterSub', {
+                        'date': formatDate(litterWeaning),
+                      })
+              : (b.farrowingDate ?? '').isNotEmpty
               ? context.t('vaxCycleFarrowedSub', {
                   'date': formatDate(b.farrowingDate),
                 })
@@ -995,72 +1020,82 @@ class _VaccinationTabState extends State<VaccinationTab> {
     ];
     final viewingPast = currentBreeding != null && _cycleId != 'current';
 
-    final children = <Widget>[
-      _SowPickerCard(
-        sows: activeSows,
-        lifecycles: lifecycles,
-        records: records,
-        breedings: widget.breedings,
-        today: today,
-        selectedSowId: _selectedSowId,
-        onSow: (id) => setState(() {
-          _pickedByHand = true;
-          _selectedSowId = id;
-          _lastVaxSowId = id;
-          _resetForSow();
-        }),
-        focused: _focused,
-        onBack: () => Navigator.of(context).maybePop(),
-        // From a task: back to Tasks; from her card: back to Sows in
-        // Gestation.
-        backKey: widget.highlightRecordId != null
-            ? 'backToTasks'
-            : 'careBackToGestation',
-        onViewAll: () => setState(() => _focused = false),
-        // Her cycles — one row, only when she has more than one.
-        cycleRow: cycleChips.length < 2
-            ? null
-            : _CycleRow(
-                chips: cycleChips,
-                selected: _cycleId,
-                onSelect: (id) => setState(() => _cycleId = id),
-              ),
-      ),
-      // Viewing a past cycle while she has a current one: one clear strip
-      // with the way back (same as Web).
-      // On her current cycle: what's still to do for her last litter (hers
-      // and the piglets'), right here — Mark done without opening the old
-      // cycle (same as Web).
-      if (litterOpen &&
-          litterWeaning != null &&
-          viewingBreeding?.id != litter.id &&
-          litterToDo.length + litterNotNeeded.length > 0)
-        _LitterOpenStrip(
-          weaning: litterWeaning,
-          cycleNumber: cycleNumbers[litter.id] ?? 0,
-          farrowingDate: litter.farrowingDate,
-          toDo: litterToDo,
-          notNeeded: litterNotNeeded,
-          busyId: vax.busyId,
-          onComplete: _complete,
-          onOpen: () => setState(() => _cycleId = litter.id),
+    final caretakerView = viewerIsCaretaker(context);
+    // ① Her: the group tabs and Select Sow.
+    final sowCard = _SowPickerCard(
+      sows: activeSows,
+      lifecycles: lifecycles,
+      records: records,
+      breedings: widget.breedings,
+      today: today,
+      selectedSowId: _selectedSowId,
+      onSow: (id) => setState(() {
+        _pickedByHand = true;
+        _selectedSowId = id;
+        _lastVaxSowId = id;
+        _resetForSow();
+      }),
+      focused: _focused,
+      // Opened from a task: the plan it's about (its banner on top).
+      taskRecord: widget.highlightRecordId == null
+          ? null
+          : records.where((r) => r.id == widget.highlightRecordId).firstOrNull,
+      // The Vaccination & Care page itself (menu, no back), her selected —
+      // like a heat check's "View all sows" → Awaiting Check. A caretaker's
+      // screen just shows everyone.
+      onViewAll: () => caretakerView
+          ? setState(() => _focused = false)
+          : context.go(
+              '/care',
+              extra: HealthVaccinationLaunch(sowId: _selectedSowId),
+            ),
+    );
+    // ② Her cycles: a card per cycle (tap to switch), then the one shown —
+    // its name, stage, day and dates.
+    final cycleParts = <Widget>[
+      if (cycleChips.length > 1)
+        _CycleRow(
+          chips: cycleChips,
+          selected: _cycleId,
+          onSelect: (id) => setState(() {
+            _cycleId = id;
+            // Her last litter: open on the section with its open care.
+            final first = litterOverdue.firstOrNull ?? litterToDo.firstOrNull;
+            _jumpSection = litterOpen && id == litter.id && first != null
+                ? sectionOf(first)
+                : null;
+          }),
         ),
       if (viewingPast && viewingBreeding != null)
         _PastCycleStrip(
           cycleNumber: cycleNumbers[viewingBreeding.id] ?? 0,
           litterWeaning: viewingLitter ? litterWeaning : null,
-          onBack: () => setState(() => _cycleId = 'current'),
+          onBack: () => setState(() {
+            _cycleId = 'current';
+            _jumpSection = null;
+          }),
         ),
     ];
+    // ③ Care plan for the cycle shown.
+    final planParts = <Widget>[];
+    // "Cycle #N" for the cycle shown (headings of ② and ③); on the stage
+    // line only when there are no cycle cards saying it already.
+    final viewingCycleLabel = viewingBreeding == null
+        ? null
+        : context.t('vaxCycleNumberLabel', {
+            'n': cycleNumbers[viewingBreeding.id] ?? 0,
+          });
+    final stageCycleLabel = cycleChips.length > 1 ? null : viewingCycleLabel;
 
     // ── Stage header ──
     if (layout == _Layout.gestation) {
       final b = viewingBreeding!;
       final info = computeGestationInfo(b, false, today);
       final dtf = info.daysToFarrowing;
-      children.add(
+      cycleParts.add(
         _StageHeader(
           key: const Key('vaxStageGestation'),
+          cycleLabel: stageCycleLabel,
           dot: AppColors.emerald500,
           title: context.t('inGestationSectionTitle'),
           value: context.t('dayOfTotalDays', {
@@ -1099,9 +1134,10 @@ class _VaccinationTabState extends State<VaccinationTab> {
     } else if (layout == _Layout.lactating) {
       final litter = lifecycle.breeding!;
       final day = vaxDaysBetween(litter.farrowingDate!, today);
-      children.add(
+      cycleParts.add(
         _StageHeader(
           key: const Key('vaxStageLactating'),
+          cycleLabel: stageCycleLabel,
           dot: AppColors.pink700,
           title: context.t('lactatingSectionTitle'),
           // One weaning date everywhere: her planned Weaning (30 days after).
@@ -1153,7 +1189,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
           sowRecords.isEmpty &&
           pigletRecords.isEmpty;
       if (!viewingPast && !awaitingCardShown) {
-        children.add(
+        cycleParts.add(
           _Notice(
             key: const Key('vaxViewOnlyNote'),
             text: context.t(
@@ -1169,8 +1205,9 @@ class _VaccinationTabState extends State<VaccinationTab> {
         );
       }
       if (hasAnyCycle) {
-        children.add(
+        cycleParts.add(
           _CycleCard(
+            cycleLabel: stageCycleLabel,
             currentBreeding: currentBreeding,
             completedDesc: completedDesc,
             cycleNumbers: cycleNumbers,
@@ -1196,16 +1233,15 @@ class _VaccinationTabState extends State<VaccinationTab> {
           _cycleId == 'current' &&
           sowRecords.isEmpty &&
           pigletRecords.isEmpty) {
-        children.add(
-          _EmptyCard(
+        planParts.add(
+          _WaitingCheckNote(
             key: const Key('vaxAwaitingConfirmation'),
-            icon: Lucide.hourglass,
-            message: context.t('vaxAwaitingConfirmationNote'),
+            onGo: viewerIsCaretaker(context) ? null : () => context.go('/'),
           ),
         );
       } else if (viewingBreeding != null && anchor != null) {
         if (historyEmpty) {
-          children.add(
+          planParts.add(
             _EmptyCard(
               key: const Key('vaxHistoryEmpty'),
               icon: Lucide.syringe,
@@ -1216,7 +1252,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
           );
         }
         if (visibleSections.length > 1 && !historyEmpty) {
-          children.add(
+          planParts.add(
             _SectionFilter(
               options: visibleSections,
               counts: historyCounts,
@@ -1227,7 +1263,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
           );
         }
         if (!canPlan && selectedSection.editable) {
-          children.add(
+          planParts.add(
             _Notice(
               key: const Key('careOwnerPlansNotice'),
               text: context.t('careOwnerPlansNotice'),
@@ -1240,7 +1276,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
         final emptySection =
             historyCounts != null && historyCounts[selectedSection.key] == 0;
         if (emptySection && !historyEmpty) {
-          children.add(
+          planParts.add(
             _EmptyCard(
               key: Key('vaxSectionEmpty-${selectedSection.key}'),
               message: context.t('vaxSectionNothingRecorded', {
@@ -1250,7 +1286,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
           );
         }
         for (final sec in [if (!emptySection) selectedSection]) {
-          children.add(
+          planParts.add(
             _VaxSection(
               key: ValueKey('${viewingBreeding.id}-${layout.name}-${sec.key}'),
               sectionKey: sec.key,
@@ -1354,7 +1390,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
           );
         }
       } else {
-        children.add(
+        planParts.add(
           _EmptyCard(
             icon: Lucide.syringe,
             message: context.t('vaxNoActiveCycleMessage'),
@@ -1368,7 +1404,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
             b.scheduledDate ?? b.completedDate ?? '',
           ),
         );
-      children.addAll([
+      planParts.addAll([
         _Notice(text: context.t('vaxNoBreedingCycleNotice')),
         Text(
           context.t('vaxScheduledRecordsSectionLabel').toUpperCase(),
@@ -1396,13 +1432,34 @@ class _VaccinationTabState extends State<VaccinationTab> {
       ]);
     }
 
+    final children = <Widget>[
+      sowCard,
+      if (cycleParts.isNotEmpty)
+        _Block(
+          key: const Key('vaxBlockCycles'),
+          title: cycleChips.length > 1 ? context.t('vaxHerCycles') : null,
+          children: cycleParts,
+        ),
+      if (planParts.isNotEmpty)
+        _Block(
+          key: const Key('vaxBlockPlan'),
+          title: viewingCycleLabel == null
+              ? context.t('vaxCarePlanTitleNoCycle')
+              : context.t('vaxCarePlanTitle', {'cycle': viewingCycleLabel}),
+          flush: true,
+          children: planParts,
+        ),
+    ];
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      // Compact on a phone: less space around and between the blocks.
+      // The same page margins as Health and the heat check (16px).
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < children.length; i++) ...[
-            if (i != 0) const SizedBox(height: 10),
+            if (i != 0) const SizedBox(height: 12),
             children[i],
           ],
         ],
@@ -1412,6 +1469,66 @@ class _VaccinationTabState extends State<VaccinationTab> {
 }
 
 // ── Building blocks ─────────────────────────────────────────────────────────
+
+/// One of the page's three blocks — Her (Select Sow), Her cycles, Care plan —
+/// a white card with a small heading, its parts inside without their own
+/// boxes. [flush]: the parts reach the card's edges (the plan's timeline).
+class _Block extends StatelessWidget {
+  const _Block({
+    super.key,
+    this.title,
+    required this.children,
+    this.flush = false,
+  });
+
+  final String? title;
+  final List<Widget> children;
+  final bool flush;
+
+  @override
+  Widget build(BuildContext context) {
+    final pad = flush ? 0.0 : 12.0;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: _cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+              child: Text(
+                title!.toUpperCase(),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                  color: AppColors.neutral400,
+                ),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(pad, 8, pad, pad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < children.length; i++) ...[
+                  if (i != 0) SizedBox(height: flush ? 0 : 10),
+                  flush && children[i] is! _VaxSection
+                      ? Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                          child: children[i],
+                        )
+                      : children[i],
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 enum _Layout { gestation, lactating, history }
 
@@ -1428,8 +1545,11 @@ class _StageHeader extends StatelessWidget {
     required this.progress,
     required this.progressColor,
     required this.note,
+    this.cycleLabel,
   });
 
+  /// "Cycle #2" — which cycle this is (shown before the stage).
+  final String? cycleLabel;
   final Color dot;
   final String title;
   final String value;
@@ -1441,62 +1561,60 @@ class _StageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (cycleLabel != null)
                     Text(
-                      title,
+                      '$cycleLabel ·',
                       style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.neutral900,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.neutral500,
                       ),
                     ),
-                    Text(
-                      value,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: valueColor,
-                      ),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.neutral900,
                     ),
-                  ],
-                ),
+                  ),
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: valueColor,
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          _ProgressWithMarker(progress: progress, color: progressColor),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final s in stats)
-                Expanded(
-                  child: _Stat(label: s.label, value: s.value, color: s.color),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          note,
-        ],
-      ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _ProgressWithMarker(progress: progress, color: progressColor),
+        const SizedBox(height: 8),
+        // Her three numbers in one tidy grey strip (each fits its cell).
+        _StatStrip(stats: stats),
+        const SizedBox(height: 8),
+        note,
+      ],
     );
   }
 }
@@ -1578,15 +1696,16 @@ class _VaxSection extends StatelessWidget {
     };
     return Container(
       key: Key('vaxSection-$sectionKey'),
-      clipBehavior: Clip.antiAlias,
-      decoration: _cardDecoration(),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.neutral100)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           KeyedSubtree(
             key: Key('vaxSectionHeader-$sectionKey'),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+              padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
               child: Row(
                 children: [
                   Expanded(
@@ -1594,7 +1713,7 @@ class _VaxSection extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Wrap(
-                          spacing: 8,
+                          spacing: 6,
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
@@ -1604,87 +1723,91 @@ class _VaxSection extends StatelessWidget {
                               label: title,
                               child: const SizedBox.shrink(),
                             ),
-                            Container(
-                              key: Key('vaxSectionBadge-$sectionKey'),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: badgeBg,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                context.t(badgeKey),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: badgeFg,
+                            if (state != _SectionState.now)
+                              Container(
+                                key: Key('vaxSectionBadge-$sectionKey'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
                                 ),
+                                decoration: BoxDecoration(
+                                  color: badgeBg,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  context.t(badgeKey),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: badgeFg,
+                                  ),
+                                ),
+                              ),
+                            Text(
+                              summary,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.neutral500,
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          summary,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.neutral500,
-                          ),
-                        ),
                       ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          ),
-          if (recommendedCount > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 38,
+                  // Recommended and Apply all — small, on the same row.
+                  if (recommendedCount > 0) ...[
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      height: 30,
                       child: OutlinedButton.icon(
                         key: Key('vaxSectionRecommended-$sectionKey'),
                         onPressed: busy ? null : onViewRecommended,
-                        icon: const LucideIcon(Lucide.sparkles, size: 16),
+                        icon: const LucideIcon(Lucide.sparkles, size: 14),
+                        // Clear words: "Recommended (5)".
                         label: Text(
                           context.t('vaxRecommendedCount', {
                             'n': recommendedCount,
                           }),
-                          overflow: TextOverflow.ellipsis,
                         ),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.emerald700,
                           side: const BorderSide(color: AppColors.emerald200),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 30),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  if (canApplyAll) ...[
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: SizedBox(
-                        height: 38,
+                    if (canApplyAll) ...[
+                      const SizedBox(width: 6),
+                      SizedBox(
+                        height: 30,
                         child: ElevatedButton(
                           key: Key('vaxSectionApplyAll-$sectionKey'),
                           onPressed: busy ? null : onApplyAll,
                           style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            minimumSize: const Size(0, 30),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            textStyle: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                           child: Text(context.t('vaxApplyAll')),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ],
               ),
             ),
+          ),
           const Divider(height: 1, color: AppColors.neutral100),
           child,
         ],
@@ -1844,20 +1967,18 @@ class _SowPickerCard extends StatelessWidget {
     required this.selectedSowId,
     required this.onSow,
     this.focused = false,
-    this.onBack,
     this.onViewAll,
-    this.backKey = 'careBackToGestation',
-    this.cycleRow,
+    this.taskRecord,
   });
 
   /// Just her: her name, "Back to Sows in Gestation" and "View all sows"
   /// instead of the group tabs and Select Sow.
   final bool focused;
-  final VoidCallback? onBack;
   final VoidCallback? onViewAll;
 
-  /// The ← link's words: "Back to Sows in Gestation" or "Back to Tasks".
-  final String backKey;
+  /// Opened from a task: the plan it's about — the green "From your task"
+  /// banner instead of her name row.
+  final VaccinationRecord? taskRecord;
 
   final List<Sow> sows;
   final Map<String, ({SowLifecycle status, Breeding? breeding})> lifecycles;
@@ -1866,7 +1987,6 @@ class _SowPickerCard extends StatelessWidget {
   final String today;
   final String selectedSowId;
   final ValueChanged<String> onSow;
-  final Widget? cycleRow;
 
   /// Every sow's stage, day in it, and care that needs doing — the one that
   /// needs you soonest first (see [compareVaxSows]). Same as Web.
@@ -1972,6 +2092,19 @@ class _SowPickerCard extends StatelessWidget {
         ? withDue.where((o) => o.id != selectedSowId).firstOrNull
         : null;
 
+    // Opened from a task: the same green banner as every task screen.
+    final task = taskRecord;
+    if (focused && task != null) {
+      return TaskBanner(
+        title: '${task.name} · ${selectedOption?.tagId ?? ''}',
+        when: formatDate(task.scheduledDate),
+        hint: context.t('vaxTaskBannerHint'),
+        done: task.completed,
+        onViewAll: onViewAll,
+        viewAllKey: const Key('vaxViewAllSows'),
+      );
+    }
+
     void pickFilter(bool wantInCycle) {
       if (wantInCycle == selectedInCycle) return;
       final group = groups[wantInCycle]!;
@@ -1985,82 +2118,82 @@ class _SowPickerCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (focused) ...[
+            // Just her: her name and "View all sows" on one row — the app
+            // bar ← is the way back.
             Row(
+              key: const Key('vaxFocusedSow'),
               children: [
-                TextButton.icon(
-                  key: const Key('vaxBackToGestation'),
-                  onPressed: onBack,
-                  icon: const LucideIcon(Lucide.arrowLeft, size: 16),
-                  label: Text(context.t(backKey)),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.emerald700,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    textStyle: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        selectedOption?.tagId ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.neutral900,
+                        ),
+                      ),
+                      Text(
+                        (selectedOption?.breed ?? '').isEmpty
+                            ? '—'
+                            : selectedOption!.breed,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.neutral500,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const Spacer(),
                 ViewAllSowsButton(
                   key: const Key('vaxViewAllSows'),
                   onPressed: onViewAll,
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            if (selectedOption != null)
-              Column(
-                key: const Key('vaxFocusedSow'),
-                crossAxisAlignment: CrossAxisAlignment.start,
+          ] else ...[
+            // One grey bar, the picked group white — same as Web's tabs.
+            Container(
+              key: const Key('vaxStatusBar'),
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: AppColors.neutral100,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
                 children: [
-                  Text(
-                    selectedOption.tagId,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.neutral900,
+                  for (final (i, chip) in [
+                    (true, 'active', 'vaxActiveSowsChip'),
+                    (false, 'none', 'notInGestationSectionTitle'),
+                  ].indexed) ...[
+                    if (i > 0) const SizedBox(width: 3),
+                    Expanded(
+                      flex: chip.$1 ? 3 : 2,
+                      child: _StatusFilterChip(
+                        key: Key('vaxStatus-${chip.$2}'),
+                        label: context.t(chip.$3),
+                        count: groups[chip.$1]!.length,
+                        overdue: groups[chip.$1]!.fold(
+                          0,
+                          (n, o) => n + o.overdue,
+                        ),
+                        dueSoon: groups[chip.$1]!.fold(
+                          0,
+                          (n, o) => n + o.dueSoon,
+                        ),
+                        selected: selectedInCycle == chip.$1,
+                        onTap: () => pickFilter(chip.$1),
+                      ),
                     ),
-                  ),
-                  Text(
-                    selectedOption.breed.isEmpty ? '—' : selectedOption.breed,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: AppColors.neutral500,
-                    ),
-                  ),
+                  ],
                 ],
               ),
-          ] else ...[
-            Row(
-              children: [
-                for (final (i, chip) in [
-                  (true, 'active', 'vaxActiveSowsChip'),
-                  (false, 'none', 'notInGestationSectionTitle'),
-                ].indexed) ...[
-                  if (i > 0) const SizedBox(width: 6),
-                  Expanded(
-                    flex: chip.$1 ? 3 : 2,
-                    child: _StatusFilterChip(
-                      key: Key('vaxStatus-${chip.$2}'),
-                      label: context.t(chip.$3),
-                      count: groups[chip.$1]!.length,
-                      overdue: groups[chip.$1]!.fold(
-                        0,
-                        (n, o) => n + o.overdue,
-                      ),
-                      dueSoon: groups[chip.$1]!.fold(
-                        0,
-                        (n, o) => n + o.dueSoon,
-                      ),
-                      selected: selectedInCycle == chip.$1,
-                      onTap: () => pickFilter(chip.$1),
-                    ),
-                  ),
-                ],
-              ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             VaxSowPicker(
               options: filtered,
               value: selectedSowId,
@@ -2079,7 +2212,9 @@ class _SowPickerCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        '✓ ${context.t('vaxNothingDueFor', {'sow': selectedOption.tagId})} ${context.t('vaxNextWithCare')}',
+                        '✓ ${context.t('vaxNextShort')}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.emerald800,
@@ -2107,12 +2242,6 @@ class _SowPickerCard extends StatelessWidget {
                 ),
               ),
             ],
-          ],
-          if (cycleRow != null) ...[
-            const SizedBox(height: 12),
-            const Divider(height: 1, color: AppColors.neutral100),
-            const SizedBox(height: 12),
-            cycleRow!,
           ],
         ],
       ),
@@ -2147,54 +2276,59 @@ class _StatusFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = count > 0 || selected;
-    final fg = selected ? AppColors.white : AppColors.neutral600;
     return Semantics(
       button: true,
       selected: selected,
       enabled: enabled,
       child: Opacity(
         opacity: enabled ? 1 : 0.45,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: enabled ? onTap : null,
-          child: Container(
-            height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: selected ? AppColors.emerald600 : AppColors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: selected ? AppColors.emerald600 : AppColors.neutral200,
-              ),
-            ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '$label ($count)',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: fg,
+        child: Material(
+          color: selected ? AppColors.white : Colors.transparent,
+          elevation: selected ? 1 : 0,
+          borderRadius: BorderRadius.circular(9),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(9),
+            onTap: enabled ? onTap : null,
+            // Readable at full size: the words wrap to two lines rather
+            // than shrink.
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '$label ($count)',
+                        maxLines: 2,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.2,
+                          fontWeight: FontWeight.w600,
+                          color: selected
+                              ? AppColors.neutral900
+                              : AppColors.neutral500,
+                        ),
+                      ),
                     ),
-                  ),
-                  if (overdue > 0)
-                    _countBadge(
-                      overdue,
-                      AppColors.red50,
-                      AppColors.red700,
-                      'overdue',
-                    ),
-                  if (dueSoon > 0)
-                    _countBadge(
-                      dueSoon,
-                      AppColors.amber50,
-                      AppColors.amber700,
-                      'due',
-                    ),
-                ],
+                    if (overdue > 0)
+                      _countBadge(
+                        overdue,
+                        AppColors.red50,
+                        AppColors.red700,
+                        'overdue',
+                      ),
+                    if (dueSoon > 0)
+                      _countBadge(
+                        dueSoon,
+                        AppColors.amber50,
+                        AppColors.amber700,
+                        'due',
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -2230,6 +2364,7 @@ Widget _countBadge(int n, Color bg, Color fg, String kind) => Container(
 /// A history cycle shows its farrowing outcome instead.
 class _CycleCard extends StatelessWidget {
   const _CycleCard({
+    this.cycleLabel,
     required this.currentBreeding,
     required this.completedDesc,
     required this.cycleNumbers,
@@ -2251,29 +2386,46 @@ class _CycleCard extends StatelessWidget {
   final bool readOnly;
   final GestationInfo? info;
 
+  /// "Cycle #2" — which cycle this is.
+  final String? cycleLabel;
+
   @override
   Widget build(BuildContext context) {
     final b = viewing;
     final i = info;
 
-    return Container(
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (b != null && i != null)
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: isHistory
-                  ? _HistorySummary(
-                      breeding: b,
-                      cycleNumber: cycleNumbers[b.id] ?? 0,
-                      readOnly: readOnly,
-                    )
-                  : _GestationSummary(breeding: b, info: i),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (cycleLabel != null && b != null && i != null)
+          Padding(
+            key: const Key('vaxCycleCardLabel'),
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              cycleLabel!,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: AppColors.neutral800,
+              ),
             ),
-        ],
-      ),
+          ),
+        if (b != null && i != null)
+          Padding(
+            padding: EdgeInsets.zero,
+            child: isHistory
+                ? _HistorySummary(
+                    breeding: b,
+                    cycleNumber: cycleNumbers[b.id] ?? 0,
+                    readOnly: readOnly,
+                  )
+                : _GestationSummary(
+                    breeding: b,
+                    info: i,
+                    waitingCheck: !b.completed && !b.isConfirmed,
+                  ),
+          ),
+      ],
     );
   }
 }
@@ -2287,313 +2439,109 @@ class _CycleRow extends StatelessWidget {
     required this.onSelect,
   });
 
-  final List<({String key, bool current, String title, String sub})> chips;
+  final List<({String key, bool current, bool alert, String title, String sub})>
+  chips;
   final String selected;
   final ValueChanged<String> onSelect;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      key: const Key('vaxCycleRow'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          context.t('vaxCycleRowLabel').toUpperCase(),
-          style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-            color: AppColors.neutral500,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final c in chips)
-              Material(
-                color: c.key == selected
-                    ? AppColors.emerald50
-                    : AppColors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(
-                    color: c.key == selected
-                        ? AppColors.emerald500
-                        : AppColors.neutral200,
-                    width: c.key == selected ? 1.5 : 1,
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: Key('vaxCycle-${c.key}'),
-                  onTap: () => onSelect(c.key),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 7,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (c.current) ...[
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: AppColors.emerald500,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        Text(
-                          c.title,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: c.current
-                                ? AppColors.emerald700
-                                : AppColors.neutral800,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          c.sub,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.neutral500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-/// "Still to do for her last litter (until weaning …)" + Open Cycle #N, then
-/// her litter's open care (hers and the piglets') with Mark done right here,
-/// and Flushing "Not needed · already bred". Same as Web.
-class _LitterOpenStrip extends StatelessWidget {
-  const _LitterOpenStrip({
-    required this.weaning,
-    required this.cycleNumber,
-    required this.farrowingDate,
-    required this.toDo,
-    required this.notNeeded,
-    required this.busyId,
-    required this.onComplete,
-    required this.onOpen,
-  });
-
-  /// Rows shown before "See all".
-  static const rows = 4;
-
-  final String weaning;
-  final int cycleNumber;
-  final String? farrowingDate;
-  final List<VaccinationRecord> toDo;
-  final List<VaccinationRecord> notNeeded;
-  final String? busyId;
-  final ValueChanged<VaccinationRecord> onComplete;
-  final VoidCallback onOpen;
-
-  Widget _badge(String text, Color fg, Color bg, Color border) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-    decoration: BoxDecoration(
-      color: bg,
-      borderRadius: BorderRadius.circular(999),
-      border: Border.all(color: border),
-    ),
-    child: Text(
-      text,
-      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg),
-    ),
-  );
-
-  Widget _row(BuildContext context, VaccinationRecord r) {
-    final today = todayString();
-    final status = vaxRecordStatus(
-      r,
-      today: today,
-      completableFrom: completableFromOf(
-        type: r.type,
-        timingKey: r.timingKey,
-        scheduledDate: r.scheduledDate,
-        refDate: farrowingDate,
-        name: r.name,
-      ),
-    );
-    final label = context.t(status.labelKey, status.labelValues);
-    final overdue = r.scheduledDate!.compareTo(today) < 0;
-    final thisWeek =
-        !overdue && r.scheduledDate!.compareTo(vaxAddDays(today, 7)) <= 0;
-    final blocked = status.blockedKey != null;
-    return Container(
-      key: Key('vaxLitterRow-${r.id}'),
-      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppColors.neutral100)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Two side by side; more scroll sideways.
+        final w = chips.length <= 2
+            ? (box.maxWidth - 8 * (chips.length - 1)) / chips.length
+            : (box.maxWidth - 8) / 2.2;
+        return SingleChildScrollView(
+          key: const Key('vaxCycleRow'),
+          scrollDirection: Axis.horizontal,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  r.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.neutral900,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${context.t(r.type == VaccinationRecord.typePiglet ? 'vaxPigletViewLabel' : 'afterFarrowingPhase')} · ${formatDate(r.scheduledDate)}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.neutral500,
-                  ),
-                ),
-                if (overdue || thisWeek) ...[
-                  const SizedBox(height: 4),
-                  overdue
-                      ? _badge(
-                          label,
-                          AppColors.red700,
-                          AppColors.red50,
-                          AppColors.red200,
-                        )
-                      : _badge(
-                          label,
-                          AppColors.amber700,
-                          AppColors.amber50,
-                          AppColors.amber200,
-                        ),
+                for (final (i, c) in chips.indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  SizedBox(width: w, child: _tile(c)),
                 ],
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          FilledButton(
-            key: const Key('vaxLitterDone'),
-            onPressed: busyId == r.id || blocked ? null : () => onComplete(r),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.emerald600,
-              disabledBackgroundColor: AppColors.neutral200,
-              disabledForegroundColor: AppColors.neutral500,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            child: Text(
-              blocked
-                  ? context.t(status.blockedKey!, status.blockedValues)
-                  : context.t('markDone'),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const Key('vaxLitterOpenStrip'),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: AppColors.white,
+  Widget _tile(
+    ({String key, bool current, bool alert, String title, String sub}) c,
+  ) {
+    final on = c.key == selected;
+    return Material(
+      color: on ? AppColors.emerald50 : AppColors.white,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.pink200),
+        side: BorderSide(
+          color: on
+              ? AppColors.emerald500
+              : c.alert
+              ? AppColors.red200
+              : AppColors.neutral200,
+          width: on ? 1.5 : 1,
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            color: AppColors.pink50,
-            padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-            child: _header(context),
-          ),
-          for (final r in toDo.take(rows)) _row(context, r),
-          for (final r in notNeeded)
-            Container(
-              key: Key('vaxLitterNotNeeded-${r.id}'),
-              color: AppColors.neutral50,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Text(
-                '${r.name} — ${context.t('vaxNotNeededAlreadyBred')}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.neutral400,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: Key('vaxCycle-${c.key}'),
+        onTap: () => onSelect(c.key),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  if (c.current) ...[
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: AppColors.emerald500,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: Text(
+                      c.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: c.current
+                            ? AppColors.emerald700
+                            : AppColors.neutral800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                c.sub,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: c.alert ? FontWeight.w600 : FontWeight.w400,
+                  color: c.alert ? AppColors.red700 : AppColors.neutral500,
                 ),
               ),
-            ),
-          if (toDo.length > rows)
-            TextButton(
-              key: const Key('vaxLitterSeeAll'),
-              onPressed: onOpen,
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.pink700,
-                alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                textStyle: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              child: Text(context.t('vaxLitterSeeAll', {'n': toDo.length})),
-            ),
-        ],
+            ],
+          ),
+        ),
       ),
-    );
-  }
-
-  Widget _header(BuildContext context) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text(
-          context.t('vaxLitterStillOpen', {'date': formatDate(weaning)}),
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: AppColors.pink700,
-          ),
-        ),
-        OutlinedButton(
-          key: const Key('vaxOpenLitterCycle'),
-          onPressed: onOpen,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.pink700,
-            backgroundColor: AppColors.white,
-            side: const BorderSide(color: AppColors.pink200),
-            visualDensity: VisualDensity.compact,
-            textStyle: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          child: Text(context.t('vaxOpenCycleN', {'n': cycleNumber})),
-        ),
-      ],
     );
   }
 }
@@ -2687,28 +2635,22 @@ Color _phaseColor(GestationPhase phase) => switch (phase) {
   _ => AppColors.neutral700,
 };
 
-Color _phaseBg(GestationPhase phase) => switch (phase) {
-  GestationPhase.before => AppColors.emerald50,
-  GestationPhase.farrowing => AppColors.amber50,
-  GestationPhase.overdue => AppColors.red50,
-  _ => AppColors.neutral100,
-};
-
 class _GestationSummary extends StatelessWidget {
-  const _GestationSummary({required this.breeding, required this.info});
+  const _GestationSummary({
+    required this.breeding,
+    required this.info,
+    this.waitingCheck = false,
+  });
 
   final Breeding breeding;
   final GestationInfo info;
 
+  /// Bred, not confirmed yet: "Waiting for pregnancy check", not a stage.
+  final bool waitingCheck;
+
   @override
   Widget build(BuildContext context) {
     final dtf = info.daysToFarrowing;
-    final phaseText = switch (info.phase) {
-      GestationPhase.before => context.t('beforeFarrowingPhase'),
-      GestationPhase.farrowing => context.t('farrowingPhase'),
-      GestationPhase.overdue => context.t('overdueLabel'),
-      _ => '',
-    };
     final dtfText = dtf == null
         ? '—'
         : dtf > 0
@@ -2720,66 +2662,181 @@ class _GestationSummary extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              context.t('dayOfTotalDays', {
-                'day': info.gestationDay,
-                'total': info.gestationLength,
-              }),
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.neutral900,
+        if (waitingCheck)
+          Row(
+            key: const Key('vaxWaitingCheck'),
+            children: [
+              const LucideIcon(
+                Lucide.hourglass,
+                size: 16,
+                color: AppColors.amber600,
               ),
-            ),
-            _Pill(
-              text: context.t('weekOfTotalWeeks', {
-                'week': info.gestationWeek,
-                'total': totalGestationWeeks(info.gestationLength),
-              }),
-              fg: AppColors.emerald700,
-              bg: AppColors.emerald50,
-            ),
-            if (phaseText.isNotEmpty)
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  context.t('vaxCycleWaitingCheck'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.amber700,
+                  ),
+                ),
+              ),
+              Text(
+                context.t('vaxDayN', {'n': info.gestationDay}),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral500,
+                ),
+              ),
+            ],
+          )
+        else ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  context.t('dayOfTotalDays', {
+                    'day': info.gestationDay,
+                    'total': info.gestationLength,
+                  }),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.neutral900,
+                  ),
+                ),
+              ),
               _Pill(
-                text: phaseText,
-                fg: _phaseColor(info.phase),
-                bg: _phaseBg(info.phase),
+                text: context.t('weekOfTotalWeeks', {
+                  'week': info.gestationWeek,
+                  'total': totalGestationWeeks(info.gestationLength),
+                }),
+                fg: AppColors.emerald700,
+                bg: AppColors.emerald50,
               ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        _ProgressWithMarker(progress: info.progress),
-        const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _Stat(
-                label: context.t('vaxBreedingDateLabel'),
-                value: formatDate(breeding.breedingDate),
-              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _ProgressWithMarker(progress: info.progress),
+        ],
+        const SizedBox(height: 8),
+        _StatStrip(
+          stats: [
+            (
+              label: context.t('vaxBreedingDateLabel'),
+              value: formatDate(breeding.breedingDate),
+              color: null,
             ),
-            Expanded(
-              child: _Stat(
-                label: context.t('vaxExpFarrowingLabel'),
-                value: formatDate(breeding.expectedFarrowingDate),
-              ),
+            (
+              label: context.t('vaxExpFarrowingLabel'),
+              value: formatDate(breeding.expectedFarrowingDate),
+              color: null,
             ),
-            Expanded(
-              child: _Stat(
-                label: context.t('vaxDaysToFarrowingLabel'),
-                value: dtfText,
-                color: _phaseColor(info.phase),
-              ),
+            (
+              label: context.t('vaxDaysToFarrowingLabel'),
+              value: dtfText,
+              color: waitingCheck ? null : _phaseColor(info.phase),
             ),
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Three numbers in one grey strip, each in its own cell.
+class _StatStrip extends StatelessWidget {
+  const _StatStrip({required this.stats});
+
+  final List<({String label, String value, Color? color})> stats;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('vaxStageStats'),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          for (final (i, s) in stats.indexed) ...[
+            if (i > 0)
+              Container(width: 1, height: 26, color: AppColors.neutral200),
+            Expanded(
+              child: _Stat(label: s.label, value: s.value, color: s.color),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Bred, not confirmed: care can't be planned yet — one line, and where to
+/// check her (Sows in Gestation).
+class _WaitingCheckNote extends StatelessWidget {
+  const _WaitingCheckNote({super.key, this.onGo});
+
+  /// Opens Sows in Gestation (the Owner); null for a caretaker.
+  final VoidCallback? onGo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: AppColors.amber50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.amber200),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: LucideIcon(
+              Lucide.hourglass,
+              size: 16,
+              color: AppColors.amber600,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.t('vaxAwaitingConfirmationNote'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.amber800,
+                  ),
+                ),
+                if (onGo != null)
+                  InkWell(
+                    key: const Key('vaxGoCheckHer'),
+                    onTap: onGo,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '${context.t('vaxCheckHerLink')} ›',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.amber800,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2911,17 +2968,22 @@ class _Stat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 10, color: AppColors.neutral500),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 1),
           Text(
             value.isEmpty ? '—' : value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
@@ -3080,35 +3142,67 @@ class _OtherCare extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.neutral100)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text.rich(
-            TextSpan(
-              text: context.t('careOtherTitle').toUpperCase(),
-              children: [
-                TextSpan(
-                  text: ' · ${context.t('careOtherHint')}',
+          // One row: what it is, and Record care given beside it.
+          Row(
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: context.t('careOtherTitle').toUpperCase(),
+                    children: [
+                      TextSpan(
+                        text: ' · ${context.t('careOtherHint')}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w400,
+                          letterSpacing: 0,
+                        ),
+                      ),
+                    ],
+                  ),
                   style: const TextStyle(
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: 0,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: AppColors.neutral400,
+                  ),
+                ),
+              ),
+              if (canRecordGiven) ...[
+                const SizedBox(width: 8),
+                SizedBox(
+                  height: 30,
+                  child: OutlinedButton.icon(
+                    key: Key('vaxRecordGiven-$sectionKey'),
+                    onPressed: onRecordGiven,
+                    icon: const LucideIcon(Lucide.plus, size: 14),
+                    label: Text(context.t('careRecordGivenButton')),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.emerald700,
+                      side: const BorderSide(color: AppColors.emerald200),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 30),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
               ],
-            ),
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.8,
-              color: AppColors.neutral400,
-            ),
+            ],
           ),
-          const SizedBox(height: 8),
-          if (records.isEmpty && (canRecordGiven || waitsForFarrowing))
+          if (records.isNotEmpty || waitsForFarrowing)
+            const SizedBox(height: 6),
+          // The button is right there — only say why it's missing.
+          if (records.isEmpty && waitsForFarrowing)
             Text(
               context.t(
                 waitsForFarrowing
@@ -3140,22 +3234,6 @@ class _OtherCare extends StatelessWidget {
                 ),
               ),
             ),
-          if (canRecordGiven) ...[
-            const SizedBox(height: 4),
-            SizedBox(
-              height: 40,
-              child: OutlinedButton.icon(
-                key: Key('vaxRecordGiven-$sectionKey'),
-                onPressed: onRecordGiven,
-                icon: const LucideIcon(Lucide.calendarPlus, size: 18),
-                label: Text(context.t('careRecordGivenButton')),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.emerald700,
-                  side: const BorderSide(color: AppColors.emerald200),
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -3236,13 +3314,12 @@ class _EmptyCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 24),
-      decoration: _cardDecoration(),
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
       child: Column(
         children: [
           if (icon != null) ...[
-            LucideIcon(icon!, size: 56, color: AppColors.neutral300),
-            const SizedBox(height: 12),
+            LucideIcon(icon!, size: 32, color: AppColors.neutral300),
+            const SizedBox(height: 8),
           ],
           if (title != null) ...[
             Text(

@@ -175,14 +175,16 @@ class _VaxTimelineState extends State<VaxTimeline> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Header(
-            title: widget.title,
-            showTitle: !widget.bare,
-            recordCount: records.length,
-            onGoToToday: todayKey == null ? null : _goToToday,
-          ),
+          if (!widget.bare || todayKey != null)
+            _Header(
+              title: widget.title,
+              showTitle: !widget.bare,
+              recordCount: records.length,
+              onGoToToday: todayKey == null ? null : _goToToday,
+              legend: !widget.bare,
+            ),
           for (final group in groups) ...[
-            _PhaseHeader(phase: group.phase),
+            if (groups.length > 1) _PhaseHeader(phase: group.phase),
             for (var i = 0; i < group.cols.length; i++)
               _Slot(
                 key: group.cols[i].key == todayKey ? _todayKey : null,
@@ -226,7 +228,15 @@ class _VaxTimelineState extends State<VaxTimeline> {
                 onUnassign: widget.onUnassign,
               ),
           ],
-          const SizedBox(height: 8),
+          // At the bottom: the colour key (behind ⓘ) and the tap hint.
+          if (widget.bare)
+            _Header(
+              showTitle: false,
+              recordCount: records.length,
+              onGoToToday: null,
+            )
+          else
+            const SizedBox(height: 8),
         ],
       ),
     );
@@ -235,13 +245,17 @@ class _VaxTimelineState extends State<VaxTimeline> {
 
 /// Title + compact legend (same four entries as Web's) and, when today falls
 /// inside one of the slots, a "Go to Today" shortcut.
-class _Header extends StatelessWidget {
+class _Header extends StatefulWidget {
   const _Header({
     this.title,
     this.showTitle = true,
     required this.recordCount,
     required this.onGoToToday,
+    this.legend = true,
   });
+
+  /// False: only the title / Go to Today row (the legend is at the bottom).
+  final bool legend;
 
   final String? title;
 
@@ -255,7 +269,21 @@ class _Header extends StatelessWidget {
   final VoidCallback? onGoToToday;
 
   @override
+  State<_Header> createState() => _HeaderState();
+}
+
+class _HeaderState extends State<_Header> {
+  /// The colour key, opened from the small ⓘ — so it doesn't take a block
+  /// above every timeline.
+  bool _legend = false;
+
+  @override
   Widget build(BuildContext context) {
+    final title = widget.title;
+    final showTitle = widget.showTitle;
+    final recordCount = widget.recordCount;
+    final onGoToToday = widget.onGoToToday;
+    final legend = widget.legend;
     Widget swatch(Color fill, Color border, String label) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -277,7 +305,7 @@ class _Header extends StatelessWidget {
     );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -324,47 +352,86 @@ class _Header extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 8),
-          ],
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              swatch(
-                AppColors.amber100,
-                AppColors.amber500,
-                context.t('vaxDueSoonStatus'),
-              ),
-              swatch(
-                AppColors.red100,
-                AppColors.red500,
-                context.t('vaxOverdueStatus'),
-              ),
-              swatch(
-                AppColors.emerald100,
-                AppColors.emerald500,
-                context.t('vaxCompletedStatus'),
-              ),
-              // Matches the Today slot's own look: tinted row + ringed dot.
-              swatch(
-                AppColors.emerald50,
-                AppColors.emerald600,
-                context.t('vaxTodayLegendLabel'),
-              ),
-            ],
-          ),
-          if (recordCount > 0) ...[
             const SizedBox(height: 4),
-            Text(
-              context.t('vaxTapCardHint'),
-              style: const TextStyle(
-                fontSize: 11,
-                fontStyle: FontStyle.italic,
-                color: AppColors.neutral400,
-              ),
-            ),
           ],
+          if (legend)
+            Row(
+              children: [
+                InkWell(
+                  key: const Key('vaxLegendToggle'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => setState(() => _legend = !_legend),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const LucideIcon(
+                          Lucide.info,
+                          size: 14,
+                          color: AppColors.neutral400,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          context.t('vaxLegendLabel'),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.neutral500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (recordCount > 0) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      context.t('vaxTapCardHint'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontStyle: FontStyle.italic,
+                        color: AppColors.neutral400,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          if (legend && _legend)
+            Wrap(
+              key: const Key('vaxLegend'),
+              spacing: 12,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                swatch(
+                  AppColors.amber100,
+                  AppColors.amber500,
+                  context.t('vaxDueSoonStatus'),
+                ),
+                swatch(
+                  AppColors.red100,
+                  AppColors.red500,
+                  context.t('vaxOverdueStatus'),
+                ),
+                swatch(
+                  AppColors.emerald100,
+                  AppColors.emerald500,
+                  context.t('vaxCompletedStatus'),
+                ),
+                // Matches the Today slot's own look: tinted row + ringed dot.
+                swatch(
+                  AppColors.emerald50,
+                  AppColors.emerald600,
+                  context.t('vaxTodayLegendLabel'),
+                ),
+              ],
+            ),
         ],
       ),
     );
@@ -378,18 +445,28 @@ class _PhaseHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A small coloured label, not a full-width band — fewer stripes.
     final band = _phaseBand[phase]!;
-    return Container(
-      color: band.bg,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-      child: Text(
-        context.t(phaseLabelKeys[phase]!).toUpperCase(),
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1,
-          color: band.fg,
-        ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+      child: Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: band.fg, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            context.t(phaseLabelKeys[phase]!).toUpperCase(),
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+              color: band.fg,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -467,6 +544,18 @@ class _Slot extends StatelessWidget {
         : records.isNotEmpty
         ? AppColors.neutral500
         : AppColors.neutral300;
+    // Nothing planned here (and no expected farrowing day to show): one
+    // thin line — its name, when, and + Add — so empty slots don't make a
+    // long scroll.
+    final thin =
+        records.isEmpty &&
+        !(awaitingFarrowing && col.offsetDays == 0) &&
+        col.key != 'farrowing';
+    final when = awaitingFarrowing
+        ? col.offsetDays == 0
+              ? context.t('vaxWhenSheFarrows')
+              : context.t('vaxDateAfterFarrowing')
+        : formatDate(date);
 
     return Container(
       color: isToday ? AppColors.emerald50 : null,
@@ -483,7 +572,7 @@ class _Slot extends StatelessWidget {
             child: Container(width: 2, color: railColor),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, _slotTop, 12, 10),
+            padding: EdgeInsets.fromLTRB(16, _slotTop, 12, thin ? 4 : 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -513,47 +602,32 @@ class _Slot extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 2,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(
-                                col.label,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: titleColor,
-                                ),
-                              ),
-                              if (col.subLabel.isNotEmpty)
-                                Text(
-                                  col.subLabel,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isToday
-                                        ? AppColors.emerald600
-                                        : AppColors.neutral400,
+                          Padding(
+                            key: thin ? Key('vaxSlotThin-${col.key}') : null,
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: col.label,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: titleColor,
+                                    ),
                                   ),
-                                ),
-                              if (isToday) const _TodayBadge(),
-                            ],
-                          ),
-                          const SizedBox(height: 1),
-                          Text(
-                            awaitingFarrowing
-                                ? col.offsetDays == 0
-                                      ? context.t('vaxWhenSheFarrows')
-                                      : context.t('vaxDateAfterFarrowing')
-                                : formatDate(date),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: isToday
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                              color: isToday
-                                  ? AppColors.emerald700
-                                  : AppColors.neutral500,
+                                  if (col.subLabel.isNotEmpty)
+                                    TextSpan(text: ' ${col.subLabel}'),
+                                  TextSpan(text: ' · $when'),
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: isToday
+                                    ? AppColors.emerald700
+                                    : AppColors.neutral500,
+                              ),
                             ),
                           ),
                           if (awaitingFarrowing && col.offsetDays == 0)
@@ -576,6 +650,10 @@ class _Slot extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (isToday) ...[
+                      const SizedBox(width: 6),
+                      const _TodayBadge(),
+                    ],
                     if (!readOnly && onAdd != null) ...[
                       const SizedBox(width: 8),
                       _AddChip(onTap: onAdd!, slotLabel: col.fullLabel),
@@ -589,6 +667,7 @@ class _Slot extends StatelessWidget {
                       top: 8,
                     ),
                     child: VaxRecordCard(
+                      showDate: false,
                       key: ValueKey(r.id),
                       record: r,
                       busy: busyId == r.id,
@@ -721,42 +800,31 @@ class _AddChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A small round "+" — the same on every row, so the eye goes to the
+    // care, not the buttons. Says "Add · <slot>" to screen readers.
     return Semantics(
       button: true,
       label: '${context.t('vaxAddShort')} · $slotLabel',
       excludeSemantics: true,
-      child: SizedBox(
-        height: 40,
-        child: Center(
-          child: Material(
-            color: AppColors.emerald50,
-            borderRadius: BorderRadius.circular(999),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(999),
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const LucideIcon(
-                      Lucide.plus,
-                      size: 16,
-                      color: AppColors.emerald600,
-                    ),
-                    const SizedBox(width: 2),
-                    Text(
-                      context.t('vaxAddShort'),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.emerald700,
-                      ),
-                    ),
-                  ],
+      child: Tooltip(
+        message: '${context.t('vaxAddShort')} · $slotLabel',
+        child: Material(
+          key: const Key('vaxAddChip'),
+          color: AppColors.emerald50,
+          shape: const CircleBorder(
+            side: BorderSide(color: AppColors.emerald200),
+          ),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: const SizedBox(
+              width: 28,
+              height: 28,
+              child: Center(
+                child: LucideIcon(
+                  Lucide.plus,
+                  size: 16,
+                  color: AppColors.emerald700,
                 ),
               ),
             ),

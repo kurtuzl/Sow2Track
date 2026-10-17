@@ -741,7 +741,8 @@ void main() {
     final indicatorY = tester.getTopLeft(cardStrip('s1', 't1')).dy;
     final assessY = tester.getTopLeft(find.descendant(of: card('s1'), matching: find.text('Start Assessment'))).dy;
     final viewY = tester.getTopLeft(find.descendant(of: card('s1'), matching: find.text('View Assessment'))).dy;
-    expect(indicatorY < viewY && viewY < assessY, isTrue);
+    // The main action first, View / History under it.
+    expect(indicatorY < assessY && assessY < viewY, isTrue);
     // Shown once per card (no second strip at the top).
     expect(find.descendant(of: card('s1'), matching: find.byType(HealthTaskStrip)), findsNothing);
     // BELLA has no pending task → nothing.

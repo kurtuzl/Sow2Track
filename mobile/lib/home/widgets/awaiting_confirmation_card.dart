@@ -609,7 +609,10 @@ class _FullButton extends StatelessWidget {
         ),
         onPressed: onPressed,
         icon: LucideIcon(icon, size: 16),
-        label: Text(label),
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(label, maxLines: 1),
+        ),
       );
     }
     if (danger && emphasized) {
@@ -623,7 +626,10 @@ class _FullButton extends StatelessWidget {
         ),
         onPressed: onPressed,
         icon: LucideIcon(icon, size: 16),
-        label: Text(label),
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(label, maxLines: 1),
+        ),
       );
     }
     if (danger) {
@@ -637,7 +643,10 @@ class _FullButton extends StatelessWidget {
         ),
         onPressed: onPressed,
         icon: LucideIcon(icon, size: 16),
-        label: Text(label),
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(label, maxLines: 1),
+        ),
       );
     }
     return ElevatedButton.icon(
@@ -647,7 +656,7 @@ class _FullButton extends StatelessWidget {
       ),
       onPressed: onPressed,
       icon: LucideIcon(icon, size: 16),
-      label: Text(label),
+      label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
     );
   }
 }

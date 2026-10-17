@@ -4,9 +4,11 @@ import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import 'lucide_icons.dart';
 
-/// The green "Task: …" banner on top of the place a task is done (Health
-/// check, heat check): its title, when it's due, what completes it, and —
-/// once done — "✓ Task done". Same look for every task, and as Web's.
+/// The green "From your task" banner on top of the place a task is done
+/// (Health check, heat check, Vaccination & Care): the task, when it's due,
+/// what completes it, and — once done — "✓ Task done". "View all sows ›"
+/// sits inside it, so a task screen has one header. Same look for every
+/// task.
 class TaskBanner extends StatelessWidget {
   const TaskBanner({
     super.key,
@@ -16,6 +18,8 @@ class TaskBanner extends StatelessWidget {
     this.extra,
     this.done = false,
     this.onTap,
+    this.onViewAll,
+    this.viewAllKey,
   });
 
   final String title;
@@ -26,12 +30,16 @@ class TaskBanner extends StatelessWidget {
   /// What completes it ("Recording a heat check completes this task.").
   final String hint;
 
-  /// One more line, e.g. "You can record from Nov 1 (Day 18)."
+  /// One more line, e.g. "Her 1st heat check comes first (Nov 3 – Nov 9)."
   final String? extra;
 
   /// The task is done — the banner says so instead.
   final bool done;
   final VoidCallback? onTap;
+
+  /// "View all sows ›" — leave the one-sow view.
+  final VoidCallback? onViewAll;
+  final Key? viewAllKey;
 
   @override
   Widget build(BuildContext context) {
@@ -47,47 +55,96 @@ class TaskBanner extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.fromLTRB(12, 8, 6, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LucideIcon(done ? Lucide.circleCheck : Lucide.clipboardCheck, size: 18, color: fg),
-              const SizedBox(width: 8),
-              Expanded(
+              // "📋 FROM YOUR TASK                 View all sows ›"
+              Row(
+                children: [
+                  LucideIcon(
+                    done ? Lucide.circleCheck : Lucide.clipboardCheck,
+                    size: 14,
+                    color: fg,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      context.t('taskFromYour').toUpperCase(),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        color: fg,
+                      ),
+                    ),
+                  ),
+                  if (onViewAll != null)
+                    TextButton(
+                      key: viewAllKey,
+                      onPressed: onViewAll,
+                      style: TextButton.styleFrom(
+                        foregroundColor: fg,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: const Size(0, 28),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      child: Text('${context.t('careViewAllSows')} ›'),
+                    )
+                  else if (onTap != null)
+                    const LucideIcon(Lucide.chevronRight, size: 18, color: fg),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      context.t('healthTaskBannerTitle', {'title': title}),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: fg),
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.emerald900,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     if (done)
                       Text(
                         context.t('taskDoneBanner'),
                         key: const Key('taskBannerDone'),
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: fg,
+                        ),
                       )
                     else ...[
                       Text(
-                        context.t('healthTaskBannerDue', {'when': when}),
+                        '${context.t('healthTaskBannerDue', {'when': when})} · $hint',
                         style: const TextStyle(fontSize: 12, color: fg),
                       ),
-                      const SizedBox(height: 2),
-                      Text(hint, style: const TextStyle(fontSize: 12, color: fg)),
                       if (extra != null) ...[
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 4),
                         Text(
                           extra!,
                           key: const Key('taskBannerExtra'),
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.amber700),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.amber700,
+                          ),
                         ),
                       ],
                     ],
                   ],
                 ),
               ),
-              if (onTap != null) const LucideIcon(Lucide.chevronRight, size: 20, color: fg),
             ],
           ),
         ),

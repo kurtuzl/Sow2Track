@@ -432,6 +432,15 @@ class HealthVaccinationLaunch {
   final String? highlightRecordId;
 }
 
+/// `GoRoute.extra` for `/sow-condition` from "View all sows" on a one-sow
+/// view: the Health page itself, with her card outlined (same as a heat
+/// check's "View all sows" → Awaiting Check).
+class HealthHighlightLaunch {
+  const HealthHighlightLaunch({required this.sowId});
+
+  final String sowId;
+}
+
 class HealthNotificationLaunch {
   const HealthNotificationLaunch({required this.sowId, this.assessmentId});
 

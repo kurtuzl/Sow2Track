@@ -82,7 +82,7 @@ class HealthPageHeader extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             context.t(
-              onAssessment ? 'dailyConditionMonitoring' : 'navCareSubtitle',
+              onAssessment ? 'dailyConditionMonitoring' : 'carePageSubtitle',
             ),
             style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
           ),

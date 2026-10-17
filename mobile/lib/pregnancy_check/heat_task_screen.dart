@@ -12,11 +12,11 @@ import '../i18n/t.dart';
 import '../models/breeding.dart';
 import '../models/notification.dart';
 import '../models/task.dart';
+import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/task_banner.dart';
 import '../state/breeding_controller.dart';
 import '../state/my_home_controller.dart';
 import '../state/pregnancy_check_controller.dart';
-import '../shared/widgets/view_all_sows_button.dart';
 
 /// Opened from a Heat Check task — or the Owner's own heat check on Tasks —
 /// the same flow as a Health check task: ONLY that sow's card, the green
@@ -33,6 +33,7 @@ class HeatTaskScreen extends StatefulWidget {
     required this.caretaker,
     this.taskId,
     this.round,
+    this.dueDate,
   });
 
   /// From a Heat Check task.
@@ -45,11 +46,15 @@ class HeatTaskScreen extends StatefulWidget {
           if (task.dueTime.isNotEmpty) formatTimeString12h(task.dueTime),
         ].join(' · '),
         taskId: task.id,
+        dueDate: task.dueDate,
         caretaker: caretaker,
       );
 
   final String sowId;
   final String title;
+
+  /// The task's due day — tells a 2nd check's task from a 1st's.
+  final String? dueDate;
 
   /// "Nov 1, 2026 · 6:00 AM" (a task) or "Nov 1 – Nov 7" (a window).
   final String when;
@@ -136,30 +141,56 @@ class _HeatTaskScreenState extends State<HeatTaskScreen> {
     if (!done && status != null) {
       final block = recordBlockOf(status);
       if (block != null && block.key == 'recordAvailableFrom' && block.date != null) {
-        extra = context.t('heatTaskBannerFrom', {'date': context.fmtDate(block.date)});
+        // A 2nd check's task before her 1st window: say the 1st comes first
+        // (not just "from Nov 3", which reads like the 2nd's day).
+        final secondRound = (widget.round ?? 1) > 1 ||
+            (widget.dueDate != null &&
+                hers != null &&
+                checkDayOf(hers.breedingDate, widget.dueDate!) >= secondWindowFrom);
+        extra = secondRound
+            ? context.t('heatTaskFirstComesFirst', {
+                'from': context.fmtDate(block.date),
+                'to': context.fmtDate(addCheckDays(block.date!, firstWindowTo - firstWindowFrom)),
+              })
+            : context.t('heatTaskBannerFrom', {'date': context.fmtDate(block.date)});
       }
     }
 
-    return Scaffold(
-      backgroundColor: AppColors.neutral50,
-      appBar: AppBar(
-        title: Text(context.t('awaitingCheckGroup')),
-        backgroundColor: AppColors.white,
-        foregroundColor: AppColors.neutral900,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+    final body = ListView(
+        padding: EdgeInsets.zero,
         children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: ViewAllSowsButton(
-              key: const Key('heatTaskViewAll'),
-              onPressed: _viewAll,
+          // The page header — same as Health and Vaccination & Care.
+          Container(
+            key: const Key('heatTaskHeader'),
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: AppColors.white,
+              border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+            ),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.t('awaitingCheckGroup'),
+                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.neutral900),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  context.t('awaitingCheckCaption'),
+                  style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+                ),
+              ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
           TaskBanner(
+            onViewAll: _viewAll,
+            viewAllKey: const Key('heatTaskViewAll'),
             title: widget.title,
             when: widget.when,
             hint: context.t(widget.taskId != null ? 'heatTaskBannerHint' : 'heatWorkBannerHint'),
@@ -181,8 +212,25 @@ class _HeatTaskScreenState extends State<HeatTaskScreen> {
             widget.caretaker
                 ? CaretakerPregnancyCheckCard(key: ValueKey('heatTaskCard-${hers.id}'), breeding: hers)
                 : AwaitingConfirmationCard(key: ValueKey('heatTaskCard-${hers.id}'), breeding: hers),
+              ],
+            ),
+          ),
         ],
+      );
+    // The Owner: the app's own bar (logo, bell, ←) like Health and
+    // Vaccination & Care. A caretaker keeps their plain bar.
+    if (!widget.caretaker) {
+      return AppScaffold(currentRoute: '/', showBack: true, body: body);
+    }
+    return Scaffold(
+      backgroundColor: AppColors.neutral50,
+      appBar: AppBar(
+        backgroundColor: AppColors.white,
+        foregroundColor: AppColors.neutral900,
+        elevation: 0,
+        scrolledUnderElevation: 0,
       ),
+      body: body,
     );
   }
 }

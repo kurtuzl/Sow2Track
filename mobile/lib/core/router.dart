@@ -113,6 +113,13 @@ GoRouter createRouter(AuthController auth) {
               assessTaskId: extra.taskId,
             );
           }
+          // "View all sows" from a one-sow view: the page, her card outlined.
+          if (extra is HealthHighlightLaunch) {
+            return SowConditionScreen(
+              key: ObjectKey(extra),
+              highlightSowId: extra.sowId,
+            );
+          }
           // An old link to the former Vaccination tab: its own page now.
           if (extra is HealthVaccinationLaunch) {
             return SowConditionScreen(key: ObjectKey(extra), care: true, vaxSowId: extra.sowId);

@@ -265,6 +265,18 @@ class CaretakerConditionSowCard extends StatelessWidget {
                   _TaskIndicator(task: pendingTask!, onTap: onOpenTask),
                   const SizedBox(height: 8),
                 ],
+                _PrimaryButton(
+                  icon: latest != null && !forTask
+                      ? Lucide.refreshCw
+                      : Lucide.clipboardCheck,
+                  label: forTask
+                      ? context.t('doAssessmentButton')
+                      : latest != null
+                          ? context.t('reassess')
+                          : context.t('startAssessment'),
+                  onTap: onAssess,
+                ),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(
@@ -285,18 +297,6 @@ class CaretakerConditionSowCard extends StatelessWidget {
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 8),
-                _PrimaryButton(
-                  icon: latest != null && !forTask
-                      ? Lucide.refreshCw
-                      : Lucide.clipboardCheck,
-                  label: forTask
-                      ? context.t('doAssessmentButton')
-                      : latest != null
-                          ? context.t('reassess')
-                          : context.t('startAssessment'),
-                  onTap: onAssess,
                 ),
               ],
             ),
@@ -512,10 +512,18 @@ class _PrimaryButton extends StatelessWidget {
 /// this assessment completes the task." — the banner above a Health page
 /// opened from a task (Tasks / Notifications).
 class HealthTaskStrip extends StatelessWidget {
-  const HealthTaskStrip({super.key, required this.task, this.onTap});
+  const HealthTaskStrip({
+    super.key,
+    required this.task,
+    this.onTap,
+    this.onViewAll,
+    this.viewAllKey,
+  });
 
   final Task task;
   final VoidCallback? onTap;
+  final VoidCallback? onViewAll;
+  final Key? viewAllKey;
 
   @override
   Widget build(BuildContext context) {
@@ -531,6 +539,8 @@ class HealthTaskStrip extends StatelessWidget {
         when: when,
         hint: context.t('healthTaskBannerHint'),
         onTap: onTap,
+        onViewAll: onViewAll,
+        viewAllKey: viewAllKey,
       ),
     );
   }

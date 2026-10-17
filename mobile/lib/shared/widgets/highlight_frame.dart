@@ -59,11 +59,10 @@ class _HighlightFrameState extends State<HighlightFrame> {
     return AnimatedContainer(
       key: _lit ? const Key('highlightFrameLit') : null,
       duration: const Duration(milliseconds: 250),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(widget.radius + 3),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(widget.radius),
         border: Border.all(color: _lit ? AppColors.emerald500 : Colors.transparent, width: 2),
       ),
-      padding: const EdgeInsets.all(1),
       child: widget.child,
     );
   }

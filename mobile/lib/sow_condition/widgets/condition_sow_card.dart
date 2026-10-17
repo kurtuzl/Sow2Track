@@ -256,34 +256,8 @@ class ConditionSowCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // View Assessment / History always render (so every card has
-                // the same layout/height) — both are disabled until there's
-                // something to view, since a Not Assessed sow has no history
-                // for this cycle.
-                Row(
-                  children: [
-                    Expanded(
-                      child: _SecondaryButton(
-                        icon: Lucide.eye,
-                        label: context.t('viewAssessment'),
-                        enabled: latest != null,
-                        onTap: latest == null ? null : () => onView(latest),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _SecondaryButton(
-                        icon: Lucide.rotateCcwClock,
-                        label: context.t('history'),
-                        enabled: latest != null,
-                        onTap: latest == null ? null : onHistory,
-                      ),
-                    ),
-                  ],
-                ),
                 // Next check: "Oct 23 · Kurtaker [Change]" / "Not planned yet
                 // [Plan check]".
-                const SizedBox(height: 8),
                 Container(
                   key: Key('sowNextCheck-${row.sowId}'),
                   padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
@@ -342,6 +316,31 @@ class ConditionSowCard extends StatelessWidget {
                           ? context.t('reassess')
                           : context.t('startAssessment'),
                   onTap: onAssess,
+                ),
+                const SizedBox(height: 8),
+                // View Assessment / History always render (so every card has
+                // the same layout/height) — after the main action; both are
+                // disabled until there's something to view.
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SecondaryButton(
+                        icon: Lucide.eye,
+                        label: context.t('viewAssessment'),
+                        enabled: latest != null,
+                        onTap: latest == null ? null : () => onView(latest),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _SecondaryButton(
+                        icon: Lucide.rotateCcwClock,
+                        label: context.t('history'),
+                        enabled: latest != null,
+                        onTap: latest == null ? null : onHistory,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

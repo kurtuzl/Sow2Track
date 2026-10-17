@@ -76,6 +76,9 @@ test("getBoars — returns boars scoped to req.farmId, serialized to the API sha
     {
       id: "b1",
       boarNumber: "BOAR-01",
+      idType: null,
+      looks: "",
+      pen: "",
       breed: "Yorkshire",
       weight: "180kg",
       notes: "",

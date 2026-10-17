@@ -108,9 +108,14 @@ const lifecycle = {
     const { rows } = await pool.query(
       `SELECT id, breeding_date::text AS breeding_date,
          expected_farrowing_date::text AS expected_farrowing_date,
-         farrowing_date::text AS farrowing_date, pregnancy_status, completed
+         farrowing_date::text AS farrowing_date, pregnancy_status, completed,
+         weaned_on::text AS weaned_on,
+         -- Her litter's Weaning marked done: the litter's care has ended.
+         EXISTS (SELECT 1 FROM vaccination_records w
+                 WHERE w.breeding_id = breedings.id AND w.completed
+                   AND w.category = 'practice' AND w.timing_key = ANY($2)) AS weaned
        FROM breedings WHERE sow_id = $1`,
-      [sowId]
+      [sowId, rules.WEANING_KEYS]
     );
     return rows;
   },
@@ -120,9 +125,9 @@ const lifecycle = {
 // now (the sow's CURRENT gestation or lactation cycle only — see
 // utils/vaccinationRules.js). Returns { error: {status, message} } or
 // { refDate } for the record's timing-column windows.
-const cycleAccess = async ({ sowId, breedingId, type }) => {
+const cycleAccess = async ({ sowId, breedingId, type, timingKey = null, scheduledDate = null }) => {
   const state = rules.sowStatusOf(await lifecycle.loadSowBreedings(sowId), manilaToday());
-  const result = rules.writableCycle({ type, breedingId }, state);
+  const result = rules.writableCycle({ type, breedingId, timingKey, scheduledDate }, state);
   if (result.error) return { error: { status: 409, message: result.error } };
   return { refDate: result.refDate, status: result.status, cycle: state };
 };
@@ -275,10 +280,10 @@ const insertRecord = async (body, { ownerId, farmId, sowId, breedingId, createdB
   const v = parsed.value;
 
   // Only the sow's current gestation/lactation cycle accepts new records.
-  const access = await cycleAccess({ sowId, breedingId, type: v.type });
+  const access = await cycleAccess({ sowId, breedingId, type: v.type, timingKey: v.timingKey, scheduledDate: v.scheduledDate });
   if (access.error) return { error: access.error };
-  // The pen cleaning / pen move: one per pregnancy.
-  if (breedingId && rules.isPenPrep({ type: v.type, timingKey: v.timingKey, name: v.name })) {
+  // The pen cleaning / pen move / Weaning: one per pregnancy.
+  if (breedingId && rules.isLockedPlan({ type: v.type, timingKey: v.timingKey, name: v.name })) {
     const { rows: existing } = await pool.query(
       `SELECT 1 FROM vaccination_records WHERE breeding_id = $1 AND type = $2 AND timing_key = $3
          AND lower(trim(name)) = lower(trim($4)) LIMIT 1`,
@@ -714,7 +719,13 @@ const createMyRecord = async (req, res) => {
 // whitelist, never from user input; only values are parameterized. Mirrors
 // applyAssessmentUpdate's shape in healthAssessmentController.js.
 const applyRecordUpdate = async (body, current) => {
-  const access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
+  const access = await cycleAccess({
+    sowId: current.sow_id,
+    breedingId: current.breeding_id,
+    type: current.type,
+    timingKey: current.timing_key,
+    scheduledDate: current.scheduled_date,
+  });
   if (access.error) return { error: access.error };
 
   const setClauses = ["updated_at = now()"];
@@ -814,8 +825,8 @@ const updateRecord = async (req, res) => {
     if (!current) {
       return res.status(404).json({ success: false, message: "Record not found." });
     }
-    if (rules.isPenPrep(recordOf(current))) {
-      return res.status(400).json({ success: false, message: rules.PEN_PREP_LOCKED });
+    if (rules.isLockedPlan(recordOf(current))) {
+      return res.status(400).json({ success: false, message: rules.lockedPlanMessage(recordOf(current)) });
     }
     const { error, row } = await applyRecordUpdate(req.body || {}, current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
@@ -836,8 +847,8 @@ const updateMyRecord = async (req, res) => {
     }
     // A plan the Owner gave as a task, or (without Care Planning) anyone
     // else's plan: only the Owner may change it.
-    if (rules.isPenPrep(recordOf(resolved.current))) {
-      return res.status(400).json({ success: false, message: rules.PEN_PREP_LOCKED });
+    if (rules.isLockedPlan(recordOf(resolved.current))) {
+      return res.status(400).json({ success: false, message: rules.lockedPlanMessage(recordOf(resolved.current)) });
     }
     const denied = careRules.changeCareError(resolved.caretaker, req.user.uid, resolved.current);
     if (denied) return res.status(403).json({ success: false, message: denied });
@@ -872,7 +883,13 @@ const endedCycleAccess = async (current) => {
 };
 
 const applyComplete = async (req, current, exec = pool) => {
-  let access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
+  let access = await cycleAccess({
+    sowId: current.sow_id,
+    breedingId: current.breeding_id,
+    type: current.type,
+    timingKey: current.timing_key,
+    scheduledDate: current.scheduled_date,
+  });
   if (access.error) {
     const ended = await endedCycleAccess(current);
     if (!ended) return { error: access.error };
@@ -902,15 +919,55 @@ const applyComplete = async (req, current, exec = pool) => {
      WHERE id = $4 RETURNING ${SELECT_COLUMNS}`,
     [completedDate, completedBy, completionNotes, current.id, req.user?.uid ?? null]
   );
+  // Weaning done: her litter is weaned on that day.
+  if (current.breeding_id && rules.isWeaningPlan(recordOf(current))) {
+    await exec.query(
+      `UPDATE breedings SET weaned_on = $1::date, litter_end_reason = 'weaned', updated_at = now()
+       WHERE id = $2 AND farrowing_date IS NOT NULL AND farrowing_date < $1::date`,
+      [completedDate, current.breeding_id]
+    );
+  }
   return { row: rows[0] };
+};
+
+/** Undoing her Weaning: only while she hasn't been bred since (one cycle at
+ *  a time). Null when allowed, else the error. */
+const weaningUndoError = async (current) => {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM breedings b JOIN breedings b2 ON b2.sow_id = b.sow_id AND b2.id <> b.id
+     WHERE b.id = $1 AND b2.breeding_date > b.farrowing_date LIMIT 1`,
+    [current.breeding_id]
+  );
+  return rows.length > 0
+    ? { status: 409, message: "She has been bred since her weaning, so the weaning can't be undone." }
+    : null;
 };
 
 // Shared Undo — reverts to planned (mirrors Figma's handleUndo exactly: all
 // three completion fields are cleared, not just `completed`).
 const applyUndo = async (current, exec = pool) => {
-  const access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
-  if (access.error) return { error: access.error };
+  // Her Weaning: undone while she hasn't been bred since — her litter is
+  // nursing again.
+  const weaning = Boolean(current.breeding_id) && rules.isWeaningPlan(recordOf(current));
+  if (weaning) {
+    const error = await weaningUndoError(current);
+    if (error) return { error };
+  } else {
+    const access = await cycleAccess({
+      sowId: current.sow_id,
+      breedingId: current.breeding_id,
+      type: current.type,
+      timingKey: current.timing_key,
+      scheduledDate: current.scheduled_date,
+    });
+    if (access.error) return { error: access.error };
+  }
   const id = current.id;
+  if (weaning) {
+    await exec.query(`UPDATE breedings SET weaned_on = NULL, litter_end_reason = NULL, updated_at = now() WHERE id = $1`, [
+      current.breeding_id,
+    ]);
+  }
   const { rows } = await exec.query(
     `UPDATE vaccination_records
      SET completed = false, completed_date = NULL, completed_by = NULL, completion_notes = NULL,
@@ -1094,10 +1151,16 @@ const deleteRecord = async (req, res) => {
   try {
     const current = await getOwned(req.params.id, req);
     if (!current) return res.status(404).json({ success: false, message: "Record not found." });
-    if (rules.isPenPrep(recordOf(current))) {
-      return res.status(400).json({ success: false, message: rules.PEN_PREP_LOCKED });
+    if (rules.isLockedPlan(recordOf(current))) {
+      return res.status(400).json({ success: false, message: rules.lockedPlanMessage(recordOf(current)) });
     }
-    const access = await cycleAccess({ sowId: current.sow_id, breedingId: current.breeding_id, type: current.type });
+    const access = await cycleAccess({
+    sowId: current.sow_id,
+    breedingId: current.breeding_id,
+    type: current.type,
+    timingKey: current.timing_key,
+    scheduledDate: current.scheduled_date,
+  });
     if (access.error) return res.status(access.error.status).json({ success: false, message: access.error.message });
     const result = await pool.query(
       `DELETE FROM vaccination_records WHERE id = $1 AND farm_id = $2 AND owner_id = $3`,
@@ -1132,15 +1195,21 @@ const deleteMyRecord = async (req, res) => {
   try {
     const resolved = await resolveMyOwnedRecord(req, req.params.id);
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
-    if (rules.isPenPrep(recordOf(resolved.current))) {
-      return res.status(400).json({ success: false, message: rules.PEN_PREP_LOCKED });
+    if (rules.isLockedPlan(recordOf(resolved.current))) {
+      return res.status(400).json({ success: false, message: rules.lockedPlanMessage(recordOf(resolved.current)) });
     }
     // A plan the Owner gave as a task, or (without Care Planning) anyone
     // else's plan: only the Owner may delete it.
     const denied = careRules.changeCareError(resolved.caretaker, req.user.uid, resolved.current);
     if (denied) return res.status(403).json({ success: false, message: denied });
     const c = resolved.current;
-    const access = await cycleAccess({ sowId: c.sow_id, breedingId: c.breeding_id, type: c.type });
+    const access = await cycleAccess({
+    sowId: c.sow_id,
+    breedingId: c.breeding_id,
+    type: c.type,
+    timingKey: c.timing_key,
+    scheduledDate: c.scheduled_date,
+  });
     if (access.error) return res.status(access.error.status).json({ success: false, message: access.error.message });
     const result = await pool.query(`DELETE FROM vaccination_records WHERE id = $1`, [req.params.id]);
     if (result.rowCount === 0) {
@@ -1198,7 +1267,10 @@ const listLinkableRecords = async (req, res) => {
     }
     const records = rows.filter(
       (row) =>
-        !rules.writableCycle({ type: row.type, breedingId: row.breeding_id }, states.get(row.sow_id)).error &&
+        !rules.writableCycle(
+          { type: row.type, breedingId: row.breeding_id, timingKey: row.timing_key, scheduledDate: row.scheduled_date },
+          states.get(row.sow_id)
+        ).error &&
         (!row.linked_task || row.linked_task.id === taskId) &&
         // Whoever farrows her does these — not given as a task.
         (!rules.isPenPrep(recordOf(row)) || row.linked_task?.id === taskId)

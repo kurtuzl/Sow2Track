@@ -27,6 +27,25 @@ class _FakeVaxApi extends VaccinationRecordApi {
   int listCalls = 0;
   final created = <VaccinationRecord>[];
   final recordedDone = <(String, String)>[];
+  final completed = <String>[];
+
+  @override
+  Future<VaccinationRecord> complete(String id) async {
+    completed.add(id);
+    final r = records.firstWhere((x) => x.id == id);
+    return VaccinationRecord.fromJson({
+      'id': r.id,
+      'sowId': r.sowId,
+      'breedingId': r.breedingId,
+      'type': r.type,
+      'name': r.name,
+      'category': r.category,
+      'timingKey': r.timingKey,
+      'scheduledDate': r.scheduledDate,
+      'completed': true,
+      'completedDate': todayString(),
+    });
+  }
 
   @override
   Future<VaccinationRecord> recordDone(String id, String completedDate) async {
@@ -178,6 +197,9 @@ Future<void> _openPicker(WidgetTester tester) async {
 }
 
 void main() {
+  // Each test starts without a remembered sow.
+  setUp(resetVaxSowMemory);
+
   setUpAll(setUpFirebaseAuthTestMocks);
 
   testWidgets('re-fetches records every time the tab opens, like Web', (
@@ -955,7 +977,7 @@ void main() {
 
         expect(find.byKey(const Key('vaxStageLactating')), findsOneWidget);
         expect(
-          find.text(_en('vaxLactationValueLabel', {'day': 20, 'total': 37})),
+          find.text(_en('vaxLactationValueLabel', {'day': 20, 'total': 30})),
           findsOneWidget,
         );
         // No cycle chips / read-only banner for her own (current) cycle.
@@ -1201,7 +1223,7 @@ void main() {
 
   group('Select Sow order: the sow that needs you soonest first', () {
     Breeding bred(String id, String tag, int daysAgo) => Breeding.fromJson({
-      'id': 'b-',
+      'id': 'b-$id',
       'sowId': id,
       'sowNumber': tag,
       'breed': 'Landrace',
@@ -1280,6 +1302,106 @@ void main() {
         expect(b, lessThan(a));
       },
     );
+
+    // Care for one sow, due in [inDays] (negative = overdue).
+    VaccinationRecord care(String sowId, int inDays) =>
+        VaccinationRecord.fromJson({
+          'id': 'r-$sowId',
+          'sowId': sowId,
+          'breedingId': 'b-$sowId',
+          'type': VaccinationRecord.typeSow,
+          'name': 'E. coli vaccine',
+          'category': VaccinationRecord.categoryVaccine,
+          'timingKey': 'farrowing',
+          'scheduledDate': vaxAddDays(todayString(), inDays),
+          'completed': false,
+        });
+    // A: overdue, C: due this week, B: nothing due.
+    Widget farm() => _host(
+      auth: fakeAuthController(),
+      vax: VaccinationController(
+        api: _FakeVaxApi([care('sa', -3), care('sc', 2)]),
+      ),
+      breedings: ValueNotifier([
+        bred('sa', 'A-AAA', 10),
+        bred('sb', 'B-BBB', 60),
+        bred('sc', 'C-CCC', 30),
+      ]),
+      sows: [
+        _sow('sa', tagId: 'A-AAA'),
+        _sow('sb', tagId: 'B-BBB'),
+        _sow('sc', tagId: 'C-CCC'),
+      ],
+    );
+    Future<void> pick(WidgetTester tester, String id) async {
+      await _openPicker(tester);
+      await tester.tap(find.byKey(Key('vaxSowOption-$id')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'red / amber counts on the tab (no separate care box — Select Sow already says who)',
+      (tester) async {
+        await tester.pumpWidget(farm());
+        await tester.pumpAndSettle();
+        expect(_picked(tester), 'sa');
+        final active = find.byKey(const Key('vaxStatus-active'));
+        for (final kind in ['overdue', 'due']) {
+          expect(
+            find.descendant(
+              of: active,
+              matching: find.byKey(Key('vaxStatusCount-$kind')),
+            ),
+            findsOneWidget,
+          );
+        }
+        expect(find.byKey(const Key('vaxCareDue')), findsNothing);
+      },
+    );
+
+    testWidgets('nothing due on the farm: no red / amber counts', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          auth: fakeAuthController(),
+          vax: VaccinationController(api: _FakeVaxApi()),
+          breedings: ValueNotifier([bred('sa', 'A-AAA', 10)]),
+          sows: [_sow('sa', tagId: 'A-AAA')],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('vaxStatusCount-overdue')), findsNothing);
+      expect(find.byKey(const Key('vaxStatusCount-due')), findsNothing);
+    });
+
+    testWidgets('nothing due for her: one tap to the next sow that needs you', (
+      tester,
+    ) async {
+      await tester.pumpWidget(farm());
+      await tester.pumpAndSettle();
+      // The top sow has care due: no hint.
+      expect(find.byKey(const Key('vaxNextSow')), findsNothing);
+      await pick(tester, 'sb');
+      expect(find.byKey(const Key('vaxNextSow')), findsOneWidget);
+      expect(find.textContaining('A-AAA'), findsWidgets);
+      await tester.tap(find.byKey(const Key('vaxNextSowButton')));
+      await tester.pumpAndSettle();
+      expect(_picked(tester), 'sa');
+    });
+
+    testWidgets('opens again on the sow you were on (not the top one)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(farm());
+      await tester.pumpAndSettle();
+      await pick(tester, 'sb');
+      // Leave the page and come back.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(farm());
+      await tester.pumpAndSettle();
+      expect(_picked(tester), 'sb');
+    });
   });
 
   group('An ended cycle and her last litter', () {
@@ -1316,6 +1438,107 @@ void main() {
       'scheduledDate': vaxAddDays(todayString(), inDays),
       'completed': false,
     });
+
+    testWidgets(
+      'Weaning: Mark done asks the day her piglets were weaned — any day after farrowing, even before its planned day',
+      (tester) async {
+        final weaning = VaccinationRecord.fromJson({
+          'id': 'wean',
+          'sowId': 's1',
+          'breedingId': 'bL',
+          'type': VaccinationRecord.typeSow,
+          'name': 'Weaning',
+          'category': VaccinationRecord.categoryPractice,
+          'timingKey': '30d-af',
+          'scheduledDate': vaxAddDays(todayString(), 6),
+          'completed': false,
+        });
+        final api = _FakeVaxApi([weaning]);
+        var weaned = 0;
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AuthController>.value(
+                value: fakeAuthController(),
+              ),
+              ChangeNotifierProvider<VaccinationController>.value(
+                value: VaccinationController(api: api),
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: VaccinationTab(
+                    sows: [_sow('s1')],
+                    breedings: [litter('bL', 24, completed: true)],
+                    onWeaned: () async => weaned++,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Weaning').last);
+        await tester.tap(find.text('Weaning').last);
+        await tester.pumpAndSettle();
+        // Planned automatically, and locked like the pen plans.
+        expect(find.text(_en('careAddedAuto')), findsOneWidget);
+        expect(find.text(_en('weaningLocked')), findsOneWidget);
+        expect(find.text(_en('delete')), findsNothing);
+        await tester.ensureVisible(find.byKey(const Key('vaxMarkDone')));
+        await tester.tap(find.byKey(const Key('vaxMarkDone')));
+        await tester.pumpAndSettle();
+        expect(find.text(_en('weaningWhenTitle')), findsOneWidget);
+        expect(find.text(_en('weaningHint')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('vaxRecordDoneSave')));
+        await tester.pumpAndSettle();
+        expect(api.recordedDone, [('wean', todayString())]);
+        expect(weaned, 1);
+      },
+    );
+
+    testWidgets(
+      'focused (from her Sows in Gestation card): just her — back, View all sows',
+      (tester) async {
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AuthController>.value(
+                value: fakeAuthController(),
+              ),
+              ChangeNotifierProvider<VaccinationController>.value(
+                value: VaccinationController(api: _FakeVaxApi()),
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: VaccinationTab(
+                    sows: [
+                      _sow('s1', tagId: 'AYUNS'),
+                      _sow('s2', tagId: 'OTHER'),
+                    ],
+                    breedings: [litter('bL', 5, completed: true)],
+                    initialSowId: 's1',
+                    focused: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('vaxFocusedSow')), findsOneWidget);
+        expect(find.byKey(const Key('vaxSowPicker')), findsNothing);
+        expect(find.byKey(const Key('vaxBackToGestation')), findsOneWidget);
+        // View all sows: the usual page (Select Sow back).
+        await tester.tap(find.byKey(const Key('vaxViewAllSows')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('vaxSowPicker')), findsOneWidget);
+        expect(find.byKey(const Key('vaxFocusedSow')), findsNothing);
+      },
+    );
 
     testWidgets(
       "an ended cycle's open plan: Not done · cycle ended, Record as done asks the day",
@@ -1385,11 +1608,28 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        // Counts on the picker (due soon), and a hint on her current cycle.
+        // Her litter still nurses: she's with In Gestation & After
+        // Farrowing (its due care counted on that tab).
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('vaxStatus-active')),
+            matching: find.byKey(const Key('vaxStatusCount-due')),
+          ),
+          findsOneWidget,
+        );
+        // Not "Open": her piglets still nurse.
         expect(
           find.descendant(
             of: find.byType(VaxSowPicker),
-            matching: find.text(_en('vaxDueSoonCount', {'n': 1})),
+            matching: find.textContaining(_en('vaxPigletsNursing')),
+          ),
+          findsOneWidget,
+        );
+        // Counts on the picker (due this week), and a hint on her current cycle.
+        expect(
+          find.descendant(
+            of: find.byType(VaxSowPicker),
+            matching: find.text(_en('vaxDueWeekCount', {'n': 1})),
           ),
           findsOneWidget,
         );
@@ -1397,6 +1637,115 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('vaxPastCycleStrip')), findsOneWidget);
         expect(find.textContaining('weaning'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      "bred again while nursing: her litter's care (hers and the piglets') is listed on her current cycle, Flushing not needed",
+      (tester) async {
+        final rebred = Breeding.fromJson({
+          'id': 'bN',
+          'sowId': 's1',
+          'sowNumber': 'SW-001',
+          'breed': 'Landrace',
+          'breedingDate': vaxAddDays(todayString(), -2),
+          'gestationDays': 114,
+          'expectedFarrowingDate': vaxAddDays(todayString(), 112),
+          'boarId': 'BR-1',
+          'notes': '',
+          'pregnancyStatus': 'pending',
+          'breedingAttempts': const [],
+          'completed': false,
+          'ownerId': 'uid-1',
+        });
+        VaccinationRecord own(
+          String id,
+          String key,
+          String name,
+          int inDays,
+          String category,
+        ) => VaccinationRecord.fromJson({
+          'id': id,
+          'sowId': 's1',
+          'breedingId': 'bL',
+          'type': VaccinationRecord.typeSow,
+          'name': name,
+          'category': category,
+          'timingKey': key,
+          'scheduledDate': vaxAddDays(todayString(), inDays),
+          'completed': false,
+        });
+        final api = _FakeVaxApi([
+          own(
+            'own',
+            '2w-af',
+            'Deworming',
+            -6,
+            VaccinationRecord.categoryMedication,
+          ),
+          piglet('pig', 'bL', 'd21', 1),
+          own(
+            'wean',
+            '30d-af',
+            'Weaning',
+            10,
+            VaccinationRecord.categoryPractice,
+          ),
+          own(
+            'flush',
+            '35d-af',
+            'Flushing',
+            13,
+            VaccinationRecord.categoryPractice,
+          ),
+        ]);
+        await tester.pumpWidget(
+          _host(
+            auth: fakeAuthController(),
+            vax: VaccinationController(api: api),
+            breedings: ValueNotifier([litter('bL', 20), rebred]),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final strip = find.byKey(const Key('vaxLitterOpenStrip'));
+        expect(strip, findsOneWidget);
+        // One weaning date: her Weaning task's.
+        expect(
+          find.descendant(
+            of: strip,
+            matching: find.text(
+              _en('vaxLitterStillOpen', {
+                'date': formatDate(vaxAddDays(todayString(), 10)),
+              }),
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('vaxLitterRow-own')), findsOneWidget);
+        expect(find.byKey(const Key('vaxLitterRow-pig')), findsOneWidget);
+        expect(
+          find.byKey(const Key('vaxLitterNotNeeded-flush')),
+          findsOneWidget,
+        );
+        // Her own after-farrowing care: Mark done right here.
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const Key('vaxLitterRow-own')),
+            matching: find.byKey(const Key('vaxLitterDone')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(api.completed, ['own']);
+        // Select Sow says both: nursing and bred again.
+        expect(
+          find.descendant(
+            of: find.byType(VaxSowPicker),
+            matching: find.textContaining(
+              _en('vaxBredAgainOn', {'date': formatDate(rebred.breedingDate)}),
+            ),
+          ),
+          findsOneWidget,
+        );
       },
     );
   });

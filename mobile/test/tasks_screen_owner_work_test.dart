@@ -227,6 +227,10 @@ void main() {
 
     expect(find.byKey(const Key('workRecordHeat-b2')), findsOneWidget);
     expect(find.byKey(const Key('workRecordHeat-b3')), findsNothing);
+    // Her 2nd check, not open yet: Record heat check is there, light grey.
+    final later = find.byKey(const Key('workRecordHeatLater-b2-2'));
+    expect(later, findsOneWidget);
+    expect(tester.widget<FilledButton>(find.descendant(of: later, matching: find.byWidgetPredicate((w) => w is FilledButton)).first).onPressed, isNull);
     // The vaccine + her 1st check (due) + her 2nd check (later): counted.
     expect(find.text('3 active, 0 completed'), findsOneWidget);
   });

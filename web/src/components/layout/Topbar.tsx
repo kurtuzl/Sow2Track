@@ -1,11 +1,19 @@
+import { CalendarDays } from 'lucide-react'
 import { NotificationBell } from '../notifications/NotificationBell'
+import { formatLongDate, formatWeekday, getManilaNow } from '../../lib/dates'
 
 // Matches the Figma Make desktop header (`src/app/components/Layout.tsx`):
-// page title on the left, notification bell on the right (Phase 4).
-export function Topbar({ title }: { title: string }) {
+// today's date on the left (Philippine time — what "Due today" and "Day 4 of
+// 114" count from), notification bell on the right (Phase 4). The page name
+// is the page's own heading, and Sow2Track is in the sidebar.
+export function Topbar() {
+  const now = getManilaNow()
   return (
     <header className="flex flex-shrink-0 items-center justify-between border-b border-neutral-200 bg-white px-8 py-3.5">
-      <h1 className="text-base font-semibold text-neutral-900">{title}</h1>
+      <p data-testid="topbar-date" className="flex items-center gap-2 text-base font-semibold text-neutral-900">
+        <CalendarDays className="size-4 text-emerald-600" />
+        {formatWeekday(now)}, {formatLongDate(now)}
+      </p>
 
       <NotificationBell />
     </header>

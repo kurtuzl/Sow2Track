@@ -554,7 +554,7 @@ void main() {
       expect(find.byKey(const Key('taskBanner')), findsOneWidget);
       expect(find.text('Task: Health check - AYUN'), findsOneWidget);
       expect(find.text('Doing this health check completes the task.'), findsOneWidget);
-      expect(find.text('View All Sows'), findsOneWidget);
+      expect(find.text('View all sows'), findsOneWidget);
       expect(find.text('BELLA'), findsNothing);
       // The form waits for "Do health assessment" (on her card).
       expect(find.byType(BottomSheet), findsNothing);
@@ -568,7 +568,7 @@ void main() {
       expect(find.textContaining('Latest recommendation'), findsNothing);
       // Only the focused sow's card, with a way back to all sows.
       expect(find.text('BELLA'), findsNothing);
-      expect(find.text('View All Sows'), findsOneWidget);
+      expect(find.text('View all sows'), findsOneWidget);
     });
 
     testWidgets('View Assessment ends with the task it completed: assigned to, created', (tester) async {
@@ -635,7 +635,7 @@ void main() {
     testWidgets('an assessment that is gone gets a message, the sow stays focused', (tester) async {
       await pumpHealth(tester, const SowConditionScreen(focusSowId: 's1', viewAssessmentId: 'undone'));
       expect(find.textContaining('This assessment is no longer available'), findsOneWidget);
-      expect(find.text('View All Sows'), findsOneWidget);
+      expect(find.text('View all sows'), findsOneWidget);
     });
   });
 

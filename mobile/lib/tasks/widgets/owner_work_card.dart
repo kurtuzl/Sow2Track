@@ -7,7 +7,7 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/owner_work.dart';
-import '../../core/vaccination_timeline.dart' show isPenPrep;
+import '../../core/vaccination_timeline.dart' show isLockedPlan;
 import '../../i18n/t.dart';
 import '../../models/task.dart';
 import '../../models/vaccination_record.dart';
@@ -182,26 +182,33 @@ class OwnerWorkCard extends StatelessWidget {
             : null;
         final canRecord = h.state == 'due' || h.state == 'missed';
         canToggle = canRecord && !busy;
+        // Record it here — light grey until her window opens (like Mark
+        // Done before its day). Not a plain "Mark Done": recording asks
+        // whether she's in heat.
         if (!done) {
-          if (canRecord) {
-            action = FooterButton(
-              key: Key('workRecordHeat-${h.breedingId}'),
-              onPressed: busy ? null : onRecordHeat,
-              icon: Lucide.clipboardCheck,
-              label: context.t('recordHeatCheck'),
-            );
-          } else {
+          action = FooterButton(
+            key: Key(
+              canRecord
+                  ? 'workRecordHeat-${h.breedingId}'
+                  : 'workRecordHeatLater-${h.breedingId}-${h.round}',
+            ),
+            onPressed: busy || !canRecord ? null : onRecordHeat,
+            icon: Lucide.clipboardCheck,
+            label: context.t('recordHeatCheck'),
+          );
+          if (!canRecord) {
             note = context.t('heatCalRecordFrom', {'date': short(h.from)});
           }
         }
     }
 
-    // The pen cleaning / pen move is part of every pregnancy: no Edit/Delete.
+    // Planned automatically (pen cleaning / pen move / Weaning): no
+    // Edit/Delete.
     final showEdit =
         w is PlanWork &&
         !done &&
         w.writable &&
-        !isPenPrep(
+        !isLockedPlan(
           type: w.record.type,
           timingKey: w.record.timingKey,
           name: w.record.name,

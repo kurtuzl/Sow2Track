@@ -248,7 +248,8 @@ class TaskCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                // Footer: the one thing to do.
+                // Footer: the one thing to do — a health check / heat check,
+                // else Mark Done (same as the circle, e.g. a Farm Task).
                 if (!completed)
                   CardFooter(
                     action: onDoAssessment != null
@@ -265,7 +266,12 @@ class TaskCard extends StatelessWidget {
                                 label: context.t('doHeatCheckButton'),
                                 onPressed: busy ? null : onDoHeatCheck,
                               )
-                            : null,
+                            : FooterButton(
+                                key: Key('taskMarkDone-${task.id}'),
+                                icon: Lucide.circleCheck,
+                                label: context.t('markDone'),
+                                onPressed: busy ? null : onToggle,
+                              ),
                   ),
                 if (completed && completionSummary.isNotEmpty)
                   Padding(

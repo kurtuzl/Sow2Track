@@ -34,15 +34,52 @@ ApiClient _client() => ApiClient(tokenProvider: _noToken);
 class _BreedingApi extends BreedingApi {
   _BreedingApi(this.items) : super(_client());
   final List<Breeding> items;
+  final weaned = <(String, String, String)>[];
   @override
   Future<List<Breeding>> list() async => items;
+  @override
+  Future<Breeding> wean(String id, String weanedOn, {String reason = 'weaned'}) async {
+    weaned.add((id, weanedOn, reason));
+    return items.firstWhere((b) => b.id == id);
+  }
 }
 
 class _SowApi extends SowApi {
-  _SowApi() : super(_client());
+  _SowApi([this.items = const []]) : super(_client());
+  final List<Sow> items;
   @override
-  Future<List<Sow>> list() async => const [];
+  Future<List<Sow>> list() async => items;
 }
+
+Sow _sow(String id) => Sow.fromJson({
+      'id': 'sow-$id',
+      'tagId': 'SOW-$id',
+      'breed': 'Landrace',
+      'weight': '',
+      'status': 'Open',
+      'notes': '',
+      'archived': false,
+      'ownerId': 'owner-1',
+    });
+
+Breeding _farrowed(String id, int farrowedDaysAgo, {String? weanedOn}) => Breeding.fromJson({
+      'id': id,
+      'sowId': 'sow-$id',
+      'sowNumber': 'SOW-$id',
+      'breed': 'Landrace',
+      'breedingDate': _daysAgo(114 + farrowedDaysAgo),
+      'gestationDays': 114,
+      'expectedFarrowingDate': _daysAgo(farrowedDaysAgo),
+      'farrowingDate': _daysAgo(farrowedDaysAgo),
+      'bornAlive': 9,
+      'weanedOn': ?weanedOn,
+      'boarId': '',
+      'notes': '',
+      'pregnancyStatus': Breeding.statusConfirmed,
+      'breedingAttempts': const [],
+      'completed': true,
+      'ownerId': 'owner-1',
+    });
 
 class _BoarApi extends BoarApi {
   _BoarApi() : super(_client());
@@ -71,7 +108,12 @@ Breeding _breeding(String id, String status, int bredDaysAgo) => Breeding.fromJs
       'ownerId': 'owner-1',
     });
 
-Future<void> _pump(WidgetTester tester, List<Breeding> breedings, {AwaitingNotificationLaunch? launch}) async {
+Future<_BreedingApi> _pump(
+  WidgetTester tester,
+  List<Breeding> breedings, {
+  AwaitingNotificationLaunch? launch,
+  List<Sow> sows = const [],
+}) async {
   tester.view.physicalSize = const Size(360 * 3, 640 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -81,7 +123,7 @@ Future<void> _pump(WidgetTester tester, List<Breeding> breedings, {AwaitingNotif
       ChangeNotifierProvider<AuthController>.value(value: fakeAuthController()),
       ChangeNotifierProvider.value(value: FarmController(farmApi: FarmApi(_client()))),
       ChangeNotifierProvider.value(value: NotificationController(notificationApi: NotificationApi(_client()))),
-      ChangeNotifierProvider(create: (_) => BreedingController(sowApi: _SowApi(), breedingApi: api)),
+      ChangeNotifierProvider(create: (_) => BreedingController(sowApi: _SowApi(sows), breedingApi: api)),
       ChangeNotifierProvider(create: (_) => BoarController(boarApi: _BoarApi(), breedingApi: api)),
     ],
     child: MaterialApp(home: HomeScreen(awaitingLaunch: launch)),
@@ -90,6 +132,7 @@ Future<void> _pump(WidgetTester tester, List<Breeding> breedings, {AwaitingNotif
   for (var i = 0; i < 10; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+  return api;
 }
 
 Color? _tabColor(WidgetTester tester, String key) => (tester
@@ -140,5 +183,48 @@ void main() {
     expect(scrollable.position.pixels, greaterThan(0));
     final note = tester.getRect(find.byKey(const Key('dueFilterNote')));
     expect(note.top >= 0 && note.bottom <= 640, isTrue);
+  });
+
+  testWidgets('After Farrowing: a status card opens its tab — sows nursing a litter, until weaned', (tester) async {
+    final api = await _pump(
+      tester,
+      [_farrowed('f1', 12), _farrowed('w1', 20, weanedOn: _daysAgo(2)), _breeding('c1', Breeding.statusConfirmed, 30)],
+      sows: [_sow('f1'), _sow('w1'), _sow('c1')],
+    );
+    final stat = find.byKey(const Key('homeStat-after'));
+    expect(find.descendant(of: stat, matching: find.text('1')), findsOneWidget);
+    await tester.tap(stat);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // Only the sow still nursing (the weaned one is Open).
+    expect(find.byKey(const Key('afterFarrowingCard-f1')), findsOneWidget);
+    expect(find.byKey(const Key('afterFarrowingCard-w1')), findsNothing);
+    expect(find.text('SOW-c1'), findsNothing);
+    expect(find.byKey(const Key('afterFarrowingWean-f1')), findsOneWidget);
+    // Same card as In Gestation: days to weaning, her litter, who looks
+    // after her, her care — "No care planned yet", not "nothing due".
+    expect(find.text('18 days to weaning'), findsOneWidget);
+    expect(find.textContaining('9 born alive'), findsOneWidget);
+    expect(find.text('No care planned yet'), findsOneWidget);
+    // Before her weaning day: only a small link.
+    expect(find.text('Weaned early, or piglets lost? Record it'), findsOneWidget);
+    // What happened: all piglets died — saved as that (not "weaned").
+    final link = find.byKey(const Key('afterFarrowingWean-f1'));
+    await tester.ensureVisible(link);
+    await tester.pump();
+    await tester.tap(link);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Her litter — what happened?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('afterFarrowingReason-died')));
+    await tester.pump();
+    expect(find.text('Record litter lost'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('afterFarrowingWeanSave')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(api.weaned, [('f1', todayString(), 'died')]);
   });
 }

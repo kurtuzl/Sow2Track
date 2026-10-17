@@ -28,6 +28,7 @@ import 'widgets/boar_list_card.dart';
 import 'widgets/sow_list_card.dart';
 import 'widgets/sow_stat_card.dart';
 import '../shared/widgets/lucide_icons.dart';
+import 'widgets/identification_fields.dart';
 
 /// Sow & Boar Management — Figma `pages/SowProfile.tsx`. A Sows / Boars tab
 /// switch; each tab lists its herd from real data (`GET /api/sows`,
@@ -392,9 +393,14 @@ class _SowsSection extends StatelessWidget {
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   hintText: context.t('searchSowPlaceholder'),
-                  prefixIcon: const LucideIcon(
-                    Lucide.search,
-                    color: AppColors.neutral400,
+                  // Same size as the other search boxes (18).
+                  prefixIcon: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: LucideIcon(
+                      Lucide.search,
+                      size: 18,
+                      color: AppColors.neutral400,
+                    ),
                   ),
                 ),
               ),
@@ -611,9 +617,14 @@ class _BoarsSection extends StatelessWidget {
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   hintText: context.t('searchBoarPlaceholder'),
-                  prefixIcon: const LucideIcon(
-                    Lucide.search,
-                    color: AppColors.neutral400,
+                  // Same size as the other search boxes (18).
+                  prefixIcon: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: LucideIcon(
+                      Lucide.search,
+                      size: 18,
+                      color: AppColors.neutral400,
+                    ),
                   ),
                 ),
               ),
@@ -1034,6 +1045,13 @@ class _BoarDetailBodyState extends State<_BoarDetailBody> {
                         Text(
                           boar.breed.isEmpty ? '—' : boar.breed,
                           style: const TextStyle(color: AppColors.neutral600),
+                        ),
+                        IdDetailsLine(
+                          type: boar.idType,
+                          looks: boar.looks,
+                          pen: boar.pen,
+                          boar: true,
+                          onSet: isOwner ? onEdit : null,
                         ),
                       ],
                     ),

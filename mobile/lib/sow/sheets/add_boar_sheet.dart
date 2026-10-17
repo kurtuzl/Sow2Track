@@ -11,6 +11,7 @@ import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../widgets/identification_fields.dart';
 
 /// Figma `pages/SowProfile.tsx` → `AddBoarSheet` → `POST /api/boars`. Register
 /// Single or Register Multiple (Save & Add Another / Done, with a session chip
@@ -52,6 +53,11 @@ class _AddBoarFormState extends State<_AddBoarForm> {
   final _weight = TextEditingController();
   final _notes = TextEditingController();
   final _otherBreedText = TextEditingController();
+  final _looks = TextEditingController();
+  final _pen = TextEditingController();
+
+  /// How he's identified — chosen first.
+  String? _idType;
 
   _Mode _mode = _Mode.single;
   String _breed = _breeds.first;
@@ -64,19 +70,28 @@ class _AddBoarFormState extends State<_AddBoarForm> {
     _weight.dispose();
     _notes.dispose();
     _otherBreedText.dispose();
+    _looks.dispose();
+    _pen.dispose();
     super.dispose();
   }
 
+  // Register Multiple: the way stays chosen for the next one.
   void _resetFields() {
     _boarId.clear();
     _weight.clear();
     _notes.clear();
     _otherBreedText.clear();
+    _looks.clear();
+    _pen.clear();
     setState(() => _breed = _breeds.first);
   }
 
   /// Creates one boar. Returns the trimmed Boar ID on success, `null` on failure.
   Future<String?> _create() async {
+    if (_idType == null) {
+      showSnack(context, context.tRead('idTypeNotSetHint'), isError: true);
+      return null;
+    }
     if (!_formKey.currentState!.validate()) return null;
     final boarNumber = _boarId.text.trim();
 
@@ -104,6 +119,10 @@ class _AddBoarFormState extends State<_AddBoarForm> {
     try {
       await context.read<BoarController>().createBoar(
             boarNumber: boarNumber,
+            idType: _idType,
+            // Looks only go with a name.
+            looks: _idType == idTypeName ? _looks.text.trim() : '',
+            pen: _pen.text.trim(),
             breed: breed,
             weight: _weight.text.trim().isEmpty ? null : _weight.text.trim(),
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
@@ -165,7 +184,8 @@ class _AddBoarFormState extends State<_AddBoarForm> {
     };
     final typed = _boarId.text.trim();
     final missing = [
-      if (typed.isEmpty) context.t('boarId'),
+      if (_idType == null) context.t('idTypeStillNeeded'),
+      if (typed.isEmpty && _idType != null) context.t('boarIdLabel'),
       if (_breed == _otherBreed && _otherBreedText.text.trim().isEmpty) context.t('otherBreed'),
     ];
     final blocked = missing.isNotEmpty || taken.contains(typed.toLowerCase());
@@ -190,6 +210,16 @@ class _AddBoarFormState extends State<_AddBoarForm> {
             const SizedBox(height: 16),
           ],
           BoarFormFields(
+            idField: IdentificationFields(
+              boar: true,
+              idType: _idType,
+              onIdType: (v) => setState(() => _idType = v),
+              id: _boarId,
+              looks: _looks,
+              pen: _pen,
+              enabled: !_saving,
+              takenIds: taken,
+            ),
             boarId: _boarId,
             weight: _weight,
             notes: _notes,
@@ -367,7 +397,12 @@ class BoarFormFields extends StatelessWidget {
     required this.otherBreedText,
     this.breedOptions = _breeds,
     this.takenIds = const {},
+    this.idField,
   });
+
+  /// How he's identified + his ID + pen (`IdentificationFields`) — shown
+  /// in place of the plain ID box.
+  final Widget? idField;
 
   /// Boar IDs already used (lower-cased) — said while typing.
   final Set<String> takenIds;
@@ -385,19 +420,23 @@ class BoarFormFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Label(context.t('boarId')),
-        const SizedBox(height: 6),
-        TextFormField(
-          controller: boarId,
-          enabled: enabled,
-          textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(hintText: 'BR-001'),
-          validator: (v) => (v == null || v.trim().isEmpty)
-              ? context.tRead('boarIdRequired')
-              : takenIds.contains(v.trim().toLowerCase())
-                  ? context.tRead('idAlreadyUsed', {'id': v.trim()})
-                  : null,
-        ),
+        if (idField != null)
+          idField!
+        else ...[
+          _Label(context.t('boarId')),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: boarId,
+            enabled: enabled,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(hintText: 'BR-001'),
+            validator: (v) => (v == null || v.trim().isEmpty)
+                ? context.tRead('boarIdRequired')
+                : takenIds.contains(v.trim().toLowerCase())
+                    ? context.tRead('idAlreadyUsed', {'id': v.trim()})
+                    : null,
+          ),
+        ],
         const SizedBox(height: 16),
         _Label(context.t('breed')),
         const SizedBox(height: 6),

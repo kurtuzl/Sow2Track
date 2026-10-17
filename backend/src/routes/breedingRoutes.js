@@ -15,6 +15,7 @@ const {
   deleteFarrowingRecord,
   getMyBreedings,
   farrowMyBreeding,
+  recordWeaning,
 } = require("../controllers/breedingController");
 const {
   listChecks,
@@ -55,6 +56,7 @@ router.post("/:id/unsuccessful", markUnsuccessful);
 router.post("/:id/lost", markPregnancyLost);
 router.post("/:id/rebreed", rebreed);
 router.post("/:id/farrow", farrowBreeding);
+router.post("/:id/wean", recordWeaning);
 router.post("/:id/farrowing-handler", setFarrowingHandler);
 router.delete("/:id/farrow", deleteFarrowingRecord);
 router.delete("/:id", deleteBreeding);

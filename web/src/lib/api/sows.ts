@@ -38,6 +38,9 @@ function toSow(input: SowRegistrationInput, id: string): Sow {
   return {
     id,
     tagId: input.tagId.trim(),
+    idType: input.idType ?? null,
+    looks: input.looks?.trim() ?? '',
+    pen: input.pen?.trim() ?? '',
     breed: input.breed.trim(),
     weight: input.weight.trim(),
     // New registrations always start as "Open" — gestation tracking is a later slice.

@@ -10,6 +10,7 @@ import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
 import 'add_boar_sheet.dart';
 import '../../shared/widgets/form_notes.dart';
+import '../widgets/identification_fields.dart';
 
 /// Figma `pages/SowProfile.tsx` → `EditBoarModal` → `PATCH /api/boars/:id`. Same
 /// fields as Add Boar (no Register Single/Multiple toggle). Mirrors
@@ -39,6 +40,13 @@ class _EditBoarFormState extends State<_EditBoarForm> {
       TextEditingController(text: widget.boar.weight);
   late final TextEditingController _notes =
       TextEditingController(text: widget.boar.notes);
+  late final TextEditingController _looks =
+      TextEditingController(text: widget.boar.looks);
+  late final TextEditingController _pen =
+      TextEditingController(text: widget.boar.pen);
+
+  /// Null: not set yet (registered before this was asked).
+  late String? _idType = widget.boar.idType;
 
   // A boar registered before the breed list changed (e.g. a plain
   // "Yorkshire" or "Large White") won't exact-match any predefined option —
@@ -61,6 +69,8 @@ class _EditBoarFormState extends State<_EditBoarForm> {
     _weight.dispose();
     _notes.dispose();
     _otherBreedText.dispose();
+    _looks.dispose();
+    _pen.dispose();
     super.dispose();
   }
 
@@ -81,6 +91,12 @@ class _EditBoarFormState extends State<_EditBoarForm> {
       await context.read<BoarController>().updateBoar(
             widget.boar.id,
             boarNumber: _boarId.text.trim(),
+            // Not set yet stays not set.
+            idType: _idType,
+            looks: _idType == null
+                ? null
+                : (_idType == idTypeName ? _looks.text.trim() : ''),
+            pen: _pen.text.trim(),
             breed: finalBreed,
             weight: _weight.text.trim(),
             notes: _notes.text.trim(),
@@ -103,7 +119,7 @@ class _EditBoarFormState extends State<_EditBoarForm> {
     };
     final typed = _boarId.text.trim();
     final missing = [
-      if (typed.isEmpty) context.t('boarId'),
+      if (typed.isEmpty) context.t('boarIdLabel'),
       if (_breed == boarOtherBreedOption && _otherBreedText.text.trim().isEmpty) context.t('otherBreed'),
     ];
     return Form(
@@ -114,6 +130,17 @@ class _EditBoarFormState extends State<_EditBoarForm> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           BoarFormFields(
+            idField: IdentificationFields(
+              boar: true,
+              editing: true,
+              idType: _idType,
+              onIdType: (v) => setState(() => _idType = v),
+              id: _boarId,
+              looks: _looks,
+              pen: _pen,
+              enabled: !_saving,
+              takenIds: taken,
+            ),
             boarId: _boarId,
             weight: _weight,
             notes: _notes,

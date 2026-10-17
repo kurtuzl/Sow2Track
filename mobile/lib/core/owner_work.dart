@@ -4,6 +4,7 @@ import '../models/task.dart';
 import '../models/vaccination_record.dart';
 import 'pregnancy_check.dart';
 import 'heat_calendar.dart';
+import 'litter_care.dart';
 import 'vaccination_timeline.dart';
 
 /// The Owner's own care work that isn't a task: a planned vaccine /
@@ -74,15 +75,24 @@ class HeatWork extends OwnerWork {
 
 /// Same rule as the Calendar and Web: only her current cycle's plan can be
 /// changed.
-bool planWritable(VaccinationRecord r, List<Breeding> breedings, String today) {
+bool planWritable(
+  VaccinationRecord r,
+  List<Breeding> breedings,
+  String today, [
+  List<VaccinationRecord> records = const [],
+]) {
   final hers = [
     for (final b in breedings)
       if (b.sowId == r.sowId) b,
   ];
-  // Her last litter's piglet care stays open until weaning, even after she
-  // is bred again.
-  if (r.type == VaccinationRecord.typePiglet &&
-      litterOf(hers, today)?.id == r.breedingId) {
+  // Her last litter's care (hers and the piglets') stays open until weaning,
+  // even after she is bred again — not Flushing, and not once its Weaning is
+  // marked done (same rule as the server).
+  final litter = litterOf(hers, today);
+  if (litter != null &&
+      litter.id == r.breedingId &&
+      litterWeanedOn(litter.id, records) == null &&
+      isLitterCare(r, litter.farrowingDate)) {
     return true;
   }
   final life = sowLifecycleOf(hers, today);
@@ -92,16 +102,18 @@ bool planWritable(VaccinationRecord r, List<Breeding> breedings, String today) {
       life.breeding?.id == r.breedingId;
 }
 
-/// Her own (sow) care left open when she was bred again while nursing: kept
-/// on Tasks until her litter's weaning, only to "Record as done". Same as Web.
+/// Her litter's care left open once it can't be done any more (its Weaning
+/// was marked done): kept on Tasks until weaning, only to "Record as done".
+/// Flushing after she's bred again isn't needed — never listed. Same as Web.
 bool endedUntilWeaning(
   VaccinationRecord r,
   List<Breeding> breedings,
-  String today,
-) {
+  String today, [
+  List<VaccinationRecord> records = const [],
+]) {
   if (r.completed ||
-      r.type != VaccinationRecord.typeSow ||
-      (r.scheduledDate ?? '').isEmpty) {
+      (r.scheduledDate ?? '').isEmpty ||
+      flushingNotNeeded(r, breedings)) {
     return false;
   }
   final litter = litterOf([
@@ -110,7 +122,7 @@ bool endedUntilWeaning(
   ], today);
   return litter != null &&
       litter.id == r.breedingId &&
-      !planWritable(r, breedings, today);
+      !planWritable(r, breedings, today, records);
 }
 
 /// The date a plan's timing is counted from (her farrowing, else expected).
@@ -167,8 +179,10 @@ List<PlanWork> ownerPlanWork(
     )) {
       continue;
     }
-    final writable = planWritable(r, breedings, today);
-    final ended = !writable && endedUntilWeaning(r, breedings, today);
+    // Dated from her actual farrowing day — not a task until she farrows.
+    if (waitsForFarrowingDay(r, cycle)) continue;
+    final writable = planWritable(r, breedings, today, records);
+    final ended = !writable && endedUntilWeaning(r, breedings, today, records);
     if (!r.completed && !writable && !ended) continue;
     final ref = planRefDate(r, breedings);
     final from = r.completed

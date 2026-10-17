@@ -286,10 +286,10 @@ test("completeMyTask — giving the planned vaccine marks the plan done too, in 
   assert.equal(res.body.task.completed, true);
 });
 
-test("completeMyTask — too early for the plan: nothing is marked done", async () => {
-  gestating(40); // 2 weeks before is still weeks away
+test("completeMyTask — before the plan's planned day: nothing is marked done (never early)", async () => {
+  gestating(14); // its window is open today, but it's planned for 3 days from now
   queuePool(caretakerLookups(TASK_ROW));
-  const tx = queueTransaction([{}, { rows: [RECORD_FULL] }]);
+  const tx = queueTransaction([{}, { rows: [{ ...RECORD_FULL, scheduled_date: addDays(TODAY, 3) }] }]);
   const res = makeRes();
   await completeMyTask(CARETAKER_REQ, res);
 

@@ -90,6 +90,7 @@ class _FakeBreedingApi extends BreedingApi {
     required int mummified,
     String? notes,
     List<String> completeVaccinationIds = const [],
+    List<String> recordGivenNames = const [],
   }) async {
     farrowed++;
     return breeding;

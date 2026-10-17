@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/date_utils.dart';
 import '../core/errors.dart';
+import '../core/vaccination_timeline.dart' show SowLifecycle, sowLifecycleOf;
 import '../models/breeding.dart';
 import '../models/sow.dart';
 import '../services/breeding_api.dart';
@@ -151,6 +152,31 @@ class BreedingController extends ChangeNotifier {
   int get overdueCount =>
       confirmedBreedings.where((b) => daysRemaining(b) < 0).length;
 
+  /// After Farrowing: farrowed, her litter not weaned yet (≤ 37 days) —
+  /// until the weaning is recorded. Oldest litter (nearest weaning) first.
+  /// Same as Web.
+  List<({Breeding breeding, Sow sow})> get afterFarrowing {
+    final today = todayString();
+    final out = <({Breeding breeding, Sow sow})>[];
+    for (final sow in _sows) {
+      if (sow.archived) continue;
+      final life = sowLifecycleOf([
+        for (final b in _breedings)
+          if (b.sowId == sow.id) b,
+      ], today);
+      final b = life.breeding;
+      if (life.status == SowLifecycle.lactating &&
+          b != null &&
+          (b.farrowingDate ?? '').isNotEmpty) {
+        out.add((breeding: b, sow: sow));
+      }
+    }
+    out.sort(
+      (a, b) => a.breeding.farrowingDate!.compareTo(b.breeding.farrowingDate!),
+    );
+    return out;
+  }
+
   /// Sows eligible for a new breeding record (not archived, no active breeding).
   List<Sow> get sowsWithoutActiveBreeding {
     final busy = _breedings
@@ -209,6 +235,13 @@ class BreedingController extends ChangeNotifier {
     return breedingApi.lastMoved;
   }
 
+  /// Her litter's weaning (Breed Sow's "Record weaning"): she can be bred.
+  Future<void> recordWeaning(
+    String id,
+    String weanedOn, {
+    String reason = 'weaned',
+  }) => _mutate(() async => breedingApi.wean(id, weanedOn, reason: reason));
+
   Future<void> confirmPregnancy(String id) =>
       _mutate(() async => breedingApi.confirmPregnancy(id));
 
@@ -247,6 +280,7 @@ class BreedingController extends ChangeNotifier {
     required int mummified,
     String? notes,
     List<String> completeVaccinationIds = const [],
+    List<String> recordGivenNames = const [],
   }) async {
     await _mutate(() async {
       await breedingApi.recordFarrowing(
@@ -258,6 +292,7 @@ class BreedingController extends ChangeNotifier {
         mummified: mummified,
         notes: notes,
         completeVaccinationIds: completeVaccinationIds,
+        recordGivenNames: recordGivenNames,
       );
     });
     await onFarrowingSynced?.call();

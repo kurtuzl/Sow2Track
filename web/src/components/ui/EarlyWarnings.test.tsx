@@ -96,55 +96,33 @@ describe('New Breeding — before Create', () => {
     expect((screen.getByRole('button', { name: en.createBreeding }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('she farrowed today: the date starts empty; the note says she is nursing, the usual time (Day 25–35) and the earliest date', () => {
+  it('she farrowed today (no live piglets): the date starts empty and says from when', () => {
     renderForm(today)
     const [sowSelect] = screen.getAllByRole('combobox')
     fireEvent.change(sowSelect, { target: { value: 's1' } })
     expect(screen.getByTestId('breeding-date-note').textContent).toBe(
-      `${t('breedFarrowedToday', { sow: 'AYUNS', date: fmt(today) })} ${t('breedUsualWindowFuture', {
-        from: fmt(addDaysToDate(today, 25)),
-        to: fmt(addDaysToDate(today, 35)),
-        earliest: fmt(addDaysToDate(today, 1)),
-      })}`,
+      t('canBreedFrom', { sow: 'AYUNS', date: fmt(today), from: fmt(addDaysToDate(today, 1)) }),
     )
-    expect(screen.getByTestId('breeding-date-note').getAttribute('data-tone')).toBe('tip')
     // No date can be right yet: the field says from when instead of an empty calendar.
     expect(screen.getByTestId('breeding-date-unavailable').textContent).toBe(t('breedDateAvailableFrom', { date: fmt(addDaysToDate(today, 1)) }))
     expect((screen.getByRole('button', { name: en.createBreeding }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('still nursing: the amber note shows as soon as the sow is picked (before Create)', () => {
-    renderForm(addDaysToDate(today, -5))
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 's1' } })
-    expect(screen.getByTestId('nursing-note').textContent).toBe(
-      t('nursingWarnBody', { n: 5, from: fmt(addDaysToDate(today, 20)), to: fmt(addDaysToDate(today, 30)) }),
+  it('still nursing (live piglets): "record the weaning first" shows as soon as the sow is picked (before Create)', () => {
+    withLanguage(
+      <BreedingFormModal
+        open
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+        availableSows={[{ id: 's1', tagId: 'AYUNS', breed: 'Landrace' } as Sow]}
+        availableBoars={[{ id: 'bo1', boarNumber: 'BR-1', breed: 'Duroc' } as unknown as Boar]}
+        breedings={[breeding({ completed: true, farrowingDate: addDaysToDate(today, -5), bornAlive: 9 })]}
+      />,
     )
-  })
-
-  const openCare = (breedingId: string) =>
-    vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
-      { id: 'p1', breedingId, sowId: 's1', type: 'piglet', timingKey: 'd21', completed: false, scheduledDate: today } as VaccinationRecord,
-      { id: 'p2', breedingId, sowId: 's1', type: 'piglet', timingKey: 'd24', completed: false, scheduledDate: today } as VaccinationRecord,
-      { id: 's1', breedingId, sowId: 's1', type: 'sow', timingKey: '4w-af', completed: false, scheduledDate: today } as VaccinationRecord,
-    ])
-
-  it('still nursing with care open: the note says what stays open and what closes — never blocks', async () => {
-    openCare(breeding().id)
-    renderForm(addDaysToDate(today, -5))
     fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 's1' } })
-    const care = await screen.findByTestId('breed-open-care')
-    expect(care.textContent).toContain(t('breedPigletCareOpen', { date: fmt(addDaysToDate(today, 32)), n: 2 }))
-    expect(care.textContent).toContain(t('breedSowCareCloses', { n: 1 }))
-  })
-
-  it('Day 21–37 (a normal time to breed again): only a calm note, when her litter still has care open', async () => {
-    openCare(breeding().id)
-    renderForm(addDaysToDate(today, -25))
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 's1' } })
-    expect(screen.queryByTestId('nursing-note')).toBeNull()
-    const note = await screen.findByTestId('litter-care-note')
-    expect(note.getAttribute('data-tone')).toBe('tip')
-    expect(note.textContent).toContain(t('breedPigletCareOpen', { date: fmt(addDaysToDate(today, 12)), n: 2 }))
+    expect(screen.getByTestId('breed-still-nursing').textContent).toContain(
+      t('breedBlockedNursing', { sow: 'AYUNS', n: 5 }),
+    )
   })
 })
 
@@ -323,7 +301,7 @@ describe('Add Record — recommendations for the clicked phase', () => {
         type="sow"
         sowLabel="AYUNS"
         timingKey="30d-af"
-        plannedNames={['Weaning']}
+        plannedNames={[]}
         awaitingFarrowing
         onClose={vi.fn()}
         onSaved={vi.fn()}
@@ -332,7 +310,8 @@ describe('Add Record — recommendations for the clicked phase', () => {
     )
     const box = screen.getByTestId('slot-recommendations')
     expect(box.textContent).toContain(en.recommendedForSlot)
-    expect((screen.getByTestId('slot-rec-Weaning') as HTMLButtonElement).disabled).toBe(true)
+    // Weaning is planned automatically when she farrows — not offered here.
+    expect(screen.queryByTestId('slot-rec-Weaning')).toBeNull()
     fireEvent.click(screen.getByTestId('slot-rec-Deworming'))
     expect((screen.getByLabelText(new RegExp(en.recordNameLabel)) as HTMLInputElement).value).toBe('Deworming')
     expect((screen.getByRole('button', { name: en.save }) as HTMLButtonElement).disabled).toBe(false)

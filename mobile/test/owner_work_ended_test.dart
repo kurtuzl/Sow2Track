@@ -1,6 +1,8 @@
-// Bred again while nursing: her own leftover care stays on Tasks until her
-// litter's weaning, as "ended" (only to Record as done); her piglets' care
-// stays open; after weaning, the leftovers leave Tasks. Same as Web.
+// Bred again while nursing: a litter's care belongs to the litter, not the
+// cycle — hers and the piglets' stay on Tasks, open, until weaning. Flushing
+// isn't needed (she's bred). Once its Weaning is marked done, what's left is
+// "ended" (only to Record as done); after weaning, the leftovers leave Tasks.
+// Same as Web.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/date_utils.dart';
@@ -45,16 +47,23 @@ final _rebred = Breeding.fromJson({
   'ownerId': 'o1',
 });
 
-VaccinationRecord _plan(String id, String type, String key) => VaccinationRecord.fromJson({
+VaccinationRecord _plan(
+  String id,
+  String type,
+  String key, {
+  String category = VaccinationRecord.categoryVaccine,
+  bool completed = false,
+}) => VaccinationRecord.fromJson({
       'id': id,
       'sowId': 's1',
       'breedingId': 'bL',
       'type': type,
       'name': id,
-      'category': VaccinationRecord.categoryVaccine,
+      'category': category,
       'timingKey': key,
       'scheduledDate': vaxAddDays(_today, -3),
-      'completed': false,
+      'completed': completed,
+      if (completed) 'completedDate': _today,
     });
 
 final _sow = Sow.fromJson({
@@ -69,15 +78,41 @@ final _sow = Sow.fromJson({
 });
 
 void main() {
-  test("before weaning: her own leftover is ended; her piglets' care is open (overdue)", () {
+  test("before weaning: her own after-farrowing care and her piglets' care are both open (overdue)", () {
     final work = ownerPlanWork(
       [_plan('own', VaccinationRecord.typeSow, '2w-af'), _plan('pig', VaccinationRecord.typePiglet, 'd21')],
       [_sow],
       [_litter(20), _rebred],
       _today,
     );
-    expect(work.firstWhere((w) => w.id == 'plan-own').state, WorkState.ended);
+    expect(work.firstWhere((w) => w.id == 'plan-own').state, WorkState.overdue);
+    expect(work.firstWhere((w) => w.id == 'plan-own').writable, isTrue);
     expect(work.firstWhere((w) => w.id == 'plan-pig').state, WorkState.overdue);
+  });
+
+  test('Flushing: not needed once she is bred — not on Tasks', () {
+    final work = ownerPlanWork(
+      [_plan('flush', VaccinationRecord.typeSow, '35d-af', category: VaccinationRecord.categoryPractice)],
+      [_sow],
+      [_litter(20), _rebred],
+      _today,
+    );
+    expect(work, isEmpty);
+  });
+
+  test("Weaning marked done: the litter's care has ended (Record as done only)", () {
+    final work = ownerPlanWork(
+      [
+        _plan('Weaning', VaccinationRecord.typeSow, '30d-af', category: VaccinationRecord.categoryPractice, completed: true),
+        _plan('own', VaccinationRecord.typeSow, '2w-af'),
+        _plan('pig', VaccinationRecord.typePiglet, 'd21'),
+      ],
+      [_sow],
+      [_litter(20), _rebred],
+      _today,
+    );
+    expect(work.firstWhere((w) => w.id == 'plan-own').state, WorkState.ended);
+    expect(work.firstWhere((w) => w.id == 'plan-pig').state, WorkState.ended);
   });
 
   test('after weaning: both leave Tasks', () {

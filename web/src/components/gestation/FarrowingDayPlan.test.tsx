@@ -1,5 +1,5 @@
 // Farrowing Day plan (e.g. Antibiotic Injection) on the Sow in Gestation card
-// and the Record Farrowing checklist — only when the user planned one.
+// and the Record Farrowing checklist — always asked (planned + suggested).
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
@@ -9,10 +9,16 @@ import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
 import * as breedingsApi from '../../lib/api/breedings'
 import type { Breeding, VaccinationRecord } from '../../lib/types'
-import { addDaysToDate, completableFromOf, isPenTransfer, penTransferStatus } from '../../lib/vaccinationTimeline'
+import {
+  addDaysToDate,
+  completableFromOf,
+  isPenTransfer,
+  penTransferStatus,
+  waitsForFarrowingDay,
+} from '../../lib/vaccinationTimeline'
 import { getTodayString } from '../../lib/dates'
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }))
 vi.mock('../../lib/api/breedings', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/breedings')>()
   return { ...actual, breedingApi: { ...actual.breedingApi, farrow: vi.fn() } }
@@ -72,13 +78,21 @@ function withLanguage(ui: React.ReactNode) {
 }
 
 describe('Sow in Gestation card', () => {
-  it('shows the Farrowing Day plan when one is planned', () => {
+  it('"On farrowing day": shown in her last 7 days (Near Farrowing), not months before', () => {
+    const near = { ...BREEDING, expectedFarrowingDate: addDaysToDate(getTodayString(), 5) }
     withLanguage(
-      <GestationCard breeding={BREEDING} onEdit={vi.fn()} onDelete={vi.fn()} onFarrowed={vi.fn()} farrowingDayPlan={[PLAN]} />,
+      <GestationCard breeding={near} onEdit={vi.fn()} onDelete={vi.fn()} onFarrowed={vi.fn()} farrowingDayPlan={[PLAN]} />,
     )
     const line = screen.getByTestId('gestation-card-farrowing-plan')
     expect(line.textContent).toContain(en.farrowingDayPlanTitle)
     expect(line.textContent).toContain('Antibiotic Injection')
+    cleanup()
+    // Weeks away: not yet (it's in her care plan).
+    const far = { ...BREEDING, expectedFarrowingDate: addDaysToDate(getTodayString(), 60) }
+    withLanguage(
+      <GestationCard breeding={far} onEdit={vi.fn()} onDelete={vi.fn()} onFarrowed={vi.fn()} farrowingDayPlan={[PLAN]} />,
+    )
+    expect(screen.queryByTestId('gestation-card-farrowing-plan')).toBeNull()
   })
 
   it('stays exactly as before when nothing is planned', () => {
@@ -102,6 +116,8 @@ describe('Record Farrowing — farrowing day checklist', () => {
     withLanguage(<FarrowingResultModal breeding={DUE_TODAY} farrowingDayPlan={[PLAN]} onClose={vi.fn()} onSaved={onSaved} />)
 
     expect(screen.getByTestId('farrowing-day-plan')).toBeTruthy()
+    // Says what happens to an item left unticked.
+    expect(screen.getByTestId('farrowing-day-not-ticked').textContent).toBe(en.farrowingDayNotTickedNote)
     fireEvent.click(screen.getByLabelText(/Antibiotic Injection/))
     fillCounts()
     fireEvent.click(screen.getByRole('button', { name: en.saveFarrowingResult }))
@@ -122,9 +138,50 @@ describe('Record Farrowing — farrowing day checklist', () => {
     expect(vi.mocked(breedingsApi.breedingApi.farrow).mock.calls[0][1].completeVaccinationIds).toBeUndefined()
   })
 
-  it('no plan: the form is unchanged', () => {
-    withLanguage(<FarrowingResultModal breeding={BREEDING} onClose={vi.fn()} onSaved={vi.fn()} />)
+  it('planned: not suggested twice; marked "planned"', () => {
+    withLanguage(<FarrowingResultModal breeding={DUE_TODAY} farrowingDayPlan={[PLAN]} onClose={vi.fn()} onSaved={vi.fn()} />)
+    expect(screen.queryByTestId('farrowing-day-suggested')).toBeNull()
+    expect(screen.getByTestId('farrowing-day-plan').textContent).toContain(en.farrowingDayPlannedTag)
+  })
+
+  it('no plan: still asked — the suggestion, unticked; ticked is sent to be recorded as given', async () => {
+    vi.mocked(breedingsApi.breedingApi.farrow).mockReset().mockResolvedValue({ ...BREEDING, completed: true })
+    withLanguage(<FarrowingResultModal breeding={DUE_TODAY} onClose={vi.fn()} onSaved={vi.fn()} />)
+    expect(screen.getByText(en.farrowingDayAskTitle)).toBeTruthy()
+    const box = screen.getByLabelText(/Antibiotic Injection/) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    expect(screen.getByTestId('farrowing-day-suggested').textContent).toContain(en.farrowingDaySuggestedTag)
+    // Nothing planned: no "stays on her care list" note.
+    expect(screen.queryByTestId('farrowing-day-not-ticked')).toBeNull()
+    fireEvent.click(box)
+    fillCounts()
+    fireEvent.click(screen.getByRole('button', { name: en.saveFarrowingResult }))
+    await waitFor(() => expect(breedingsApi.breedingApi.farrow).toHaveBeenCalled())
+    const sent = vi.mocked(breedingsApi.breedingApi.farrow).mock.calls[0][1]
+    expect(sent.recordGivenNames).toEqual(['Antibiotic Injection'])
+    expect(sent.completeVaccinationIds).toBeUndefined()
+  })
+
+  it('no plan, nothing ticked: nothing is recorded', async () => {
+    vi.mocked(breedingsApi.breedingApi.farrow).mockReset().mockResolvedValue({ ...BREEDING, completed: true })
+    withLanguage(<FarrowingResultModal breeding={DUE_TODAY} onClose={vi.fn()} onSaved={vi.fn()} />)
+    fillCounts()
+    fireEvent.click(screen.getByRole('button', { name: en.saveFarrowingResult }))
+    await waitFor(() => expect(breedingsApi.breedingApi.farrow).toHaveBeenCalled())
+    expect(vi.mocked(breedingsApi.breedingApi.farrow).mock.calls[0][1].recordGivenNames).toBeUndefined()
+  })
+
+  it('editing a recorded farrowing: not asked', () => {
+    withLanguage(<FarrowingResultModal breeding={{ ...BREEDING, completed: true, farrowingDate: '2026-12-30' }} editMode onClose={vi.fn()} onSaved={vi.fn()} />)
     expect(screen.queryByTestId('farrowing-day-plan')).toBeNull()
+  })
+
+  it('waitsForFarrowingDay: kept off Tasks and the Calendar until she farrows — even an old plan saved with a date', () => {
+    const old = { ...PLAN, scheduledDate: '2027-01-01' }
+    expect(waitsForFarrowingDay(old, BREEDING)).toBe(true)
+    expect(waitsForFarrowingDay(old, { ...BREEDING, completed: true, farrowingDate: '2026-12-30' })).toBe(false)
+    expect(waitsForFarrowingDay({ ...old, timingKey: '2w-bf' }, BREEDING)).toBe(false)
+    expect(waitsForFarrowingDay({ ...old, completed: true }, BREEDING)).toBe(false)
   })
 })
 

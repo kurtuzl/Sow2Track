@@ -25,9 +25,15 @@ class BoarApi {
     String? weight,
     String? notes,
     String? registrationDate,
+    String? idType,
+    String? looks,
+    String? pen,
   }) async {
     final data = await _client.post('/api/boars', body: {
       'boarNumber': boarNumber,
+      'idType': ?idType,
+      'looks': ?looks,
+      'pen': ?pen,
       'breed': ?breed,
       'weight': ?weight,
       'notes': ?notes,
@@ -44,9 +50,15 @@ class BoarApi {
     String? notes,
     String? registrationDate,
     bool? archived,
+    String? idType,
+    String? looks,
+    String? pen,
   }) async {
     final data = await _client.patch('/api/boars/$id', body: {
       'boarNumber': ?boarNumber,
+      'idType': ?idType,
+      'looks': ?looks,
+      'pen': ?pen,
       'breed': ?breed,
       'weight': ?weight,
       'notes': ?notes,

@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/pig_icons.dart';
 
-enum VaxSowStage { gestation, lactating, none }
+/// `nursing`: not in a cycle (or bred, not confirmed) while her last litter
+/// still nurses. Same as Web.
+enum VaxSowStage { gestation, lactating, nursing, none }
 
 /// One sow in Select Sow: her stage (and day in it) and her care that needs
 /// doing — overdue, or due within a week. Same as Web's `VaxSowOption`.
@@ -19,6 +22,7 @@ class VaxSowOption {
     required this.day,
     required this.overdue,
     required this.dueSoon,
+    this.bredOn,
   });
 
   final String id;
@@ -30,6 +34,9 @@ class VaxSowOption {
   final int? day;
   final int overdue;
   final int dueSoon;
+
+  /// `nursing` and bred again: her new breeding date.
+  final String? bredOn;
 }
 
 /// Select Sow order — the sow that needs you soonest first:
@@ -53,6 +60,7 @@ int compareVaxSows(VaxSowOption a, VaxSowOption b) {
 ({Color dot, Color text, String key}) _stage(VaxSowStage s) => switch (s) {
       VaxSowStage.gestation => (dot: AppColors.emerald500, text: AppColors.emerald700, key: 'inGestationSectionTitle'),
       VaxSowStage.lactating => (dot: AppColors.pink500, text: AppColors.pink700, key: 'lactatingSectionTitle'),
+      VaxSowStage.nursing => (dot: AppColors.pink500, text: AppColors.pink700, key: 'vaxPigletsNursing'),
       VaxSowStage.none => (dot: AppColors.blue500, text: AppColors.blue700, key: 'notInGestationSectionTitle'),
     };
 
@@ -83,7 +91,7 @@ class _CareBadges extends StatelessWidget {
       if (o.overdue > 0)
         badge(context.t('vaxOverdueCount', {'n': o.overdue}), AppColors.red700, AppColors.red50, AppColors.red200),
       if (o.dueSoon > 0)
-        badge(context.t('vaxDueSoonCount', {'n': o.dueSoon}), AppColors.amber700, AppColors.amber50, AppColors.amber200),
+        badge(context.t('vaxDueWeekCount', {'n': o.dueSoon}), AppColors.amber700, AppColors.amber50, AppColors.amber200),
     ]);
   }
 }
@@ -175,7 +183,11 @@ class _StageText extends StatelessWidget {
         _Dot(s.dot),
         const SizedBox(width: 6),
         Text(
-          o.day == null ? context.t(s.key) : '${context.t(s.key)} · ${context.t('vaxDayN', {'n': o.day!})}',
+          o.bredOn != null
+              ? '${context.t(s.key)} · ${context.t('vaxBredAgainOn', {'date': formatDate(o.bredOn)})}'
+              : o.day == null
+              ? context.t(s.key)
+              : '${context.t(s.key)} · ${context.t('vaxDayN', {'n': o.day!})}',
           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: s.text),
         ),
       ],

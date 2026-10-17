@@ -128,7 +128,7 @@ class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScr
 bool _matches(Sow sow, String query) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return true;
-  return sow.tagId.toLowerCase().contains(q) || sow.breed.toLowerCase().contains(q);
+  return [sow.tagId, sow.looks, sow.pen].any((v) => v.toLowerCase().contains(q));
 }
 
 class _Body extends StatelessWidget {
@@ -228,7 +228,10 @@ class _Body extends StatelessWidget {
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
                     hintText: context.t('searchAssignedSowPlaceholder'),
-                    prefixIcon: const LucideIcon(Lucide.search, color: AppColors.neutral400),
+                    prefixIcon: const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: LucideIcon(Lucide.search, size: 18, color: AppColors.neutral400),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),

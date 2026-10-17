@@ -40,6 +40,7 @@ import type { ArchiveReason, Boar, Breeding, HealthAssessment, Sow, VaccinationR
 import { ARCHIVE_REASONS, ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
 import { compareChronology } from '../../lib/cycles'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { IdTypeBadge } from '../../components/sows/IdentificationFields'
 
 // Cycle numbers: lib/cycles.ts compareChronology (when each cycle was entered,
 // breeding date as tie-breaker) — the same rule on every page. The list is
@@ -348,6 +349,23 @@ export function SowDetailsPage() {
           <div className="min-w-0">
             <h1 className="text-2xl font-bold text-neutral-900">{sow.tagId}</h1>
             <p className="mt-1 text-neutral-600">{sow.breed || '—'}</p>
+            {/* How she's identified, how she looks, where she is. */}
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <IdTypeBadge kind="sow" type={sow.idType} pen={sow.pen} />
+              {sow.idType === 'name' && sow.looks?.trim() && (
+                <span data-testid="id-looks" className="text-xs text-neutral-500">· {sow.looks.trim()}</span>
+              )}
+              {!sow.idType && (
+                <button
+                  type="button"
+                  data-testid="id-type-set"
+                  onClick={() => setShowEdit(true)}
+                  className="text-xs font-medium text-amber-700 underline-offset-2 hover:underline"
+                >
+                  {t('idTypeNotSetHint')}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-shrink-0 items-center gap-2">
@@ -632,6 +650,22 @@ export function SowDetailsPage() {
                               {breeding.mummified ?? 0}
                             </div>
                           </div>
+                          {/* How her litter ended: weaned, all died, or moved. */}
+                          {breeding.weanedOn && (
+                            <div data-testid={`litter-ended-${breeding.id}`}>
+                              <div className="text-xs text-neutral-500">{t('litterEndedLabel')}</div>
+                              <div className="text-sm font-semibold text-neutral-900">
+                                {t(
+                                  breeding.litterEndReason === 'died'
+                                    ? 'litterEndSummaryDied'
+                                    : breeding.litterEndReason === 'fostered'
+                                      ? 'litterEndSummaryFostered'
+                                      : 'litterEndSummaryWeaned',
+                                  { date: formatDisplayDate(breeding.weanedOn, language) },
+                                )}
+                              </div>
+                            </div>
+                          )}
                         </>
                       )}
                     </div>

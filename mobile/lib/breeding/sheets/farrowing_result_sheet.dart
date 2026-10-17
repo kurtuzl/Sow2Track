@@ -71,6 +71,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
   String _farrowingDate = todayString();
   bool _saving = false;
   final Set<String> _givenIds = {};
+  final Set<String> _givenNames = {};
 
   /// Edit mode, her latest cycle only: "Recorded on the wrong sow? Remove
   /// this record" — asks first; she goes back to In Gestation.
@@ -262,6 +263,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
         mummified: _int(_mummified),
         notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
         completeVaccinationIds: _givenIds.toList(),
+        recordGivenNames: _givenNames.toList(),
       );
       vax?.load(silent: true);
       if (!mounted) return;
@@ -364,7 +366,8 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
               mumm: _int(_mummified),
             ),
           ],
-          if (plan.isNotEmpty) ...[
+          // Always asked on a new farrowing: planned + suggested care.
+          if (!widget.edit) ...[
             const SizedBox(height: 16),
             FarrowingDayChecklist(
               plan: plan,
@@ -374,6 +377,12 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
                 () => _givenIds.contains(id)
                     ? _givenIds.remove(id)
                     : _givenIds.add(id),
+              ),
+              selectedNames: _givenNames,
+              onToggleName: (name) => setState(
+                () => _givenNames.contains(name)
+                    ? _givenNames.remove(name)
+                    : _givenNames.add(name),
               ),
             ),
           ],

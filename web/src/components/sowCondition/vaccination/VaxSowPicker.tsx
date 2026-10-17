@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Search } from 'lucide-react'
 import { useLanguage } from '../../../hooks/useLanguage'
 import { SowHeadIcon } from '../../icons/PigIcons'
+import { formatDate } from '../../../lib/dates'
 
 /** One sow in the picker: her stage (and day in it) and her care that needs
  *  doing — overdue, or due within a week. */
@@ -9,9 +10,13 @@ export interface VaxSowOption {
   id: string
   tagId: string
   breed: string
-  stage: 'gestation' | 'lactating' | 'none'
+  /** 'nursing': not in a cycle (or bred, not confirmed) while her last
+   *  litter still nurses. */
+  stage: 'gestation' | 'lactating' | 'nursing' | 'none'
   /** Day of gestation / lactation (stage 'none': null). */
   day: number | null
+  /** 'nursing' and bred again: her new breeding date. */
+  bredOn?: string | null
   overdue: number
   dueSoon: number
 }
@@ -19,6 +24,7 @@ export interface VaxSowOption {
 const STAGE = {
   gestation: { dot: 'bg-emerald-500', text: 'text-emerald-700', key: 'inGestationSectionTitle' },
   lactating: { dot: 'bg-pink-500', text: 'text-pink-700', key: 'lactatingSectionTitle' },
+  nursing: { dot: 'bg-pink-500', text: 'text-pink-700', key: 'vaxPigletsNursing' },
   none: { dot: 'bg-blue-500', text: 'text-blue-700', key: 'notInGestationSectionTitle' },
 } as const
 
@@ -29,7 +35,11 @@ function StageText({ o }: { o: VaxSowOption }) {
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold ${s.text}`}>
       <span className={`size-2 rounded-full ${s.dot}`} aria-hidden="true" />
       {t(s.key)}
-      {o.day !== null && <span className="font-medium opacity-80">· {t('vaxDayN', { n: o.day })}</span>}
+      {o.bredOn ? (
+        <span className="font-medium opacity-80">· {t('vaxBredAgainOn', { date: formatDate(o.bredOn) })}</span>
+      ) : (
+        o.day !== null && <span className="font-medium opacity-80">· {t('vaxDayN', { n: o.day })}</span>
+      )}
     </span>
   )
 }
@@ -45,7 +55,7 @@ function CareBadges({ o }: { o: VaxSowOption }) {
       )}
       {o.dueSoon > 0 && (
         <span className="whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
-          {t('vaxDueSoonCount', { n: o.dueSoon })}
+          {t('vaxDueWeekCount', { n: o.dueSoon })}
         </span>
       )}
     </>
@@ -89,7 +99,7 @@ export function VaxSowPicker({
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase()
     const shown = options.filter((o) => !q || o.tagId.toLowerCase().includes(q) || o.breed.toLowerCase().includes(q))
-    return (['gestation', 'lactating', 'none'] as const)
+    return (['gestation', 'lactating', 'nursing', 'none'] as const)
       .map((stage) => ({ stage, list: shown.filter((o) => o.stage === stage) }))
       .filter((g) => g.list.length > 0)
   }, [options, query])

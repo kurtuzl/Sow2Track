@@ -88,6 +88,9 @@ class _FakeSowApi extends SowApi {
     String? weight,
     String? notes,
     int? previousGestationDays,
+    String? idType,
+    String? looks,
+    String? pen,
   }) async {
     creates.add({'tagId': tagId, 'breed': breed, 'weight': weight, 'notes': notes});
     final created = _sow(
@@ -113,6 +116,9 @@ class _FakeSowApi extends SowApi {
     bool? archived,
     String? archiveReason,
     Object? assignedTo = _unset,
+    String? idType,
+    String? looks,
+    String? pen,
   }) async {
     updates.add({
       'archiveReason': archiveReason,
@@ -222,8 +228,9 @@ void main() {
     expect(c.activeSows.length, 3);
     expect(c.archivedSows.single.id, '4');
 
-    // search matches tagId or breed, case-insensitive
-    expect(c.filterActive('landrace').map((s) => s.id), ['2']);
+    // search matches her ID (and how she looks / her pen), case-insensitive —
+    // not her breed
+    expect(c.filterActive('landrace'), isEmpty);
     expect(c.filterActive('SW-1').map((s) => s.id), ['1']);
     expect(c.filterActive('').length, 3);
   });

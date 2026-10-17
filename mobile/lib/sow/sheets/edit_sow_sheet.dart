@@ -10,6 +10,7 @@ import '../../shared/widgets/snack.dart';
 import '../../state/sow_controller.dart';
 import 'add_sow_sheet.dart';
 import '../../shared/widgets/form_notes.dart';
+import '../widgets/identification_fields.dart';
 
 /// Figma `modals/EditSowModal.tsx` → `PATCH /api/sows/:id`. Same fields as Add
 /// Sow (no Register Single/Multiple toggle).
@@ -38,6 +39,13 @@ class _EditSowFormState extends State<_EditSowForm> {
       TextEditingController(text: widget.sow.weight);
   late final TextEditingController _notes =
       TextEditingController(text: widget.sow.notes);
+  late final TextEditingController _looks =
+      TextEditingController(text: widget.sow.looks);
+  late final TextEditingController _pen =
+      TextEditingController(text: widget.sow.pen);
+
+  /// Null: not set yet (registered before this was asked).
+  late String? _idType = widget.sow.idType;
   late final TextEditingController _previousGestationDays =
       TextEditingController(
     text: widget.sow.previousGestationDays?.toString() ?? '',
@@ -64,6 +72,8 @@ class _EditSowFormState extends State<_EditSowForm> {
     _notes.dispose();
     _previousGestationDays.dispose();
     _otherBreedText.dispose();
+    _looks.dispose();
+    _pen.dispose();
     super.dispose();
   }
 
@@ -103,6 +113,12 @@ class _EditSowFormState extends State<_EditSowForm> {
       await context.read<SowController>().updateSow(
             widget.sow.id,
             tagId: _sowId.text.trim(),
+            // Not set yet stays not set.
+            idType: _idType,
+            looks: _idType == null
+                ? null
+                : (_idType == idTypeName ? _looks.text.trim() : ''),
+            pen: _pen.text.trim(),
             breed: finalBreed,
             weight: _weight.text.trim(),
             notes: _notes.text.trim(),
@@ -127,7 +143,7 @@ class _EditSowFormState extends State<_EditSowForm> {
     };
     final typed = _sowId.text.trim();
     final missing = [
-      if (typed.isEmpty) '${context.t('sow')} ID',
+      if (typed.isEmpty) context.t('sowIdLabel'),
       if (_breed == sowOtherBreedOption && _otherBreedText.text.trim().isEmpty) context.t('otherBreed'),
       if (_hasPreviousGestation && _previousGestationDays.text.trim().isEmpty) context.t('previousGestationDays'),
     ];
@@ -139,6 +155,17 @@ class _EditSowFormState extends State<_EditSowForm> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SowFormFields(
+            idField: IdentificationFields(
+              boar: false,
+              editing: true,
+              idType: _idType,
+              onIdType: (v) => setState(() => _idType = v),
+              id: _sowId,
+              looks: _looks,
+              pen: _pen,
+              enabled: !_saving,
+              takenIds: taken,
+            ),
             takenIds: taken,
             sowId: _sowId,
             weight: _weight,

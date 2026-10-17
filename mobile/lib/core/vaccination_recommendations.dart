@@ -34,6 +34,17 @@ List<RecommendedVaxItem> slotRecommendations(String type, String timingKey) => [
         if (i.timingKey == timingKey && i.name != 'Transfer to Farrowing Pen') i,
     ];
 
+/// The suggested Farrowing Day care not already planned for this cycle —
+/// asked on Record Farrowing anyway (never pre-ticked). Same as Web's
+/// `farrowingDaySuggestions` and the server's FARROWING_DAY_SUGGESTIONS.
+List<RecommendedVaxItem> farrowingDaySuggestions(List<VaccinationRecord> plan) {
+  final planned = {for (final r in plan) r.name.trim().toLowerCase()};
+  return [
+    for (final i in slotRecommendations(VaccinationRecord.typeSow, 'farrowing'))
+      if (!planned.contains(i.name.toLowerCase())) i,
+  ];
+}
+
 const List<RecommendedVaxItem> recommendedSowSchedule = [
   RecommendedVaxItem(timingKey: '4w-bf', name: 'E. coli Vaccine', category: _vaccine, type: _sow),
   RecommendedVaxItem(timingKey: '3w-bf', name: 'Mycoplasma Vaccine', category: _vaccine, type: _sow),
@@ -44,7 +55,6 @@ const List<RecommendedVaxItem> recommendedSowSchedule = [
   RecommendedVaxItem(timingKey: '1w-af', name: 'Mycoplasma Vaccine', category: _vaccine, type: _sow),
   RecommendedVaxItem(timingKey: '2w-af', name: 'Parvo/Lepto Vaccine', category: _vaccine, type: _sow),
   RecommendedVaxItem(timingKey: '4w-af', name: 'Hog Cholera Vaccine', category: _vaccine, type: _sow),
-  RecommendedVaxItem(timingKey: '30d-af', name: 'Weaning', category: _practice, type: _sow),
   RecommendedVaxItem(timingKey: '30d-af', name: 'Deworming', category: _medication, type: _sow),
   RecommendedVaxItem(timingKey: '35d-af', name: 'Flushing', category: _practice, type: _sow),
 ];
@@ -60,7 +70,6 @@ const List<RecommendedVaxItem> recommendedPigletSchedule = [
   RecommendedVaxItem(timingKey: 'd21', name: 'PCV Vaccine', category: _vaccine, type: _piglet),
   RecommendedVaxItem(timingKey: 'd24', name: 'PRDC Vaccine', category: _vaccine, type: _piglet),
   RecommendedVaxItem(timingKey: 'd28', name: 'Hog Cholera Vaccine', category: _vaccine, type: _piglet),
-  RecommendedVaxItem(timingKey: 'd30', name: 'Weaning', category: _practice, type: _piglet),
   RecommendedVaxItem(timingKey: 'd37', name: 'Deworming', category: _medication, type: _piglet),
 ];
 

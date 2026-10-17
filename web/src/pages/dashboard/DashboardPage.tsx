@@ -22,9 +22,7 @@ import { notificationApi } from '../../lib/api/notifications'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import {
   formatDate,
-  formatLongDate,
   formatTimeString12h,
-  formatWeekday,
   getManilaNow,
   getTodayString,
   toISODate,
@@ -313,17 +311,7 @@ export function DashboardPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3 rounded-2xl border border-emerald-100 bg-emerald-50 px-5 py-3">
-            <div className="flex size-11 flex-shrink-0 items-center justify-center rounded-xl bg-white text-emerald-600 shadow-sm">
-              <Calendar className="size-5" />
-            </div>
-            <div>
-              <div className="text-base font-bold leading-tight text-neutral-900">
-                {formatLongDate(now)}
-              </div>
-              <div className="text-sm font-semibold text-emerald-700">{formatWeekday(now)}</div>
-            </div>
-          </div>
+          {/* Today's date is in the top bar on every page. */}
         </div>
       </div>
 

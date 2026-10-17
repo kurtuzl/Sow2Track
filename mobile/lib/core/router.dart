@@ -96,6 +96,7 @@ GoRouter createRouter(AuthController auth) {
                   care: true,
                   vaxSowId: extra.sowId,
                   vaxRecordId: extra.highlightRecordId,
+                  vaxFocused: extra.focused,
                 )
               : const SowConditionScreen(care: true);
         },

@@ -308,6 +308,16 @@ List<VaccinationRecord> farrowingDayPlanOf(
 
 /// A before-farrowing plan the sow never reached: still open once that cycle
 /// has farrowed (e.g. she farrowed early). Shown as "Missed", not overdue.
+/// An open Farrowing Day / After Farrowing / piglet plan whose cycle hasn't
+/// farrowed yet: it waits for the actual farrowing day — even an old one
+/// saved with her expected date. Kept off Tasks and the Calendar (no one
+/// knows the real day yet). Same as Web.
+bool waitsForFarrowingDay(VaccinationRecord r, Breeding? breeding) =>
+    !r.completed &&
+    (r.breedingId ?? '').isNotEmpty &&
+    isDatedAtFarrowingKey(r.type, r.timingKey) &&
+    !((breeding?.completed ?? false) && breeding?.farrowingDate != null);
+
 bool isMissedBeforeFarrowing(VaccinationRecord r, Breeding? breeding) =>
     !r.completed &&
     r.type == VaccinationRecord.typeSow &&
@@ -349,6 +359,16 @@ const int penTransferLastDayBefore = 1;
 
 /// The pen cleaning or the pen move — part of every pregnancy: not editable
 /// or deletable, never given as a task; done by whoever farrows her.
+/// Planned automatically (the pen cleaning, the pen move, Weaning): never
+/// edited or deleted — only marked done / undone. Same as the server and Web.
+bool isLockedPlan({
+  required String type,
+  required String? timingKey,
+  required String? name,
+}) =>
+    isPenPrep(type: type, timingKey: timingKey, name: name) ||
+    isWeaningPlan(type: type, timingKey: timingKey, name: name);
+
 bool isPenPrep({
   required String type,
   required String? timingKey,
@@ -463,6 +483,7 @@ VaxStatus vaxRecordStatus(
   bool awaitingFarrowing = false,
   bool missed = false,
   bool ended = false,
+  bool notNeeded = false,
 }) {
   VaxStatus s(
     VaxStatusKind kind,
@@ -488,6 +509,8 @@ VaxStatus vaxRecordStatus(
     );
   }
   if (missed) return s(VaxStatusKind.missed, 'vaxMissedStatus');
+  // Flushing once she's bred again: not needed.
+  if (notNeeded) return s(VaxStatusKind.missed, 'vaxNotNeededAlreadyBred');
   // Not done, and its cycle has ended: history, not a to-do.
   if (ended) return s(VaxStatusKind.missed, 'vaxNotDoneCycleEnded');
   if (awaitingFarrowing) {
@@ -589,7 +612,8 @@ SowStageGroup sowStageGroupFor(
   return sowStageGroupOf(sowStageOf(mine, today));
 }
 
-/// A lactating sow's day of lactation and weaning date, else null.
+/// A lactating sow's day of lactation and weaning date, else null. One
+/// weaning date everywhere: her planned Weaning (30 days after).
 ({int day, int total, String weaningDate})? lactationOf(
   List<Breeding> sowBreedings,
   String today,
@@ -597,10 +621,11 @@ SowStageGroup sowStageGroupFor(
   final life = sowLifecycleOf(sowBreedings, today);
   final farrowed = life.breeding?.farrowingDate;
   if (life.status != SowLifecycle.lactating || farrowed == null) return null;
+  final day = vaxDaysBetween(farrowed, today);
   return (
-    day: vaxDaysBetween(farrowed, today),
-    total: lactationWindowDays,
-    weaningDate: vaxAddDays(farrowed, lactationWindowDays),
+    day: day,
+    total: day > plannedWeaningDays ? day : plannedWeaningDays,
+    weaningDate: vaxAddDays(farrowed, plannedWeaningDays),
   );
 }
 
@@ -747,12 +772,30 @@ Breeding? mostRecentFarrowingOf(List<Breeding> breedings) {
   return latest;
 }
 
-/// Her last litter while it is still nursing (farrowed ≤ 37 days ago) — even
-/// if she has been bred again. Its piglet care stays open until weaning (same
-/// rule as the server and Web).
+/// Her litter is weaned on or before [today] (same rule as the server).
+bool isWeanedBy(Breeding? b, String today) {
+  final w = b?.weanedOn ?? '';
+  return w.isNotEmpty && w.compareTo(today) <= 0;
+}
+
+/// The Weaning plan — planned automatically when she farrows (live piglets),
+/// sow "30 days after" (or an older piglet "Day 30" one). Marking it done
+/// records her weaning. Same as the server and Web.
+bool isWeaningPlan({
+  required String type,
+  required String? timingKey,
+  String? name,
+}) =>
+    (name ?? '').trim().toLowerCase() == 'weaning' &&
+    ((type == VaccinationRecord.typeSow && timingKey == '30d-af') ||
+        (type == VaccinationRecord.typePiglet && timingKey == 'd30'));
+
+/// Her last litter while it is still nursing (farrowed ≤ 37 days ago and not
+/// weaned) — even if she has been bred again. Its care stays open until
+/// weaning (same rule as the server and Web).
 Breeding? litterOf(List<Breeding> breedings, String today) {
   final farrowed = mostRecentFarrowingOf(breedings);
-  if (farrowed == null) return null;
+  if (farrowed == null || isWeanedBy(farrowed, today)) return null;
   final age = vaxDaysBetween(farrowed.farrowingDate!, today);
   return age >= 0 && age <= lactationWindowDays ? farrowed : null;
 }
@@ -773,8 +816,13 @@ bool canUsePigletView(Breeding? mostRecentFarrowing) =>
 //   none      — open / awaiting a check / unsuccessful / past weaning:
 //               records are view-only.
 
-/// Lactation ends with the last scheduled column (piglet "Day 37").
+/// Lactation ends with the last scheduled column (piglet "Day 37") — the
+/// latest her litter counts as nursing when no weaning is recorded.
 const int lactationWindowDays = 37;
+
+/// Her litter's Weaning is planned this many days after farrowing (the
+/// automatic Weaning plan) — the weaning date shown everywhere.
+const int plannedWeaningDays = 30;
 
 enum SowLifecycle { gestation, lactating, none }
 
@@ -791,7 +839,8 @@ enum SowLifecycle { gestation, lactating, none }
     }
   }
   final farrowed = mostRecentFarrowingOf(breedings);
-  if (farrowed != null) {
+  // Weaned: her litter has ended — Open (same rule as the server).
+  if (farrowed != null && !isWeanedBy(farrowed, today)) {
     final age = vaxDaysBetween(farrowed.farrowingDate!, today);
     if (age >= 0 && age <= lactationWindowDays) {
       return (status: SowLifecycle.lactating, breeding: farrowed);
@@ -813,6 +862,14 @@ String? completableFromOf({
       isPenCleaning(type: type, timingKey: timingKey, name: name)) {
     return vaxAddDays(refDate, -penCleanFromDays);
   }
+  // Weaning is a farm event, not a schedule: any day after she farrowed.
+  if (refDate != null &&
+      isWeaningPlan(type: type, timingKey: timingKey, name: name)) {
+    return vaxAddDays(refDate, 1);
+  }
+  // Never before its planned day (care follows the recommended schedule).
+  if (scheduledDate != null && scheduledDate.isNotEmpty) return scheduledDate;
+  // Not planned yet: the start of its timing column's window.
   if (timingKey != null && refDate != null) {
     final range = slotDateRangeOf(
       type == VaccinationRecord.typePiglet ? pigletCols : sowCols,
@@ -821,5 +878,5 @@ String? completableFromOf({
     );
     if (range != null) return range.minDate;
   }
-  return scheduledDate;
+  return null;
 }

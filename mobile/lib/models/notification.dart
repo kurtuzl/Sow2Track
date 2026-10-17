@@ -415,9 +415,17 @@ class HealthTaskLaunch {
 /// `GoRoute.extra` for `/sow-condition` from Sow Details' care card ("Open
 /// in Health"): opens the Vaccination, Medication, & Practice tab on [sowId].
 class HealthVaccinationLaunch {
-  const HealthVaccinationLaunch({required this.sowId, this.highlightRecordId});
+  const HealthVaccinationLaunch({
+    required this.sowId,
+    this.highlightRecordId,
+    this.focused = false,
+  });
 
   final String sowId;
+
+  /// Opened from her Sows in Gestation card: just her (no Select Sow), with
+  /// the way back and "View all sows".
+  final bool focused;
 
   /// Opened for one plan (Tasks → "Open in Vaccination & Care"): that plan,
   /// outlined; ← goes back.

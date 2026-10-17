@@ -142,7 +142,8 @@ void main() {
           ],
           today: today,
         )!;
-        expect(p.weaningTo, plus(29));
+        // Her planned weaning (30 days after) moves with it.
+        expect(p.weaningTo, plus(22));
         expect(p.plansMoving, 1);
         expect(p.doneBefore, 1);
         expect(p.warns, isTrue);

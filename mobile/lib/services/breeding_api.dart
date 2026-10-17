@@ -89,6 +89,19 @@ class BreedingApi {
     ),
   );
 
+  /// Her litter's weaning (also when her piglets died or were moved): she
+  /// can be bred again.
+  Future<Breeding> wean(
+    String id,
+    String weanedOn, {
+    String reason = 'weaned',
+  }) => _one(
+    _client.post(
+      '/api/breedings/$id/wean',
+      body: {'weanedOn': weanedOn, 'reason': reason},
+    ),
+  );
+
   Future<Breeding> recordFarrowing(
     String id, {
     required String farrowingDate,
@@ -98,6 +111,7 @@ class BreedingApi {
     required int mummified,
     String? notes,
     List<String> completeVaccinationIds = const [],
+    List<String> recordGivenNames = const [],
   }) => _one(
     _client.post(
       '/api/breedings/$id/farrow',
@@ -111,6 +125,8 @@ class BreedingApi {
         // Farrowing-day plan given at farrowing — marked done on that date.
         if (completeVaccinationIds.isNotEmpty)
           'completeVaccinationIds': completeVaccinationIds,
+        // Suggested care (not planned) ticked as given — recorded done.
+        if (recordGivenNames.isNotEmpty) 'recordGivenNames': recordGivenNames,
       },
     ),
   );

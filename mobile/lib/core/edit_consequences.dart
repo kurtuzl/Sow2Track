@@ -170,8 +170,9 @@ FarrowingEditPreview? farrowingEditPreview({
     for (final r in litterCare)
       if (!r.completed && (r.scheduledDate ?? '').isNotEmpty) r,
   ];
-  final weaningFrom = vaxAddDays(old, lactationWindowDays);
-  final weaningTo = vaxAddDays(newFarrowingDate, lactationWindowDays);
+  // Her planned weaning moves with it (one weaning date everywhere).
+  final weaningFrom = vaxAddDays(old, plannedWeaningDays);
+  final weaningTo = vaxAddDays(newFarrowingDate, plannedWeaningDays);
   return FarrowingEditPreview(
     days: days,
     weaningFrom: weaningFrom,

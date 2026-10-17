@@ -127,12 +127,15 @@ test("slot ranges match the timeline columns", () => {
   assert.equal(rules.slotRangeOf("sow", "custom", "2026-04-15"), null);
 });
 
-test("validateCompletedDate — real, not future, not before the window opens", () => {
+test("validateCompletedDate — real, not future, never before its planned day", () => {
   const rec = { type: "sow", timingKey: "2w-bf", scheduledDate: "2026-04-02" };
   assert.match(rules.validateCompletedDate("2026-02-30", rec, "2026-04-15", "2026-10-10"), /real date/);
   assert.match(rules.validateCompletedDate("2026-10-11", rec, "2026-04-15", "2026-10-10"), /future/);
-  assert.match(rules.validateCompletedDate("2026-03-31", rec, "2026-04-15", "2026-10-10"), /before Apr 1, 2026/);
-  assert.equal(rules.validateCompletedDate("2026-04-01", rec, "2026-04-15", "2026-10-10"), null); // window start, early OK
+  // The window opens Apr 1, but it was planned for Apr 2: never early.
+  assert.match(rules.validateCompletedDate("2026-04-01", rec, "2026-04-15", "2026-10-10"), /before Apr 2, 2026/);
+  assert.equal(rules.validateCompletedDate("2026-04-02", rec, "2026-04-15", "2026-10-10"), null); // its planned day
+  // Not planned yet: from its window start.
+  assert.equal(rules.validateCompletedDate("2026-04-01", { ...rec, scheduledDate: null }, "2026-04-15", "2026-10-10"), null);
 });
 
 // ── Controller enforcement ───────────────────────────────────────────────
@@ -424,6 +427,22 @@ test("completeFarrowingDayPlan — marks only this cycle's open Farrowing Day re
   assert.equal(calls.length, 0);
 });
 
+test("recordFarrowingDayGiven — only suggested names; a done Farrowing Day record on the farrowing date, never twice", async () => {
+  const calls = [];
+  const exec = { query: async (sql, params) => calls.push({ sql, params }) };
+  await rules.recordFarrowingDayGiven(exec, "b1", [" antibiotic injection ", "Made Up", 7], "2026-12-29", "Kurt • Owner", "u1");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /INSERT INTO vaccination_records/);
+  assert.match(calls[0].sql, /'farrowing', \$4, true, \$4/);
+  assert.match(calls[0].sql, /NOT EXISTS/);
+  assert.deepEqual(calls[0].params, ["b1", "Antibiotic Injection", "medication", "2026-12-29", "Kurt • Owner", "u1"]);
+
+  calls.length = 0;
+  await rules.recordFarrowingDayGiven(exec, "b1", undefined, "2026-12-29", "Kurt • Owner");
+  await rules.recordFarrowingDayGiven(exec, "b1", ["Something else"], "2026-12-29", "Kurt • Owner");
+  assert.equal(calls.length, 0);
+});
+
 // ── Transfer to Farrowing Pen ────────────────────────────────────────────
 
 test("isPenTransfer — by name (any case/spacing) + the 7 Days Before column", () => {
@@ -567,6 +586,36 @@ test("rebred while her piglets still nurse: their piglet care stays open until w
   assert.ok(rules.writableCycle({ type: "piglet", breedingId: "b1" }, weaned).error);
 });
 
+test("rebred while nursing: her own after-farrowing care stays open too — not Flushing, not before-farrowing", () => {
+  const litter = { ...farrowed(20), id: "b1" };
+  const rebred = { ...gestation(plus(110)), id: "b2", pregnancy_status: "pending" };
+  const state = rules.sowStatusOf([litter, rebred], TODAY);
+  const open = { refDate: litter.farrowing_date, status: "lactating" };
+  for (const timingKey of ["1w-af", "4w-af", "30d-af"]) {
+    assert.deepEqual(rules.writableCycle({ type: "sow", breedingId: "b1", timingKey }, state), open, timingKey);
+  }
+  // Other care dated after farrowing counts too; before farrowing doesn't.
+  assert.deepEqual(
+    rules.writableCycle({ type: "sow", breedingId: "b1", scheduledDate: plus(-5) }, state),
+    open,
+  );
+  assert.ok(rules.writableCycle({ type: "sow", breedingId: "b1", scheduledDate: plus(-30) }, state).error);
+  assert.ok(rules.writableCycle({ type: "sow", breedingId: "b1", timingKey: "7d-bf" }, state).error);
+  // Flushing: she's already bred — not needed.
+  assert.ok(rules.writableCycle({ type: "sow", breedingId: "b1", timingKey: rules.FLUSHING_KEY }, state).error);
+});
+
+test("rebred while nursing: once Weaning is marked done, the litter's care has ended", () => {
+  const litter = { ...farrowed(20), id: "b1", weaned: true };
+  const rebred = { ...gestation(plus(110)), id: "b2", pregnancy_status: "pending" };
+  const state = rules.sowStatusOf([litter, rebred], TODAY);
+  assert.equal(state.litter, null);
+  assert.ok(rules.writableCycle({ type: "piglet", breedingId: "b1" }, state).error);
+  assert.ok(rules.writableCycle({ type: "sow", breedingId: "b1", timingKey: "4w-af" }, state).error);
+  // Not bred again: Weaning done doesn't change her lactation.
+  assert.equal(rules.sowStatusOf([litter], TODAY).status, "lactating");
+});
+
 test("Record as done on an ended cycle: care given but never ticked can still be recorded (with its date)", async () => {
   withBreedings([{ ...farrowed(60), id: "b1" }]);
   const calls = queuePool([
@@ -591,4 +640,84 @@ test("Record as done: never on a cycle that is still running (not ended)", async
   await completeRecord({ ...REQ, params: { id: "v1" }, body: {} }, res);
   assert.equal(res.statusCode, 409);
   assert.equal(calls.some((c) => /UPDATE/.test(c.sql)), false);
+});
+
+// ── One cycle at a time: weaning ─────────────────────────────────────────
+
+test("nursingBreedError — bred only after her litter is weaned (or 37 days after farrowing)", () => {
+  const litter = { farrowing_date: plus(-20), born_alive: 10, weaned_on: null };
+  // Still nursing: record the weaning first.
+  assert.equal(rules.nursingBreedError(litter, TODAY).reason, "STILL_NURSING");
+  // Weaned: on or after that day is fine, before it isn't.
+  const weaned = { ...litter, weaned_on: plus(-3) };
+  assert.equal(rules.nursingBreedError(weaned, plus(-3)), null);
+  assert.equal(rules.nursingBreedError(weaned, plus(-4)).reason, "BEFORE_WEANING");
+  // 37 days after farrowing: her litter's time is over.
+  assert.equal(rules.nursingBreedError({ ...litter, farrowing_date: plus(-40) }, TODAY), null);
+  // No live piglets: nothing to wean.
+  assert.equal(rules.nursingBreedError({ ...litter, born_alive: 0 }, TODAY), null);
+  assert.equal(rules.nursingBreedError(null, TODAY), null);
+});
+
+test("sowStatusOf — weaning ends her After Farrowing stage", () => {
+  assert.equal(rules.sowStatusOf([farrowed(20)], TODAY).status, "lactating");
+  const weaned = rules.sowStatusOf([{ ...farrowed(20), weaned_on: plus(-1) }], TODAY);
+  assert.equal(weaned.status, "none");
+  assert.equal(weaned.litter, null);
+});
+
+test("Weaning: a farm event — can be marked done any day after she farrowed", () => {
+  const weaning = { type: "sow", timingKey: "30d-af", name: "Weaning", scheduledDate: plus(10) };
+  assert.equal(rules.isWeaningPlan(weaning), true);
+  assert.equal(rules.isWeaningPlan({ ...weaning, name: "Deworming" }), false);
+  assert.equal(rules.completableFrom(weaning, plus(-20)), plus(-19));
+  assert.equal(rules.validateCompletedDate(plus(-5), weaning, plus(-20), TODAY), null);
+  // Any other plan: never before its planned day.
+  assert.match(rules.validateCompletedDate(plus(-5), { ...weaning, name: "Deworming" }, plus(-20), TODAY), /before/);
+});
+
+test("autoPlanWeaning — one Weaning, 30 days after farrowing; none without live piglets", async () => {
+  const calls = [];
+  const exec = { query: async (sql, params) => (calls.push({ sql, params }), { rows: [] }) };
+  await rules.autoPlanWeaning(exec, "b1", "2026-10-01", 9);
+  const insert = calls.find((c) => /INSERT INTO vaccination_records/.test(c.sql));
+  assert.ok(insert, "planned");
+  assert.deepEqual(insert.params, ["b1", "Weaning", "practice", "30d-af", "2026-10-31"]);
+  // Already planned: not twice.
+  const again = [];
+  await rules.autoPlanWeaning({ query: async (sql) => (again.push(sql), { rows: [{ x: 1 }] }) }, "b1", "2026-10-01", 9);
+  assert.equal(again.some((s) => /INSERT/.test(s)), false);
+  // No live piglets: an open one is removed, nothing planned.
+  const none = [];
+  await rules.autoPlanWeaning({ query: async (sql) => (none.push(sql), { rows: [] }) }, "b1", "2026-10-01", 0);
+  assert.ok(none.some((s) => /DELETE FROM vaccination_records/.test(s)));
+  assert.equal(none.some((s) => /INSERT/.test(s)), false);
+});
+
+test("Weaning is planned at confirmation (no date — waits for farrowing), once", async () => {
+  const calls = [];
+  const breeding = { id: "b1", farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1", completed: false };
+  await rules.autoPlanWeaningPending({ query: async (sql, params) => (calls.push({ sql, params }), { rows: [] }) }, breeding);
+  const insert = calls.find((c) => /INSERT INTO vaccination_records/.test(c.sql));
+  assert.ok(insert, "planned");
+  assert.match(insert.sql, /NULL, false, false/);
+  assert.deepEqual(insert.params.slice(3), ["b1", "Weaning", "practice", "30d-af"]);
+  // Already there: not twice.
+  const again = [];
+  await rules.autoPlanWeaningPending({ query: async (sql) => (again.push(sql), { rows: [{ x: 1 }] }) }, breeding);
+  assert.equal(again.some((s) => /INSERT/.test(s)), false);
+});
+
+test("Weaning is locked like the pen plans (never edited or deleted), and never carried over", () => {
+  const weaning = { type: "sow", timingKey: "30d-af", name: "Weaning" };
+  assert.equal(rules.isLockedPlan(weaning), true);
+  assert.equal(rules.isLockedPlan({ type: "sow", timingKey: "10d-bf", name: "Clean Farrowing Pen" }), true);
+  assert.equal(rules.isLockedPlan({ ...weaning, name: "Deworming" }), false);
+  assert.equal(rules.lockedPlanMessage(weaning), rules.WEANING_LOCKED);
+  assert.equal(rules.lockedPlanMessage({ type: "sow", timingKey: "10d-bf", name: "Clean Farrowing Pen" }), rules.PEN_PREP_LOCKED);
+  // Previous cycle's plan: Weaning isn't suggested, and an automatic Weaning
+  // on this cycle doesn't hide the suggestions.
+  const previous = [weaning, { type: "sow", timingKey: "4w-af", name: "Hog Cholera Vaccine", category: "vaccine" }];
+  const items = rules.previousPlanSuggestions(previous, [weaning], plus(60), TODAY);
+  assert.deepEqual(items.map((i) => i.name), ["Hog Cholera Vaccine"]);
 });

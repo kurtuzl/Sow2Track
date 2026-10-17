@@ -4,13 +4,17 @@ import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
 import { getMyProfile } from '../../lib/api/users'
 import { AssignHeatCheckModal } from '../../components/gestation/AssignHeatCheckModal'
 import type { OpenHeatTask, PregnancyCheck, PregnancyCheckInput } from '../../lib/pregnancyCheck'
-import { ArrowLeft, ChevronRight, HeartCrack, Info, PiggyBank, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, CalendarClock, HeartCrack, Info, PiggyBank, Plus, Trash2 } from 'lucide-react'
+import { SowHeadIcon, SowWithPigletIcon } from '../../components/icons/PigIcons'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { BreedingFormModal } from '../../components/gestation/BreedingFormModal'
 import { EditBreedingModal } from '../../components/gestation/EditBreedingModal'
 import { GestationCard } from '../../components/gestation/GestationCard'
 import { PendingBreedingCard } from '../../components/gestation/PendingBreedingCard'
+import { AfterFarrowingCard } from '../../components/gestation/AfterFarrowingCard'
+import { CareRow } from '../../components/gestation/CareRow'
+import { sowLifecycleOf } from '../../lib/vaccinationTimeline'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { UsePreviousPlanModal } from '../../components/gestation/UsePreviousPlanModal'
 import { PregnancyLostModal } from '../../components/gestation/PregnancyLostModal'
@@ -33,7 +37,7 @@ import { attemptChecks, checkRowsOf, checkStatusOf, recordBlockOf } from '../../
 import { flashElement } from '../../lib/flash'
 import { TaskBanner } from '../../components/ui/TaskBanner'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding, Caretaker, LostReason, PreviousPlan, PreviousPlanItem, Sow, Task, VaccinationRecord } from '../../lib/types'
+import type { Boar, Breeding, Caretaker, LitterEndReason, LostReason, PreviousPlan, PreviousPlanItem, Sow, Task, VaccinationRecord } from '../../lib/types'
 import { FarrowingHandlerLine } from '../../components/gestation/FarrowingHandlerLine'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { taskApi } from '../../lib/api/tasks'
@@ -41,6 +45,7 @@ import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { DeleteSummary, DeleteWithCodeModal } from '../../components/ui/DeleteWithCodeModal'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 
 /** A Heat Check task the page was opened from. */
 type HeatTaskFocus = {
@@ -59,7 +64,7 @@ type HeatTaskFocus = {
 }
 
 /** Which list the page shows. */
-type GestationView = 'gestation' | 'awaiting' | 'rebreed'
+type GestationView = 'gestation' | 'awaiting' | 'rebreed' | 'after'
 
 export function GestationPage() {
   const { t, language } = useLanguage()
@@ -84,7 +89,7 @@ export function GestationPage() {
   // (a heat check notification opens Awaiting Check).
   const [view, setView] = useState<GestationView>(() => {
     const asked = (location.state as { view?: string } | null)?.view
-    return asked === 'awaiting' || asked === 'rebreed' ? asked : 'gestation'
+    return asked === 'awaiting' || asked === 'rebreed' || asked === 'after' ? asked : 'gestation'
   })
   /** Opened from a Heat Check task: only her card, with the task banner. */
   const [heatTask, setHeatTask] = useState<HeatTaskFocus | null>(
@@ -387,6 +392,44 @@ export function GestationPage() {
     return true
   })
 
+  // After Farrowing: farrowed, her litter not weaned yet (≤ 37 days) — until
+  // the weaning is recorded. Oldest litter (nearest weaning) first.
+  const afterFarrowing = useMemo(() => {
+    const today = getTodayString()
+    const out: { breeding: Breeding; sow: Sow }[] = []
+    for (const sow of sows) {
+      if (sow.archived) continue
+      const life = sowLifecycleOf(
+        breedings.filter((b) => b.sowId === sow.id),
+        today,
+      )
+      if (life.status === 'lactating' && life.breeding?.farrowingDate) out.push({ breeding: life.breeding, sow })
+    }
+    return out.sort((a, b) => a.breeding.farrowingDate!.localeCompare(b.breeding.farrowingDate!))
+  }, [sows, breedings])
+
+  /** Her care, just her (Vaccination & Care), with the way back here. */
+  function openCareFor(sowId: string) {
+    navigate('/care', { state: { vaxSowId: sowId, focusSow: true, backView: shownView } })
+  }
+
+  async function handleWean(breeding: Breeding, weanedOn: string, reason: LitterEndReason = 'weaned') {
+    setBusyId(breeding.id)
+    try {
+      const updated = await breedingApi.wean(breeding.id, weanedOn, reason)
+      setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
+      // Her Weaning plan is done; her litter's leftovers have ended.
+      loadVaccinationRecords()
+      toast.success(t(reason === 'weaned' ? 'weaningRecorded' : 'litterEndRecorded'))
+      return true
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotRecordWeaning'))
+      return false
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   const counts = useMemo(() => {
     let near = 0
     let overdue = 0
@@ -584,20 +627,15 @@ export function GestationPage() {
               <ArrowLeft className="size-4" />
               {t('backToTasks')}
             </button>
-            <button
-              type="button"
-              data-testid="heat-task-view-all"
+            <ViewAllSowsButton
+              testId="heat-task-view-all"
               onClick={() => {
                 const sowId = heatTask.sowId
                 setHeatTask(null)
                 const hers = awaitingCheck.find((b) => b.sowId === sowId)
                 if (hers) flashElement(`[data-testid="pending-card-${hers.id}"]`)
               }}
-              className="flex items-center gap-1 text-sm font-medium text-emerald-700 hover:text-emerald-900"
-            >
-              {t('viewAllSows')}
-              <ChevronRight className="size-4" />
-            </button>
+            />
           </div>
           <h1 className="mb-1 text-2xl font-bold text-neutral-900">
             {t('heatCheckForSowTitle', {
@@ -674,15 +712,18 @@ export function GestationPage() {
       {!focused && (
       <div className="px-8 pb-1 pt-5">
         {/* Tap a card to see just those sows (tap again: all of them). */}
-        <div data-testid="gestation-stats" className="grid grid-cols-3 gap-4">
+        <div data-testid="gestation-stats" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           {(
             [
-              ['all', counts.inGestation, 'inGestation', 'border-emerald-200 bg-emerald-50 text-emerald-700', 'ring-emerald-500'],
-              ['near', counts.near, 'nearFarrowing', 'border-amber-200 bg-amber-50 text-amber-700', 'ring-amber-500'],
-              ['overdue', counts.overdue, 'overdue', 'border-red-200 bg-red-50 text-red-700', 'ring-red-500'],
+              ['all', counts.inGestation, 'inGestation', 'border-emerald-200 bg-emerald-50 text-emerald-700', 'ring-emerald-500', 'bg-emerald-100 text-emerald-600', SowHeadIcon],
+              ['near', counts.near, 'nearFarrowing', 'border-amber-200 bg-amber-50 text-amber-700', 'ring-amber-500', 'bg-amber-100 text-amber-600', CalendarClock],
+              ['overdue', counts.overdue, 'overdue', 'border-red-200 bg-red-50 text-red-700', 'ring-red-500', 'bg-red-100 text-red-600', AlertTriangle],
+              // After Farrowing: opens its tab.
+              ['after', afterFarrowing.length, 'afterFarrowingPhase', 'border-pink-200 bg-pink-50 text-pink-700', 'ring-pink-500', 'bg-pink-100 text-pink-600', SowWithPigletIcon],
             ] as const
-          ).map(([key, n, labelKey, tone, ring]) => {
-            const active = key !== 'all' && shownView === 'gestation' && dueFilter === key
+          ).map(([key, n, labelKey, tone, ring, iconTone, Icon]) => {
+            const active =
+              key === 'after' ? shownView === 'after' : key !== 'all' && shownView === 'gestation' && dueFilter === key
             return (
               <button
                 key={key}
@@ -690,6 +731,10 @@ export function GestationPage() {
                 data-testid={`gestation-stat-${key}`}
                 aria-pressed={active}
                 onClick={() => {
+                  if (key === 'after') {
+                    pickView('after')
+                    return
+                  }
                   pickView('gestation')
                   setDueFilter(key === 'all' || dueFilter === key ? 'all' : key)
                 }}
@@ -697,7 +742,13 @@ export function GestationPage() {
                   active ? `ring-2 ring-offset-2 ${ring}` : ''
                 }`}
               >
-                <div className="text-2xl font-bold">{n}</div>
+                {/* Same icon corner as the Sows & Boars cards. */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-2xl font-bold">{n}</div>
+                  <span className={`flex size-8 flex-shrink-0 items-center justify-center rounded-full ${iconTone}`}>
+                    <Icon className={key === 'all' || key === 'after' ? 'size-5' : 'size-4'} aria-hidden="true" />
+                  </span>
+                </div>
                 <div className="mt-1 text-xs font-medium opacity-80">{t(labelKey)}</div>
               </button>
             )
@@ -742,6 +793,7 @@ export function GestationPage() {
                   ['gestation', 'inGestation', confirmed.length, 'bg-emerald-600'],
                   ['awaiting', 'awaitingCheckGroup', awaitingCheck.length, 'bg-amber-500'],
                   ['rebreed', 'needsRebreedingGroup', needsRebreeding.length, 'bg-red-500'],
+                  ['after', 'afterFarrowingPhase', afterFarrowing.length, 'bg-pink-500'],
                 ] as const
               ).map(([value, labelKey, count, dot]) => {
                 const active = shownView === value
@@ -765,7 +817,36 @@ export function GestationPage() {
             </div>
             )}
 
-            {shownView !== 'gestation' ? (
+            {shownView === 'after' ? (
+              // After Farrowing: until her litter is weaned — then she's Open.
+              <section data-testid="after-farrowing-section">
+                <p className="mb-3 text-sm text-neutral-500">{t('afHint')}</p>
+                {afterFarrowing.length === 0 ? (
+                  <div className="rounded-2xl border border-neutral-100 bg-white py-10 text-center text-sm text-neutral-500 shadow-sm">
+                    {t('afEmpty')}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    {afterFarrowing.map(({ breeding, sow }) => (
+                      <AfterFarrowingCard
+                        key={breeding.id}
+                        breeding={breeding}
+                        sowTag={sow.tagId}
+                        breed={sow.breed}
+                        caretakerName={
+                          caretakers.find((c) => c.status === 'active' && c.id === sow.assignedTo)?.name ?? null
+                        }
+                        records={vaccinationRecords}
+                        breedings={breedings}
+                        busy={busyId === breeding.id}
+                        onRecordWeaning={(date, reason) => handleWean(breeding, date, reason)}
+                        onOpenCare={() => openCareFor(sow.id)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : shownView !== 'gestation' ? (
               <section data-testid="awaiting-section" data-view={shownView}>
                 {!focused && (
                   <p className="mb-3 text-sm text-neutral-500">
@@ -922,8 +1003,16 @@ export function GestationPage() {
                         onAddPenTransfer={() => void handleAddPenPlan(breeding, PEN_TRANSFER)}
                         markingCleaned={markingMovedId !== null && markingMovedId === penCleaningOf(vaccinationRecords, breeding.id)?.id}
                         caretakerSlot={farrowingLineFor(breeding)}
-                        previousPlanCount={previousPlans.find((p) => p.breedingId === breeding.id)?.items.length ?? 0}
-                        onUsePreviousPlan={() => setPreviousPlanFor(breeding.id)}
+                        careSlot={
+                          <CareRow
+                            breedingId={breeding.id}
+                            records={vaccinationRecords}
+                            breedings={breedings}
+                            onOpenCare={() => openCareFor(breeding.sowId)}
+                            previousPlanCount={previousPlans.find((p) => p.breedingId === breeding.id)?.items.length ?? 0}
+                            onUsePreviousPlan={() => setPreviousPlanFor(breeding.id)}
+                          />
+                        }
                         onLost={() => setLosing(breeding)}
                       />
                     ))}
@@ -943,6 +1032,7 @@ export function GestationPage() {
         availableBoars={availableBoars}
         onCreated={handleCreated}
         breedings={breedings}
+        onBreedingUpdated={(b) => setBreedings((prev) => prev.map((x) => (x.id === b.id ? b : x)))}
       />
 
       {editing && (

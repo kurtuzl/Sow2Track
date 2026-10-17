@@ -5,6 +5,9 @@ class Sow {
     required this.id,
     required this.tagId,
     required this.breed,
+    this.idType,
+    this.looks = '',
+    this.pen = '',
     required this.weight,
     required this.status,
     required this.notes,
@@ -22,6 +25,16 @@ class Sow {
 
   final String id;
   final String tagId;
+
+  /// How she's identified — 'ear_tag' / 'ear_notch' / 'name'; null = not set
+  /// yet (registered before this was asked).
+  final String? idType;
+
+  /// How she looks (with a name).
+  final String looks;
+
+  /// Where she is now (not an ID — it changes when she moves).
+  final String pen;
   final String breed;
   final String weight;
 
@@ -77,6 +90,9 @@ class Sow {
   factory Sow.fromJson(Map<String, dynamic> json) => Sow(
         id: json['id'] as String? ?? '',
         tagId: json['tagId'] as String? ?? '',
+        idType: json['idType'] as String?,
+        looks: json['looks'] as String? ?? '',
+        pen: json['pen'] as String? ?? '',
         breed: json['breed'] as String? ?? '',
         weight: json['weight'] as String? ?? '',
         status: json['status'] as String? ?? statusOpen,

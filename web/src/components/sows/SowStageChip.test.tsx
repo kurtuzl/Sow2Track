@@ -68,9 +68,9 @@ describe('SowCard — Lactating shows her lactation, not the gestation bar', () 
     const farrowed = addDaysToDate(getTodayString(), -16)
     renderCard([breeding({ completed: true, farrowingDate: farrowed })])
     const box = screen.getByTestId('sow-card-lactation')
-    expect(box.textContent).toContain(formatTranslation(en.dayXofY, { day: 16, total: 37 }))
-    // Big "21 days to weaning" and "Wean <date>".
-    expect(box.textContent).toContain('21 days to weaning')
+    expect(box.textContent).toContain(formatTranslation(en.dayXofY, { day: 16, total: 30 }))
+    // Her planned weaning (30 days after): "14 days to weaning".
+    expect(box.textContent).toContain('14 days to weaning')
   })
   it('not lactating: no lactation box', () => {
     renderCard([])

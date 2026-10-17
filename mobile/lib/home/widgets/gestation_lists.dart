@@ -8,12 +8,13 @@ import '../../models/breeding.dart';
 import '../../models/caretaker.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/caretaker_controller.dart';
+import 'after_farrowing_card.dart';
 import 'awaiting_confirmation_section.dart';
 import 'empty_gestations.dart';
 import 'gestation_card.dart';
 import '../../models/notification.dart';
 
-enum GestationView { gestation, awaiting, rebreed }
+enum GestationView { gestation, awaiting, rebreed, after }
 
 /// The Near Farrowing / Overdue stat cards filter In Gestation.
 enum DueFilter { all, near, overdue }
@@ -110,6 +111,7 @@ class _GestationListsState extends State<GestationLists> {
                   (GestationView.gestation, 'inGestation', widget.confirmed.length, AppColors.emerald600),
                   (GestationView.awaiting, 'awaitingCheckGroup', awaitingCheck.length, AppColors.amber500),
                   (GestationView.rebreed, 'needsRebreedingGroup', needsRebreeding.length, AppColors.red500),
+                  (GestationView.after, 'afterFarrowingPhase', c.afterFarrowing.length, AppColors.pink500),
                 ])
                   Expanded(
                     child: GestationViewTab(
@@ -126,7 +128,32 @@ class _GestationListsState extends State<GestationLists> {
           ),
         ),
         const SizedBox(height: 16),
-        if (_view != GestationView.gestation)
+        // After Farrowing: until her litter is weaned — then she's Open.
+        if (_view == GestationView.after) ...[
+          Text(
+            context.t('afHint'),
+            style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+          ),
+          const SizedBox(height: 12),
+          if (c.afterFarrowing.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.neutral200),
+              ),
+              child: Text(
+                context.t('afEmpty'),
+                key: const Key('afterFarrowingEmpty'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+              ),
+            ),
+          for (final a in c.afterFarrowing) ...[
+            AfterFarrowingCard(breeding: a.breeding, sow: a.sow),
+            const SizedBox(height: 12),
+          ],
+        ] else if (_view != GestationView.gestation)
           AwaitingConfirmationSection(
             pending: _view == GestationView.rebreed ? needsRebreeding : awaitingCheck,
             group: _view == GestationView.rebreed ? AwaitingGroup.needsRebreeding : AwaitingGroup.awaitingCheck,

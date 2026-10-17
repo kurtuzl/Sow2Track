@@ -1,6 +1,7 @@
-// New Breeding for a sow still nursing her last litter (bred within 21 days
-// of farrowing): warn first — breeding her ends her nursing care. Same rule
-// as Web's nursingDayOf.
+// New Breeding — one cycle at a time: a sow is bred only after her litter is
+// weaned (or 37 days after farrowing). Still nursing: record the weaning
+// first, right on the form. No live piglets: nothing to wean. Same rule as
+// the server and Web.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,7 +12,6 @@ import 'package:mobile/core/api_client.dart';
 import 'package:mobile/core/date_utils.dart';
 import 'package:mobile/core/gestation.dart';
 import 'package:mobile/core/litter_care.dart';
-import 'package:mobile/models/vaccination_record.dart';
 import 'package:mobile/core/theme.dart';
 import 'package:mobile/i18n/translations.dart';
 import 'package:mobile/models/boar.dart';
@@ -38,8 +38,15 @@ String _plusDays(int n) {
   return dateString(DateTime(t.year, t.month, t.day + n));
 }
 
-Breeding _farrowed(String sowId, String farrowingDate) => Breeding.fromJson({
+Breeding _farrowed(
+  String sowId,
+  String farrowingDate, {
+  int bornAlive = 10,
+  String? weanedOn,
+}) => Breeding.fromJson({
       'id': 'f-$farrowingDate',
+      'bornAlive': bornAlive,
+      'weanedOn': ?weanedOn,
       'sowId': sowId,
       'sowNumber': 'AUG 31',
       'breed': 'Landrace',
@@ -74,10 +81,19 @@ class _FakeSowApi extends SowApi {
 
 class _FakeBreedingApi extends BreedingApi {
   _FakeBreedingApi(this.existing) : super(ApiClient(tokenProvider: _noToken));
-  final List<Breeding> existing;
+  List<Breeding> existing;
   int creates = 0;
+  final weaned = <(String, String)>[];
   @override
   Future<List<Breeding>> list() async => existing;
+  @override
+  Future<Breeding> wean(String id, String weanedOn, {String reason = 'weaned'}) async {
+    weaned.add((id, weanedOn));
+    final b = existing.firstWhere((x) => x.id == id);
+    final updated = _farrowed(b.sowId, b.farrowingDate!, weanedOn: weanedOn);
+    existing = [for (final x in existing) x.id == id ? updated : x];
+    return updated;
+  }
   @override
   Future<Breeding> create({
     required String sowId,
@@ -133,16 +149,23 @@ Future<_FakeBreedingApi> _openAndSubmit(WidgetTester tester, List<Breeding> exis
   await tester.pumpAndSettle();
   await tester.tap(find.text('AUG 31 - Landrace').last);
   await tester.pumpAndSettle();
-  await tester.ensureVisible(find.text(_en('chooseBoar')));
-  await tester.tap(find.text(_en('chooseBoar')));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('BR-1 — Duroc').last);
-  await tester.pumpAndSettle();
+  // The boar picker is hidden while her piglets nurse (she can't be bred).
+  await _pickBoar(tester);
   final submit = find.widgetWithText(ElevatedButton, _en('createBreeding')).last;
   await tester.ensureVisible(submit);
   await tester.tap(submit);
   await tester.pumpAndSettle();
   return api;
+}
+
+Future<void> _pickBoar(WidgetTester tester) async {
+  final choose = find.text(_en('chooseBoar'));
+  if (choose.evaluate().isEmpty) return;
+  await tester.ensureVisible(choose);
+  await tester.tap(choose);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('BR-1 — Duroc').last);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -157,54 +180,70 @@ void main() {
     expect(nursingDayOf([_farrowed('s1', '2026-10-10')], 's1', '2026-10-05'), isNull);
   });
 
-  testWidgets('farrowed 5 days ago: warns first; Cancel saves nothing', (tester) async {
+  testWidgets('farrowed 5 days ago: record the weaning first; Create waits and saves nothing', (tester) async {
     final api = await _openAndSubmit(tester, [_farrowed('s1', _plusDays(-5))]);
-    expect(find.text(_en('nursingWarnTitle', {'sow': 'AUG 31'})), findsOneWidget);
-    // Said on the form already (early), and again in the last check.
-    expect(find.byKey(const Key('nursingNote')), findsOneWidget);
-    expect(find.textContaining('This breeding date is Day 5 after she farrowed.'), findsNWidgets(2));
-    expect(find.textContaining('around Day 25–35 ('), findsNWidgets(2));
-    await tester.tap(find.text(_en('cancel')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('breedStillNursing')), findsOneWidget);
+    expect(
+      find.text(
+        _en('breedBlockedNursing', {'sow': 'AUG 31', 'n': 5}),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text(_en('breedOnlyAfterWeaning')), findsOneWidget);
+    expect(find.text(_en('breedRecordWeaningIfDone')), findsOneWidget);
+    // The rest of the form is hidden while she can't be bred.
+    expect(find.text(_en('gestationDaysLabel')), findsNothing);
+    expect(find.byKey(const Key('stillNeeded')), findsNothing);
     expect(api.creates, 0);
   });
 
-  testWidgets('"Breed anyway" records the breeding', (tester) async {
-    final api = await _openAndSubmit(tester, [_farrowed('s1', _plusDays(-5))]);
-    await tester.tap(find.text(_en('breedAnyway')));
+  testWidgets('born today: no "Record weaning" (from tomorrow) — the form says so', (tester) async {
+    final api = await _openAndSubmit(tester, [_farrowed('s1', todayString())]);
+    expect(
+      find.text(_en('breedBlockedBornToday', {'sow': 'AUG 31', 'date': formatDate(todayString())})),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('breedRecordWeaning')), findsNothing);
+    expect(api.creates, 0);
+  });
+
+  testWidgets('"Record weaning" saves her weaning (today); then she can be bred', (tester) async {
+    final api = await _openAndSubmit(tester, [_farrowed('s1', _plusDays(-25))]);
+    final record = find.byKey(const Key('breedRecordWeaning'));
+    await tester.ensureVisible(record);
+    await tester.tap(record);
+    await tester.pumpAndSettle();
+    expect(api.weaned, [('f-${_plusDays(-25)}', todayString())]);
+    expect(find.byKey(const Key('breedStillNursing')), findsNothing);
+    await _pickBoar(tester);
+    final submit = find.widgetWithText(ElevatedButton, _en('createBreeding')).last;
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(api.creates, 1);
   });
 
-  testWidgets('weaned (farrowed 30 days ago): no warning', (tester) async {
-    final api = await _openAndSubmit(tester, [_farrowed('s1', _plusDays(-30))]);
-    expect(find.text(_en('nursingWarnTitle', {'sow': 'AUG 31'})), findsNothing);
+  testWidgets('37 days after farrowing, or no live piglets: nothing to wean', (tester) async {
+    final api = await _openAndSubmit(tester, [_farrowed('s1', _plusDays(-40))]);
+    expect(find.byKey(const Key('breedStillNursing')), findsNothing);
     expect(api.creates, 1);
   });
 
-  test('litterCareOnBreeding: piglet care stays open until weaning; her own after-farrowing care closes', () {
-    final litter = _farrowed('s1', _plusDays(-25));
-    VaccinationRecord rec(String id, String type, String? key) => VaccinationRecord.fromJson({
-          'id': id,
-          'sowId': 's1',
-          'breedingId': litter.id,
-          'type': type,
-          'name': id,
-          'category': VaccinationRecord.categoryVaccine,
-          'timingKey': key,
-          'scheduledDate': todayString(),
-          'completed': false,
-        });
-    final records = [
-      rec('p1', VaccinationRecord.typePiglet, 'd21'),
-      rec('p2', VaccinationRecord.typePiglet, 'd24'),
-      rec('s1', VaccinationRecord.typeSow, '4w-af'),
-    ];
-    final care = litterCareOnBreeding([litter], records, 's1', todayString())!;
-    expect(care.pigletOpen, 2);
-    expect(care.sowOpen, 1);
-    expect(care.weaning, _plusDays(12));
-    // Past weaning: nothing to say.
-    expect(litterCareOnBreeding([_farrowed('s1', _plusDays(-40))], records, 's1', todayString()), isNull);
+  testWidgets('no live piglets: bred right away', (tester) async {
+    final api = await _openAndSubmit(tester, [_farrowed('s1', _plusDays(-5), bornAlive: 0)]);
+    expect(find.byKey(const Key('breedStillNursing')), findsNothing);
+    expect(api.creates, 1);
+  });
+
+  test('breedBlockOf: bred only after weaning (or 37 days); no live piglets: nothing to wean', () {
+    final f = _plusDays(-20);
+    expect(breedBlockOf([_farrowed('s1', f)], 's1', todayString())?.reason, 'STILL_NURSING');
+    expect(breedBlockOf([_farrowed('s1', f, weanedOn: _plusDays(-2))], 's1', todayString()), isNull);
+    expect(
+      breedBlockOf([_farrowed('s1', f, weanedOn: _plusDays(-2))], 's1', _plusDays(-3))?.reason,
+      'BEFORE_WEANING',
+    );
+    expect(breedBlockOf([_farrowed('s1', _plusDays(-40))], 's1', todayString()), isNull);
+    expect(breedBlockOf([_farrowed('s1', f, bornAlive: 0)], 's1', todayString()), isNull);
   });
 }

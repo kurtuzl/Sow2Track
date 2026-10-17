@@ -1,4 +1,5 @@
 const { pool } = require("../config/postgres");
+const { parseIdentification, serializeIdentification } = require("../utils/identification");
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -18,7 +19,7 @@ const manilaToday = () => {
 // Columns selected on every read — registration_date is cast to text so it
 // always comes back as a plain "YYYY-MM-DD" string (matching the Firestore
 // shape this replaces), independent of node-postgres's DATE type parsing.
-const SELECT_COLUMNS = `id, boar_number, breed, weight, notes,
+const SELECT_COLUMNS = `id, boar_number, id_type, looks, pen, breed, weight, notes,
        registration_date::text AS registration_date,
        archived, archived_at, farm_id, owner_id, created_at`;
 
@@ -27,6 +28,8 @@ const SELECT_COLUMNS = `id, boar_number, breed, weight, notes,
 const serializeBoar = (row) => ({
   id: row.id,
   boarNumber: row.boar_number,
+  // How he's identified (null = not set yet), how he looks, where he is.
+  ...serializeIdentification(row),
   breed: row.breed,
   weight: row.weight,
   notes: row.notes,
@@ -90,6 +93,11 @@ const createBoar = async (req, res) => {
     if (!boarNumber) {
       return res.status(400).json({ success: false, message: "boarNumber is required." });
     }
+    const identification = parseIdentification(body);
+    if (identification.error) {
+      return res.status(400).json({ success: false, message: identification.error });
+    }
+    const { id_type: idType = null, looks = "", pen = "" } = identification.fields;
 
     let registrationDate = manilaToday();
     if (body.registrationDate !== undefined) {
@@ -105,10 +113,10 @@ const createBoar = async (req, res) => {
     let result;
     try {
       result = await pool.query(
-        `INSERT INTO boars (farm_id, owner_id, boar_number, breed, weight, notes, registration_date)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO boars (farm_id, owner_id, boar_number, breed, weight, notes, registration_date, id_type, looks, pen)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          RETURNING ${SELECT_COLUMNS}`,
-        [req.farmId, req.user.uid, boarNumber, breed, weight, notes, registrationDate]
+        [req.farmId, req.user.uid, boarNumber, breed, weight, notes, registrationDate, idType, looks, pen]
       );
     } catch (insertError) {
       if (isUniqueViolation(insertError)) {
@@ -165,6 +173,15 @@ const updateBoar = async (req, res) => {
     if (typeof body.notes === "string") {
       values.push(body.notes.trim());
       setClauses.push(`notes = $${values.length}`);
+    }
+    // How he's identified, and where he is (each optional).
+    const identification = parseIdentification(body);
+    if (identification.error) {
+      return res.status(400).json({ success: false, message: identification.error });
+    }
+    for (const [column, value] of Object.entries(identification.fields)) {
+      values.push(value);
+      setClauses.push(`${column} = $${values.length}`);
     }
 
     if (body.registrationDate !== undefined) {

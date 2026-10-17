@@ -7,7 +7,9 @@ import {
   isMissedBeforeFarrowing,
   litterOf, sowLifecycleOf,
   isPenPrep,
+  waitsForFarrowingDay,
 } from './vaccinationTimeline'
+import { flushingNotNeeded, isLitterCare, litterWeanedOn } from './litterCare'
 
 /**
  * The Owner's own care work that isn't a task: a planned vaccine /
@@ -50,25 +52,45 @@ export interface HeatWork {
 export type OwnerWork = PlanWork | HeatWork
 
 /** Same rule as the Calendar: only her current cycle's plan can be changed. */
-export function planWritable(record: VaccinationRecord, breedings: Breeding[], today: string): boolean {
+export function planWritable(
+  record: VaccinationRecord,
+  breedings: Breeding[],
+  today: string,
+  records: VaccinationRecord[] = [],
+): boolean {
   const hers = breedings.filter((b) => b.sowId === record.sowId)
   const life = sowLifecycleOf(hers, today)
-  // Her last litter's piglet care stays open until weaning, even after she
-  // is bred again.
-  if (record.type === 'piglet' && litterOf(hers, today)?.id === record.breedingId) return true
+  // Her last litter's care (hers and the piglets') stays open until weaning,
+  // even after she is bred again — not Flushing, and not once its Weaning is
+  // marked done (same rule as the server).
+  const litter = litterOf(hers, today)
+  if (
+    litter &&
+    litter.id === record.breedingId &&
+    !litterWeanedOn(litter.id, records) &&
+    isLitterCare(record, litter.farrowingDate)
+  ) {
+    return true
+  }
   return (
     (life.status === 'lactating' || (life.status === 'gestation' && record.type === 'sow')) &&
     life.breeding?.id === record.breedingId
   )
 }
 
-/** Her own (sow) care left open when she was bred again while nursing: kept
- *  on Tasks until her litter's weaning, only to "Record as done". */
-export function endedUntilWeaning(record: VaccinationRecord, breedings: Breeding[], today: string): boolean {
-  if (record.completed || record.type !== 'sow' || !record.scheduledDate) return false
+/** Her litter's care left open once it can't be done any more (its Weaning
+ *  was marked done): kept on Tasks until weaning, only to "Record as done".
+ *  Flushing after she's bred again isn't needed — never listed. */
+export function endedUntilWeaning(
+  record: VaccinationRecord,
+  breedings: Breeding[],
+  today: string,
+  records: VaccinationRecord[] = [],
+): boolean {
+  if (record.completed || !record.scheduledDate || flushingNotNeeded(record, breedings)) return false
   const hers = breedings.filter((b) => b.sowId === record.sowId)
   const litter = litterOf(hers, today)
-  return Boolean(litter) && litter!.id === record.breedingId && !planWritable(record, breedings, today)
+  return Boolean(litter) && litter!.id === record.breedingId && !planWritable(record, breedings, today, records)
 }
 
 /** The date its timing is counted from (her farrowing, else expected). */
@@ -99,8 +121,10 @@ export function ownerPlanWork(
     const sow = sows.find((s) => s.id === record.sowId)
     if (!sow) continue
     if (isMissedBeforeFarrowing(record, breedings.find((b) => b.id === record.breedingId))) continue
-    const writable = planWritable(record, breedings, today)
-    const ended = !writable && endedUntilWeaning(record, breedings, today)
+    // Dated from her actual farrowing day — not a task until she farrows.
+    if (waitsForFarrowingDay(record, cycle)) continue
+    const writable = planWritable(record, breedings, today, records)
+    const ended = !writable && endedUntilWeaning(record, breedings, today, records)
     if (!record.completed && !writable && !ended) continue
     const from = record.completed ? null : completableFromOf(record, planRefDate(record, breedings))
     out.push({

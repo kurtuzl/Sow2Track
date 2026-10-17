@@ -9,6 +9,8 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar } from '../../lib/types'
 import { StillNeeded } from '../ui/FormNotes'
 import { useTakenIds } from '../../hooks/useTakenIds'
+import { IdentificationFields } from './IdentificationFields'
+import type { IdType } from '../../lib/identification'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
 // or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
@@ -41,6 +43,9 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
   const { t } = useLanguage()
   const breedId = useId()
   const [boarNumber, setBoarNumber] = useState(boar.boarNumber)
+  const [idType, setIdType] = useState<IdType | null>(boar.idType ?? null)
+  const [looks, setLooks] = useState(boar.looks ?? '')
+  const [pen, setPen] = useState(boar.pen ?? '')
   const isKnownBreed = PREDEFINED_BREEDS.includes(boar.breed)
   const [breed, setBreed] = useState(isKnownBreed ? boar.breed : OTHER_BREED)
   const [otherBreedText, setOtherBreedText] = useState(isKnownBreed ? '' : boar.breed)
@@ -74,6 +79,9 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
     try {
       const updated = await boarApi.update(boar.id, {
         boarNumber,
+        // Not set yet stays not set (registered before this was asked).
+        ...(idType ? { idType, looks: idType === 'name' ? looks.trim() : '' } : {}),
+        pen: pen.trim(),
         breed: finalBreed,
         weight,
         notes,
@@ -92,13 +100,18 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
   return (
     <Modal open onClose={onClose} title={t('editBoar')}>
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
-        <TextField
-          label={t('boarId')}
-          required
-          value={boarNumber}
-          onChange={(e) => setBoarNumber(e.target.value)}
-          error={idTaken ? t('idAlreadyUsed', { id: boarNumber.trim() }) : undefined}
-          placeholder="BR-001"
+        <IdentificationFields
+          kind="boar"
+          editing
+          idType={idType}
+          onIdType={setIdType}
+          idValue={boarNumber}
+          onIdValue={setBoarNumber}
+          idError={idTaken ? t('idAlreadyUsed', { id: boarNumber.trim() }) : undefined}
+          looks={looks}
+          onLooks={setLooks}
+          pen={pen}
+          onPen={setPen}
         />
 
         <div>

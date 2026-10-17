@@ -18,6 +18,7 @@ import '../../core/vaccination_timeline.dart';
 import '../../shared/widgets/sow_stage_chip.dart';
 import 'archive_sow_dialog.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import 'identification_fields.dart';
 
 /// The sow card on Sow Management — the same card for the Owner's list and
 /// the Caretaker's (their own assigned sows), and the same as Web's
@@ -265,9 +266,12 @@ class SowListCard extends StatelessWidget {
       );
     } else {
       // Open: how long since she weaned (a sow open a long time costs feed).
-      final weaned = lastFarrowingDate == null
-          ? null
-          : vaxAddDays(lastFarrowingDate, lactationWindowDays);
+      // Her recorded weaning, else when her litter's time ended (37 days).
+      final weaned =
+          lastFarrowed?.weanedOn ??
+          (lastFarrowingDate == null
+              ? null
+              : vaxAddDays(lastFarrowingDate, lactationWindowDays));
       final openDays = weaned == null ? null : _daysFromTo(weaned, today);
       main = Column(
         key: const Key('sowCardReady'),
@@ -366,6 +370,11 @@ class SowListCard extends StatelessWidget {
                                 fontSize: 14,
                                 color: AppColors.neutral500,
                               ),
+                            ),
+                            IdTypeBadge(
+                              type: sow.idType,
+                              pen: sow.pen,
+                              boar: false,
                             ),
                           ],
                         ),

@@ -9,6 +9,8 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { Sow } from '../../lib/types'
 import { StillNeeded } from '../ui/FormNotes'
 import { useTakenIds } from '../../hooks/useTakenIds'
+import { IdentificationFields } from './IdentificationFields'
+import type { IdType } from '../../lib/identification'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
 // or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
@@ -45,6 +47,9 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
   const breedId = useId()
   const previousGestationId = useId()
   const [tagId, setTagId] = useState(sow.tagId)
+  const [idType, setIdType] = useState<IdType | null>(sow.idType ?? null)
+  const [looks, setLooks] = useState(sow.looks ?? '')
+  const [pen, setPen] = useState(sow.pen ?? '')
   const takenIds = useTakenIds('sow', sow.id)
   const isKnownBreed = PREDEFINED_BREEDS.includes(sow.breed)
   const [breed, setBreed] = useState(isKnownBreed ? sow.breed : OTHER_BREED)
@@ -112,6 +117,9 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
     try {
       const updated = await sowApi.update(sow.id, {
         tagId,
+        // Not set yet stays not set (registered before this was asked).
+        ...(idType ? { idType, looks: idType === 'name' ? looks.trim() : '' } : {}),
+        pen: pen.trim(),
         breed: finalBreed,
         weight,
         notes,
@@ -131,13 +139,18 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
   return (
     <Modal open onClose={onClose} title={t('editSow')}>
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
-        <TextField
-          label={t('sow') + ' ID'}
-          required
-          value={tagId}
-          onChange={(e) => setTagId(e.target.value)}
-          placeholder="SOW-001"
-          error={tagId.trim() && takenIds.has(tagId.trim().toLowerCase()) ? t('idAlreadyUsed', { id: tagId.trim() }) : undefined}
+        <IdentificationFields
+          kind="sow"
+          editing
+          idType={idType}
+          onIdType={setIdType}
+          idValue={tagId}
+          onIdValue={setTagId}
+          idError={tagId.trim() && takenIds.has(tagId.trim().toLowerCase()) ? t('idAlreadyUsed', { id: tagId.trim() }) : undefined}
+          looks={looks}
+          onLooks={setLooks}
+          pen={pen}
+          onPen={setPen}
         />
 
         <div>
@@ -237,7 +250,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
         <ModalFooter>
           <StillNeeded
             items={[
-              ...(tagId.trim() ? [] : [t('sow') + ' ID']),
+              ...(tagId.trim() ? [] : [t('sowIdLabel')]),
               ...(breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
               ...(hasPreviousGestation && !previousGestationDaysText.trim() ? [t('previousGestationDays')] : []),
             ]}

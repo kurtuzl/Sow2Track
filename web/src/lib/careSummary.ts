@@ -2,6 +2,8 @@ import {
   completableFromOf,
   isDatedAtFarrowingKey,
   isMissedBeforeFarrowing,
+  isPenPrep,
+  isWeaningPlan,
   PIGLET_COLS,
   SOW_AFTER_COLS,
   SOW_COLS,
@@ -46,12 +48,16 @@ export const careGroupOf = (
 /** Who planned it, as the Owner sees it: "Added by Kurtaker" when a
  *  caretaker added it, else "Added by you" (the Owner's own, or made before
  *  2026-10-11 when nobody was recorded). */
+/** Who planned it: the system (the pen cleaning, the pen move, Weaning), a
+ *  caretaker, or you. */
 export const addedByLabelOf = (
-  record: Pick<VaccinationRecord, 'createdByCaretakerName'>,
-): { key: 'careAddedBy' | 'careAddedByYou'; values?: { name: string } } =>
-  record.createdByCaretakerName
-    ? { key: 'careAddedBy', values: { name: record.createdByCaretakerName } }
-    : { key: 'careAddedByYou' }
+  record: Pick<VaccinationRecord, 'createdByCaretakerName' | 'type' | 'timingKey' | 'name'>,
+): { key: 'careAddedBy' | 'careAddedByYou' | 'careAddedAuto'; values?: { name: string } } =>
+  isPenPrep(record) || isWeaningPlan(record)
+    ? { key: 'careAddedAuto' }
+    : record.createdByCaretakerName
+      ? { key: 'careAddedBy', values: { name: record.createdByCaretakerName } }
+      : { key: 'careAddedByYou' }
 
 /** The cycle's records as care items, sorted by date. `past`: the cycle is
  *  over (view only) — anything never done is "Missed". */

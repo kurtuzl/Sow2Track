@@ -8,6 +8,7 @@ import '../../shared/widgets/card_facts.dart';
 import '../../shared/widgets/pig_icons.dart';
 import '../../state/boar_controller.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import 'identification_fields.dart';
 
 /// Active-herd card on the Sow & Boar Management "Boars" tab — Figma
 /// `SowProfile.tsx` (Boars tab), redesigned to match [SowListCard]: an
@@ -100,6 +101,11 @@ class BoarListCard extends StatelessWidget {
                           fontSize: 14,
                           color: AppColors.neutral600,
                         ),
+                      ),
+                      IdTypeBadge(
+                        type: boar.idType,
+                        pen: boar.pen,
+                        boar: true,
                       ),
                     ],
                   ),

@@ -1,4 +1,4 @@
-import { addDaysToDate, daysBetween, LACTATION_WINDOW_DAYS, SOW_COLS } from './vaccinationTimeline'
+import { addDaysToDate, daysBetween, PLANNED_WEANING_DAYS, SOW_COLS } from './vaccinationTimeline'
 import type { PregnancyCheck, OpenHeatTask } from './pregnancyCheck'
 import type { Breeding, VaccinationRecord } from './types'
 
@@ -96,8 +96,9 @@ export function farrowingEditPreview(input: {
     (r) => r.breedingId === breeding.id && (r.type === 'piglet' || (r.type === 'sow' && r.timingKey && AFTER_KEYS.has(r.timingKey))),
   )
   const moving = litterCare.filter((r) => !r.completed && r.scheduledDate)
-  const weaningFrom = addDaysToDate(old, LACTATION_WINDOW_DAYS)
-  const weaningTo = addDaysToDate(newFarrowingDate, LACTATION_WINDOW_DAYS)
+  // Her planned weaning moves with it (one weaning date everywhere).
+  const weaningFrom = addDaysToDate(old, PLANNED_WEANING_DAYS)
+  const weaningTo = addDaysToDate(newFarrowingDate, PLANNED_WEANING_DAYS)
   return {
     days,
     weaningFrom,

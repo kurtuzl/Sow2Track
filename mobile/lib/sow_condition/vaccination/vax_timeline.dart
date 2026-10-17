@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
+import '../../core/vaccination_recommendations.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
 import '../../models/vaccination_record.dart';
@@ -59,7 +60,15 @@ class VaxTimeline extends StatefulWidget {
     this.farrowedCycle = false,
     this.ended = false,
     this.onRecordDone,
+    this.notNeededOf,
+    this.noAddKeys = const [],
   });
+
+  /// Flushing once she's bred again: shown "Not needed · already bred".
+  final bool Function(VaccinationRecord)? notNeededOf;
+
+  /// Slots that can't be added to (Flushing, once she's bred again).
+  final List<String> noAddKeys;
 
   /// After Farrowing planned during gestation: no slot dates yet (they come
   /// from the actual farrowing day), no Today marker, and records can't be
@@ -196,8 +205,11 @@ class _VaxTimelineState extends State<VaxTimeline> {
                 awaitingFarrowing: awaits(group.cols[i].key),
                 farrowedCycle: widget.farrowedCycle,
                 ended: widget.ended,
+                notNeededOf: widget.notNeededOf,
                 onRecordDone: widget.onRecordDone,
-                onAdd: widget.onAddToCol == null
+                onAdd:
+                    widget.onAddToCol == null ||
+                        widget.noAddKeys.contains(group.cols[i].key)
                     ? null
                     : () => widget.onAddToCol!(
                         group.cols[i],
@@ -399,6 +411,7 @@ class _Slot extends StatelessWidget {
     this.awaitingFarrowing = false,
     this.farrowedCycle = false,
     this.ended = false,
+    this.notNeededOf,
     this.onRecordDone,
     required this.onAdd,
     required this.onComplete,
@@ -429,6 +442,7 @@ class _Slot extends StatelessWidget {
   /// View-only cycle that has ended: open plans show "Not done · cycle
   /// ended" with "Record as done".
   final bool ended;
+  final bool Function(VaccinationRecord)? notNeededOf;
   final ValueChanged<VaccinationRecord>? onRecordDone;
   final VoidCallback? onAdd;
   final ValueChanged<VaccinationRecord> onComplete;
@@ -585,6 +599,7 @@ class _Slot extends StatelessWidget {
                           col.phase == 'before' &&
                           !r.completed,
                       ended: ended,
+                      notNeeded: notNeededOf?.call(r) ?? false,
                       onRecordDone: onRecordDone == null
                           ? null
                           : () => onRecordDone!(r),
@@ -604,6 +619,63 @@ class _Slot extends StatelessWidget {
                       onUnassign: onUnassign == null
                           ? null
                           : () => onUnassign!(r),
+                    ),
+                  ),
+                // An empty Farrowing Day column: before she farrows, what
+                // the Farrowing Result form will ask; after, that nothing
+                // was given. A light note, not a card. Same as Web.
+                if (col.key == 'farrowing' &&
+                    records.isEmpty &&
+                    !ended &&
+                    awaitingFarrowing)
+                  Container(
+                    key: const Key('vaxFarrowingAsked'),
+                    margin: const EdgeInsets.only(left: _railWidth + 8, top: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.neutral200),
+                    ),
+                    child: Text.rich(
+                      TextSpan(
+                        text: '${context.t('vaxFarrowingAskedNote')}\n',
+                        children: [
+                          TextSpan(
+                            text: farrowingDaySuggestions(const [])
+                                .map((s) => s.name)
+                                .join(', '),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.neutral500,
+                            ),
+                          ),
+                        ],
+                      ),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.neutral400,
+                      ),
+                    ),
+                  ),
+                if (col.key == 'farrowing' &&
+                    records.isEmpty &&
+                    !ended &&
+                    farrowedCycle)
+                  Padding(
+                    key: const Key('vaxFarrowingNothing'),
+                    padding: const EdgeInsets.only(
+                      left: _railWidth + 8,
+                      top: 8,
+                    ),
+                    child: Text(
+                      context.t('vaxFarrowingNothingGiven'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.neutral400,
+                      ),
                     ),
                   ),
               ],

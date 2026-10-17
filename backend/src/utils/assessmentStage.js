@@ -22,7 +22,8 @@ const stageLoader = {
     const { rows } = await pool.query(
       `SELECT id, breeding_date::text AS breeding_date,
          expected_farrowing_date::text AS expected_farrowing_date,
-         farrowing_date::text AS farrowing_date, pregnancy_status, completed
+         farrowing_date::text AS farrowing_date, pregnancy_status, completed,
+         weaned_on::text AS weaned_on
        FROM breedings WHERE sow_id = $1`,
       [sowId]
     );

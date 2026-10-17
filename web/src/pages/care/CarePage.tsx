@@ -8,6 +8,7 @@ import { sowApi } from '../../lib/api/sows'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding, Sow } from '../../lib/types'
 import { flashElement } from '../../lib/flash'
+import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 
 /** Vaccination & Care — its own sidebar page (it used to be a tab on
  *  Health): each sow's vaccination, medication & practice schedule, other
@@ -17,7 +18,17 @@ export function CarePage() {
   const { t } = useLanguage()
   const location = useLocation()
   const navigate = useNavigate()
-  const navState = location.state as { vaxSowId?: string; highlightRecordId?: string; backToWorkId?: string } | null
+  const navState = location.state as {
+    vaxSowId?: string
+    highlightRecordId?: string
+    backToWorkId?: string
+    /** Opened from a Sows in Gestation card: just her, with the way back. */
+    focusSow?: boolean
+    backView?: string
+  } | null
+  // Just her — from a Sows in Gestation card, or Tasks → Open in
+  // Vaccination & Care (back goes to the task).
+  const focused = Boolean((navState?.focusSow || navState?.backToWorkId) && navState?.vaxSowId)
 
   const [sows, setSows] = useState<Sow[]>([])
   const [breedings, setBreedings] = useState<Breeding[]>([])
@@ -84,18 +95,43 @@ export function CarePage() {
 
       {status === 'ready' && (
         <div className="px-8 py-6">
-          {navState?.backToWorkId && (
-            <button
-              type="button"
-              data-testid="care-back-to-tasks"
-              onClick={() => navigate('/tasks', { state: { highlightId: navState.backToWorkId } })}
-              className="mb-4 flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
-            >
-              <ArrowLeft className="size-4" />
-              {t('backToTasks')}
-            </button>
+          {focused && (
+            <div data-testid="care-focus-bar" className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              {navState?.backToWorkId ? (
+                <button
+                  type="button"
+                  data-testid="care-back-to-tasks"
+                  onClick={() => navigate('/tasks', { state: { highlightId: navState.backToWorkId } })}
+                  className="flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+                >
+                  <ArrowLeft className="size-4" />
+                  {t('backToTasks')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="care-back-to-gestation"
+                  onClick={() => navigate('/gestation', { state: { view: navState?.backView } })}
+                  className="flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+                >
+                  <ArrowLeft className="size-4" />
+                  {t('careBackToGestation')}
+                </button>
+              )}
+              <ViewAllSowsButton
+                testId="care-view-all"
+                onClick={() => navigate('/care', { replace: true, state: { vaxSowId: navState?.vaxSowId } })}
+              />
+            </div>
           )}
-          <VaccinationTab sows={sows} breedings={breedings} initialSowId={navState?.vaxSowId} />
+          <VaccinationTab
+            sows={sows}
+            breedings={breedings}
+            initialSowId={navState?.vaxSowId}
+            focused={focused}
+            initialRecordId={highlightRecordId}
+            onBreedingChange={(b) => setBreedings((prev) => prev.map((x) => (x.id === b.id ? b : x)))}
+          />
         </div>
       )}
     </div>

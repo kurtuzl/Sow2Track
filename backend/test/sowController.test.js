@@ -169,6 +169,9 @@ test("getSows — returns sows scoped to req.farmId, serialized to the API shape
     {
       id: "s1",
       tagId: "SOW-01",
+      idType: null,
+      looks: "",
+      pen: "",
       breed: "Yorkshire",
       weight: "150kg",
       status: "Open",

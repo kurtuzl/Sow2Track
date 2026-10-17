@@ -12,6 +12,7 @@ import { BIG_LITTER, MAX_LITTER, farrowingDayIssue } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding, VaccinationRecord } from '../../lib/types'
 import { CATEGORY_STYLES } from '../sowCondition/vaccination/categoryStyles'
+import { farrowingDaySuggestions } from '../../lib/vaccinationRecommendations'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
@@ -28,10 +29,10 @@ interface FarrowingResultModalProps {
    *  now) and is shown as a fixed value, not an editable date field — never
    *  combined with `editMode`, which Calendar never sets. */
   lockDateToToday?: boolean
-  /** This cycle's open Farrowing Day plan (e.g. Antibiotic Injection). When
-   *  there is one, a checklist lets the user tick what was given at
-   *  farrowing — those are marked done on the farrowing date. Nothing is
-   *  shown when nothing was planned. */
+  /** This cycle's open Farrowing Day plan (e.g. Antibiotic Injection). The
+   *  form always asks what was given at farrowing: these planned items plus
+   *  the suggested ones not planned — ticked ones are recorded done on the
+   *  farrowing date. */
   farrowingDayPlan?: VaccinationRecord[]
   onClose: () => void
   onSaved: (breeding: Breeding) => void
@@ -71,10 +72,18 @@ export function FarrowingResultModal({
   )
   const [submitting, setSubmitting] = useState(false)
   const [givenIds, setGivenIds] = useState<string[]>([])
-  const showPlan = !editMode && farrowingDayPlan.length > 0
+  const [givenNames, setGivenNames] = useState<string[]>([])
+  // Always asked on a new farrowing: what was planned, plus the suggested
+  // care that wasn't (never pre-ticked).
+  const suggestions = farrowingDaySuggestions(farrowingDayPlan)
+  const showPlan = !editMode && farrowingDayPlan.length + suggestions.length > 0
+  const givenCount = givenIds.length + givenNames.length
 
   function toggleGiven(id: string) {
     setGivenIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+  function toggleGivenName(name: string) {
+    setGivenNames((prev) => (prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]))
   }
 
   const total = parseInt(totalBorn, 10) || 0
@@ -161,6 +170,7 @@ export function FarrowingResultModal({
       mummified: mumm,
       notes: notes.trim(),
       ...(showPlan && givenIds.length > 0 ? { completeVaccinationIds: givenIds } : {}),
+      ...(showPlan && givenNames.length > 0 ? { recordGivenNames: givenNames } : {}),
     }
     setSubmitting(true)
     try {
@@ -172,8 +182,8 @@ export function FarrowingResultModal({
           ? (movedToast(t, saved.moved) ?? t('farrowingRecordUpdated'))
           : t('farrowingResultSavedSuccess'),
       )
-      if (showPlan && givenIds.length > 0) {
-        toast.success(t('farrowingDayPlanDoneToast', { n: givenIds.length }))
+      if (showPlan && givenCount > 0) {
+        toast.success(t('farrowingDayPlanDoneToast', { n: givenCount }))
       }
       onSaved(saved)
     } catch (error) {
@@ -310,7 +320,7 @@ export function FarrowingResultModal({
           <div data-testid="farrowing-day-plan" className="rounded-xl border border-pink-100 bg-pink-50/60 p-4">
             <p className="flex items-center gap-1.5 text-sm font-semibold text-neutral-800">
               <Syringe className="size-4 text-pink-500" />
-              {t('farrowingDayPlanTitle')}
+              {t('farrowingDayAskTitle')}
             </p>
             <p className="mt-0.5 text-xs text-neutral-500">{t('farrowingDayPlanHint')}</p>
             <div className="mt-3 space-y-2">
@@ -326,10 +336,35 @@ export function FarrowingResultModal({
                     className="size-4 accent-emerald-600"
                   />
                   <span className="text-sm font-medium text-neutral-800">{r.name}</span>
-                  <span className="ml-auto text-[11px] text-neutral-400">{t(CATEGORY_STYLES[r.category].labelKey)}</span>
+                  <span className="ml-auto text-[11px] text-neutral-400">
+                    {t(CATEGORY_STYLES[r.category].labelKey)} · {t('farrowingDayPlannedTag')}
+                  </span>
+                </label>
+              ))}
+              {suggestions.map((s) => (
+                <label
+                  key={s.name}
+                  data-testid="farrowing-day-suggested"
+                  className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-pink-100 bg-white px-3 py-2"
+                >
+                  <input
+                    type="checkbox"
+                    checked={givenNames.includes(s.name)}
+                    onChange={() => toggleGivenName(s.name)}
+                    className="size-4 accent-emerald-600"
+                  />
+                  <span className="text-sm font-medium text-neutral-800">{s.name}</span>
+                  <span className="ml-auto text-[11px] text-neutral-400">
+                    {t(CATEGORY_STYLES[s.category].labelKey)} · {t('farrowingDaySuggestedTag')}
+                  </span>
                 </label>
               ))}
             </div>
+            {farrowingDayPlan.length > 0 && (
+              <p data-testid="farrowing-day-not-ticked" className="mt-2 text-xs text-neutral-500">
+                {t('farrowingDayNotTickedNote')}
+              </p>
+            )}
           </div>
         )}
 

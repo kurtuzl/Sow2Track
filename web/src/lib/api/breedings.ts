@@ -1,4 +1,4 @@
-import type { LostReason, Breeding, BreedingInput } from '../types'
+import type { LostReason, Breeding, BreedingInput, LitterEndReason } from '../types'
 import { apiRequest } from './client'
 
 /**
@@ -31,6 +31,9 @@ export interface FarrowingResultInput {
   /** Farrowing-day plan records given at farrowing — marked done on the
    *  farrowing date in the same save (new farrowing only). */
   completeVaccinationIds?: string[]
+  /** Suggested farrowing-day care (not planned) ticked as given — recorded
+   *  done on the farrowing date (new farrowing only). */
+  recordGivenNames?: string[]
 }
 
 export interface BreedingApi {
@@ -46,6 +49,9 @@ export interface BreedingApi {
   farrow(id: string, input: FarrowingResultInput): Promise<Breeding>
   /** Edit an existing farrowing record (keeps the breeding completed). */
   updateFarrowing(id: string, input: FarrowingResultInput): Promise<Breeding>
+  /** Her litter's weaning (also when her piglets died or were moved): she
+   *  can be bred again. */
+  wean(id: string, weanedOn: string, reason?: LitterEndReason): Promise<Breeding>
   /** Remove the farrowing record and reopen the gestation. */
   deleteFarrowing(id: string): Promise<Breeding>
   /** Hand this pregnancy's farrowing to the sow's caretaker, or take it back (null). */
@@ -120,6 +126,13 @@ export const breedingApi: BreedingApi = {
         mummified: input.mummified,
         farrowingNotes: input.notes,
       },
+    })
+    return res.breeding
+  },
+  async wean(id, weanedOn, reason = 'weaned') {
+    const res = await apiRequest<{ breeding: Breeding }>(`/api/breedings/${id}/wean`, {
+      method: 'POST',
+      body: { weanedOn, reason },
     })
     return res.breeding
   },

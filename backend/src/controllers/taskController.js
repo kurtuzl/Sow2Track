@@ -594,6 +594,8 @@ const createTask = async (req, res) => {
         sowId: record.sow_id,
         breedingId: record.breeding_id,
         type: record.type,
+        timingKey: record.timing_key,
+        scheduledDate: record.scheduled_date,
       });
       if (access.error) return res.status(access.error.status).json({ success: false, message: access.error.message });
       action = VACCINATION_RECORD_ACTION;

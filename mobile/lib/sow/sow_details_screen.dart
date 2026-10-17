@@ -32,6 +32,7 @@ import '../core/vaccination_timeline.dart';
 import '../shared/widgets/sow_stage_chip.dart';
 import '../breeding/sheets/farrowing_result_sheet.dart';
 import '../shared/widgets/lucide_icons.dart';
+import 'widgets/identification_fields.dart';
 
 /// Sow Details — Figma `pages/SowDetails.tsx`. Sow Information + Reproductive
 /// History, with Edit / Archive / Restore / Delete (Owner-only).
@@ -556,6 +557,13 @@ class _Header extends StatelessWidget {
                               fontSize: 14,
                               color: AppColors.neutral600,
                             ),
+                          ),
+                          IdDetailsLine(
+                            type: sow.idType,
+                            looks: sow.looks,
+                            pen: sow.pen,
+                            boar: false,
+                            onSet: isOwner ? onEdit : null,
                           ),
                         ],
                       ),

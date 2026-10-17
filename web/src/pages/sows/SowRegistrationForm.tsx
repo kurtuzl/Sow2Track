@@ -9,9 +9,13 @@ import type { Sow, SowRegistrationInput } from '../../lib/types'
 import { StillNeeded } from '../../components/ui/FormNotes'
 import { ModalFooter } from '../../components/ui/Modal'
 import { useTakenIds } from '../../hooks/useTakenIds'
+import { IdentificationFields } from '../../components/sows/IdentificationFields'
 
 const EMPTY: SowRegistrationInput = {
   tagId: '',
+  idType: null,
+  looks: '',
+  pen: '',
   breed: 'Landrace',
   weight: '',
   notes: '',
@@ -58,7 +62,8 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
     Boolean(typedId) &&
     (takenIds.has(typedId.toLowerCase()) || addedThisSession.some((n) => n.toLowerCase() === typedId.toLowerCase()))
   const missing = [
-    ...(typedId ? [] : [t('sow') + ' ID']),
+    ...(form.idType ? [] : [t('idTypeStillNeeded')]),
+    ...(typedId || !form.idType ? [] : [t('sowIdLabel')]),
     ...(form.breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
   ]
   const blocked = idTaken || missing.length > 0
@@ -75,8 +80,9 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
     if (next === 'single') setAddedThisSession([])
   }
 
+  // Register Multiple: the next one is usually marked the same way.
   function resetFields() {
-    setForm(EMPTY)
+    setForm((prev) => ({ ...EMPTY, idType: prev.idType }))
     setOtherBreedText('')
   }
 
@@ -84,6 +90,10 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
    *  (a toast has already been shown). */
   async function create(): Promise<Sow | null> {
     const tagId = form.tagId.trim()
+    if (!form.idType) {
+      toast.error(t('idTypeNotSetHint'))
+      return null
+    }
     if (!tagId) {
       toast.error(t('sowIdRequired'))
       return null
@@ -110,6 +120,9 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
         ...form,
         tagId,
         breed,
+        // Looks only go with a name.
+        looks: form.idType === 'name' ? (form.looks ?? '').trim() : '',
+        pen: (form.pen ?? '').trim(),
       })
       return sow
     } catch (error) {
@@ -208,13 +221,17 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
           </div>
         )}
 
-        <TextField
-          label={t('sow') + ' ID'}
-          required
-          value={form.tagId}
-          onChange={(e) => update('tagId', e.target.value)}
-          placeholder="SOW-001"
-          error={idTaken ? t('idAlreadyUsed', { id: typedId }) : undefined}
+        <IdentificationFields
+          kind="sow"
+          idType={form.idType ?? null}
+          onIdType={(type) => update('idType', type)}
+          idValue={form.tagId}
+          onIdValue={(value) => update('tagId', value)}
+          idError={idTaken ? t('idAlreadyUsed', { id: typedId }) : undefined}
+          looks={form.looks ?? ''}
+          onLooks={(value) => update('looks', value)}
+          pen={form.pen ?? ''}
+          onPen={(value) => update('pen', value)}
         />
 
         <div>

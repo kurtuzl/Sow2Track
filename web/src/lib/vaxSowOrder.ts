@@ -1,6 +1,6 @@
 import type { VaxSowOption } from '../components/sowCondition/vaccination/VaxSowPicker'
 
-const STAGE_ORDER = { gestation: 0, lactating: 1, none: 2 } as const
+const STAGE_ORDER = { gestation: 0, lactating: 1, nursing: 2, none: 3 } as const
 
 /**
  * Select Sow order — the sow that needs you soonest first:
@@ -18,4 +18,22 @@ export function compareVaxSows(a: VaxSowOption, b: VaxSowOption): number {
     (b.day ?? -1) - (a.day ?? -1) ||
     a.tagId.localeCompare(b.tagId)
   )
+}
+
+// The sow you were on in Vaccination & Care, for this browser session —
+// a per-viewer convenience only (works without it).
+const LAST_VAX_SOW_KEY = 'sow2track.vaxLastSow'
+export function lastVaxSow(): string | null {
+  try {
+    return sessionStorage.getItem(LAST_VAX_SOW_KEY)
+  } catch {
+    return null
+  }
+}
+export function rememberVaxSow(sowId: string): void {
+  try {
+    sessionStorage.setItem(LAST_VAX_SOW_KEY, sowId)
+  } catch {
+    // ignore — just not remembered
+  }
 }

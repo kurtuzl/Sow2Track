@@ -584,7 +584,7 @@ export function TasksPage() {
           <div>
             <h1 className="text-2xl font-bold text-neutral-900">{t('navTasks')}</h1>
             <p className="mt-1 text-sm text-neutral-600">
-              {t('tasksSubtitle', {
+              {t('tasksPagePurpose')} · {t('tasksSubtitle', {
                 active: activeTasks.length + activeWork.length,
                 completed: completedTasks.length + completedWorkCount,
               })}
@@ -952,12 +952,14 @@ export function TasksPage() {
                         </button>
                       </div>
                     </div>
-                    {/* Footer: the one thing to do, on its own line. */}
-                    {!task.completed && task.sowId && (
+                    {/* Footer: the one thing to do, on its own line — a
+                        health check / heat check, else Mark Done (same as
+                        the circle, e.g. a Farm Task). */}
+                    {!task.completed && (
                       <div className="mt-auto pl-9">
                         <CardFooter
                           action={
-                            isHealthAssessmentTask(task) ? (
+                            isHealthAssessmentTask(task) && task.sowId ? (
                               <FooterButton
                                 testId={`task-do-assessment-${task.id}`}
                                 onClick={() => doAssessment(task)}
@@ -966,6 +968,7 @@ export function TasksPage() {
                                 {t('doAssessmentButton')}
                               </FooterButton>
                             ) : isHeatCheckTask(task) &&
+                              task.sowId &&
                               (stageOf(task.sowId) === 'awaiting' || stageOf(task.sowId) === null) ? (
                               <FooterButton
                                 testId={`task-do-heat-check-${task.id}`}
@@ -974,7 +977,16 @@ export function TasksPage() {
                               >
                                 {t('doHeatCheckButton')}
                               </FooterButton>
-                            ) : undefined
+                            ) : (
+                              <FooterButton
+                                testId={`task-mark-done-${task.id}`}
+                                onClick={() => toggleCompletion(task)}
+                                disabled={busyId === task.id}
+                                icon={<CheckCircle2 className="size-3.5" />}
+                              >
+                                {t('markDone')}
+                              </FooterButton>
+                            )
                           }
                         />
                       </div>

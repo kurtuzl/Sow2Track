@@ -38,6 +38,7 @@ import type { AssessmentStage, Breeding, Caretaker, HealthAssessment, RiskLevel,
 import { TaskBanner } from '../../components/ui/TaskBanner'
 import { flashElement } from '../../lib/flash'
 import { HealthIcon } from '../../components/icons/HealthIcon'
+import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
 
@@ -359,17 +360,12 @@ export function SowConditionPage() {
             ) : (
               <span />
             )}
-            <button
-              type="button"
-              data-testid="health-view-all"
+            <ViewAllSowsButton
+              testId="health-view-all"
               onClick={() =>
                 navigate('/sow-condition', { replace: true, state: { highlightSowId: focusedSowId } })
               }
-              className="flex items-center gap-1 text-sm font-medium text-emerald-700 hover:text-emerald-900"
-            >
-              {t('viewAllSows')}
-              <ChevronRight className="size-4" />
-            </button>
+            />
           </div>
         )}
 

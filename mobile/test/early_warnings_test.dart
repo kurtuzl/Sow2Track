@@ -148,15 +148,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('AYUNS - Landrace').last);
     await tester.pumpAndSettle();
-    // She's nursing: the note says so, the usual time (Day 25–35) and the
-    // earliest date.
+    // No live piglets recorded: the note says from when she can be bred.
     expect(
-      find.text('${_en('breedFarrowedToday', {'sow': 'AYUNS', 'date': formatDate(todayString())})} '
-          '${_en('breedUsualWindowFuture', {
-            'from': formatDate(_plusDays(25)),
-            'to': formatDate(_plusDays(35)),
-            'earliest': formatDate(_plusDays(1)),
-          })}'),
+      find.text(_en('canBreedFrom', {
+        'sow': 'AYUNS',
+        'date': formatDate(todayString()),
+        'from': formatDate(_plusDays(1)),
+      })),
       findsOneWidget,
     );
     // No date can be right yet: the field says from when instead of an empty picker.
@@ -189,7 +187,10 @@ void main() {
     await _pump(tester, const [], _opener(openAddSowSheet));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, 'SOW-001'), 'ayuns');
+    // Choose how she is identified first, then type her tag number.
+    await tester.tap(find.byKey(const Key('idType-ear_tag')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('idValue')), 'ayuns');
     await tester.pumpAndSettle();
     expect(find.text(_en('idAlreadyUsed', {'id': 'ayuns'})), findsOneWidget);
     final add = find.widgetWithText(ElevatedButton, _en('addSow'));

@@ -13,9 +13,9 @@ import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
 import 'delete_breeding_flow.dart';
+import 'care_row.dart';
 import 'farrowing_handler_line.dart';
 import 'pen_cleaning_line.dart';
-import 'previous_plan_sheet.dart';
 import '../../breeding/sheets/pregnancy_lost_sheet.dart';
 import '../../shared/widgets/lucide_icons.dart';
 
@@ -124,6 +124,12 @@ class GestationCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 // Who will farrow her — names her caretaker too.
                 FarrowingHandlerLine(breeding: breeding),
+                // Her care this cycle — opens it, just her.
+                CareRow(
+                  breedingId: breeding.id,
+                  sowId: breeding.sowId,
+                  breeding: breeding,
+                ),
                 // Clean the pen first, then move her in.
                 PenCleaningLine(
                   vax: watchVaxController<VaccinationController>(context),
@@ -134,12 +140,15 @@ class GestationCard extends StatelessWidget {
                   breeding: breeding,
                   canAdd: true,
                 ),
-                FarrowingDayPlanLine(
-                  plan: farrowingDayPlanFrom(
-                    watchVaxController<VaccinationController>(context),
-                    breeding.id,
+                // What to give on the day she farrows — in her last 7 days
+                // (Near Farrowing), when it's needed.
+                if (daysRemaining <= 7)
+                  FarrowingDayPlanLine(
+                    plan: farrowingDayPlanFrom(
+                      watchVaxController<VaccinationController>(context),
+                      breeding.id,
+                    ),
                   ),
-                ),
                 if (breeding.notes.isNotEmpty)
                   CardInfoRow(
                     key: const Key('gestationCardNotes'),
@@ -151,10 +160,6 @@ class GestationCard extends StatelessWidget {
                     valueColor: AppColors.neutral800,
                   ),
                 // Plan this pregnancy like her last one — one tap, then confirm.
-                UsePreviousPlanButton(
-                  vax: watchVaxController<VaccinationController>(context),
-                  breeding: breeding,
-                ),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,

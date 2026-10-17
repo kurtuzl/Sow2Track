@@ -368,6 +368,21 @@ abstract final class Lucide {
     LucidePart.circle(11, 11, 8),
   ]);
 
+  /// Lucide `tag` — an ear tag.
+  static const tag = LucideGlyph([
+    LucidePart.path('M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z'),
+    LucidePart.circle(7.5, 7.5, 0.5, fill: 1),
+  ]);
+
+  /// Lucide `scissors` — an ear notch.
+  static const scissors = LucideGlyph([
+    LucidePart.circle(6, 6, 3),
+    LucidePart.path('M8.12 8.12 12 12'),
+    LucidePart.path('M20 4 8.12 15.88'),
+    LucidePart.circle(6, 18, 3),
+    LucidePart.path('M14.8 14.8 20 20'),
+  ]);
+
   /// Lucide `rotate-ccw-clock`.
   static const rotateCcwClock = LucideGlyph([
     LucidePart.path('M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'),

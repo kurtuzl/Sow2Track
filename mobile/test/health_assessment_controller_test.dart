@@ -350,7 +350,8 @@ void main() {
     expect(lact.assessStage, 'lactating');
     expect(lact.stage, SowLifecycle.lactating);
     expect(lact.lactation?.day, 5);
-    expect(lact.lactation?.weaningDate, vaxAddDays(vaxAddDays(today, -5), 37));
+    // Her planned weaning (30 days after).
+    expect(lact.lactation?.weaningDate, vaxAddDays(vaxAddDays(today, -5), 30));
     expect(lact.latest?.id, 'a1'); // the farrowed cycle's assessments
     expect(c.rows.firstWhere((r) => r.sowId == 's1').stage, SowLifecycle.gestation);
     final weaned = c.rows.firstWhere((r) => r.sowId == 's3');

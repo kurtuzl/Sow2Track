@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Check, CheckCircle2, ChevronDown, Lock, Pencil, RotateCcw, Trash2, User, UserMinus, UserPlus } from 'lucide-react'
 import { useLanguage } from '../../../hooks/useLanguage'
 import { formatDate, getTodayString } from '../../../lib/dates'
-import { isPenPrep, vaxRecordStatus, vaxStatusLabel, type VaxStatusKind } from '../../../lib/vaccinationTimeline'
+import { isFarrowingDayKey, isPenPrep, isWeaningPlan, vaxRecordStatus, vaxStatusLabel, type VaxStatusKind } from '../../../lib/vaccinationTimeline'
 import type { VaccinationRecord } from '../../../lib/types'
 import { CATEGORY_STYLES } from './categoryStyles'
 import { addedByLabelOf } from '../../../lib/careSummary'
@@ -28,6 +28,8 @@ interface Props {
   /** Not done and its cycle has ended: shown grey ("Not done · cycle
    *  ended"), with "Record as done" for care that was given but never ticked. */
   ended?: boolean
+  /** Flushing once she's bred again: "Not needed · already bred", view only. */
+  notNeeded?: boolean
   onRecordDone?: () => void
   /** Opens Create Task for this plan (a dated, open plan with no task yet). */
   onAssign?: () => void
@@ -88,7 +90,8 @@ export function VaxRecordCard({
   onUndo,
   onEdit,
   onDelete,
-  readOnly = false,
+  readOnly: readOnlyProp = false,
+  notNeeded = false,
   completableFrom = null,
   awaitingFarrowing = false,
   missed = false,
@@ -102,21 +105,33 @@ export function VaxRecordCard({
   const [open, setOpen] = useState(false)
   const cat = CATEGORY_STYLES[record.category]
   const today = getTodayString()
+  const readOnly = readOnlyProp || (notNeeded && !record.completed)
 
   function toggle() {
     setOpen((v) => !v)
   }
 
   // The one shared status (same as the Calendar and the sow card).
-  const status = vaxRecordStatus(record, { today, completableFrom, awaitingFarrowing, missed, ended: ended && !record.completed })
+  const status = vaxRecordStatus(record, {
+    today,
+    completableFrom,
+    awaitingFarrowing,
+    missed,
+    ended: ended && !record.completed,
+    notNeeded: notNeeded && !record.completed,
+  })
   const notYetCompletable = !record.completed && status.blockedReason !== null
-  // The pen cleaning / pen move: part of every pregnancy — not edited,
-  // deleted or given as a task (whoever farrows her does it).
-  const locked = isPenPrep(record)
-  // A dated, open plan with no task yet can be handed to the sow's caretaker.
+  // Planned automatically — the pen cleaning / pen move (part of every
+  // pregnancy, done by whoever farrows her) and Weaning (part of every
+  // litter): never edited or deleted.
+  const penPrep = isPenPrep(record)
+  const weaning = isWeaningPlan(record)
+  const locked = penPrep || weaning
+  // A dated, open plan with no task yet can be handed to the sow's caretaker
+  // (not the pen plans — whoever farrows her does them).
   const canAssign =
     Boolean(onAssign) &&
-    !locked &&
+    !penPrep &&
     !readOnly &&
     !record.completed &&
     !record.task &&
@@ -239,7 +254,7 @@ export function VaxRecordCard({
       {locked ? (
         <p data-testid="vax-record-locked" className="flex items-start justify-center gap-1.5 text-center text-[11px] text-neutral-500">
           <Lock className="mt-px size-3 flex-shrink-0" aria-hidden="true" />
-          {t('penPrepLocked')}
+          {t(weaning ? 'weaningLocked' : 'penPrepLocked')}
         </p>
       ) : (
       <div className="flex gap-2">
@@ -336,10 +351,15 @@ export function VaxRecordCard({
             data-testid="vax-can-do-early"
             className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
           >
-            {t('vaxCanDoEarly')}
+            {completableFrom ? t('vaxCanDoEarlySince', { date: formatDate(completableFrom) }) : t('vaxCanDoEarly')}
           </span>
         )}
       </div>
+      {awaitingFarrowing && !record.completed && isFarrowingDayKey(record.type, record.timingKey) && (
+        <div data-testid="vax-farrowing-form-hint" className="mt-1 text-[10px] font-medium text-pink-700">
+          {t('farrowingDayFormHint')}
+        </div>
+      )}
       {assignedLine}
       {addedByLine}
       {actions}

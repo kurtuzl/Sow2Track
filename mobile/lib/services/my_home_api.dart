@@ -71,6 +71,7 @@ class MyHomeApi {
     required int mummified,
     String? notes,
     List<String> completeVaccinationIds = const [],
+    List<String> recordGivenNames = const [],
   }) async {
     final data = await _client.post(
       '/api/breedings/mine/$breedingId/farrow',
@@ -84,6 +85,8 @@ class MyHomeApi {
         // Farrowing-day plan given at farrowing — marked done on that date.
         if (completeVaccinationIds.isNotEmpty)
           'completeVaccinationIds': completeVaccinationIds,
+        // Suggested care (not planned) ticked as given — recorded done.
+        if (recordGivenNames.isNotEmpty) 'recordGivenNames': recordGivenNames,
       },
     ) as Map<String, dynamic>;
     return Breeding.fromJson(data['breeding'] as Map<String, dynamic>);

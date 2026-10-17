@@ -25,6 +25,7 @@ import 'sheets/caretaker_health_assessment_sheet.dart';
 import 'widgets/caretaker_condition_sow_card.dart';
 import '../../shared/widgets/highlight_frame.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/view_all_sows_button.dart';
 
 /// Caretaker Health — the same page as Owner's Health (`SowConditionScreen`):
 /// the same [HealthPageHeader] (title, two tabs, risk stat cards + chips),
@@ -365,6 +366,8 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       sows: c.sows,
       breedings: c.breedings,
       initialSowId: widget.vaxSowId,
+      // Her weaning changed her breedings: reload them.
+      onWeaned: () => c.load(silent: true),
     );
   }
 
@@ -406,20 +409,12 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
         // "See all" (forward), on the right — ← top-left is the only "back".
         Align(
           alignment: Alignment.centerRight,
-          child: TextButton(
+          child: ViewAllSowsButton(
             key: const Key('healthViewAll'),
             onPressed: () => setState(() {
               _highlightSowId = _focusSowId;
               _focusSowId = null;
             }),
-            style: TextButton.styleFrom(foregroundColor: AppColors.emerald700),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(context.t('viewAllSows')),
-                const LucideIcon(Lucide.chevronRight, size: 18),
-              ],
-            ),
           ),
         ),
       if (task != null && focus == task.sowId) ...[

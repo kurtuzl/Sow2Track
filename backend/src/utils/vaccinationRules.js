@@ -6,21 +6,68 @@
 //   - "gestation" — an unfinished breeding with a CONFIRMED pregnancy. Sow
 //     records for that cycle can be planned/edited/completed (no piglets yet).
 //   - "lactating" — her latest breeding has farrowed within the last
-//     LACTATION_WINDOW_DAYS days and she has not been rebred since. Sow
+//     LACTATION_WINDOW_DAYS days, her litter isn't weaned yet (weaned_on)
+//     and she has not been rebred since. Sow
 //     (after-farrowing) and piglet records for that cycle can be
 //     added/edited/completed.
-//   - "none" — open, awaiting a pregnancy check, unsuccessful, or past
-//     weaning. Her records are view-only.
+//   - "none" — open, awaiting a pregnancy check, unsuccessful, weaned, or
+//     past weaning. Her records are view-only.
+// One cycle at a time: she's bred again only after her litter is weaned (or
+// 37 days after farrowing) — see nursingBreedError.
 // Only the cycle the sow is CURRENTLY in (gestation or lactating) is ever
-// writable; every other cycle's records are view-only — except the piglet
-// care of her last litter, which stays open until weaning (Day 37) even when
-// she is bred again before that (her piglets still need it).
+// writable; every other cycle's records are view-only — except her last
+// litter's care: a litter's care belongs to the litter, not the cycle. Her
+// after-farrowing care and the piglets' care stay open until weaning (Day 37,
+// or sooner once its Weaning is marked done) even when she is bred again
+// before that. Flushing (feeding up before breeding) isn't needed any more
+// then — she's already bred.
 
 const { manilaToday, isRealDate, readableDate } = require("./gestation");
 const { syncLinkedTaskDueDates } = require("./vaccinationRecordTasks");
 
 /** Lactation ends with the last scheduled column (piglet "Day 37"). */
 const LACTATION_WINDOW_DAYS = 37;
+
+/** The Weaning practice (sow "30 days after" / piglet "Day 30"). */
+const WEANING_KEYS = ["30d-af", "d30"];
+/** Flushing — feeding her up before breeding (sow "Days 31–35"). */
+const FLUSHING_KEY = "35d-af";
+
+/** The Weaning plan — planned automatically when she farrows (live piglets),
+ *  sow "30 days after". Marking it done records her weaning (weaned_on). */
+const WEANING = { name: "Weaning", category: "practice", timingKey: "30d-af" };
+
+/** A Weaning plan (the automatic one, or an older piglet "Day 30" one). */
+const isWeaningPlan = (record) =>
+  String(record?.name || "").trim().toLowerCase() === "weaning" &&
+  ((record.type === "sow" && record.timingKey === WEANING.timingKey) ||
+    (record.type === "piglet" && record.timingKey === "d30"));
+
+/** Her litter is weaned on or before `today`. */
+const isWeaned = (b, today) => Boolean(b?.weaned_on && b.weaned_on <= today);
+
+/**
+ * Breeding her on `breedingDate` with `litter` her latest farrowing (row with
+ * farrowing_date, born_alive, weaned_on): null when fine, else
+ * { reason, message }. One cycle at a time — she's bred only after her litter
+ * is weaned (or 37 days after farrowing). No live piglets: nothing to wean.
+ */
+const nursingBreedError = (litter, breedingDate) => {
+  if (!litter?.farrowing_date || Number(litter.born_alive) === 0) return null;
+  if (litter.weaned_on) {
+    return breedingDate < litter.weaned_on
+      ? {
+          reason: "BEFORE_WEANING",
+          message: `The breeding date must be on or after her weaning (${readableDate(litter.weaned_on)}).`,
+        }
+      : null;
+  }
+  if (breedingDate > addDays(litter.farrowing_date, LACTATION_WINDOW_DAYS)) return null;
+  return {
+    reason: "STILL_NURSING",
+    message: `Her piglets are still nursing (farrowed ${readableDate(litter.farrowing_date)}). Record the weaning first, then breed her.`,
+  };
+};
 
 const PAST_PLAN_MESSAGE =
   "A planned date can't be in the past. Pick today or a later date, or record it as done.";
@@ -89,13 +136,16 @@ const sowStatusOf = (breedings, today = manilaToday()) => {
     .filter((b) => b.completed && b.farrowing_date)
     .sort((a, b) => b.farrowing_date.localeCompare(a.farrowing_date))[0];
   const age = farrowed ? daysBetween(farrowed.farrowing_date, today) : -1;
-  const litter = farrowed && age >= 0 && age <= LACTATION_WINDOW_DAYS ? farrowed : null;
+  // Weaned (weaned_on): the litter has ended — she's no longer nursing.
+  const litter = farrowed && age >= 0 && age <= LACTATION_WINDOW_DAYS && !isWeaned(farrowed, today) ? farrowed : null;
   const active = list.find((b) => !b.completed);
   if (active) {
-    // Rebred (or awaiting a check): never lactating any more.
+    // Rebred (or awaiting a check): never lactating any more. Her litter's
+    // care stays open until weaning — unless its Weaning is marked done.
+    const open = litter && !litter.weaned ? litter : null;
     return active.pregnancy_status === "confirmed"
-      ? { status: "gestation", breeding: active, litter }
-      : { status: "none", breeding: active, litter };
+      ? { status: "gestation", breeding: active, litter: open }
+      : { status: "none", breeding: active, litter: open };
   }
   if (litter) return { status: "lactating", breeding: litter, litter };
   return { status: "none", breeding: null, litter: null };
@@ -109,10 +159,15 @@ const VIEW_ONLY_MESSAGE =
  * the sow's lifecycle state. Returns { error } (409) or { refDate } — the
  * date the record's timing columns are measured from.
  */
-const writableCycle = ({ type, breedingId }, state) => {
-  // Her last litter's piglet care stays open until weaning, even after she is
-  // bred again.
-  if (type === "piglet" && breedingId && state.litter && state.litter.id === breedingId) {
+const writableCycle = ({ type, breedingId, timingKey = null, scheduledDate = null }, state) => {
+  // Her last litter's care stays open until weaning, even after she is bred
+  // again: the piglets', and her own after-farrowing care (not Flushing).
+  if (
+    breedingId &&
+    state.litter &&
+    state.litter.id === breedingId &&
+    isLitterCare({ type, timingKey, scheduledDate }, state.litter.farrowing_date)
+  ) {
     return { refDate: state.litter.farrowing_date, status: "lactating" };
   }
   if (!breedingId || !state.breeding || state.breeding.id !== breedingId) {
@@ -145,6 +200,16 @@ const isAfterFarrowingKey = (type, timingKey) =>
 /** Farrowing Day or After Farrowing: dated from the actual farrowing day. */
 const isDatedAtFarrowingKey = (type, timingKey) =>
   type === "piglet" || (type === "sow" && SOW_COLS.some((c) => c.key === timingKey && c.offset >= 0));
+
+/** A litter's care: a piglet plan, or her own after-farrowing care (an After
+ *  Farrowing column, or Other care dated from farrowing on) — never Flushing,
+ *  which she doesn't need once she's bred again. */
+function isLitterCare({ type, timingKey, scheduledDate }, farrowingDate) {
+  if (type === "piglet") return true;
+  if (type !== "sow" || timingKey === FLUSHING_KEY) return false;
+  if (timingKey) return isAfterFarrowingKey(type, timingKey);
+  return Boolean(scheduledDate && farrowingDate && scheduledDate >= farrowingDate);
+}
 
 /** In gestation, a Farrowing Day / After Farrowing / piglet record has no
  *  date and can't be done — it's dated from the actual farrowing day. */
@@ -215,6 +280,41 @@ const completeFarrowingDayPlan = async (exec, breedingId, ids, farrowingDate, co
        AND vaccination_record_id IN (SELECT id FROM vaccination_records WHERE breeding_id = $2 AND completed)`,
     [list, breedingId]
   );
+};
+
+// Asked on the Farrowing Result form even when nothing was planned — same as
+// the apps' recommended Farrowing Day list. Never pre-ticked: only what the
+// farmer ticks as given is recorded.
+const FARROWING_DAY_SUGGESTIONS = [{ name: "Antibiotic Injection", category: "medication" }];
+
+/**
+ * Records the suggested farrowing-day care ticked as given on Record
+ * Farrowing (nothing was planned for it): a done sow Farrowing Day record,
+ * dated the farrowing day. Only names from FARROWING_DAY_SUGGESTIONS, and
+ * never a second one when this cycle already has it. Run inside the
+ * farrowing transaction.
+ */
+const recordFarrowingDayGiven = async (exec, breedingId, names, farrowingDate, completedBy, completedByUid = null) => {
+  const wanted = Array.isArray(names)
+    ? names.filter((n) => typeof n === "string").map((n) => n.trim().toLowerCase())
+    : [];
+  const items = FARROWING_DAY_SUGGESTIONS.filter((s) => wanted.includes(s.name.toLowerCase()));
+  for (const item of items) {
+    await exec.query(
+      `INSERT INTO vaccination_records (
+         farm_id, owner_id, sow_id, breeding_id, type, name, category, notes, timing_key,
+         scheduled_date, completed, completed_date, completed_by, is_ad_hoc, created_by_uid, completed_by_uid
+       )
+       SELECT b.farm_id, b.owner_id, b.sow_id, b.id, 'sow', $2, $3, '', 'farrowing', $4, true, $4, $5, false, $6, $6
+       FROM breedings b
+       WHERE b.id = $1 AND NOT EXISTS (
+         SELECT 1 FROM vaccination_records v
+         WHERE v.breeding_id = b.id AND v.type = 'sow' AND v.timing_key = 'farrowing'
+           AND lower(trim(v.name)) = lower($2)
+       )`,
+      [breedingId, item.name, item.category, farrowingDate, completedBy, completedByUid]
+    );
+  }
 };
 
 /** The date range a timing column covers for this cycle, or null when the
@@ -303,6 +403,16 @@ const PEN_PREP_SQL = (v = "v") => `(${v}.type = 'sow' AND (
 const PEN_PREP_LOCKED =
   "This is part of every pregnancy, so it can't be changed or removed. Its date follows her expected farrowing.";
 
+const WEANING_LOCKED =
+  "Weaning is part of every litter, so it can't be changed or removed. Its date follows her farrowing — mark it done on the day her piglets were weaned.";
+
+/** Planned automatically (the pen cleaning, the pen move, Weaning): never
+ *  edited or deleted — only marked done / undone. */
+const isLockedPlan = (record) => isPenPrep(record) || isWeaningPlan(record);
+
+/** Why a locked plan can't be changed or removed. */
+const lockedPlanMessage = (record) => (isWeaningPlan(record) ? WEANING_LOCKED : PEN_PREP_LOCKED);
+
 /**
  * Plans "Clean Farrowing Pen" for a just-confirmed breeding, unless that
  * cycle already has it. Dated 10 days before the expected farrowing (or
@@ -359,13 +469,16 @@ const shiftBeforeFarrowingDates = async (exec, breedingId, days) => {
   return result.rowCount ?? 0;
 };
 
-/** Earliest date a record may be marked done: its column's window start,
- *  else its own scheduled date. */
+/** Earliest date a record may be marked done: its planned day — never
+ *  before it (care follows the recommended schedule). Not planned yet: its
+ *  column's window start. */
 const completableFrom = (record, refDate) => {
   if (refDate && isPenCleaning(record)) return addDays(refDate, -PEN_CLEANING_FROM_DAYS);
+  // Weaning is a farm event, not a schedule: any day after she farrowed.
+  if (refDate && isWeaningPlan(record)) return addDays(refDate, 1);
+  if (record.scheduledDate) return record.scheduledDate;
   const range = slotRangeOf(record.type, record.timingKey, refDate);
-  if (range) return range.minDate;
-  return record.scheduledDate || null;
+  return range ? range.minDate : null;
 };
 
 /** Validates a planned date: real, today or later (Philippine time), and
@@ -432,6 +545,68 @@ const validateRecordGivenDate = (date, type, cycle, today = manilaToday()) => {
 // A farrowing with no live piglets (all stillborn / mummified): her open
 // piglet plans go — there's no litter to give them to. Her own after-
 // farrowing care stays; piglet care already marked done stays as history.
+/**
+ * Her litter's Weaning, planned when her pregnancy is confirmed (with the pen
+ * cleaning and the pen move) — no date yet: it waits for the actual farrowing
+ * day (synced then, 30 days after). Removed if she farrows with no live
+ * piglets (autoPlanWeaning). Run inside the confirmation transaction.
+ */
+const autoPlanWeaningPending = async (exec, breeding) => {
+  if (!breeding?.id || breeding.completed) return;
+  const { rows } = await exec.query(
+    `SELECT 1 FROM vaccination_records
+     WHERE breeding_id = $1 AND lower(trim(name)) = 'weaning'
+       AND ((type = 'sow' AND timing_key = $2) OR (type = 'piglet' AND timing_key = 'd30'))
+     LIMIT 1`,
+    [breeding.id, WEANING.timingKey]
+  );
+  if (rows && rows.length > 0) return;
+  await exec.query(
+    `INSERT INTO vaccination_records (
+       farm_id, owner_id, sow_id, breeding_id, type, name, category, notes, timing_key,
+       scheduled_date, completed, is_ad_hoc
+     )
+     VALUES ($1, $2, $3, $4, 'sow', $5, $6, '', $7, NULL, false, false)`,
+    [breeding.farm_id, breeding.owner_id, breeding.sow_id, breeding.id, WEANING.name, WEANING.category, WEANING.timingKey]
+  );
+};
+
+/**
+ * The Weaning plan when she farrows with live piglets: one, sow "30 days
+ * after" (farrowing + 30), unless she already has one. No live piglets:
+ * nothing to wean — an open one is removed. Run inside the farrowing
+ * transaction (after the dates are synced).
+ */
+const autoPlanWeaning = async (exec, breedingId, farrowingDate, bornAlive) => {
+  if (!farrowingDate) return;
+  if (Number(bornAlive) === 0) {
+    await exec.query(
+      `DELETE FROM vaccination_records
+       WHERE breeding_id = $1 AND NOT completed AND lower(trim(name)) = 'weaning'
+         AND ((type = 'sow' AND timing_key = $2) OR (type = 'piglet' AND timing_key = 'd30'))`,
+      [breedingId, WEANING.timingKey]
+    );
+    return;
+  }
+  const { rows } = await exec.query(
+    `SELECT 1 FROM vaccination_records
+     WHERE breeding_id = $1 AND lower(trim(name)) = 'weaning'
+       AND ((type = 'sow' AND timing_key = $2) OR (type = 'piglet' AND timing_key = 'd30'))
+     LIMIT 1`,
+    [breedingId, WEANING.timingKey]
+  );
+  if (rows && rows.length > 0) return;
+  await exec.query(
+    `INSERT INTO vaccination_records (
+       farm_id, owner_id, sow_id, breeding_id, type, name, category, notes, timing_key,
+       scheduled_date, completed, is_ad_hoc
+     )
+     SELECT farm_id, owner_id, sow_id, id, 'sow', $2, $3, '', $4, $5::date, false, false
+     FROM breedings WHERE id = $1`,
+    [breedingId, WEANING.name, WEANING.category, WEANING.timingKey, addDays(farrowingDate, 30)]
+  );
+};
+
 const removePigletPlansIfNoLitter = async (exec, breedingId, bornAlive) => {
   if (Number(bornAlive) !== 0) return;
   await exec.query(
@@ -454,7 +629,12 @@ const colOf = (type, timingKey) => (type === "piglet" ? PIGLET_COLS : SOW_COLS).
 /** Something on a timeline slot — planned, or recorded as done there (not
  *  "other care" given off the timeline, not the automatic pen move). */
 const isOwnSlotPlan = (r) =>
-  Boolean(r.timingKey) && Boolean(colOf(r.type, r.timingKey)) && !isPenTransfer(r) && !isPenCleaning(r);
+  Boolean(r.timingKey) &&
+  Boolean(colOf(r.type, r.timingKey)) &&
+  !isPenTransfer(r) &&
+  !isPenCleaning(r) &&
+  // Weaning is planned automatically — never carried over.
+  !isWeaningPlan(r);
 
 /**
  * Pure: the date a carried-over plan gets on a cycle IN GESTATION — null
@@ -504,6 +684,18 @@ const previousPlanSuggestions = (previousRecords, currentRecords, expectedFarrow
 };
 
 module.exports = {
+  WEANING_LOCKED,
+  isLockedPlan,
+  lockedPlanMessage,
+  autoPlanWeaningPending,
+  WEANING,
+  isWeaningPlan,
+  isWeaned,
+  nursingBreedError,
+  autoPlanWeaning,
+  WEANING_KEYS,
+  FLUSHING_KEY,
+  isLitterCare,
   removePigletPlansIfNoLitter,
   planKeyOf,
   carryOverDateOf,
@@ -531,6 +723,8 @@ module.exports = {
   awaitingFarrowingError,
   syncVaccinationDatesToFarrowing,
   completeFarrowingDayPlan,
+  FARROWING_DAY_SUGGESTIONS,
+  recordFarrowingDayGiven,
   PEN_TRANSFER,
   isPenTransfer,
   autoPlanPenTransfer,

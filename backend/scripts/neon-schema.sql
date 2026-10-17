@@ -143,6 +143,11 @@ CREATE TABLE sows (
   farm_id                        TEXT NOT NULL REFERENCES farms(id) ON DELETE RESTRICT,
   owner_id                       TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
   tag_id                         TEXT NOT NULL,
+  -- How she is identified: ear tag / ear notch / name (NULL = not set yet).
+  id_type                        TEXT CHECK (id_type IS NULL OR id_type IN ('ear_tag', 'ear_notch', 'name')),
+  looks                          TEXT NOT NULL DEFAULT '',
+  -- Where she is now (not an ID: it changes when she moves).
+  pen                            TEXT NOT NULL DEFAULT '',
   breed                          TEXT NOT NULL DEFAULT '',
   weight                         TEXT NOT NULL DEFAULT '',
   status                         TEXT NOT NULL DEFAULT 'Open' CHECK (status IN ('Open', 'In Gestation')),
@@ -173,6 +178,9 @@ CREATE TABLE boars (
   farm_id            TEXT NOT NULL REFERENCES farms(id) ON DELETE RESTRICT,
   owner_id           TEXT NOT NULL REFERENCES users(uid) ON DELETE RESTRICT,
   boar_number        TEXT NOT NULL,
+  id_type            TEXT CHECK (id_type IS NULL OR id_type IN ('ear_tag', 'ear_notch', 'name')),
+  looks              TEXT NOT NULL DEFAULT '',
+  pen                TEXT NOT NULL DEFAULT '',
   breed              TEXT NOT NULL DEFAULT '',
   weight             TEXT NOT NULL DEFAULT '',
   notes              TEXT NOT NULL DEFAULT '',
@@ -224,6 +232,11 @@ CREATE TABLE breedings (
   -- Who records THIS pregnancy's farrowing: NULL = the Owner; a caretaker id
   -- = handed over on the gestation card (2026-10-13 farrowing hand-over).
   farrowing_caretaker_id  TEXT REFERENCES caretakers(id) ON DELETE SET NULL,
+  -- The day her litter was weaned (2026-10-17 weaning): one cycle at a time —
+  -- she's bred again only after it (or 37 days after farrowing).
+  weaned_on               DATE,
+  -- Why her litter ended that day (2026-10-17): weaned / died / fostered.
+  litter_end_reason       TEXT CHECK (litter_end_reason IN ('weaned', 'died', 'fostered')),
   created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
   -- Behavior-preserving: only checked once a litter has actually been
@@ -231,6 +244,9 @@ CREATE TABLE breedings (
   -- farrowed yet).
   CONSTRAINT chk_litter_sum CHECK (
     total_born IS NULL OR (born_alive + stillborn + mummified = total_born)
+  ),
+  CONSTRAINT chk_weaned_after_farrowing CHECK (
+    weaned_on IS NULL OR (farrowing_date IS NOT NULL AND weaned_on > farrowing_date)
   )
 );
 

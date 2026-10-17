@@ -11,6 +11,7 @@ import '../../shared/widgets/snack.dart';
 import '../../state/sow_controller.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../widgets/identification_fields.dart';
 
 /// Figma `modals/AddSowModal.tsx` → `POST /api/sows`. Register Single or
 /// Register Multiple (Save & Add Another / Done, with a session chip list).
@@ -54,6 +55,11 @@ class _AddSowFormState extends State<_AddSowForm> {
   final _weight = TextEditingController();
   final _notes = TextEditingController();
   final _otherBreedText = TextEditingController();
+  final _looks = TextEditingController();
+  final _pen = TextEditingController();
+
+  /// How she's identified — chosen first.
+  String? _idType;
 
   _Mode _mode = _Mode.single;
   String _breed = _breeds.first;
@@ -66,14 +72,20 @@ class _AddSowFormState extends State<_AddSowForm> {
     _weight.dispose();
     _notes.dispose();
     _otherBreedText.dispose();
+    _looks.dispose();
+    _pen.dispose();
     super.dispose();
   }
 
+  // Register Multiple: the next one is usually marked the same way, so the
+  // way stays chosen.
   void _resetFields() {
     _sowId.clear();
     _weight.clear();
     _notes.clear();
     _otherBreedText.clear();
+    _looks.clear();
+    _pen.clear();
     setState(() {
       _breed = _breeds.first;
     });
@@ -82,6 +94,10 @@ class _AddSowFormState extends State<_AddSowForm> {
   /// Creates one sow. Returns the trimmed Sow ID on success, `null` on failure
   /// (a snackbar has already been shown).
   Future<String?> _create() async {
+    if (_idType == null) {
+      showSnack(context, context.tRead('idTypeNotSetHint'), isError: true);
+      return null;
+    }
     if (!_formKey.currentState!.validate()) return null;
     final tagId = _sowId.text.trim();
 
@@ -109,6 +125,10 @@ class _AddSowFormState extends State<_AddSowForm> {
     try {
       await context.read<SowController>().createSow(
             tagId: tagId,
+            idType: _idType,
+            // Looks only go with a name.
+            looks: _idType == idTypeName ? _looks.text.trim() : '',
+            pen: _pen.text.trim(),
             breed: breed,
             weight: _weight.text.trim().isEmpty ? null : _weight.text.trim(),
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
@@ -170,7 +190,8 @@ class _AddSowFormState extends State<_AddSowForm> {
     };
     final typed = _sowId.text.trim();
     final missing = [
-      if (typed.isEmpty) '${context.t('sow')} ID',
+      if (_idType == null) context.t('idTypeStillNeeded'),
+      if (typed.isEmpty && _idType != null) context.t('sowIdLabel'),
       if (_breed == _otherBreed && _otherBreedText.text.trim().isEmpty) context.t('otherBreed'),
     ];
     final blocked = missing.isNotEmpty || taken.contains(typed.toLowerCase());
@@ -195,6 +216,16 @@ class _AddSowFormState extends State<_AddSowForm> {
             const SizedBox(height: 16),
           ],
           _SowFields(
+            idField: IdentificationFields(
+              boar: false,
+              idType: _idType,
+              onIdType: (v) => setState(() => _idType = v),
+              id: _sowId,
+              looks: _looks,
+              pen: _pen,
+              enabled: !_saving,
+              takenIds: taken,
+            ),
             sowId: _sowId,
             weight: _weight,
             notes: _notes,
@@ -383,7 +414,12 @@ class _SowFields extends StatelessWidget {
     this.previousGestationDays,
     this.breedOptions = _breeds,
     this.takenIds = const {},
+    this.idField,
   });
+
+  /// How she's identified + her ID + pen (`IdentificationFields`) — shown
+  /// in place of the plain ID box.
+  final Widget? idField;
 
   /// Sow IDs already used (lower-cased) — said while typing.
   final Set<String> takenIds;
@@ -405,19 +441,23 @@ class _SowFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Label('${context.t('sow')} ID'),
-        const SizedBox(height: 6),
-        TextFormField(
-          controller: sowId,
-          enabled: enabled,
-          textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(hintText: 'SOW-001'),
-          validator: (v) => (v == null || v.trim().isEmpty)
-              ? context.tRead('sowIdRequired')
-              : takenIds.contains(v.trim().toLowerCase())
-                  ? context.tRead('idAlreadyUsed', {'id': v.trim()})
-                  : null,
-        ),
+        if (idField != null)
+          idField!
+        else ...[
+          _Label('${context.t('sow')} ID'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: sowId,
+            enabled: enabled,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(hintText: 'SOW-001'),
+            validator: (v) => (v == null || v.trim().isEmpty)
+                ? context.tRead('sowIdRequired')
+                : takenIds.contains(v.trim().toLowerCase())
+                    ? context.tRead('idAlreadyUsed', {'id': v.trim()})
+                    : null,
+          ),
+        ],
         const SizedBox(height: 16),
         _Label(context.t('breed')),
         const SizedBox(height: 6),
@@ -532,9 +572,13 @@ class SowFormFields extends StatelessWidget {
     required this.previousGestationDays,
     this.breedOptions = _breeds,
     this.takenIds = const {},
+    this.idField,
   });
 
   final Set<String> takenIds;
+  /// How she's identified + her ID + pen (`IdentificationFields`) — shown
+  /// in place of the plain ID box.
+  final Widget? idField;
 
   final TextEditingController sowId;
   final TextEditingController weight;
@@ -563,6 +607,7 @@ class SowFormFields extends StatelessWidget {
       previousGestationDays: previousGestationDays,
       breedOptions: breedOptions,
       takenIds: takenIds,
+      idField: idField,
     );
   }
 }

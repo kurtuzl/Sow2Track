@@ -1,3 +1,4 @@
+import type { IdType } from './identification'
 /** Roles recognised by the backend (backend/src/controllers/userController.js). */
 export type UserRole = 'Owner' | 'Caretaker' | 'Admin'
 
@@ -58,6 +59,13 @@ export type SowStatus = 'Open' | 'In Gestation'
 export interface Sow {
   id: string
   tagId: string
+  /** How she's identified — ear tag, ear notch or name; null/absent = not
+   *  set yet (registered before this was asked). */
+  idType?: IdType | null
+  /** How she looks (with a name). */
+  looks?: string
+  /** Where she is now (not an ID — it changes when she moves). */
+  pen?: string
   breed: string
   /** Weight in kg, entered as free text. May be empty. */
   weight: string
@@ -87,6 +95,9 @@ export interface Sow {
 /** Fields captured by the Add Sow form (Figma `AddSowModal`, single mode). */
 export interface SowRegistrationInput {
   tagId: string
+  idType?: IdType | null
+  looks?: string
+  pen?: string
   breed: string
   weight: string
   notes: string
@@ -100,6 +111,9 @@ export type ArchiveReason = 'sold' | 'culled' | 'died' | 'other'
 
 export interface SowUpdateInput {
   tagId?: string
+  idType?: IdType | null
+  looks?: string
+  pen?: string
   breed?: string
   weight?: string
   notes?: string
@@ -120,6 +134,11 @@ export interface SowUpdateInput {
 export interface Boar {
   id: string
   boarNumber: string
+  /** How he's identified; null/absent = not set yet. */
+  idType?: IdType | null
+  looks?: string
+  /** Where he is now. */
+  pen?: string
   breed: string
   /** Weight in kg, entered as free text. May be empty. */
   weight: string
@@ -137,6 +156,9 @@ export interface Boar {
 /** Fields captured by the Add Boar form (Figma `AddBoarModal`, single mode). */
 export interface BoarRegistrationInput {
   boarNumber: string
+  idType?: IdType | null
+  looks?: string
+  pen?: string
   breed: string
   weight: string
   notes: string
@@ -146,6 +168,9 @@ export interface BoarRegistrationInput {
 /** Partial boar edit — used by the Edit Boar modal and Archive/Restore actions. */
 export interface BoarUpdateInput {
   boarNumber?: string
+  idType?: IdType | null
+  looks?: string
+  pen?: string
   breed?: string
   weight?: string
   notes?: string
@@ -231,6 +256,12 @@ export interface Breeding {
   /** Who records this pregnancy's farrowing: null = the Owner; else the
    *  caretaker it was handed over to on the gestation card. */
   farrowingCaretakerId?: string | null
+  /** The day her litter was weaned (or her piglets died / were moved); null
+   *  = not yet. Weaning ends her After Farrowing stage. */
+  weanedOn?: string | null
+  /** Why her litter ended that day: weaned, all piglets died, or moved to
+   *  another sow. */
+  litterEndReason?: LitterEndReason | null
   /** Who confirmed the pregnancy / marked the breeding unsuccessful (null:
    *  not decided yet, or decided before this was recorded). */
   decidedBy?: { role: 'Owner' | 'Caretaker'; userId: string | null; name: string; at: string | null } | null
@@ -870,3 +901,6 @@ export interface AssessmentRecheckInput {
   title: string
   description: string
 }
+
+/** Why her litter ended: weaned (normal), all piglets died, or moved to another sow. */
+export type LitterEndReason = 'weaned' | 'died' | 'fostered'

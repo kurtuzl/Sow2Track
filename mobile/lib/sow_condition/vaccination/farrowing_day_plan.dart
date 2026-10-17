@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
+import '../../core/vaccination_recommendations.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
@@ -76,26 +77,39 @@ class FarrowingDayPlanLine extends StatelessWidget {
   }
 }
 
-/// Record Farrowing's checklist: tick what was given at farrowing — those
-/// are marked done on the farrowing date in the same save. Not shown when
-/// nothing was planned.
+/// Record Farrowing's checklist — always asked: what was planned, plus the
+/// suggested care that wasn't (never pre-ticked). Ticked ones are recorded
+/// done on the farrowing date in the same save. Same as Web.
 class FarrowingDayChecklist extends StatelessWidget {
   const FarrowingDayChecklist({
     super.key,
     required this.plan,
     required this.selectedIds,
     required this.onToggle,
+    this.selectedNames = const {},
+    this.onToggleName,
     this.enabled = true,
   });
 
   final List<VaccinationRecord> plan;
   final Set<String> selectedIds;
   final ValueChanged<String> onToggle;
+
+  /// The suggested items ticked as given (by name).
+  final Set<String> selectedNames;
+  final ValueChanged<String>? onToggleName;
   final bool enabled;
 
   @override
   Widget build(BuildContext context) {
-    if (plan.isEmpty) return const SizedBox.shrink();
+    final suggestions = onToggleName == null
+        ? const <RecommendedVaxItem>[]
+        : farrowingDaySuggestions(plan);
+    if (plan.isEmpty && suggestions.isEmpty) return const SizedBox.shrink();
+    Text tag(String category, String key) => Text(
+      '${context.t(vaxCategoryStyle(category).labelKey)} · ${context.t(key)}',
+      style: const TextStyle(fontSize: 12),
+    );
     // A Material (not a decorated Container) so the checkbox rows' ink
     // splashes paint on the pink surface.
     return Material(
@@ -118,12 +132,14 @@ class FarrowingDayChecklist extends StatelessWidget {
                   color: AppColors.pink700,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  context.t('farrowingDayPlanTitle'),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.neutral800,
+                Expanded(
+                  child: Text(
+                    context.t('farrowingDayAskTitle'),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.neutral800,
+                    ),
                   ),
                 ),
               ],
@@ -149,9 +165,32 @@ class FarrowingDayChecklist extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                subtitle: Text(
-                  context.t(vaxCategoryStyle(r.category).labelKey),
-                  style: const TextStyle(fontSize: 12),
+                subtitle: tag(r.category, 'farrowingDayPlannedTag'),
+              ),
+            for (final s in suggestions)
+              CheckboxListTile(
+                key: Key('farrowingDaySuggested-${s.name}'),
+                value: selectedNames.contains(s.name),
+                onChanged: enabled ? (_) => onToggleName!(s.name) : null,
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(
+                  s.name,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: tag(s.category, 'farrowingDaySuggestedTag'),
+              ),
+            if (plan.isNotEmpty)
+              Text(
+                context.t('farrowingDayNotTickedNote'),
+                key: const Key('farrowingDayNotTicked'),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.neutral500,
                 ),
               ),
           ],

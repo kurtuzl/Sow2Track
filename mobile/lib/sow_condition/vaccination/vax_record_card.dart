@@ -82,6 +82,10 @@ bool viewerCanUndoRecord(BuildContext context, VaccinationRecord r) {
 /// "Added by you" or another caretaker's name. Null on a caretaker's plan the
 /// Owner gave as a task — "The Owner assigned this to you" already says so.
 String? careAddedByText(BuildContext context, VaccinationRecord r) {
+  // The pen cleaning, the pen move, Weaning: planned by the system.
+  if (isLockedPlan(type: r.type, timingKey: r.timingKey, name: r.name)) {
+    return context.t('careAddedAuto');
+  }
   final name = r.createdByCaretakerName;
   final caretaker = viewerIsCaretaker(context);
   if (name == null || name.isEmpty) {
@@ -141,6 +145,7 @@ class VaxRecordCard extends StatefulWidget {
     this.awaitingFarrowing = false,
     this.missed = false,
     this.ended = false,
+    this.notNeeded = false,
     this.onRecordDone,
     this.onAssign,
     this.assignBlockedReason,
@@ -166,6 +171,9 @@ class VaxRecordCard extends StatefulWidget {
   /// "Record as done" for care that was given but never ticked.
   final bool ended;
   final VoidCallback? onRecordDone;
+
+  /// Flushing once she's bred again: "Not needed · already bred", view only.
+  final bool notNeeded;
 
   /// An After Farrowing record planned during gestation: no date yet, and it
   /// can't be marked done until she farrows.
@@ -193,6 +201,10 @@ class VaxRecordCard extends StatefulWidget {
 class _VaxRecordCardState extends State<VaxRecordCard> {
   bool _open = false;
 
+  /// View only — or Flushing she no longer needs.
+  bool get _readOnly =>
+      widget.readOnly || (widget.notNeeded && !widget.record.completed);
+
   @override
   Widget build(BuildContext context) {
     final r = widget.record;
@@ -211,6 +223,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
       awaitingFarrowing: widget.awaitingFarrowing,
       missed: widget.missed,
       ended: widget.ended && !widget.record.completed,
+      notNeeded: widget.notNeeded && !widget.record.completed,
     );
     String statusText = '';
     if (r.completed) {
@@ -354,6 +367,23 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                                         ],
                                       ),
                                     ),
+                                  // Farrowing-day care is ticked on the
+                                  // Farrowing Result form.
+                                  if (widget.awaitingFarrowing &&
+                                      !r.completed &&
+                                      isFarrowingDayKey(r.type, r.timingKey))
+                                    Padding(
+                                      key: const Key('vaxFarrowingFormHint'),
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        context.t('farrowingDayFormHint'),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500,
+                                          color: AppColors.pink700,
+                                        ),
+                                      ),
+                                    ),
                                   if (careAddedByText(context, r)
                                       case final addedBy?)
                                     Padding(
@@ -383,7 +413,13 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                                         ),
                                       ),
                                       child: Text(
-                                        context.t('vaxCanDoEarly'),
+                                        widget.completableFrom == null
+                                            ? context.t('vaxCanDoEarly')
+                                            : context.t('vaxCanDoEarlySince', {
+                                                'date': formatDate(
+                                                  widget.completableFrom,
+                                                ),
+                                              }),
                                         style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w700,
@@ -427,15 +463,23 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
       awaitingFarrowing: widget.awaitingFarrowing,
       missed: widget.missed,
       ended: widget.ended && !widget.record.completed,
+      notNeeded: widget.notNeeded && !widget.record.completed,
     );
     final notYetCompletable = !r.completed && status.blockedKey != null;
-    // The pen cleaning / pen move: part of every pregnancy — not edited,
-    // deleted or given as a task; done by whoever farrows her.
-    final penLocked = isPenPrep(
+    // Planned automatically — the pen cleaning / pen move (part of every
+    // pregnancy, done by whoever farrows her; never given as a task) and
+    // Weaning (part of every litter): never edited or deleted.
+    final penPrep = isPenPrep(
       type: r.type,
       timingKey: r.timingKey,
       name: r.name,
     );
+    final weaning = isWeaningPlan(
+      type: r.type,
+      timingKey: r.timingKey,
+      name: r.name,
+    );
+    final penLocked = penPrep || weaning;
     final canDo = viewerCanDoPenPrep(context, r);
     // A caretaker changes only what they may (see viewerCanChangeRecord).
     final canChange = viewerCanChangeRecord(context, r) && !penLocked;
@@ -464,7 +508,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
           // Why Mark Done isn't available yet — on its own line, so the
           // date is never cut off inside the button.
           // An ended cycle's open plan: record it as done (asks the day).
-          if (widget.readOnly &&
+          if (_readOnly &&
               widget.ended &&
               !r.completed &&
               widget.onRecordDone != null) ...[
@@ -485,7 +529,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
             ),
             const SizedBox(height: 6),
           ],
-          if (!widget.readOnly && notYetCompletable) ...[
+          if (!_readOnly && notYetCompletable) ...[
             Row(
               key: const Key('vaxBlockedReason'),
               children: [
@@ -509,8 +553,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
             ),
             const SizedBox(height: 6),
           ],
-          if (!widget.readOnly &&
-              ((!r.completed && canDo) || canUndo || canChange))
+          if (!_readOnly && ((!r.completed && canDo) || canUndo || canChange))
             Row(
               children: [
                 if ((!r.completed && canDo) || canUndo)
@@ -520,7 +563,10 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                       child: r.completed
                           ? OutlinedButton.icon(
                               onPressed: busy ? null : widget.onUndo,
-                              icon: const LucideIcon(Lucide.rotateCcw, size: 18),
+                              icon: const LucideIcon(
+                                Lucide.rotateCcw,
+                                size: 18,
+                              ),
                               label: Text(
                                 context.t('undoCompletion'),
                                 overflow: TextOverflow.ellipsis,
@@ -584,11 +630,13 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                 ],
               ],
             ),
-          if (!widget.readOnly && !canChange) ...[
+          if (!_readOnly && !canChange) ...[
             const SizedBox(height: 6),
             Text(
               context.t(
-                penLocked
+                weaning
+                    ? 'weaningLocked'
+                    : penLocked
                     ? (canDo ? 'penPrepLocked' : 'penOwnerDoes')
                     : r.task != null
                     ? 'vaxOwnerTaskLockedNote'
@@ -598,7 +646,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
               style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
             ),
           ],
-          if (!widget.readOnly && r.completed && !canUndo && canDo) ...[
+          if (!_readOnly && r.completed && !canUndo && canDo) ...[
             const SizedBox(height: 6),
             Text(
               context.t('vaxUndoNotYoursNote'),
@@ -607,7 +655,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
             ),
           ],
           if (widget.onUnassign != null &&
-              !widget.readOnly &&
+              !_readOnly &&
               r.task != null &&
               !r.task!.completed) ...[
             const SizedBox(height: 8),
@@ -631,8 +679,8 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
             ),
           ],
           if (widget.onAssign != null &&
-              !penLocked &&
-              !widget.readOnly &&
+              !penPrep &&
+              !_readOnly &&
               !r.completed &&
               r.task == null &&
               (r.scheduledDate ?? '').isNotEmpty &&

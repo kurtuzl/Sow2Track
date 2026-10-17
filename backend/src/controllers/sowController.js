@@ -6,6 +6,7 @@ const {
 const { findMyActiveCaretaker, canViewSow } = require("../utils/caretakerAccess");
 const { manilaToday } = require("../utils/gestation");
 const { ARCHIVED_REASON, endPregnancy } = require("../utils/pregnancyLoss");
+const { parseIdentification, serializeIdentification } = require("../utils/identification");
 
 // Archiving a sow (died, sold) ends a pregnancy she's in — confirmed or
 // waiting for her check — so it doesn't keep running: kept as a failed
@@ -190,6 +191,9 @@ const parsePreviousGestationDays = (raw) => {
 const serializeSow = (row) => ({
   id: row.id,
   tagId: row.tag_id,
+  // How she's identified (ear tag / ear notch / name; null = not set yet),
+  // how she looks (with a name) and where she is now.
+  ...serializeIdentification(row),
   breed: row.breed,
   weight: row.weight,
   status: row.status,
@@ -397,6 +401,11 @@ const createSow = async (req, res) => {
     if (!tagId) {
       return res.status(400).json({ success: false, message: "tagId is required." });
     }
+    const identification = parseIdentification(body);
+    if (identification.error) {
+      return res.status(400).json({ success: false, message: identification.error });
+    }
+    const { id_type: idType = null, looks = "", pen = "" } = identification.fields;
 
     const previousGestation = parsePreviousGestationDays(body.previousGestationDays);
     if (previousGestation.error) {
@@ -409,11 +418,11 @@ const createSow = async (req, res) => {
       result = await pool.query(
         `INSERT INTO sows (
            farm_id, owner_id, tag_id, breed, weight, status, notes,
-           previous_gestation_days, manual_previous_gestation_days
+           previous_gestation_days, manual_previous_gestation_days, id_type, looks, pen
          )
-         VALUES ($1, $2, $3, $4, $5, 'Open', $6, $7, $7)
+         VALUES ($1, $2, $3, $4, $5, 'Open', $6, $7, $7, $8, $9, $10)
          RETURNING *`,
-        [req.farmId, req.user.uid, tagId, breed, weight, notes, initialPreviousGestationDays]
+        [req.farmId, req.user.uid, tagId, breed, weight, notes, initialPreviousGestationDays, idType, looks, pen]
       );
     } catch (insertError) {
       if (isUniqueViolation(insertError)) {
@@ -471,6 +480,15 @@ const updateSow = async (req, res) => {
     if (typeof body.notes === "string") {
       values.push(body.notes.trim());
       setClauses.push(`notes = $${values.length}`);
+    }
+    // How she's identified, and where she is (each optional).
+    const identification = parseIdentification(body);
+    if (identification.error) {
+      return res.status(400).json({ success: false, message: identification.error });
+    }
+    for (const [column, value] of Object.entries(identification.fields)) {
+      values.push(value);
+      setClauses.push(`${column} = $${values.length}`);
     }
 
     const previousGestation = parsePreviousGestationDays(body.previousGestationDays);

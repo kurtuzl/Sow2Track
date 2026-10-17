@@ -69,6 +69,7 @@ class _CaretakerFarrowingResultFormState
   String _farrowingDate = todayString();
   bool _saving = false;
   final Set<String> _givenIds = {};
+  final Set<String> _givenNames = {};
 
   @override
   void dispose() {
@@ -110,6 +111,7 @@ class _CaretakerFarrowingResultFormState
             mummified: _int(_mummified),
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
             completeVaccinationIds: _givenIds.toList(),
+            recordGivenNames: _givenNames.toList(),
           );
       vax?.load(silent: true);
       if (!mounted) return;
@@ -173,7 +175,8 @@ class _CaretakerFarrowingResultFormState
               mumm: _int(_mummified),
             ),
           ],
-          if (plan.isNotEmpty) ...[
+          // Always asked on a new farrowing: planned + suggested care.
+          if (true) ...[
             const SizedBox(height: 16),
             FarrowingDayChecklist(
               plan: plan,
@@ -183,6 +186,12 @@ class _CaretakerFarrowingResultFormState
                 () => _givenIds.contains(id)
                     ? _givenIds.remove(id)
                     : _givenIds.add(id),
+              ),
+              selectedNames: _givenNames,
+              onToggleName: (name) => setState(
+                () => _givenNames.contains(name)
+                    ? _givenNames.remove(name)
+                    : _givenNames.add(name),
               ),
             ),
           ],

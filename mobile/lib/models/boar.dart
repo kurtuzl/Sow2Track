@@ -6,6 +6,9 @@ class Boar {
     required this.id,
     required this.boarNumber,
     required this.breed,
+    this.idType,
+    this.looks = '',
+    this.pen = '',
     required this.weight,
     required this.notes,
     required this.archived,
@@ -18,6 +21,13 @@ class Boar {
 
   final String id;
   final String boarNumber;
+
+  /// How he's identified; null = not set yet.
+  final String? idType;
+  final String looks;
+
+  /// Where he is now.
+  final String pen;
   final String breed;
   final String weight;
   final String notes;
@@ -35,6 +45,9 @@ class Boar {
   factory Boar.fromJson(Map<String, dynamic> json) => Boar(
         id: json['id'] as String? ?? '',
         boarNumber: json['boarNumber'] as String? ?? '',
+        idType: json['idType'] as String?,
+        looks: json['looks'] as String? ?? '',
+        pen: json['pen'] as String? ?? '',
         breed: json['breed'] as String? ?? '',
         weight: json['weight'] as String? ?? '',
         notes: json['notes'] as String? ?? '',

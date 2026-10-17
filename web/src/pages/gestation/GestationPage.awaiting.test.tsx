@@ -235,3 +235,53 @@ describe('GestationPage — one switch: In Gestation | Awaiting Check | Needs Re
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+describe('GestationPage — After Farrowing: until her litter is weaned', () => {
+  const farrowed = (id: string, farrowedDaysAgo: number, over: Partial<Breeding> = {}): Breeding =>
+    ({
+      ...breeding(id, 'confirmed', 114 + farrowedDaysAgo),
+      completed: true,
+      farrowingDate: daysAgo(farrowedDaysAgo),
+      bornAlive: 9,
+      ...over,
+    }) as Breeding
+  const sow = (id: string) => ({ id: `s-${id}`, tagId: `SOW-${id}`, breed: 'Landrace', archived: false })
+
+  it('a status card and a tab; each card: day of nursing, weaning date, piglets — and Record weaning', async () => {
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([sow('f1'), sow('f2'), sow('w1')] as never)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
+      farrowed('f1', 12),
+      farrowed('f2', 33), // past Day 30: weaning overdue
+      farrowed('w1', 20, { weanedOn: daysAgo(2) }), // weaned: Open
+      breeding('c1', 'confirmed', 30),
+    ])
+    const wean = vi.spyOn(breedingsApi.breedingApi, 'wean').mockResolvedValue(farrowed('f1', 12, { weanedOn: getTodayString() }))
+    renderPage()
+    expect((await screen.findByTestId('gestation-stat-after')).textContent).toContain('2')
+    fireEvent.click(screen.getByTestId('gestation-tab-after'))
+    const section = screen.getByTestId('after-farrowing-section')
+    // Oldest litter (nearest weaning) first; the weaned sow isn't here.
+    expect(within(section).getAllByText(/^SOW-/).map((el) => el.textContent)).toEqual(['SOW-f2', 'SOW-f1'])
+    const card = screen.getByTestId('after-farrowing-card-f1')
+    // Same card as In Gestation: one big number (days to weaning), then rows.
+    expect(screen.getByTestId('after-farrowing-weaning-f1').textContent).toBe(`18 ${en.afDaysToWeaning}`)
+    expect(card.textContent).toContain(formatTranslation(en.afDayOfNursing, { day: 12, total: 30 }))
+    expect(card.textContent).toContain('9 born alive')
+    // No care planned: said so (not "nothing due"), with Plan care.
+    expect(screen.getByTestId('care-row-f1').textContent).toContain(en.afNoCarePlanned)
+    expect(screen.getByTestId('care-row-open-f1').textContent).toContain(en.afPlanCare)
+    // Past its day: weaning late, and the full Record weaning button.
+    expect(screen.getByTestId('after-farrowing-weaning-f2').textContent).toBe(formatTranslation(en.afWeaningLate, { n: 3 }))
+    expect(screen.getByTestId('after-farrowing-wean-f2').textContent).toBe(en.recordWeaningButton)
+    // Before its day: only a small "Weaned early?" link.
+    expect(screen.getByTestId('after-farrowing-wean-f1').textContent).toBe(en.afWeanedEarly)
+    // What happened, and when: all piglets died — saved as that (not "weaned").
+    fireEvent.click(screen.getByTestId('after-farrowing-wean-f1'))
+    expect(screen.getByText(en.litterEndQuestion)).toBeTruthy()
+    fireEvent.click(screen.getByTestId('after-farrowing-reason-f1-died'))
+    expect(screen.getByTestId('after-farrowing-wean-save-f1').textContent).toBe(en.litterEndRecordDied)
+    fireEvent.click(screen.getByTestId('after-farrowing-wean-save-f1'))
+    await vi.waitFor(() => expect(wean).toHaveBeenCalledWith('f1', getTodayString(), 'died'))
+    wean.mockRestore()
+  })
+})

@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
+import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/pig_icons.dart';
 import '../../state/breeding_controller.dart';
 import 'gestation_lists.dart';
 
@@ -12,7 +14,20 @@ import 'gestation_lists.dart';
 /// rendered in the Web prototype's light theme: a white band with a bottom
 /// border instead of the emerald hero, and three bordered pastel stat cards.
 class HomeHero extends StatelessWidget {
-  const HomeHero({super.key, required this.now, this.dueFilter, this.onStat});
+  const HomeHero({
+    super.key,
+    required this.now,
+    this.dueFilter,
+    this.onStat,
+    this.afterActive = false,
+    this.onAfterFarrowing,
+  });
+
+  /// The After Farrowing tab is open (its card is marked).
+  final bool afterActive;
+
+  /// Tap After Farrowing: opens its tab.
+  final VoidCallback? onAfterFarrowing;
 
   final DateTime now;
 
@@ -73,6 +88,8 @@ class HomeHero extends StatelessWidget {
                     border: AppColors.emerald200,
                     valueColor: AppColors.emerald700,
                     labelColor: AppColors.emerald700,
+                    icon: const PigIcon(PigIconKind.sow, size: 20, color: AppColors.emerald600),
+                    iconBackground: AppColors.emerald100,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -87,9 +104,18 @@ class HomeHero extends StatelessWidget {
                     border: AppColors.amber200,
                     valueColor: AppColors.amber700,
                     labelColor: AppColors.amber700,
+                    icon: const LucideIcon(Lucide.calendarClock, size: 16, color: AppColors.amber600),
+                    iconBackground: AppColors.amber100,
                   ),
                 ),
-                const SizedBox(width: 12),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Expanded(
                   child: _StatCard(
                     key: const Key('homeStat-overdue'),
@@ -101,6 +127,26 @@ class HomeHero extends StatelessWidget {
                     border: AppColors.red200,
                     valueColor: AppColors.red700,
                     labelColor: AppColors.red700,
+                    icon: const LucideIcon(Lucide.triangleAlert, size: 16, color: AppColors.red600),
+                    iconBackground: AppColors.red100,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                // After Farrowing: opens its tab.
+                Expanded(
+                  child: _StatCard(
+                    key: const Key('homeStat-after'),
+                    active: afterActive,
+                    onTap: onAfterFarrowing,
+                    value: c.afterFarrowing.length,
+                    label: context.t('afterFarrowingPhase'),
+                    background: AppColors.pink50,
+                    // Same strength as the other cards' borders (was too faint).
+                    border: AppColors.pink200,
+                    valueColor: AppColors.pink700,
+                    labelColor: AppColors.pink700,
+                    icon: const PigIcon(PigIconKind.sowWithPiglet, size: 20, color: AppColors.pink600),
+                    iconBackground: AppColors.pink100,
                   ),
                 ),
               ],
@@ -123,7 +169,13 @@ class _StatCard extends StatelessWidget {
     required this.border,
     required this.valueColor,
     required this.labelColor,
+    required this.icon,
+    required this.iconBackground,
   });
+
+  /// The icon in the top-right corner — same as Web's stat cards.
+  final Widget icon;
+  final Color iconBackground;
 
   final int value;
   final String label;
@@ -158,13 +210,30 @@ class _StatCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '$value',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              color: valueColor,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  '$value',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: valueColor,
+                  ),
+                ),
+              ),
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: iconBackground,
+                  shape: BoxShape.circle,
+                ),
+                child: icon,
+              ),
+            ],
           ),
           const SizedBox(height: 4),
           Text(

@@ -329,6 +329,7 @@ test("createBreeding — a recorded breeding is always pending, never auto-confi
   const calls = queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, // checkSow
     { rows: [{ last: null }] }, // no earlier farrowing
+    { rows: [] }, // no litter still nursing
     { rows: [] }, // no active breeding
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] }, // checkBoar
     { rows: [{ ...ROW, pregnancy_status: "pending" }] }, // INSERT ... RETURNING

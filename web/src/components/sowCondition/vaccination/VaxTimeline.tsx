@@ -12,6 +12,7 @@ import {
   type TimelineCol,
 } from '../../../lib/vaccinationTimeline'
 import type { VaccinationRecord } from '../../../lib/types'
+import { farrowingDaySuggestions } from '../../../lib/vaccinationRecommendations'
 import { VaxRecordCard } from './VaxRecordCard'
 
 const COL_W = 184
@@ -58,6 +59,10 @@ interface Props {
   /** View-only cycle that has ended: open plans show "Not done · cycle
    *  ended" with "Record as done". */
   ended?: boolean
+  /** Flushing once she's bred again: shown "Not needed · already bred". */
+  notNeededOf?: (record: VaccinationRecord) => boolean
+  /** Columns that can't be added to (Flushing, once she's bred again). */
+  noAddKeys?: string[]
   onRecordDone?: (record: VaccinationRecord) => void
   onAddToCol: (timingKey: string, scheduledDate: string, timingLabel: string) => void
   onComplete: (record: VaccinationRecord) => void
@@ -94,6 +99,8 @@ export function VaxTimeline({
   awaitingKeys,
   farrowedCycle = false,
   ended = false,
+  notNeededOf,
+  noAddKeys,
   onRecordDone,
   onAddToCol,
   onComplete,
@@ -294,6 +301,7 @@ export function VaxTimeline({
                       awaitingFarrowing={colAwaits && !r.completed}
                       missed={farrowedCycle && col.phase === 'before' && !r.completed}
                       ended={ended}
+                      notNeeded={notNeededOf?.(r) ?? false}
                       onRecordDone={onRecordDone ? () => onRecordDone(r) : undefined}
                       onComplete={() => onComplete(r)}
                       onUndo={() => onUndo(r)}
@@ -304,7 +312,26 @@ export function VaxTimeline({
                       onUnassign={onUnassign ? () => onUnassign(r) : undefined}
                     />
                   ))}
-                  {!readOnly && (
+                  {/* An empty Farrowing Day column: before she farrows, what
+                      the Farrowing Result form will ask; after, that nothing
+                      was given. A light note, not a card. */}
+                  {col.key === 'farrowing' && colRecords.length === 0 && !ended && colAwaits && (
+                    <div
+                      data-testid="vax-farrowing-asked"
+                      className="rounded-xl border border-dashed border-neutral-200 px-3 py-2 text-[11px] leading-snug text-neutral-400"
+                    >
+                      {t('vaxFarrowingAskedNote')}
+                      <span className="block font-medium text-neutral-500">
+                        {farrowingDaySuggestions([]).map((s) => s.name).join(', ')}
+                      </span>
+                    </div>
+                  )}
+                  {col.key === 'farrowing' && colRecords.length === 0 && !ended && farrowedCycle && (
+                    <p data-testid="vax-farrowing-nothing" className="text-center text-[11px] text-neutral-400">
+                      {t('vaxFarrowingNothingGiven')}
+                    </p>
+                  )}
+                  {!readOnly && !noAddKeys?.includes(col.key) && (
                     <button
                       type="button"
                       onClick={() => onAddToCol(col.key, colAwaits ? '' : colDate, colLabel)}

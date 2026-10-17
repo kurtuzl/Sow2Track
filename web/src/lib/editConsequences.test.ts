@@ -70,7 +70,8 @@ describe('farrowingEditPreview', () => {
       ],
       today,
     })!
-    expect(p.weaningTo).toBe(plus(29))
+    // Her planned weaning (30 days after) moves with it.
+    expect(p.weaningTo).toBe(plus(22))
     expect(p.plansMoving).toBe(1)
     expect(p.doneBefore).toBe(1)
     expect(farrowingPreviewWarns(p)).toBe(true)

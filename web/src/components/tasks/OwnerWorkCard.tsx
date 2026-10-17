@@ -4,6 +4,7 @@ import { useContext } from 'react'
 import { AuthContext } from '../../context/auth-context'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { OwnerWork, WorkState } from '../../lib/ownerWork'
+import { isLockedPlan } from '../../lib/vaccinationTimeline'
 import { CardFooter, FooterButton, FooterLink, KindChip, SowTag, StatusPill } from './TaskCardParts'
 
 /** Card colours per state — the same as a task card's. */
@@ -151,7 +152,9 @@ export function OwnerWorkCard({ work, busy, highlighted = false, onTogglePlan, o
           {t('vaxCompletableFromLabel', { date: formatDate(work.notBefore) })}
         </p>
       ),
-      actions: !done && work.writable && (
+      // Planned automatically (pen cleaning / pen move / Weaning): never
+      // edited or deleted.
+      actions: !done && work.writable && !isLockedPlan(record) && (
         <>
           <button type="button" onClick={onEditPlan} title={t('edit')} className={`${iconButton} hover:bg-emerald-50 hover:text-emerald-600`}>
             <Edit className="size-4" />
@@ -245,21 +248,24 @@ export function OwnerWorkCard({ work, busy, highlighted = false, onTogglePlan, o
         <Edit className="size-4" />
       </button>
     ),
-    // One button (record it here, once her window is open) and one link
-    // (her card on Sows in Gestation).
+    // One button (record it here — light grey until her window opens, like
+    // Mark Done before its day) and one link (her card on Sows in Gestation).
+    // Not a plain "Mark Done": recording asks whether she's in heat.
     footer: !done && (
       <CardFooter
         action={
-          canRecord ? (
-            <FooterButton
-              testId={`work-record-heat-${heat.breedingId}`}
-              onClick={onRecordHeat}
-              disabled={busy}
-              icon={<ClipboardCheck className="size-3.5" />}
-            >
-              {t('recordHeatCheck')}
-            </FooterButton>
-          ) : undefined
+          <FooterButton
+            testId={
+              canRecord
+                ? `work-record-heat-${heat.breedingId}`
+                : `work-record-heat-later-${heat.breedingId}-${heat.round}`
+            }
+            onClick={onRecordHeat}
+            disabled={busy || !canRecord}
+            icon={<ClipboardCheck className="size-3.5" />}
+          >
+            {t('recordHeatCheck')}
+          </FooterButton>
         }
         link={
           onOpen && (

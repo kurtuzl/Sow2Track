@@ -7,9 +7,10 @@ import '../../core/errors.dart';
 import '../../core/gestation.dart';
 import '../../i18n/t.dart';
 import '../../models/boar.dart';
+import '../../models/breeding.dart';
+import '../../home/widgets/litter_end_choice.dart';
 import '../../models/sow.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
-import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
@@ -18,11 +19,7 @@ import '../../state/breeding_controller.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../core/litter_care.dart';
 import '../../shared/widgets/lucide_icons.dart';
-import '../../sow_condition/vaccination/farrowing_day_plan.dart'
-    show watchVaxController, readVaxController;
-import '../../state/vaccination_controller.dart';
-import '../../core/vaccination_timeline.dart'
-    show vaxAddDays, vaxDaysBetween, lactationWindowDays;
+import '../../core/vaccination_timeline.dart' show vaxAddDays, vaxDaysBetween;
 
 const _standardGestationDays = 114;
 
@@ -44,13 +41,14 @@ class _CreateBreedingForm extends StatefulWidget {
 
 class _CreateBreedingFormState extends State<_CreateBreedingForm> {
   /// The note under Breeding Date: a date too early (the only hard rule),
-  /// or — no date yet — when it usually makes sense to breed her (Day 25–35).
+  /// her weaning (bred from that day), or — no date yet — from when.
   String _dateNote(
     BuildContext context,
     String sow,
     String farrowed,
     String earliest,
     bool tooEarly,
+    String? weanedOn,
   ) {
     if (tooEarly) {
       return context.t('breedDateMustBeAfter', {
@@ -58,45 +56,69 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
         'from': context.fmtDate(earliest),
       });
     }
-    final today = todayString();
-    if (vaxDaysBetween(farrowed, today) > lactationWindowDays) {
-      return context.t('canBreedFrom', {
-        'sow': sow,
-        'date': context.fmtDate(farrowed),
-        'from': context.fmtDate(earliest),
-      });
+    if (weanedOn != null) {
+      return context.t('breedWeanedOn', {'date': context.fmtDate(weanedOn)});
     }
-    final key = farrowed == today
-        ? 'breedFarrowedToday'
-        : farrowed == vaxAddDays(today, -1)
-        ? 'breedFarrowedYesterday'
-        : 'breedFarrowedOn';
-    return '${context.t(key, {'sow': sow, 'date': context.fmtDate(farrowed)})} '
-        '${context.t(earliest.compareTo(today) > 0 ? 'breedUsualWindowFuture' : 'breedUsualWindow', {'from': context.fmtDate(vaxAddDays(farrowed, 25)), 'to': context.fmtDate(vaxAddDays(farrowed, 35)), 'earliest': context.fmtDate(earliest)})}';
+    return context.t('canBreedFrom', {
+      'sow': sow,
+      'date': context.fmtDate(farrowed),
+      'from': context.fmtDate(earliest),
+    });
   }
 
-  /// Care records asked for once (to say what stays open / closes).
-  bool _askedVax = false;
+  /// "Record weaning" (her piglets still nursing): the day, and saving.
+  String _weanedOn = todayString();
 
-  /// "If you breed her now: • piglets' care stays open … • her own care
-  /// closes …", or null when nothing is open.
-  String? _careText(
-    BuildContext context,
-    ({String weaning, int pigletOpen, int sowOpen})? care, {
-    bool listen = true,
-  }) {
-    if (care == null || (care.pigletOpen == 0 && care.sowOpen == 0)) {
-      return null;
+  /// What happened: weaned, all piglets died, or moved to another sow.
+  String _litterEnd = 'weaned';
+  bool _weaning = false;
+
+  /// Her latest farrowing's weaning day, or null.
+  String? _weanedOnOf(String? sowId) {
+    if (sowId == null) return null;
+    Breeding? latest;
+    for (final b in context.read<BreedingController>().breedings) {
+      final fd = b.farrowingDate ?? '';
+      if (b.sowId != sowId || fd.isEmpty) continue;
+      if (latest == null || fd.compareTo(latest.farrowingDate!) > 0) latest = b;
     }
-    String tr(String key, [Map<String, Object>? v]) =>
-        listen ? context.t(key, v) : context.tRead(key, v);
-    return [
-      tr('breedIfNow'),
-      if (care.pigletOpen > 0)
-        '• ${tr('breedPigletCareOpen', {'date': listen ? context.fmtDate(care.weaning) : context.fmtDateRead(care.weaning), 'n': care.pigletOpen})}',
-      if (care.sowOpen > 0)
-        '• ${tr('breedSowCareCloses', {'n': care.sowOpen})}',
-    ].join('\n');
+    final w = latest?.weanedOn ?? '';
+    return w.isEmpty ? null : w;
+  }
+
+  Future<void> _recordWeaning(Breeding litter) async {
+    setState(() => _weaning = true);
+    try {
+      await context.read<BreedingController>().recordWeaning(
+        litter.id,
+        _weanedOn,
+        reason: _litterEnd,
+      );
+      if (!mounted) return;
+      setState(() {
+        _weaning = false;
+        // Bred on or after her weaning.
+        if (_breedingDate.isNotEmpty &&
+            _breedingDate.compareTo(_weanedOn) < 0) {
+          _breedingDate = _weanedOn;
+        }
+      });
+      showSnack(
+        context,
+        context.tRead(
+          _litterEnd == 'weaned' ? 'weaningRecorded' : 'litterEndRecorded',
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _weaning = false);
+      final message = describeError(error);
+      showSnack(
+        context,
+        message.isEmpty ? context.tRead('couldNotRecordWeaning') : message,
+        isError: true,
+      );
+    }
   }
 
   final _formKey = GlobalKey<FormState>();
@@ -131,7 +153,10 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
     );
     if (last == null) return null;
     final d = parseDate(last)!;
-    return dateString(DateTime(d.year, d.month, d.day + 1));
+    final dayAfter = dateString(DateTime(d.year, d.month, d.day + 1));
+    // On or after her weaning.
+    final weaned = _weanedOnOf(sowId);
+    return weaned != null && weaned.compareTo(dayAfter) > 0 ? weaned : dayAfter;
   }
 
   Future<void> _submit(List<Sow> availableSows) async {
@@ -146,7 +171,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
       return;
     }
     final sow = availableSows.firstWhere((s) => s.id == _sowId);
-    // Two cycles can't overlap: bred after her last farrowing.
+    // Two cycles can't overlap: bred after her last farrowing…
     final lastFarrowing = lastFarrowingOf(
       context.read<BreedingController>().breedings,
       sow.id,
@@ -161,41 +186,14 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
       );
       return;
     }
-    // Still nursing her last litter: say so first.
-    final day = nursingDayOf(
-      context.read<BreedingController>().breedings,
-      sow.id,
-      _breedingDate,
-    );
-    if (day != null) {
-      final ok = await showConfirmDialog(
-        context,
-        icon: Lucide.baby,
-        iconColor: AppColors.amber600,
-        iconBackground: AppColors.amber100,
-        title: context.tRead('nursingWarnTitle', {'sow': sow.tagId}),
-        message: [
-          context.tRead('nursingWarnBody', {
-            'n': day,
-            'from': context.fmtDateRead(vaxAddDays(lastFarrowing!, 25)),
-            'to': context.fmtDateRead(vaxAddDays(lastFarrowing, 35)),
-          }),
-          ?_careText(
-            context,
-            litterCareOnBreeding(
-              context.read<BreedingController>().breedings,
-              readVaxController<VaccinationController>(context)?.records ??
-                  const [],
-              sow.id,
-              _breedingDate,
-            ),
-            listen: false,
-          ),
-        ].join('\n\n'),
-        confirmLabel: context.tRead('breedAnyway'),
-        confirmColor: AppColors.amber600,
-      );
-      if (!ok || !mounted) return;
+    // …and after her litter is weaned (one cycle at a time).
+    if (breedBlockOf(
+          context.read<BreedingController>().breedings,
+          sow.id,
+          _breedingDate,
+        ) !=
+        null) {
+      return;
     }
     setState(() => _saving = true);
     try {
@@ -235,31 +233,17 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
         canBreedFrom != null &&
         _breedingDate.isNotEmpty &&
         _breedingDate.compareTo(canBreedFrom) < 0;
-    final nursingNow =
-        pickedSow != null && _breedingDate.isNotEmpty && !dateTooEarly
-        ? nursingDayOf(all, pickedSow.id, _breedingDate)
-        : null;
-    // Her last litter still nursing on that date (≤ 37 days): what care is
-    // still open — said before saving, never blocking.
-    final vax = watchVaxController<VaccinationController>(context);
-    if (vax != null && !vax.initialised && !_askedVax) {
-      _askedVax = true;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => vax.load(silent: true),
-      );
-    }
-    final careText =
-        pickedSow != null && _breedingDate.isNotEmpty && !dateTooEarly
-        ? _careText(
-            context,
-            litterCareOnBreeding(
-              all,
-              vax?.records ?? const [],
-              pickedSow.id,
-              _breedingDate,
-            ),
-          )
-        : null;
+    // One cycle at a time: she's bred only after her litter is weaned (or 37
+    // days after farrowing). Same rule as the server and Web.
+    final today = todayString();
+    final block = pickedSow == null
+        ? null
+        : breedBlockOf(
+            all,
+            pickedSow.id,
+            _breedingDate.isEmpty ? today : _breedingDate,
+          );
+    final weanedOn = _weanedOnOf(pickedSow?.id);
     final missing = [
       if (_sowId == null) context.t('sow'),
       if (_breedingDate.isEmpty) context.t('breedingDate'),
@@ -288,6 +272,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
               ],
               onChanged: (v) => setState(() {
                 _sowId = v;
+                _weanedOn = todayString();
                 // Her last farrowing rules out the date (e.g. she farrowed
                 // today): start it empty.
                 final last = v == null
@@ -302,9 +287,22 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
               }),
             ),
           const SizedBox(height: 16),
+          // Her piglets are still nursing: record the weaning first (one
+          // cycle at a time) — right here, then the breeding.
+          if (pickedSow != null && block?.reason == 'STILL_NURSING')
+            _StillNursing(
+              sow: pickedSow.tagId,
+              litter: block!.litter,
+              weanedOn: _weanedOn,
+              saving: _weaning,
+              onWeanedOn: (v) => setState(() => _weanedOn = v),
+              onRecord: () => _recordWeaning(block.litter),
+              reason: _litterEnd,
+              onReason: (v) => setState(() => _litterEnd = v),
+            )
           // She farrowed today: no date can be right yet (on/before her
           // farrowing, or in the future) — say from when, not an empty picker.
-          if (canBreedFrom != null &&
+          else if (canBreedFrom != null &&
               canBreedFrom.compareTo(todayString()) > 0) ...[
             _Label(context.t('breedingDate')),
             const SizedBox(height: 6),
@@ -348,91 +346,78 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
               onChanged: (v) => setState(() => _breedingDate = v),
             ),
           if (pickedSow != null &&
+              block == null &&
               canBreedFrom != null &&
               lastFarrowing != null &&
-              (dateTooEarly || _breedingDate.isEmpty)) ...[
+              (dateTooEarly || _breedingDate.isEmpty || weanedOn != null)) ...[
             const SizedBox(height: 8),
             FieldNote(
               key: const Key('breedingDateNote'),
-              tone: dateTooEarly
-                  ? NoteTone.error
-                  : vaxDaysBetween(lastFarrowing, todayString()) <=
-                        lactationWindowDays
-                  ? NoteTone.tip
-                  : NoteTone.info,
+              tone: dateTooEarly ? NoteTone.error : NoteTone.info,
               text: _dateNote(
                 context,
                 pickedSow.tagId,
                 lastFarrowing,
                 canBreedFrom,
                 dateTooEarly,
+                weanedOn,
               ),
             ),
           ],
-          if (nursingNow != null) ...[
+          if (block?.reason == 'BEFORE_WEANING' && weanedOn != null) ...[
             const SizedBox(height: 8),
             FieldNote(
-              key: const Key('nursingNote'),
-              tone: NoteTone.warn,
-              text: [
-                context.t('nursingWarnBody', {
-                  'n': nursingNow,
-                  'from': context.fmtDate(vaxAddDays(lastFarrowing!, 25)),
-                  'to': context.fmtDate(vaxAddDays(lastFarrowing, 35)),
-                }),
-                ?careText,
-              ].join('\n\n'),
+              key: const Key('breedBeforeWeaning'),
+              tone: NoteTone.error,
+              text: context.t('breedBeforeWeaning', {
+                'date': context.fmtDate(weanedOn),
+              }),
             ),
           ],
-          // Day 21–37: a normal time to breed again — only a calm note, when
-          // her litter still has care open.
-          if (nursingNow == null && careText != null) ...[
-            const SizedBox(height: 8),
-            FieldNote(
-              key: const Key('litterCareNote'),
-              tone: NoteTone.tip,
-              text: careText,
-            ),
-          ],
-          const SizedBox(height: 16),
-          _Label(context.t('gestationDaysLabel')),
-          const SizedBox(height: 6),
-          _FixedGestationDays(days: _standardGestationDays),
-          const SizedBox(height: 16),
-          _Label(context.t('selectBoar')),
-          const SizedBox(height: 6),
-          if (boars.isEmpty)
-            _MutedBox(context.t('noBoarsRegisteredLong'), tone: _BoxTone.error)
-          else
-            DropdownButtonFormField<String>(
-              initialValue: _boarId,
-              isExpanded: true,
-              decoration: InputDecoration(hintText: context.t('chooseBoar')),
-              items: [
-                for (final b in boars)
-                  DropdownMenuItem(
-                    value: b.id,
-                    child: Text(
-                      '${b.boarNumber} — ${b.breed}',
-                      overflow: TextOverflow.ellipsis,
+          if (block?.reason != 'STILL_NURSING') ...[
+            const SizedBox(height: 16),
+            _Label(context.t('gestationDaysLabel')),
+            const SizedBox(height: 6),
+            _FixedGestationDays(days: _standardGestationDays),
+            const SizedBox(height: 16),
+            _Label(context.t('selectBoar')),
+            const SizedBox(height: 6),
+            if (boars.isEmpty)
+              _MutedBox(
+                context.t('noBoarsRegisteredLong'),
+                tone: _BoxTone.error,
+              )
+            else
+              DropdownButtonFormField<String>(
+                initialValue: _boarId,
+                isExpanded: true,
+                decoration: InputDecoration(hintText: context.t('chooseBoar')),
+                items: [
+                  for (final b in boars)
+                    DropdownMenuItem(
+                      value: b.id,
+                      child: Text(
+                        '${b.boarNumber} — ${b.breed}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-              ],
-              onChanged: _saving ? null : (v) => setState(() => _boarId = v),
+                ],
+                onChanged: _saving ? null : (v) => setState(() => _boarId = v),
+              ),
+            const SizedBox(height: 16),
+            _Label('${context.t('notes')} (${context.t('optional')})'),
+            const SizedBox(height: 6),
+            TextFormField(
+              controller: _notes,
+              enabled: !_saving,
+              maxLines: 3,
+              decoration: InputDecoration(
+                hintText: context.t('notesPlaceholder'),
+              ),
             ),
-          const SizedBox(height: 16),
-          _Label('${context.t('notes')} (${context.t('optional')})'),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _notes,
-            enabled: !_saving,
-            maxLines: 3,
-            decoration: InputDecoration(
-              hintText: context.t('notesPlaceholder'),
-            ),
-          ),
+          ],
           const SizedBox(height: 24),
-          StillNeeded(items: missing),
+          if (block?.reason != 'STILL_NURSING') StillNeeded(items: missing),
           PrimaryButton(
             label: context.t('createBreeding'),
             loading: _saving,
@@ -440,10 +425,163 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
                 available.isEmpty ||
                     boars.isEmpty ||
                     missing.isNotEmpty ||
-                    dateTooEarly
+                    dateTooEarly ||
+                    block != null
                 ? null
                 : () => _submit(available),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "{sow}'s piglets are still nursing … Record the weaning first" with the
+/// weaning day and [Record weaning] (also when her piglets died or were
+/// moved). Same as Web.
+class _StillNursing extends StatelessWidget {
+  const _StillNursing({
+    required this.sow,
+    required this.litter,
+    required this.weanedOn,
+    required this.saving,
+    required this.onWeanedOn,
+    required this.onRecord,
+    required this.reason,
+    required this.onReason,
+  });
+
+  /// What happened: weaned, all piglets died, or moved to another sow.
+  final String reason;
+  final ValueChanged<String> onReason;
+
+  final String sow;
+  final Breeding litter;
+  final String weanedOn;
+  final bool saving;
+  final ValueChanged<String> onWeanedOn;
+  final VoidCallback onRecord;
+
+  @override
+  Widget build(BuildContext context) {
+    final farrowed = litter.farrowingDate!;
+    // Born today: piglets can't be weaned on the day they're born — no button
+    // that can only fail; from tomorrow it's here. Same as Web.
+    final bornToday = farrowed.compareTo(todayString()) >= 0;
+    return Container(
+      key: const Key('breedStillNursing'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.red50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.red200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: LucideIcon(
+                  Lucide.triangleAlert,
+                  size: 16,
+                  color: AppColors.red600,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      bornToday
+                          ? context.t('breedBlockedBornToday', {
+                              'sow': sow,
+                              'date': context.fmtDate(farrowed),
+                            })
+                          : context.t('breedBlockedNursing', {
+                              'sow': sow,
+                              'n': vaxDaysBetween(farrowed, todayString()),
+                            }),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.red700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      context.t('breedOnlyAfterWeaning'),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.red700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          // Already weaned (or the piglets died / were moved)? Recorded here —
+          // not on the day they're born.
+          if (!bornToday) ...[
+            const SizedBox(height: 12),
+            Container(
+              key: const Key('breedWeaningRecord'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.neutral200),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    context.t('breedRecordWeaningIfDone'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.neutral600,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  LitterEndChoice(
+                    value: reason,
+                    keyPrefix: 'breedLitterReason',
+                    onChanged: onReason,
+                  ),
+                  const SizedBox(height: 4),
+                  DateField(
+                    label: context.t('litterEndDateLabel'),
+                    value: weanedOn,
+                    enabled: !saving,
+                    maxDate: todayString(),
+                    minDate: vaxAddDays(farrowed, 1),
+                    onChanged: onWeanedOn,
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    key: const Key('breedRecordWeaning'),
+                    onPressed: saving || weanedOn.isEmpty ? null : onRecord,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.emerald700,
+                      side: const BorderSide(color: AppColors.emerald600),
+                      minimumSize: const Size(0, 44),
+                    ),
+                    child: saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(context.t(litterEndButtonKey(reason))),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

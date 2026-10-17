@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Check, Droplets, Fence, History, Pencil, RotateCcw, StickyNote, Syringe, Trash2 } from 'lucide-react'
+import { Check, Droplets, Fence, Pencil, RotateCcw, StickyNote, Syringe, Trash2 } from 'lucide-react'
 import type { Breeding, VaccinationRecord } from '../../lib/types'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { addDaysToDate, completableFromOf, daysBetween, PEN_CLEANING, PEN_TRANSFER } from '../../lib/vaccinationTimeline'
@@ -329,9 +329,8 @@ interface GestationCardProps {
   markingCleaned?: boolean
   /** "Caretaker: … · Change" under her name (Owner). */
   caretakerSlot?: ReactNode
-  /** How many plans from her last cycle can be used again (0/undefined = none). */
-  previousPlanCount?: number
-  onUsePreviousPlan?: () => void
+  /** Her care: what's next, or "No care planned yet" — opens her care. */
+  careSlot?: ReactNode
   /** She came back into heat / aborted before farrowing. */
   onLost?: () => void
 }
@@ -356,8 +355,7 @@ export function GestationCard({
   onAddPenTransfer,
   markingCleaned = false,
   caretakerSlot,
-  previousPlanCount = 0,
-  onUsePreviousPlan,
+  careSlot,
   onLost,
 }: GestationCardProps) {
   const { t, language } = useLanguage()
@@ -371,7 +369,13 @@ export function GestationCard({
   const tone = URGENCY_TONE[urgency]
   const short = formatDisplayDate(breeding.expectedFarrowingDate, language).replace(/,? \d{4}$/, '')
   const hasRows = Boolean(
-    caretakerSlot || penTransfer || penCleaning || onAddPenTransfer || farrowingDayPlan.length > 0 || breeding.notes,
+    caretakerSlot ||
+      careSlot ||
+      penTransfer ||
+      penCleaning ||
+      onAddPenTransfer ||
+      (farrowingDayPlan.length > 0 && daysUntilFarrowing(breeding.expectedFarrowingDate) <= 7) ||
+      breeding.notes,
   )
 
   return (
@@ -453,6 +457,9 @@ export function GestationCard({
             {/* Who will farrow her — names her caretaker too. */}
             {caretakerSlot && <div data-testid="gestation-card-caretaker">{caretakerSlot}</div>}
 
+            {/* Her care this cycle — opens it, just her. */}
+            {careSlot}
+
             {/* Clean the pen first, then move her in. */}
             {(penTransfer || penCleaning || onAddPenTransfer) && (
               <PenCleaningLine
@@ -481,7 +488,9 @@ export function GestationCard({
             )}
 
 
-            {farrowingDayPlan.length > 0 && (
+            {/* What to give on the day she farrows — in her last 7 days
+                (Near Farrowing), when it's needed. */}
+            {farrowingDayPlan.length > 0 && daysLeft <= 7 && (
               <div data-testid="gestation-card-farrowing-plan" className="flex items-center gap-2.5 px-1 py-2">
                 <Syringe aria-hidden="true" className="size-4 flex-shrink-0 text-pink-500" />
                 <div className="min-w-0">
@@ -510,17 +519,6 @@ export function GestationCard({
           without the pen-move box. */}
       <div className="mt-auto space-y-1.5 pt-3">
         {/* Plan this pregnancy like her last one — one tap, then confirm. */}
-        {previousPlanCount > 0 && onUsePreviousPlan && (
-          <button
-            type="button"
-            data-testid="use-previous-plan"
-            onClick={onUsePreviousPlan}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-700 transition-colors duration-150 hover:bg-emerald-100"
-          >
-            <History className="size-4" />
-            {t('previousPlanCardButton', { n: previousPlanCount })}
-          </button>
-        )}
         <button
           type="button"
           onClick={onFarrowed}

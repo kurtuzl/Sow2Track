@@ -78,6 +78,7 @@ class _FakeBreedingApi extends BreedingApi {
   _FakeBreedingApi(this.breeding) : super(ApiClient(tokenProvider: _noToken));
   final Breeding breeding;
   List<String>? sentIds;
+  List<String>? sentNames;
   @override
   Future<List<Breeding>> list() async => [breeding];
   @override
@@ -90,8 +91,10 @@ class _FakeBreedingApi extends BreedingApi {
     required int mummified,
     String? notes,
     List<String> completeVaccinationIds = const [],
+    List<String> recordGivenNames = const [],
   }) async {
     sentIds = completeVaccinationIds;
+    sentNames = recordGivenNames;
     return breeding;
   }
 }
@@ -209,13 +212,20 @@ void main() {
     expect(plan.map((r) => r.id), ['ab']);
   });
 
-  testWidgets('sow card shows the Farrowing Day plan when one is planned', (
+  testWidgets('sow card: "On farrowing day" in her last 7 days (Near Farrowing)', (
     tester,
   ) async {
-    await _pump(tester, [_rec('ab', 'Antibiotic Injection', 'farrowing')]);
+    await _pump(tester, [
+      _rec('ab', 'Antibiotic Injection', 'farrowing'),
+    ], breeding: _breedingDueIn(5));
     expect(find.byKey(const Key('farrowingDayPlanLine')), findsOneWidget);
     expect(find.text(_en('farrowingDayPlanTitle')), findsOneWidget);
     expect(find.textContaining('Antibiotic Injection'), findsOneWidget);
+  });
+
+  testWidgets('sow card: not yet when farrowing is weeks away', (tester) async {
+    await _pump(tester, [_rec('ab', 'Antibiotic Injection', 'farrowing')]);
+    expect(find.byKey(const Key('farrowingDayPlanLine')), findsNothing);
   });
 
   testWidgets('sow card is unchanged when nothing is planned', (tester) async {
@@ -234,6 +244,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('farrowingDayChecklist')), findsOneWidget);
+      // Says what happens to an item left unticked.
+      expect(find.text(_en('farrowingDayNotTickedNote')), findsOneWidget);
       await tester.tap(find.byKey(const Key('farrowingDayPlan-ab')));
       await tester.pump();
 
@@ -252,12 +264,87 @@ void main() {
     },
   );
 
-  testWidgets('Record Farrowing without a plan: no checklist', (tester) async {
-    await _pump(tester, const [], openSheet: true);
+  testWidgets(
+    'Record Farrowing without a plan: still asked — the suggestion, unticked; ticked is sent to be recorded as given',
+    (tester) async {
+      final api = await _pump(tester, const [], openSheet: true);
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('farrowingDayChecklist')), findsOneWidget);
+      expect(find.text(_en('farrowingDayAskTitle')), findsOneWidget);
+      final box = find.byKey(
+        const Key('farrowingDaySuggested-Antibiotic Injection'),
+      );
+      expect(tester.widget<CheckboxListTile>(box).value, isFalse);
+      // Nothing planned: no "stays on her care list" note.
+      expect(find.byKey(const Key('farrowingDayNotTicked')), findsNothing);
+      await tester.ensureVisible(box);
+      await tester.pump();
+      await tester.tap(box);
+      await tester.pump();
+
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), '10');
+      await tester.enterText(fields.at(1), '9');
+      await tester.enterText(fields.at(2), '1');
+      await tester.enterText(fields.at(3), '0');
+      await tester.pump();
+      final save = find.text(_en('saveFarrowingResult'));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(api.sentNames, ['Antibiotic Injection']);
+      expect(api.sentIds, isEmpty);
+    },
+  );
+
+  testWidgets('Record Farrowing with it planned: not suggested twice', (
+    tester,
+  ) async {
+    await _pump(tester, [
+      _rec('ab', 'Antibiotic Injection', 'farrowing'),
+    ], openSheet: true);
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('farrowingDayChecklist')), findsNothing);
+    expect(
+      find.byKey(const Key('farrowingDaySuggested-Antibiotic Injection')),
+      findsNothing,
+    );
+    expect(find.byKey(const Key('farrowingDayPlan-ab')), findsOneWidget);
   });
+
+  test(
+    'waitsForFarrowingDay: kept off Tasks and the Calendar until she farrows — even an old plan with a date',
+    () {
+      final old = VaccinationRecord.fromJson({
+        'id': 'ab',
+        'sowId': 's1',
+        'breedingId': 'b1',
+        'type': VaccinationRecord.typeSow,
+        'name': 'Antibiotic Injection',
+        'category': VaccinationRecord.categoryMedication,
+        'timingKey': 'farrowing',
+        'scheduledDate': '2027-01-01',
+        'completed': false,
+      });
+      Breeding b({bool farrowed = false}) => Breeding.fromJson({
+        'id': 'b1',
+        'sowId': 's1',
+        'sowNumber': 'S-1',
+        'breed': 'Landrace',
+        'breedingDate': '2026-09-09',
+        'gestationDays': 114,
+        'expectedFarrowingDate': '2027-01-01',
+        'pregnancyStatus': 'confirmed',
+        'completed': farrowed,
+        if (farrowed) 'farrowingDate': '2026-12-30',
+        'createdAt': '2026-09-09T00:00:00.000Z',
+      });
+      expect(waitsForFarrowingDay(old, b()), isTrue);
+      expect(waitsForFarrowingDay(old, b(farrowed: true)), isFalse);
+    },
+  );
 
   group('Transfer to Farrowing Pen', () {
     VaccinationRecord pen({bool done = false, String? date = '2026-12-25'}) =>

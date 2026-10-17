@@ -388,9 +388,11 @@ class _TasksScreenState extends State<TasksScreen> {
     } else if (w is PlanWork) {
       await context.push(
         '/care',
+        // Just her, on the plan's own section; ← goes back to Tasks.
         extra: HealthVaccinationLaunch(
           sowId: w.sow.id,
           highlightRecordId: w.record.id,
+          focused: true,
         ),
       );
     }

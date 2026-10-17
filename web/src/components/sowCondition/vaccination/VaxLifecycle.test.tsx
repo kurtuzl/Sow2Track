@@ -48,12 +48,14 @@ describe('sowLifecycleOf', () => {
 })
 
 describe('completableFromOf', () => {
-  it("is the timing column's window start (early in the window is fine), else the scheduled date", () => {
-    // "2 Wks Before" of a 2026-04-15 farrowing covers 04-01..04-04.
-    expect(completableFromOf({ type: 'sow', timingKey: '2w-bf', scheduledDate: '2026-04-03' }, '2026-04-15')).toBe('2026-04-01')
-    // "Day 3" piglet column covers 04-16..04-18.
-    expect(completableFromOf({ type: 'piglet', timingKey: 'd3', scheduledDate: '2026-04-18' }, '2026-04-15')).toBe('2026-04-16')
+  it('is its planned day — never early; not planned yet: its column window start', () => {
+    // "2 Wks Before" of a 2026-04-15 farrowing covers 04-01..04-04 — planned 04-03: from 04-03.
+    expect(completableFromOf({ type: 'sow', timingKey: '2w-bf', scheduledDate: '2026-04-03' }, '2026-04-15')).toBe('2026-04-03')
+    // "Day 3" piglet column (04-16..04-18), planned 04-18: from 04-18.
+    expect(completableFromOf({ type: 'piglet', timingKey: 'd3', scheduledDate: '2026-04-18' }, '2026-04-15')).toBe('2026-04-18')
     expect(completableFromOf({ type: 'sow', timingKey: null, scheduledDate: '2026-05-01' }, '2026-04-15')).toBe('2026-05-01')
+    // Not planned yet (no date): the window start.
+    expect(completableFromOf({ type: 'sow', timingKey: '2w-bf', scheduledDate: null }, '2026-04-15')).toBe('2026-04-01')
   })
 })
 
@@ -162,7 +164,7 @@ describe('VaxRecordCard — one status vocabulary', () => {
     createdAt: '',
     updatedAt: '',
   } as const
-  function card(scheduledDate: string, extra: Record<string, unknown> = {}) {
+  function card(scheduledDate: string, extra: Record<string, unknown> = {}, recordExtra: Record<string, unknown> = {}) {
     const t = (key: TranslationKey, values?: Record<string, string | number>) => {
       const template = en[key] ?? key
       return values ? formatTranslation(template, values) : template
@@ -170,7 +172,7 @@ describe('VaxRecordCard — one status vocabulary', () => {
     render(
       <LanguageContext.Provider value={{ language: 'en', setLanguage: vi.fn(async () => {}), t }}>
         <VaxRecordCard
-          record={{ ...base, scheduledDate } as unknown as VaccinationRecord}
+          record={{ ...base, scheduledDate, ...recordExtra } as unknown as VaccinationRecord}
           busy={false}
           onComplete={vi.fn()}
           onUndo={vi.fn()}
@@ -194,9 +196,11 @@ describe('VaxRecordCard — one status vocabulary', () => {
     expect(screen.getByText(text)).toBeTruthy()
   })
 
-  it('"Can do early" when it can be done before its planned day', () => {
+  it('"Can do early · since …" when it can be done before its planned day (says since when)', () => {
     card(plus(3), { completableFrom: plus(-1) })
-    expect(screen.getByTestId('vax-can-do-early').textContent).toBe(en.vaxCanDoEarly)
+    expect(screen.getByTestId('vax-can-do-early').textContent).toBe(
+      formatTranslation(en.vaxCanDoEarlySince, { date: formatDate(plus(-1)) }),
+    )
   })
 
   it('no "Can do early" before it can be done, or on/after its day', () => {
@@ -210,6 +214,13 @@ describe('VaxRecordCard — one status vocabulary', () => {
   it('waiting for the farrowing: "Waits for farrowing"', () => {
     card(null as unknown as string, { awaitingFarrowing: true })
     expect(screen.getByText(en.vaxDateAfterFarrowing)).toBeTruthy()
+    // Not a farrowing-day plan: no "tick it on the form" line.
+    expect(screen.queryByTestId('vax-farrowing-form-hint')).toBeNull()
+  })
+
+  it('farrowing-day plan waiting: says where it gets done (the Farrowing Result form)', () => {
+    card(null as unknown as string, { awaitingFarrowing: true }, { timingKey: 'farrowing' })
+    expect(screen.getByTestId('vax-farrowing-form-hint').textContent).toBe(en.farrowingDayFormHint)
   })
 })
 

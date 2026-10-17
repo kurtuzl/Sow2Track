@@ -459,7 +459,7 @@ void main() {
           assessments: [_assessment('a1', 'b1', 's1', 'S-001')],
           screen: const CaretakerHealthScreen(focusSowId: 's1', viewAssessmentId: 'a1'));
 
-      expect(find.text('View All Sows'), findsOneWidget);
+      expect(find.text('View all sows'), findsOneWidget);
       expect(find.text('S-002'), findsNothing);
       // The existing view sheet is open on that assessment.
       expect(find.textContaining('Continue routine care.'), findsWidgets);

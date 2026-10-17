@@ -309,6 +309,8 @@ List<CalEvent> buildCalendarEvents({
       if (b.id == r.breedingId) breeding = b;
     }
     if (isMissedBeforeFarrowing(r, breeding)) continue;
+    // Dated from her actual farrowing day — no fixed day until she farrows.
+    if (waitsForFarrowingDay(r, breeding)) continue;
     // Open care that can't be done any more (its cycle ended) is history —
     // on Vaccination & Care, not the calendar.
     if (!r.completed &&

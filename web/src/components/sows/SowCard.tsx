@@ -20,6 +20,7 @@ import { parityLabel } from '../../lib/parity'
 import { CarePlanOverviewModal } from './CarePlanOverviewModal'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
+import { IdTypeBadge } from './IdentificationFields'
 
 interface SowCardProps {
   sow: Sow
@@ -247,7 +248,9 @@ export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: Sow
     )
   } else {
     // Open: how long since she weaned (a sow open a long time costs feed).
-    const weaned = lastFarrowingDate ? addDaysToDate(lastFarrowingDate, LACTATION_WINDOW_DAYS) : null
+    // Her recorded weaning, else when her litter's time ended (37 days).
+    const weaned =
+      lastFarrowed?.weanedOn ?? (lastFarrowingDate ? addDaysToDate(lastFarrowingDate, LACTATION_WINDOW_DAYS) : null)
     const openDays = weaned ? daysBetween(weaned, today) : null
     main = (
       <div>
@@ -279,6 +282,7 @@ export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: Sow
             <p data-testid="sow-card-subtitle" className="truncate text-sm text-neutral-500">
               {sow.breed || '—'} · {litters}
             </p>
+            <IdTypeBadge kind="sow" type={sow.idType} pen={sow.pen} />
           </div>
         </div>
         <SowStageChip stage={stage} />

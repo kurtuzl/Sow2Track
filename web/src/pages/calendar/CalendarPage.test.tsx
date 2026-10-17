@@ -292,7 +292,7 @@ describe('CalendarPage — sow and piglet display', () => {
 
   it('clearly marks a piglet-type record as "Piglets", associated with the parent sow', async () => {
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
-      vaxRecord({ id: 'v6', type: 'piglet', breedingId: 'b1', name: 'Iron Injection', category: 'medication' }),
+      vaxRecord({ id: 'v6', type: 'piglet', breedingId: null, name: 'Iron Injection', category: 'medication' }),
     ])
     renderPage()
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())
@@ -364,7 +364,7 @@ describe('CalendarPage — vaccination detail modal', () => {
 
   it('shows the Piglets indicator (not breed) in the detail modal for a piglet-type record', async () => {
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
-      vaxRecord({ id: 'v8', type: 'piglet', breedingId: 'b1', name: 'Teeth Cutting', category: 'practice' }),
+      vaxRecord({ id: 'v8', type: 'piglet', breedingId: null, name: 'Teeth Cutting', category: 'practice' }),
     ])
     renderPage()
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalled())

@@ -205,6 +205,20 @@ class _CycleBlock extends StatelessWidget {
         ),
         _Cell(label: context.t('stillborn'), value: '${b.stillborn ?? 0}'),
         _Cell(label: context.t('mummified'), value: '${b.mummified ?? 0}'),
+        // How her litter ended: weaned, all died, or moved.
+        if ((b.weanedOn ?? '').isNotEmpty)
+          _Cell(
+            label: context.t('litterEndedLabel'),
+            value: context.t(
+              b.litterEndReason == 'died'
+                  ? 'litterEndSummaryDied'
+                  : b.litterEndReason == 'fostered'
+                  ? 'litterEndSummaryFostered'
+                  : 'litterEndSummaryWeaned',
+              {'date': context.fmtDate(b.weanedOn!)},
+            ),
+            bold: true,
+          ),
       ],
     ];
 

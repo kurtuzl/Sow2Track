@@ -56,9 +56,11 @@ export function vaxRecordStatus(
     missed?: boolean
     /** Not done, and its cycle has ended: history, not a to-do. */
     ended?: boolean
+    /** Flushing once she's bred again: not needed. */
+    notNeeded?: boolean
   },
 ): VaxStatus {
-  const { today, completableFrom = null, awaitingFarrowing = false, missed = false, ended = false } = opts
+  const { today, completableFrom = null, awaitingFarrowing = false, missed = false, ended = false, notNeeded = false } = opts
   if (record.completed) {
     return {
       kind: 'done',
@@ -68,6 +70,7 @@ export function vaxRecordStatus(
     }
   }
   if (missed) return { kind: 'missed', label: { key: 'vaxMissedStatus' }, canDoEarly: false, blockedReason: null }
+  if (notNeeded) return { kind: 'missed', label: { key: 'vaxNotNeededAlreadyBred' }, canDoEarly: false, blockedReason: null }
   if (ended) return { kind: 'missed', label: { key: 'vaxNotDoneCycleEnded' }, canDoEarly: false, blockedReason: null }
   if (awaitingFarrowing) {
     return {
@@ -264,6 +267,22 @@ export function isDatedAtFarrowingKey(type: 'sow' | 'piglet', timingKey: string 
   return type === 'piglet' || isFarrowingDayKey(type, timingKey) || isAfterFarrowingKey(type, timingKey)
 }
 
+/** An open Farrowing Day / After Farrowing / piglet plan whose cycle hasn't
+ *  farrowed yet: it waits for the actual farrowing day — even an old one
+ *  saved with her expected date. Kept off Tasks and the Calendar (no one
+ *  knows the real day yet). */
+export function waitsForFarrowingDay(
+  record: Pick<VaccinationRecord, 'completed' | 'type' | 'timingKey' | 'breedingId'>,
+  breeding: Pick<Breeding, 'completed' | 'farrowingDate'> | null | undefined,
+): boolean {
+  return (
+    !record.completed &&
+    Boolean(record.breedingId) &&
+    isDatedAtFarrowingKey(record.type, record.timingKey) &&
+    !(breeding?.completed && breeding.farrowingDate)
+  )
+}
+
 /** A cycle's open Farrowing Day plan (e.g. Antibiotic Injection) — shown on
  *  the Sow in Gestation card and ticked off on Record Farrowing. */
 export function farrowingDayPlanOf(records: VaccinationRecord[], breedingId: string): VaccinationRecord[] {
@@ -319,6 +338,12 @@ export function isPenCleaning(record: { type: 'sow' | 'piglet'; timingKey: strin
 
 /** The pen cleaning or the pen move — part of every pregnancy: not
  *  editable or deletable, never given as a task; done by whoever farrows her. */
+/** Planned automatically (the pen cleaning, the pen move, Weaning): never
+ *  edited or deleted — only marked done / undone. Same as the server. */
+export function isLockedPlan(record: { type: 'sow' | 'piglet'; timingKey: string | null; name?: string }): boolean {
+  return isPenPrep(record) || isWeaningPlan(record)
+}
+
 export function isPenPrep(record: { type: 'sow' | 'piglet'; timingKey: string | null; name?: string }): boolean {
   return isPenTransfer(record) || isPenCleaning(record)
 }
@@ -475,6 +500,22 @@ export function computePigletAgeInfo(farrowingDate: string, today: string): Pigl
 interface FarrowedBreeding {
   completed: boolean
   farrowingDate?: string | null
+  weanedOn?: string | null
+}
+
+/** Her litter is weaned on or before `today` (same rule as the server). */
+export function isWeanedBy(b: { weanedOn?: string | null } | null | undefined, today: string): boolean {
+  return Boolean(b?.weanedOn && b.weanedOn <= today)
+}
+
+/** The Weaning plan — planned automatically when she farrows (live
+ *  piglets), sow "30 days after" (or an older piglet "Day 30" one). Marking it
+ *  done records her weaning. Same as the server. */
+export function isWeaningPlan(record: { type: 'sow' | 'piglet'; timingKey: string | null; name?: string }): boolean {
+  return (
+    String(record.name ?? '').trim().toLowerCase() === 'weaning' &&
+    ((record.type === 'sow' && record.timingKey === '30d-af') || (record.type === 'piglet' && record.timingKey === 'd30'))
+  )
 }
 
 /** Piglet records always belong to a specific litter (see the backend's
@@ -485,12 +526,12 @@ export function canUsePigletView(mostRecentFarrowing: FarrowedBreeding | null): 
   return Boolean(mostRecentFarrowing?.completed && mostRecentFarrowing.farrowingDate)
 }
 
-/** Her last litter while it is still nursing (farrowed ≤ 37 days ago) —
- *  even if she has been bred again. Its piglet care stays open until weaning
- *  (same rule as the server). */
+/** Her last litter while it is still nursing (farrowed ≤ 37 days ago and
+ *  not weaned) — even if she has been bred again. Its care stays open until
+ *  weaning (see litterCare.ts; same rule as the server). */
 export function litterOf<B extends LifecycleBreeding>(breedings: B[], today: string): B | null {
   const farrowed = mostRecentFarrowingOf(breedings.filter((b) => b.completed && b.farrowingDate) as (B & FarrowedBreeding)[])
-  if (!farrowed?.farrowingDate) return null
+  if (!farrowed?.farrowingDate || isWeanedBy(farrowed, today)) return null
   const age = daysBetween(farrowed.farrowingDate, today)
   return age >= 0 && age <= LACTATION_WINDOW_DAYS ? farrowed : null
 }
@@ -555,8 +596,13 @@ export function timelinePositionOf(dateStr: string, farrowingDate: string): Date
 //   'none'      — open / awaiting a check / unsuccessful / past weaning:
 //                 records are view-only.
 
-/** Lactation ends with the last scheduled column (piglet "Day 37"). */
+/** Lactation ends with the last scheduled column (piglet "Day 37") — the
+ *  latest her litter counts as nursing when no weaning is recorded. */
 export const LACTATION_WINDOW_DAYS = 37
+
+/** Her litter's Weaning is planned this many days after farrowing (the
+ *  automatic Weaning plan) — the weaning date shown everywhere. */
+export const PLANNED_WEANING_DAYS = 30
 
 export type SowLifecycle = 'gestation' | 'lactating' | 'none'
 
@@ -565,6 +611,7 @@ interface LifecycleBreeding {
   completed: boolean
   pregnancyStatus: string
   farrowingDate?: string | null
+  weanedOn?: string | null
 }
 
 export function sowLifecycleOf<B extends LifecycleBreeding>(
@@ -579,15 +626,18 @@ export function sowLifecycleOf<B extends LifecycleBreeding>(
       : { status: 'none', breeding: active }
   }
   const farrowed = mostRecentFarrowingOf(breedings.filter((b) => b.completed && b.farrowingDate) as (B & FarrowedBreeding)[])
-  if (farrowed?.farrowingDate) {
+  // Weaned: her litter has ended — Open (same rule as the server).
+  if (farrowed?.farrowingDate && !isWeanedBy(farrowed, today)) {
     const age = daysBetween(farrowed.farrowingDate, today)
     if (age >= 0 && age <= LACTATION_WINDOW_DAYS) return { status: 'lactating', breeding: farrowed }
   }
   return { status: 'none', breeding: null }
 }
 
-/** Earliest date a record can be marked done: the start of its timing
- *  column's window, else its own scheduled date (null = no restriction). */
+/** Earliest date a record can be marked done: its planned day — never
+ *  before it (care follows the recommended schedule). Not planned yet: the
+ *  start of its timing column's window (null = no restriction). Same rule
+ *  as the server. */
 export function completableFromOf(
   record: { type: 'sow' | 'piglet'; timingKey: string | null; scheduledDate: string | null; name?: string },
   refDate: string | null | undefined,
@@ -595,11 +645,14 @@ export function completableFromOf(
   if (refDate && record.name !== undefined && isPenCleaning({ type: record.type, timingKey: record.timingKey, name: record.name })) {
     return addDaysToDate(refDate, -PEN_CLEAN_FROM_DAYS)
   }
+  // Weaning is a farm event, not a schedule: any day after she farrowed.
+  if (refDate && isWeaningPlan(record)) return addDaysToDate(refDate, 1)
+  if (record.scheduledDate) return record.scheduledDate
   if (record.timingKey && refDate) {
     const range = slotDateRangeOf(record.type === 'piglet' ? PIGLET_COLS : SOW_COLS, record.timingKey, refDate)
     if (range) return range.minDate
   }
-  return record.scheduledDate
+  return null
 }
 
 /** The three stages shown in lists and tabs — In Gestation, Lactating, Open.
@@ -617,10 +670,12 @@ export function lactationOf(
 ): { day: number; total: number; weaningDate: string } | null {
   const { status, breeding } = sowLifecycleOf(sowBreedings as Parameters<typeof sowLifecycleOf>[0], today)
   if (status !== 'lactating' || !breeding?.farrowingDate) return null
+  const day = daysBetween(breeding.farrowingDate, today)
+  // One weaning date everywhere: her planned Weaning (30 days after).
   return {
-    day: daysBetween(breeding.farrowingDate, today),
-    total: LACTATION_WINDOW_DAYS,
-    weaningDate: addDaysToDate(breeding.farrowingDate, LACTATION_WINDOW_DAYS),
+    day,
+    total: Math.max(PLANNED_WEANING_DAYS, day),
+    weaningDate: addDaysToDate(breeding.farrowingDate, PLANNED_WEANING_DAYS),
   }
 }
 

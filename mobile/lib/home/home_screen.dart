@@ -126,6 +126,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 now: now,
                 dueFilter: _view == GestationView.gestation ? _due : DueFilter.all,
                 onStat: _onStat,
+                afterActive: _view == GestationView.after,
+                onAfterFarrowing: () => setState(() {
+                  _view = GestationView.after;
+                  _fromReminder = false;
+                  _due = DueFilter.all;
+                }),
               ),
             ),
             Padding(

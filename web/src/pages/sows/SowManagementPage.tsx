@@ -146,15 +146,14 @@ export function SowManagementPage() {
   const matchesSow = useCallback(
     (sow: Sow) =>
       !q ||
-      sow.tagId.toLowerCase().includes(q) ||
-      sow.breed.toLowerCase().includes(q),
+      // Her ID (tag / notch number or name), how she looks, her pen.
+      [sow.tagId, sow.looks ?? '', sow.pen ?? ''].some((v) => v.toLowerCase().includes(q)),
     [q],
   )
   const matchesBoar = useCallback(
     (boar: Boar) =>
       !q ||
-      boar.boarNumber.toLowerCase().includes(q) ||
-      boar.breed.toLowerCase().includes(q),
+      [boar.boarNumber, boar.looks ?? '', boar.pen ?? ''].some((v) => v.toLowerCase().includes(q)),
     [q],
   )
 
@@ -209,6 +208,7 @@ export function SowManagementPage() {
               {t('sowManagementTitle')}
             </h1>
             <p className="mt-1 text-sm text-neutral-600">
+              {t('sowsPagePurpose')} ·{' '}
               {activeTab === 'sows'
                 ? t(activeSows.length === 1 ? 'activeSowsCountOne' : 'activeSowsCountMany', {
                     n: activeSows.length,

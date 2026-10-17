@@ -91,12 +91,25 @@ void main() {
   });
 
   group('completableFromOf', () {
+    // Not planned yet (no date): its column window start.
     String? from(String type, String key) => completableFromOf(
           type: type,
           timingKey: key,
-          scheduledDate: '2099-01-01',
+          scheduledDate: null,
           refDate: '2026-04-15',
         );
+
+    test('planned: its planned day — never early', () {
+      expect(
+        completableFromOf(
+          type: VaccinationRecord.typeSow,
+          timingKey: '2w-bf',
+          scheduledDate: '2026-04-03',
+          refDate: '2026-04-15',
+        ),
+        '2026-04-03',
+      );
+    });
 
     test('a before column opens at its own offset', () {
       expect(from(VaccinationRecord.typeSow, '2w-bf'), '2026-04-01');
@@ -108,7 +121,7 @@ void main() {
       expect(from(VaccinationRecord.typePiglet, 'd7'), '2026-04-19');
     });
 
-    test('no timing column or anchor: falls back to the scheduled date', () {
+    test('no timing column or anchor: the scheduled date', () {
       expect(
         completableFromOf(
           type: VaccinationRecord.typeSow,
@@ -258,6 +271,11 @@ void main() {
         (tester) async {
       await pump(tester, rec(day(3)), completableFrom: day(-1));
       expect(find.byKey(const Key('vaxCanDoEarly')), findsOneWidget);
+      // Says since when.
+      expect(
+        find.text(_en('vaxCanDoEarlySince', {'date': formatDate(day(-1))})),
+        findsOneWidget,
+      );
       await pump(tester, rec(day(3)), completableFrom: day(1));
       expect(find.byKey(const Key('vaxCanDoEarly')), findsNothing);
     });
@@ -266,6 +284,26 @@ void main() {
         (tester) async {
       await pump(tester, rec(null), awaiting: true);
       expect(find.textContaining(_en('vaxDateAfterFarrowing')), findsOneWidget);
+      // Not a farrowing-day plan: no "tick it on the form" line.
+      expect(find.byKey(const Key('vaxFarrowingFormHint')), findsNothing);
+    });
+
+    testWidgets(
+        'farrowing-day plan waiting: says where it gets done (the Farrowing Result form)',
+        (tester) async {
+      final r = VaccinationRecord.fromJson({
+        'id': 'x',
+        'sowId': 's1',
+        'breedingId': 'b1',
+        'type': VaccinationRecord.typeSow,
+        'name': 'Antibiotic Injection',
+        'category': VaccinationRecord.categoryMedication,
+        'timingKey': 'farrowing',
+        'scheduledDate': null,
+        'completed': false,
+      });
+      await pump(tester, r, awaiting: true);
+      expect(find.text(_en('farrowingDayFormHint')), findsOneWidget);
     });
   });
 

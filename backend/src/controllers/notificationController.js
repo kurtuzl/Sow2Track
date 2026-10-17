@@ -450,11 +450,17 @@ const OWNER_CARE_PLANS_SQL = `
       (NOT b.completed AND b.pregnancy_status = 'confirmed' AND v.type = 'sow')
       OR (b.completed AND b.farrowing_date IS NOT NULL
           AND b.farrowing_date >= ($3::date - ${CARE_LACTATION_DAYS})
+          -- Weaned: her litter's care has ended.
+          AND (b.weaned_on IS NULL OR b.weaned_on > $3::date)
           AND NOT (v.type = 'sow' AND v.scheduled_date < b.farrowing_date)
-          -- Bred again: HER last-cycle plans are view-only now — but piglets
-          -- still nursing keep their care open (same as the Tasks page).
-          AND (v.type = 'piglet'
-               OR NOT EXISTS (SELECT 1 FROM breedings b2 WHERE b2.sow_id = v.sow_id AND NOT b2.completed)))
+          -- Bred again: her litter's care (hers and the piglets') stays open
+          -- until weaning — not Flushing (she's bred), and not once its
+          -- Weaning is marked done (same as the Tasks page).
+          AND (NOT EXISTS (SELECT 1 FROM breedings b2 WHERE b2.sow_id = v.sow_id AND NOT b2.completed)
+               OR (v.timing_key IS DISTINCT FROM '35d-af'
+                   AND NOT EXISTS (SELECT 1 FROM vaccination_records w
+                                   WHERE w.breeding_id = b.id AND w.completed AND w.category = 'practice'
+                                     AND w.timing_key IN ('30d-af', 'd30')))))
     )`;
 
 const generateCareReminders = async (req, settings, today, hour = manilaHour()) => {
@@ -484,7 +490,13 @@ const STALE_CARE_REMINDER = `(n.type IN ('careDue', 'careOverdue')
                   JOIN breedings b ON b.id = v.breeding_id
                   WHERE v.id = n.data->>'planId' AND NOT v.completed
                     AND NOT EXISTS (SELECT 1 FROM tasks t2 WHERE t2.vaccination_record_id = v.id)
-                    AND NOT (b.farrowing_caretaker_id IS NOT NULL AND ${PEN_PREP_SQL("v")})))`;
+                    AND NOT (b.farrowing_caretaker_id IS NOT NULL AND ${PEN_PREP_SQL("v")})
+                    -- Weaned: her litter's care has ended.
+                    AND (b.weaned_on IS NULL OR NOT (v.type = 'piglet' OR (v.type = 'sow' AND v.scheduled_date >= b.farrowing_date)))
+                    -- Flushing once she's bred again: not needed.
+                    AND NOT (v.type = 'sow' AND v.timing_key = '35d-af'
+                             AND EXISTS (SELECT 1 FROM breedings b3 WHERE b3.sow_id = v.sow_id
+                                           AND b3.id <> b.id AND b3.breeding_date >= b.farrowing_date))))`;
 
 // ── A caretaker's pen cleaning / pen move ────────────────────────────────
 // Done by whoever farrows her: when the Owner handed her farrowing to a

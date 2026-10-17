@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../state/breeding_controller.dart';
 import '../core/vaccination_timeline.dart';
 import 'widgets/health_stage_filter.dart';
-import '../core/app_colors.dart';
 import '../core/date_utils.dart';
 import '../i18n/t.dart';
 import '../models/breeding.dart';
@@ -25,7 +25,7 @@ import '../state/caretaker_controller.dart';
 import 'sheets/plan_health_check_sheet.dart';
 import '../models/caretaker.dart';
 import '../shared/widgets/highlight_frame.dart';
-import '../shared/widgets/lucide_icons.dart';
+import '../shared/widgets/view_all_sows_button.dart';
 
 /// Sow Condition ("Health") — Figma Make `pages/SowCondition.tsx`, with the
 /// same two tabs as Web's `SowConditionPage`: Health Risk Assessment (daily
@@ -40,6 +40,7 @@ class SowConditionScreen extends StatefulWidget {
     this.viewAssessmentId,
     this.vaxSowId,
     this.vaxRecordId,
+    this.vaxFocused = false,
     this.care = false,
     this.assessTaskId,
   });
@@ -69,6 +70,9 @@ class SowConditionScreen extends StatefulWidget {
 
   /// Opened for one plan (from Tasks): that plan, outlined; ← goes back.
   final String? vaxRecordId;
+
+  /// Opened from her Sows in Gestation card: just her, with the way back.
+  final bool vaxFocused;
 
   @override
   State<SowConditionScreen> createState() => _SowConditionScreenState();
@@ -275,7 +279,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
     return AppScaffold(
       currentRoute: widget.care ? '/care' : '/sow-condition',
       // Opened from a task (Tasks → Do health check): back to Tasks.
-      showBack: widget.assessTaskId != null || widget.vaxRecordId != null,
+      showBack: widget.assessTaskId != null || widget.vaxRecordId != null || widget.vaxFocused,
       body: RefreshIndicator(
         onRefresh: () => onVaccination
             ? Future.wait([
@@ -357,6 +361,13 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
       breedings: c.breedings,
       initialSowId: widget.vaxSowId,
       highlightRecordId: widget.vaxRecordId,
+      focused: widget.vaxFocused,
+      // Her weaning changed her breedings: reload them (here and Gestation).
+      onWeaned: () async {
+        final breedings = context.read<BreedingController?>();
+        await c.load(silent: true);
+        if (breedings != null && breedings.initialised) await breedings.load();
+      },
     );
   }
 
@@ -395,20 +406,12 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
         // "See all" (forward), on the right — ← top-left is the only "back".
         Align(
           alignment: Alignment.centerRight,
-          child: TextButton(
+          child: ViewAllSowsButton(
             key: const Key('healthViewAll'),
             onPressed: () => setState(() {
               _highlightSowId = _focusSowId;
               _focusSowId = null;
             }),
-            style: TextButton.styleFrom(foregroundColor: AppColors.emerald700),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(context.t('viewAllSows')),
-                const LucideIcon(Lucide.chevronRight, size: 18),
-              ],
-            ),
           ),
         ),
       // Opened from a Health check task: the same green banner as the

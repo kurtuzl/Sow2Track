@@ -89,8 +89,11 @@ class BoarController extends ChangeNotifier {
   bool _matches(Boar boar, String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
-    return boar.boarNumber.toLowerCase().contains(q) ||
-        boar.breed.toLowerCase().contains(q);
+    return [
+      boar.boarNumber,
+      boar.looks,
+      boar.pen,
+    ].any((v) => v.toLowerCase().contains(q));
   }
 
   List<Boar> filterActive(String query) =>
@@ -161,9 +164,15 @@ class BoarController extends ChangeNotifier {
     String? weight,
     String? notes,
     String? registrationDate,
+    String? idType,
+    String? looks,
+    String? pen,
   }) async {
     final boar = await boarApi.create(
       boarNumber: boarNumber,
+      idType: idType,
+      looks: looks,
+      pen: pen,
       breed: breed,
       weight: weight,
       notes: notes,
@@ -180,10 +189,16 @@ class BoarController extends ChangeNotifier {
     String? weight,
     String? notes,
     String? registrationDate,
+    String? idType,
+    String? looks,
+    String? pen,
   }) async {
     final boar = await boarApi.update(
       id,
       boarNumber: boarNumber,
+      idType: idType,
+      looks: looks,
+      pen: pen,
       breed: breed,
       weight: weight,
       notes: notes,

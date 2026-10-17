@@ -99,8 +99,12 @@ class SowController extends ChangeNotifier {
   bool _matches(Sow sow, String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
-    return sow.tagId.toLowerCase().contains(q) ||
-        sow.breed.toLowerCase().contains(q);
+    // Her ID (tag / notch number or name), how she looks, her pen.
+    return [
+      sow.tagId,
+      sow.looks,
+      sow.pen,
+    ].any((v) => v.toLowerCase().contains(q));
   }
 
   List<Sow> filterActive(String query) =>
@@ -162,9 +166,15 @@ class SowController extends ChangeNotifier {
     String? weight,
     String? notes,
     int? previousGestationDays,
+    String? idType,
+    String? looks,
+    String? pen,
   }) async {
     final sow = await sowApi.create(
       tagId: tagId,
+      idType: idType,
+      looks: looks,
+      pen: pen,
       breed: breed,
       weight: weight,
       notes: notes,
@@ -182,10 +192,16 @@ class SowController extends ChangeNotifier {
     String? notes,
     int? previousGestationDays,
     bool clearPreviousGestationDays = false,
+    String? idType,
+    String? looks,
+    String? pen,
   }) async {
     final sow = await sowApi.update(
       id,
       tagId: tagId,
+      idType: idType,
+      looks: looks,
+      pen: pen,
       breed: breed,
       weight: weight,
       notes: notes,

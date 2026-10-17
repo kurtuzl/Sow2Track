@@ -45,12 +45,13 @@ import {
   vaxRecordStatus,
   vaxStatusLabel,
   isMissedBeforeFarrowing,
+  waitsForFarrowingDay,
   sowLifecycleOf,
   sowStageOf,
   timingLabelOf,
   PIGLET_COLS,
   SOW_COLS,
-  isPenPrep,
+  isLockedPlan,
 } from '../../lib/vaccinationTimeline'
 import { AddEditVaxRecordModal } from '../../components/sowCondition/vaccination/AddEditVaxRecordModal'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -358,6 +359,8 @@ export function CalendarPage() {
       // on Vaccination & Care, not the calendar (same as Tasks).
       const cycle = breedings.find((b) => b.id === record.breedingId)
       if (!record.completed && cycle?.completed && !planWritable(record, breedings, todayStr)) return null
+      // Dated from her actual farrowing day — no fixed day until she farrows.
+      if (waitsForFarrowingDay(record, cycle)) return null
       const relatedSow = sows.find((s) => s.id === record.sowId) ?? null
       const sowLabel = relatedSow?.tagId ?? record.sowId
       return {
@@ -1693,13 +1696,15 @@ export function CalendarPage() {
                   </StatusChip>
                   {status.canDoEarly && (
                     <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                      {t('vaxCanDoEarly')}
+                      {selVaxCompletableFrom
+                        ? t('vaxCanDoEarlySince', { date: formatDate(selVaxCompletableFrom) })
+                        : t('vaxCanDoEarly')}
                     </span>
                   )}
                 </span>
               }
               footerLeft={
-                selVaxWritable && !isPenPrep(selVaxRecord) ? (
+                selVaxWritable && !isLockedPlan(selVaxRecord) ? (
                   <button type="button" onClick={() => setDeletingVaxId(selVaxRecord.id)} className={calBtn.danger}>
                     <Trash2 className="size-4" /> {t('delete')}
                   </button>
@@ -1708,7 +1713,7 @@ export function CalendarPage() {
               footer={
                 <>
                   {closeBtn}
-                  {selVaxWritable && !isPenPrep(selVaxRecord) && (
+                  {selVaxWritable && !isLockedPlan(selVaxRecord) && (
                     <button
                       type="button"
                       onClick={() => {

@@ -147,6 +147,14 @@ describe('Tasks page — my own care work', () => {
     expect(screen.getByText(/^SEP 22 · Day 20/)).toBeTruthy()
   })
 
+  it('a heat check not open yet: Record heat check is there, light grey', async () => {
+    renderPage()
+    await screen.findByTestId('work-record-heat-b2')
+    const later = document.querySelector('[data-testid^="work-record-heat-later-b2-"]') as HTMLButtonElement
+    expect(later).toBeTruthy()
+    expect(later.disabled).toBe(true)
+  })
+
   it('the category filter keeps only heat checks', async () => {
     renderPage()
     await screen.findByTestId('work-plan-v1')

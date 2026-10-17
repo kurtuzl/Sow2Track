@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, CalendarCheck, History, Info, PiggyBank, Plus, Syringe, Trash2, UserMinus } from 'lucide-react'
+import { ArrowLeft, CalendarCheck, Check, History, Info, PiggyBank, Plus, Syringe, Trash2, UserMinus } from 'lucide-react'
 import { careGroupOf } from '../../../lib/careSummary'
 import { cycleNumbersOf } from '../../../lib/cycles'
 import { toast } from 'sonner'
@@ -14,10 +14,12 @@ import {
   planDateOf,
   computeGestationInfo,
   daysBetween,
-  LACTATION_WINDOW_DAYS,
   sowLifecycleOf,
   litterOf,
   completableFromOf,
+  isWeaningPlan,
+  PLANNED_WEANING_DAYS,
+  vaxRecordStatus,
   type SowLifecycle,
   timingLabelOf,
   PIGLET_COLS,
@@ -47,8 +49,9 @@ import { AddEditVaxRecordModal } from './AddEditVaxRecordModal'
 import { RecommendedScheduleModal } from './RecommendedScheduleModal'
 import { StageNote, StageProgress, VaxSection, VaxSectionFilter, type VaxSectionState } from './VaxStageParts'
 import { VaxSowPicker, type VaxSowOption } from './VaxSowPicker'
-import { compareVaxSows } from '../../../lib/vaxSowOrder'
-import { planWritable } from '../../../lib/ownerWork'
+import { compareVaxSows, lastVaxSow, rememberVaxSow } from '../../../lib/vaxSowOrder'
+import { planRefDate, planWritable } from '../../../lib/ownerWork'
+import { flushingNotNeeded, FLUSHING_KEY, litterWeanedOn, litterWeaningDate } from '../../../lib/litterCare'
 import { Modal, ModalFooter } from '../../ui/Modal'
 import { DateField } from '../../ui/DateField'
 import { Button } from '../../ui/Button'
@@ -57,6 +60,15 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog'
 interface Props {
   sows: Sow[]
   breedings: Breeding[]
+  /** Her litter's weaning recorded here (the farrowed breeding, updated). */
+  onBreedingChange?: (breeding: Breeding) => void
+  /** Just this sow (opened from her Sows in Gestation card): no group tabs,
+   *  no Select Sow — her name instead. The section that matters opens first
+   *  (Before Farrowing in gestation, After Farrowing after it). */
+  focused?: boolean
+  /** Opened for one plan (Tasks → Open in Vaccination & Care): her section
+   *  that holds it shows first (e.g. Piglets for Teeth Cutting). */
+  initialRecordId?: string
   /** Pre-selects a sow (e.g. arriving from a sow's own detail page), mirrors
    *  SowConditionPage's own `focusedSowId` handling for the Assessment tab. */
   initialSowId?: string
@@ -91,6 +103,8 @@ interface AddingContext {
  *  stand outside a cycle). */
 /** The Select Sow filter: sows in a cycle (gestating or lactating) vs not. */
 type SowGroup = 'active' | 'none'
+/** Rows of her last litter's care shown on her current cycle. */
+const LITTER_ROWS = 4
 const groupOf = (status: SowLifecycle): SowGroup => (status === 'none' ? 'none' : 'active')
 
 type VaxSectionKey = 'before' | 'after' | 'piglets'
@@ -115,7 +129,7 @@ interface VaxSectionData {
   passed: RecommendedVaxItem[]
 }
 
-export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
+export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange, focused = false, initialRecordId }: Props) {
   const { t } = useLanguage()
   const today = getTodayString()
 
@@ -151,22 +165,46 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
   // sows that aren't (Not in Gestation).
   // Select Sow: each sow's stage, day and care that needs doing — the one
   // that needs you soonest first (see compareVaxSows).
+  // Her last litter still nursing (even if she's been bred again) — until
+  // weaning, or until its Weaning is marked done.
+  const openLitterOf = useCallback(
+    (sowId: string) => {
+      const l = litterOf(breedings.filter((b) => b.sowId === sowId), today)
+      return l && !litterWeanedOn(l.id, records) ? l : null
+    },
+    [breedings, records, today],
+  )
   const allSowOptions = useMemo((): VaxSowOption[] => {
     const soon = addDaysToDate(today, 7)
     return activeSows
       .map((sow): VaxSowOption => {
         const life = lifecycleBySow.get(sow.id)
-        const stage = life?.status === 'gestation' ? 'gestation' : life?.status === 'lactating' ? 'lactating' : 'none'
+        // Not in a cycle, but her last litter still nurses (even if she's
+        // been bred again): "Piglets nursing", not "Open".
+        const litter =
+          life?.status === 'gestation' || life?.status === 'lactating'
+            ? null
+            : openLitterOf(sow.id)
+        const stage: VaxSowOption['stage'] =
+          life?.status === 'gestation'
+            ? 'gestation'
+            : life?.status === 'lactating'
+              ? 'lactating'
+              : litter
+                ? 'nursing'
+                : 'none'
         const day =
           stage === 'gestation' && life?.breeding
             ? computeGestationInfo(life.breeding, false, today).gestationDay
             : stage === 'lactating' && life?.breeding?.farrowingDate
               ? daysBetween(life.breeding.farrowingDate, today)
-              : null
+              : stage === 'nursing' && litter?.farrowingDate
+                ? daysBetween(litter.farrowingDate, today)
+                : null
         // Only care that can still be done (same as Tasks) — an ended
         // cycle's leftovers don't count.
         const open = records.filter(
-          (r) => r.sowId === sow.id && !r.completed && r.scheduledDate && planWritable(r, breedings, today),
+          (r) => r.sowId === sow.id && !r.completed && r.scheduledDate && planWritable(r, breedings, today, records),
         )
         return {
           id: sow.id,
@@ -174,22 +212,48 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
           breed: sow.breed,
           stage,
           day,
+          // Nursing and bred again: say both.
+          bredOn: stage === 'nursing' ? (life?.breeding?.breedingDate ?? null) : null,
           overdue: open.filter((r) => r.scheduledDate! < today).length,
           dueSoon: open.filter((r) => r.scheduledDate! >= today && r.scheduledDate! <= soon).length,
         }
       })
       .sort(compareVaxSows)
-  }, [activeSows, lifecycleBySow, records, today, breedings])
-  // Two groups: sows in a cycle (In Gestation & Lactating, together) and
-  // sows that aren't (Not in Gestation) — each in the same order.
+  }, [activeSows, lifecycleBySow, records, today, breedings, openLitterOf])
+  // Her last litter still nursing (even if she's been bred again): its care
+  // is active, so she belongs with In Gestation & After Farrowing.
+  const nursingSowIds = useMemo(
+    () => new Set(activeSows.filter((s) => openLitterOf(s.id)).map((s) => s.id)),
+    [activeSows, openLitterOf],
+  )
+  const sowGroupOf = useCallback(
+    (sowId: string): SowGroup =>
+      nursingSowIds.has(sowId) ? 'active' : groupOf(lifecycleBySow.get(sowId)?.status ?? 'none'),
+    [nursingSowIds, lifecycleBySow],
+  )
+  // Two groups: sows in a cycle (In Gestation & Lactating, together, plus a
+  // litter still nursing) and sows that aren't (Not in Gestation) — each in
+  // the same order.
   const sowsByGroup = useMemo(() => {
     const groups: Record<SowGroup, Sow[]> = { active: [], none: [] }
     for (const o of allSowOptions) {
       const sow = activeSows.find((x) => x.id === o.id)!
-      groups[groupOf(lifecycleBySow.get(sow.id)?.status ?? 'none')].push(sow)
+      groups[sowGroupOf(sow.id)].push(sow)
     }
     return groups
-  }, [allSowOptions, activeSows, lifecycleBySow])
+  }, [allSowOptions, activeSows, sowGroupOf])
+  // 3) Each group's overdue / due-this-week care (on its tab).
+  const dueByGroup = useMemo(() => {
+    const out: Record<SowGroup, { overdue: number; dueSoon: number }> = {
+      active: { overdue: 0, dueSoon: 0 },
+      none: { overdue: 0, dueSoon: 0 },
+    }
+    for (const o of allSowOptions) {
+      out[sowGroupOf(o.id)].overdue += o.overdue
+      out[sowGroupOf(o.id)].dueSoon += o.dueSoon
+    }
+    return out
+  }, [allSowOptions, sowGroupOf])
 
   // Initial selection only (never re-runs after mount, so it never overrides
   // a manual pick) — prefers a sow with an active/current (not yet
@@ -199,6 +263,8 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
   // starts selected.
   const [selectedSowId, setSelectedSowId] = useState(() => {
     if (initialSowId) return initialSowId
+    const last = lastVaxSow()
+    if (last && activeSows.some((s) => s.id === last)) return last
     const activeSowIds = new Set(breedings.filter((b) => !b.completed).map((b) => b.sowId))
     return activeSows.find((s) => activeSowIds.has(s.id))?.id ?? activeSows[0]?.id ?? ''
   })
@@ -212,8 +278,14 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setRecordDoneDate(d)
   }, [recordingDone])
-  // A sow picked by hand (or asked for) is never replaced by the top one.
-  const pickedByHand = useRef(Boolean(initialSowId))
+  // A sow picked by hand (or asked for, or the one you were on earlier this
+  // session) is never replaced by the top one.
+  const pickedByHand = useRef(
+    Boolean(initialSowId) || Boolean(lastVaxSow() && activeSows.some((s) => s.id === lastVaxSow())),
+  )
+  useEffect(() => {
+    if (selectedSowId) rememberVaxSow(selectedSowId)
+  }, [selectedSowId])
   function pickSow(id: string) {
     pickedByHand.current = true
     setSelectedSowId(id)
@@ -322,7 +394,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
   // The group filter always matches the selected sow's own group (so it
   // follows a breedings reload automatically); choosing the other group
   // jumps to its first sow.
-  const selectedGroup = groupOf(selectedStatus)
+  const selectedGroup = sowGroupOf(selectedSowId)
   const filteredSows = sowsByGroup[selectedGroup]
   function selectGroupFilter(group: SowGroup) {
     if (group === selectedGroup) return
@@ -338,16 +410,40 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     if (top) setSelectedSowId(top.id)
   }, [status, allSowOptions])
   const sowOptions = allSowOptions.filter((o) => filteredSows.some((s) => s.id === o.id))
+  // 5) Nothing due for her: the next sow that needs you.
+  const selectedOption = allSowOptions.find((o) => o.id === selectedSowId) ?? null
+  const nextWithCare =
+    selectedOption && selectedOption.overdue + selectedOption.dueSoon === 0
+      ? (allSowOptions.find((o) => o.id !== selectedSowId && o.overdue + o.dueSoon > 0) ?? null)
+      : null
   // The ONE cycle whose records may change right now (null = view-only).
   const writableBreedingId =
     selectedStatus === 'gestation' || selectedStatus === 'lactating' ? (selectedLifecycle.breeding?.id ?? null) : null
   const sowWritable = writableBreedingId !== null && viewingBreeding?.id === writableBreedingId
-  // Her last litter, still nursing after she was bred again: its piglet care
-  // stays open until weaning (same rule as the server).
-  const litter = litterOf(sowBreedings, today)
+  // Her last litter, still nursing after she was bred again: its care (hers
+  // and the piglets') stays open until weaning (same rule as the server).
+  const litter = selectedSowId ? openLitterOf(selectedSowId) : null
   const litterOpen = Boolean(litter) && selectedStatus !== 'lactating'
   const viewingLitter = litterOpen && viewingBreeding?.id === litter?.id
-  const litterWeaning = litter?.farrowingDate ? addDaysToDate(litter.farrowingDate, LACTATION_WINDOW_DAYS) : null
+  // One weaning date everywhere: her Weaning task's, else farrowing + 37.
+  const litterWeaning = litter ? litterWeaningDate(litter, records) : null
+  // Flushing (feeding up before breeding) once she's bred again: not needed.
+  const notNeededOf = (r: VaccinationRecord) => flushingNotNeeded(r, breedings)
+  // The litter's care still to do, shown on her current cycle (no need to
+  // open the old one): soonest first.
+  const litterToDo =
+    litterOpen && litter
+      ? records
+          .filter(
+            (r) =>
+              r.breedingId === litter.id &&
+              !r.completed &&
+              r.scheduledDate &&
+              planWritable(r, breedings, today, records),
+          )
+          .sort((a, b) => a.scheduledDate!.localeCompare(b.scheduledDate!))
+      : []
+  const litterNotNeeded = litterOpen && litter ? records.filter((r) => r.breedingId === litter.id && notNeededOf(r)) : []
   // A past cycle that has ended: its open plans are history ("Not done ·
   // cycle ended"), with "Record as done" for care given but never ticked.
   const cycleEnded = Boolean(viewingBreeding?.completed) && !sowWritable
@@ -367,7 +463,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     !!viewingBreeding && !viewingBreeding.completed && viewingBreeding.pregnancyStatus !== 'confirmed'
   const lactationEnds =
     selectedStatus === 'lactating' && selectedLifecycle.breeding?.farrowingDate
-      ? addDaysToDate(selectedLifecycle.breeding.farrowingDate, LACTATION_WINDOW_DAYS)
+      ? addDaysToDate(selectedLifecycle.breeding.farrowingDate, PLANNED_WEANING_DAYS)
       : null
 
   const sowRecords = useMemo(() => {
@@ -470,10 +566,10 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
       cols: SOW_AFTER_COLS,
       records: sowRecords,
       others: afterOthers,
-      editable: layout !== 'history',
+      editable: layout !== 'history' || viewingLitter,
       awaiting: layout === 'gestation',
       farrowedCycle: false,
-      state: layout === 'gestation' ? 'waiting' : layout === 'lactating' ? 'now' : 'viewOnly',
+      state: layout === 'gestation' ? 'waiting' : layout === 'lactating' || viewingLitter ? 'now' : 'viewOnly',
       openCount: afterRecords.filter((r) => !r.completed).length,
       summary: countsOf(afterRecords),
       ...(layout !== 'history' ? recommendationsIn(RECOMMENDED_SOW_SCHEDULE, sowRecords, SOW_AFTER_COLS) : NO_RECOMMENDATIONS),
@@ -512,12 +608,24 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
   // Before Farrowing in gestation; a view-only cycle opens on the first
   // section that has records.
   const sectionCtx = `${selectedSowId}|${viewingBreeding?.id ?? ''}|${layout}`
+  // The plan she was opened for: its own section first.
+  const openedFor = initialRecordId
+    ? records.find((r) => r.id === initialRecordId && r.sowId === selectedSowId)
+    : undefined
+  const openedForSection: VaxSectionKey | null = openedFor
+    ? openedFor.type === 'piglet'
+      ? 'piglets'
+      : openedFor.timingKey && afterKeys.has(openedFor.timingKey)
+        ? 'after'
+        : 'before'
+    : null
   const defaultSection: VaxSectionKey =
-    layout === 'lactating'
+    openedForSection ??
+    (layout === 'lactating'
       ? 'after'
       : layout === 'history'
         ? (sections.find((s) => recordCountIn(s) > 0)?.key ?? 'before')
-        : 'before'
+        : 'before')
   const wantedSection = pickedSection?.ctx === sectionCtx ? pickedSection.key : defaultSection
   const selectedSection =
     visibleSections.find((s) => s.key === wantedSection) ??
@@ -536,6 +644,11 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
   }
 
   async function handleComplete(record: VaccinationRecord) {
+    // Weaning: a farm event — asks the day her piglets were weaned.
+    if (isWeaningPlan(record)) {
+      setRecordingDone(record)
+      return
+    }
     setBusyId(record.id)
     try {
       const updated = await vaccinationRecordApi.complete(record.id)
@@ -554,7 +667,14 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
     try {
       const updated = await vaccinationRecordApi.complete(recordingDone.id, { completedDate: recordDoneDate })
       upsertLocal(updated)
-      toast.success(t('recordMarkedDone'))
+      if (isWeaningPlan(recordingDone)) {
+        // Her litter is weaned that day (the server saved it on her farrowing).
+        const litterBreeding = breedings.find((b) => b.id === recordingDone.breedingId)
+        if (litterBreeding) onBreedingChange?.({ ...litterBreeding, weanedOn: recordDoneDate })
+        toast.success(t('weaningRecorded'))
+      } else {
+        toast.success(t('recordMarkedDone'))
+      }
       setRecordingDone(null)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateRecordGeneric'))
@@ -740,7 +860,9 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
 
   const lactatingBreeding = selectedStatus === 'lactating' ? selectedLifecycle.breeding : null
   const lactationDay = lactatingBreeding?.farrowingDate ? daysBetween(lactatingBreeding.farrowingDate, today) : 0
-  const lactationProgress = Math.min(100, Math.round((lactationDay / LACTATION_WINDOW_DAYS) * 100))
+  // One weaning date everywhere: her planned Weaning (30 days after).
+  const lactationTotal = Math.max(PLANNED_WEANING_DAYS, lactationDay)
+  const lactationProgress = Math.min(100, Math.round((lactationDay / lactationTotal) * 100))
   // Her cycles: the current one first, then the past ones, newest first.
   const cycleChips = [
     ...(currentBreeding
@@ -777,18 +899,24 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
             Sow Management → Sows (neutral-100 track, active tab white with a
             soft shadow, status dot + count). It narrows Select Sow below;
             an empty group can't be chosen. */}
+        {focused && selectedOption && (
+          <div data-testid="vax-focused-sow" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-lg font-semibold text-neutral-900">{selectedOption.tagId}</span>
+            <span className="text-sm text-neutral-500">{selectedOption.breed || '—'}</span>
+          </div>
+        )}
+        {!focused && (
+        <>
         <div className="mb-3 inline-flex gap-0 rounded-xl bg-neutral-100 p-1">
           {(
             [
               {
                 group: 'active',
                 labelKey: 'vaxActiveSowsChip',
-                dots: ['bg-emerald-600', 'bg-pink-500'],
               },
               {
                 group: 'none',
                 labelKey: 'notInGestationSectionTitle',
-                dots: ['bg-blue-600'],
               },
             ] as const
           ).map((chip) => {
@@ -806,12 +934,26 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
                   active ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-700'
                 }`}
               >
-                <span className="flex gap-0.5">
-                  {chip.dots.map((dot) => (
-                    <span key={dot} className={`size-2 rounded-full ${dot}`} />
-                  ))}
-                </span>
                 {t(chip.labelKey)} ({count})
+                {/* Overdue (red) / due this week (amber) in this group. */}
+                {dueByGroup[chip.group].overdue > 0 && (
+                  <span
+                    data-testid={`vax-status-${chip.group}-overdue`}
+                    title={t('vaxOverdueCount', { n: dueByGroup[chip.group].overdue })}
+                    className="inline-flex min-w-[20px] items-center justify-center rounded-full border border-red-200 bg-red-50 px-1.5 text-[11px] font-semibold text-red-700"
+                  >
+                    {dueByGroup[chip.group].overdue}
+                  </span>
+                )}
+                {dueByGroup[chip.group].dueSoon > 0 && (
+                  <span
+                    data-testid={`vax-status-${chip.group}-due`}
+                    title={t('vaxDueWeekCount', { n: dueByGroup[chip.group].dueSoon })}
+                    className="inline-flex min-w-[20px] items-center justify-center rounded-full border border-amber-200 bg-amber-50 px-1.5 text-[11px] font-semibold text-amber-700"
+                  >
+                    {dueByGroup[chip.group].dueSoon}
+                  </span>
+                )}
               </button>
             )
           })}
@@ -831,6 +973,28 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
             onChange={pickSow}
           />
         </div>
+
+        {nextWithCare && selectedOption && (
+          <div
+            data-testid="vax-next-sow"
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800"
+          >
+            <span>✓ {t('vaxNothingDueFor', { sow: selectedOption.tagId })}</span>
+            <button
+              type="button"
+              onClick={() => pickSow(nextWithCare.id)}
+              className="flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
+            >
+              {t('vaxNextWithCare')} {nextWithCare.tagId} (
+              {nextWithCare.overdue > 0
+                ? t('vaxOverdueCount', { n: nextWithCare.overdue })
+                : t('vaxDueWeekCount', { n: nextWithCare.dueSoon })}
+              ) ›
+            </button>
+          </div>
+        )}
+        </>
+        )}
 
         {/* Her cycles — one row, only when she has more than one. The
             current cycle is green; a picked one gets a green outline. */}
@@ -862,25 +1026,92 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
         )}
       </div>
 
-      {/* On her current cycle: her last litter's piglet care is still open. */}
+      {/* On her current cycle: what's still to do for her last litter
+          (hers and the piglets'), right here — Mark done without opening
+          the old cycle. */}
       {litterOpen && litter && litterWeaning && viewingBreeding?.id !== litter.id &&
-        records.some((r) => r.breedingId === litter.id && r.type === 'piglet' && !r.completed) && (
+        litterToDo.length + litterNotNeeded.length > 0 && (
           <div
             data-testid="vax-litter-open-strip"
-            className="flex flex-wrap items-center gap-3 rounded-xl border border-pink-200 bg-pink-50 px-4 py-2.5"
+            className="overflow-hidden rounded-2xl border border-pink-200 bg-white shadow-sm"
           >
-            <Info className="size-4 flex-shrink-0 text-pink-600" />
-            <span className="flex-1 text-sm font-semibold text-pink-800">
-              {t('vaxLitterStillOpen', { date: formatDate(litterWeaning) })}
-            </span>
-            <button
-              type="button"
-              data-testid="vax-open-litter-cycle"
-              onClick={() => setCycleId(litter.id)}
-              className="rounded-lg border border-pink-300 bg-white px-3 py-1.5 text-xs font-semibold text-pink-800 transition-colors hover:bg-pink-100"
-            >
-              {t('vaxOpenCycleN', { n: cycleNumbers[litter.id] ?? '' })}
-            </button>
+            <div className="flex flex-wrap items-center gap-3 border-b border-pink-100 bg-pink-50 px-4 py-2.5">
+              <Info className="size-4 flex-shrink-0 text-pink-600" />
+              <span className="flex-1 text-sm font-semibold text-pink-800">
+                {t('vaxLitterStillOpen', { date: formatDate(litterWeaning) })}
+              </span>
+              <button
+                type="button"
+                data-testid="vax-open-litter-cycle"
+                onClick={() => setCycleId(litter.id)}
+                className="rounded-lg border border-pink-300 bg-white px-3 py-1.5 text-xs font-semibold text-pink-800 transition-colors hover:bg-pink-100"
+              >
+                {t('vaxOpenCycleN', { n: cycleNumbers[litter.id] ?? '' })}
+              </button>
+            </div>
+            <ul className="divide-y divide-neutral-100">
+              {litterToDo.slice(0, LITTER_ROWS).map((r) => {
+                const from = completableFromOf(r, litter.farrowingDate ?? null)
+                const status = vaxRecordStatus(r, { today, completableFrom: from })
+                const overdue = r.scheduledDate! < today
+                const thisWeek = !overdue && r.scheduledDate! <= addDaysToDate(today, 7)
+                return (
+                  <li
+                    key={r.id}
+                    data-testid={`vax-litter-row-${r.id}`}
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-neutral-900">{r.name}</span>
+                      <span className="text-xs text-neutral-500">
+                        {r.type === 'piglet' ? t('vaxPigletViewLabel') : t('afterFarrowingPhase')} ·{' '}
+                        {formatDate(r.scheduledDate!)}
+                      </span>
+                    </span>
+                    {overdue && (
+                      <span className="whitespace-nowrap rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
+                        {t(status.label.key, status.label.values)}
+                      </span>
+                    )}
+                    {thisWeek && (
+                      <span className="whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                        {t(status.label.key, status.label.values)}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="vax-litter-done"
+                      onClick={() => handleComplete(r)}
+                      disabled={busyId === r.id || status.blockedReason !== null}
+                      className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
+                    >
+                      <Check className="size-3.5" />
+                      {status.blockedReason ? t(status.blockedReason.key, status.blockedReason.values) : t('markDone')}
+                    </button>
+                  </li>
+                )
+              })}
+              {litterNotNeeded.map((r) => (
+                <li
+                  key={r.id}
+                  data-testid={`vax-litter-not-needed-${r.id}`}
+                  className="flex items-center gap-3 bg-neutral-50/60 px-4 py-2.5 text-sm text-neutral-400"
+                >
+                  <span className="font-semibold">{r.name}</span>
+                  <span className="text-xs">— {t('vaxNotNeededAlreadyBred')}</span>
+                </li>
+              ))}
+            </ul>
+            {litterToDo.length > LITTER_ROWS && (
+              <button
+                type="button"
+                data-testid="vax-litter-see-all"
+                onClick={() => setCycleId(litter.id)}
+                className="w-full border-t border-neutral-100 px-4 py-2 text-left text-xs font-semibold text-pink-700 hover:bg-pink-50"
+              >
+                {t('vaxLitterSeeAll', { n: litterToDo.length })}
+              </button>
+            )}
           </div>
         )}
 
@@ -983,7 +1214,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
                 <span className="text-sm font-semibold text-pink-700">
                   {t('vaxLactationValueLabel', {
                     day: lactationDay,
-                    total: LACTATION_WINDOW_DAYS,
+                    total: lactationTotal,
                   })}
                 </span>
               </div>
@@ -1167,6 +1398,8 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
                   awaitingKeys={sec.awaitingKeys}
                   farrowedCycle={sec.farrowedCycle}
                   ended={cycleEnded && !sec.editable}
+                  notNeededOf={notNeededOf}
+                  noAddKeys={viewingLitter ? [FLUSHING_KEY] : undefined}
                   onRecordDone={setRecordingDone}
                   onAddToCol={(key, date, label) =>
                     setAddingContext({
@@ -1220,6 +1453,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
                             record={record}
                             readOnly={!sec.editable}
                             ended={cycleEnded && !sec.editable}
+                            notNeeded={notNeededOf(record)}
                             onRecordDone={() => setRecordingDone(record)}
                             busy={busyId === record.id}
                             onComplete={() => handleComplete(record)}
@@ -1404,14 +1638,22 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
 
       {/* Delete confirmation overlay — same pattern as AssessmentHistoryModal. */}
       {recordingDone && (
-        <Modal open onClose={() => setRecordingDone(null)} title={t('vaxRecordAsDoneTitle', { name: recordingDone.name })}>
+        <Modal
+          open
+          onClose={() => setRecordingDone(null)}
+          title={isWeaningPlan(recordingDone) ? t('weaningWhenTitle') : t('vaxRecordAsDoneTitle', { name: recordingDone.name })}
+        >
           <div className="space-y-4 p-6">
-            <p className="text-sm text-neutral-600">{t('vaxRecordAsDoneHint')}</p>
+            <p className="text-sm text-neutral-600">
+              {isWeaningPlan(recordingDone) ? t('weaningHint') : t('vaxRecordAsDoneHint')}
+            </p>
             <DateField
-              label={t('vaxRecordAsDoneDate')}
+              label={isWeaningPlan(recordingDone) ? t('weanedOnLabel') : t('vaxRecordAsDoneDate')}
               value={recordDoneDate}
               onChange={setRecordDoneDate}
-              minDate={completableFromOf(recordingDone, viewingBreedingAnchor) ?? undefined}
+              minDate={
+                completableFromOf(recordingDone, planRefDate(recordingDone, breedings) ?? viewingBreedingAnchor) ?? undefined
+              }
               maxDate={today}
             />
             <ModalFooter>
@@ -1422,7 +1664,7 @@ export function VaccinationTab({ sows, breedings, initialSowId }: Props) {
                 disabled={!recordDoneDate}
                 onClick={() => void handleRecordDone()}
               >
-                {t('vaxRecordAsDone')}
+                {isWeaningPlan(recordingDone) ? t('recordWeaningButton') : t('vaxRecordAsDone')}
               </Button>
             </ModalFooter>
           </div>

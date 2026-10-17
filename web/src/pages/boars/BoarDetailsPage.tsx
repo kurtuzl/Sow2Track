@@ -22,6 +22,7 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Boar, Breeding } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { IdTypeBadge } from '../../components/sows/IdentificationFields'
 
 // Pink sow badge from the Figma Make `BoarDetails.tsx` (`SOW_BADGE`).
 const SOW_BADGE =
@@ -239,6 +240,23 @@ export function BoarDetailsPage() {
               {boar.boarNumber}
             </h1>
             <p className="mt-1 text-neutral-600">{boar.breed || '—'}</p>
+            {/* How he's identified, how he looks, where he is. */}
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <IdTypeBadge kind="boar" type={boar.idType} pen={boar.pen} />
+              {boar.idType === 'name' && boar.looks?.trim() && (
+                <span data-testid="id-looks" className="text-xs text-neutral-500">· {boar.looks.trim()}</span>
+              )}
+              {!boar.idType && (
+                <button
+                  type="button"
+                  data-testid="id-type-set"
+                  onClick={() => setShowEdit(true)}
+                  className="text-xs font-medium text-amber-700 underline-offset-2 hover:underline"
+                >
+                  {t('idTypeNotSetHint')}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-shrink-0 items-center gap-2">

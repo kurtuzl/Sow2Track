@@ -28,6 +28,7 @@ const {
   buildFarrowedBy,
   buildOwnerNotification,
   buildCaretakerNotification,
+  recordWeaning,
 } = require("../src/controllers/breedingController");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
@@ -367,7 +368,7 @@ test("createBreeding — 400 on invalid gestationDays", async () => {
 });
 
 test("createBreeding — 409 when the sow already has an active breeding (pre-check)", async () => {
-  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, { rows: [{ last: null }] }, { rows: [{ x: 1 }] }]);
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, { rows: [{ last: null }] }, { rows: [] }, { rows: [{ x: 1 }] }]);
   const res = makeRes();
   await createBreeding(
     { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
@@ -377,7 +378,7 @@ test("createBreeding — 409 when the sow already has an active breeding (pre-ch
 });
 
 test("createBreeding — 404 when the boar is not found", async () => {
-  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, { rows: [{ last: null }] }, { rows: [] }, { rows: [] }]);
+  queuePool([{ rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }, { rows: [{ last: null }] }, { rows: [] }, { rows: [] }, { rows: [] }]);
   const res = makeRes();
   await createBreeding(
     { ...REQ, body: { sowId: "s1", sowNumber: "SOW-01", breedingDate: "2026-01-01", boarId: "bo1" } },
@@ -390,6 +391,7 @@ test("createBreeding — 409 when the boar is archived", async () => {
   queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
     { rows: [{ last: null }] }, // no earlier farrowing
+    { rows: [] }, // no litter still nursing
     { rows: [] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: true }] },
   ]);
@@ -405,6 +407,7 @@ test("createBreeding — 201 on success", async () => {
   const calls = queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
     { rows: [{ last: null }] }, // no earlier farrowing
+    { rows: [] }, // no litter still nursing
     { rows: [] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] },
     { rows: [BREEDING_ROW] },
@@ -424,6 +427,7 @@ test("createBreeding — notifies the sow's assigned Caretaker", async () => {
   const calls = queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
     { rows: [{ last: null }] }, // no earlier farrowing
+    { rows: [] }, // no litter still nursing
     { rows: [] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] },
     { rows: [BREEDING_ROW] },
@@ -457,6 +461,7 @@ test("createBreeding — 409 via the DB's unique constraint as a race-safety fal
   queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
     { rows: [{ last: null }] }, // no earlier farrowing
+    { rows: [] }, // no litter still nursing
     { rows: [] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] },
     uniqueViolation(),
@@ -589,6 +594,7 @@ test("updateBreeding — meaningful basic-info edit (breedingDate changed) notif
   const poolCalls = queuePool([
     { rows: [BREEDING_ROW] },
     { rows: [{ last: null }] }, // no earlier farrowing
+    { rows: [] }, // no litter still nursing
     { rows: [{ assigned_to: "c1" }] },
     {}, // notifyCaretaker's INSERT INTO notifications
   ]);
@@ -695,7 +701,7 @@ test("confirmPregnancy — a redundant re-confirm plans nothing", async () => {
 
 test("updateBreeding — a corrected breeding date moves open before-farrowing plans by the same days", async () => {
   const current = { ...BREEDING_ROW, breeding_date: "2026-08-01", expected_farrowing_date: "2026-11-23" };
-  queuePool([{ rows: [current] }, { rows: [{ assigned_to: null }] }]);
+  queuePool([{ rows: [current] }, { rows: [{ last: null }] }, { rows: [] }, { rows: [{ assigned_to: null }] }]);
   const calls = queueTransaction([{}, { rows: [{ ...current, breeding_date: "2026-08-04", expected_farrowing_date: "2026-11-26" }] }, {}, {}]);
   const res = makeRes();
   await updateBreeding({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-08-04" } }, res);
@@ -1136,6 +1142,41 @@ test("farrowBreeding — the ticked farrowing-day plan is marked done on the far
   assert.ok(tx.findIndex((c) => /COMMIT/.test(c.sql)) > tx.indexOf(done));
 });
 
+test("farrowBreeding — suggested care ticked as given is recorded done on the farrowing date", async () => {
+  queuePool([{ rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] }, { rows: [{ assigned_to: null }] }]);
+  const tx = queueTransaction([
+    {},
+    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-25" }] },
+    { rows: [{ manual_previous_gestation_days: null }] },
+    { rows: [] },
+    {},
+    { rows: [] },
+    {},
+  ]);
+  const res = makeRes();
+  await farrowBreeding(
+    {
+      params: { id: "b1" },
+      ...REQ,
+      body: {
+        farrowingDate: "2026-04-25",
+        totalBorn: 10,
+        bornAlive: 9,
+        stillborn: 1,
+        mummified: 0,
+        recordGivenNames: ["Antibiotic Injection"],
+      },
+      userProfile: { displayName: "Kurt" },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  const given = tx.find((c) => /INSERT INTO vaccination_records/.test(c.sql) && /NOT EXISTS/.test(c.sql));
+  assert.ok(given, "recorded in the same transaction");
+  assert.deepEqual(given.params, ["b1", "Antibiotic Injection", "medication", "2026-04-25", "Kurt • Owner", REQ.user.uid]);
+  assert.ok(tx.findIndex((c) => /COMMIT/.test(c.sql)) > tx.indexOf(given));
+});
+
 test("farrowBreeding — notifies the sow's assigned Caretaker", async () => {
   const calls = queuePool([
     { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] },
@@ -1434,4 +1475,38 @@ test("farrowMyBreeding — 200 and notifies the Owner (her caretaker, farrowing 
   // "task completed" alongside it — recording a farrowing never touches tasks).
   assert.equal(calls.filter((c) => /INSERT INTO notifications/.test(c.sql)).length, 1);
   assert.equal(calls.some((c) => /\btasks\b/.test(c.sql)), false);
+});
+
+// ── Her litter ends: weaned / died / fostered ────────────────────────────
+const FARROWED_ROW = { ...BREEDING_ROW, completed: true, farrowing_date: "2026-10-01", pregnancy_status: "confirmed" };
+
+test("recordWeaning — weaned: saves the day and why, and marks her Weaning plan done", async () => {
+  queuePool([{ rows: [FARROWED_ROW] }, { rows: [] }]);
+  const tx = queueTransaction([{}, { rows: [{ ...FARROWED_ROW, weaned_on: "2026-10-10", litter_end_reason: "weaned" }] }, {}, {}]);
+  const res = makeRes();
+  await recordWeaning({ ...REQ, params: { id: "b1" }, body: { weanedOn: "2026-10-10" }, userProfile: { displayName: "Kurt" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.breeding.litterEndReason, "weaned");
+  assert.deepEqual(tx.find((c) => /UPDATE breedings SET weaned_on/.test(c.sql)).params, ["2026-10-10", "b1", "weaned"]);
+  assert.ok(tx.some((c) => /UPDATE vaccination_records/.test(c.sql)), "Weaning plan done");
+});
+
+test("recordWeaning — all piglets died: saved as 'died', and the Weaning plan goes (there was no weaning)", async () => {
+  queuePool([{ rows: [FARROWED_ROW] }, { rows: [] }]);
+  const tx = queueTransaction([{}, { rows: [{ ...FARROWED_ROW, weaned_on: "2026-10-03", litter_end_reason: "died" }] }, {}, {}]);
+  const res = makeRes();
+  await recordWeaning(
+    { ...REQ, params: { id: "b1" }, body: { weanedOn: "2026-10-03", reason: "died" }, userProfile: { displayName: "Kurt" } },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(tx.find((c) => /UPDATE breedings SET weaned_on/.test(c.sql)).params[2], "died");
+  assert.ok(tx.some((c) => /DELETE FROM vaccination_records/.test(c.sql)), "Weaning plan removed");
+  assert.equal(tx.some((c) => /UPDATE vaccination_records/.test(c.sql)), false);
+});
+
+test("recordWeaning — an unknown reason is refused", async () => {
+  const res = makeRes();
+  await recordWeaning({ ...REQ, params: { id: "b1" }, body: { weanedOn: "2026-10-03", reason: "sold" } }, res);
+  assert.equal(res.statusCode, 400);
 });

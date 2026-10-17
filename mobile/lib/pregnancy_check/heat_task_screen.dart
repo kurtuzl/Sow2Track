@@ -16,7 +16,7 @@ import '../shared/widgets/task_banner.dart';
 import '../state/breeding_controller.dart';
 import '../state/my_home_controller.dart';
 import '../state/pregnancy_check_controller.dart';
-import '../shared/widgets/lucide_icons.dart';
+import '../shared/widgets/view_all_sows_button.dart';
 
 /// Opened from a Heat Check task — or the Owner's own heat check on Tasks —
 /// the same flow as a Health check task: ONLY that sow's card, the green
@@ -154,17 +154,9 @@ class _HeatTaskScreenState extends State<HeatTaskScreen> {
         children: [
           Align(
             alignment: Alignment.centerRight,
-            child: TextButton(
+            child: ViewAllSowsButton(
               key: const Key('heatTaskViewAll'),
               onPressed: _viewAll,
-              style: TextButton.styleFrom(foregroundColor: AppColors.emerald700),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(context.t('viewAllSows')),
-                  const LucideIcon(Lucide.chevronRight, size: 18),
-                ],
-              ),
             ),
           ),
           TaskBanner(

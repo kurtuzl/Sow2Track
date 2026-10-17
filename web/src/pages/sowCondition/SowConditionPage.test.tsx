@@ -468,3 +468,17 @@ describe('Health — the signs on a card', () => {
     for (const s of ['Not eating', 'Limping', 'Thin', 'Restless']) expect(modal.textContent).toContain(s)
   })
 })
+
+describe('Vaccination & Care opened from a task: just her', () => {
+  it('"Back to Tasks" and the green "View all sows" button; no sow picker', async () => {
+    vi.mocked(sowsApi.sowApi.list).mockResolvedValue([
+      { id: 's1', tagId: 'AUG 31', breed: 'Landrace', weight: '', status: 'Open', notes: '', previousGestationDays: null, createdAt: '' },
+    ])
+    renderPage({ pathname: '/care', state: { vaxSowId: 's1', highlightRecordId: 'v1', backToWorkId: 'plan-v1' } })
+    expect(await screen.findByTestId('care-back-to-tasks')).toBeTruthy()
+    expect(screen.queryByTestId('care-back-to-gestation')).toBeNull()
+    const viewAll = screen.getByTestId('care-view-all')
+    expect(viewAll.textContent).toContain(translations.en.careViewAllSows)
+    expect(viewAll.className).toContain('border-emerald-300')
+  })
+})

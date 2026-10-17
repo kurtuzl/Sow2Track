@@ -3,7 +3,7 @@
 // prefixes and the completed card's notes / "completed by" row.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { ApiError } from '../../lib/api/client'
 import { TasksPage } from './TasksPage'
@@ -492,5 +492,16 @@ describe("Tasks page — the Owner's own recheck (Health Assessment task)", () =
     renderPage()
     await screen.findByText('Task later')
     expect(screen.queryByTestId('task-do-assessment-later')).toBeNull()
+  })
+})
+
+describe('Tasks page — Mark Done on a Farm Task', () => {
+  it('a Farm Task (no sow) has a Mark Done button that completes it', async () => {
+    const farm = task('farm1', getTodayString(), { title: 'Fix the fence', category: 'general' })
+    vi.mocked(tasksApi.taskApi.list).mockResolvedValue([farm])
+    vi.mocked(tasksApi.taskApi.complete).mockReset().mockResolvedValue({ ...farm, completed: true })
+    renderPage()
+    fireEvent.click(await screen.findByTestId('task-mark-done-farm1'))
+    await waitFor(() => expect(tasksApi.taskApi.complete).toHaveBeenCalledWith('farm1'))
   })
 })

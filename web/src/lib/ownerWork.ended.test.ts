@@ -1,6 +1,7 @@
-// Bred again while nursing: her own leftover care stays on Tasks until her
-// litter's weaning, as "ended" (only to Record as done); her piglets' care
-// stays open; after weaning, the leftovers leave Tasks.
+// Bred again while nursing: a litter's care belongs to the litter, not the
+// cycle — hers and the piglets' stay on Tasks, open, until weaning. Flushing
+// isn't needed (she's bred). Once its Weaning is marked done, what's left is
+// "ended" (only to Record as done); after weaning, the leftovers leave Tasks.
 
 import { describe, it, expect } from 'vitest'
 import { ownerPlanWork } from './ownerWork'
@@ -17,14 +18,26 @@ const litter = (daysAgo: number): Breeding =>
     pregnancyStatus: 'confirmed', completed: true,
   }) as Breeding
 const rebred = { id: 'bN', sowId: 's1', breedingDate: addDaysToDate(today, -2), expectedFarrowingDate: addDaysToDate(today, 112), pregnancyStatus: 'pending', completed: false } as Breeding
-const plan = (id: string, type: 'sow' | 'piglet', key: string): VaccinationRecord =>
-  ({ id, sowId: 's1', breedingId: 'bL', type, timingKey: key, name: id, category: 'vaccine', scheduledDate: addDaysToDate(today, -3), completed: false }) as VaccinationRecord
+const plan = (id: string, type: 'sow' | 'piglet', key: string, extra: Partial<VaccinationRecord> = {}): VaccinationRecord =>
+  ({ id, sowId: 's1', breedingId: 'bL', type, timingKey: key, name: id, category: 'vaccine', scheduledDate: addDaysToDate(today, -3), completed: false, ...extra }) as VaccinationRecord
 
 describe('ownerPlanWork after she is bred again while nursing', () => {
-  it('before weaning: her own leftover is "ended"; her piglets\' care is open (overdue)', () => {
+  it("before weaning: her own after-farrowing care and her piglets' care are both open (overdue)", () => {
     const work = ownerPlanWork([plan('own', 'sow', '2w-af'), plan('pig', 'piglet', 'd21')], [sow], [litter(20), rebred], today)
+    expect(work.find((w) => w.id === 'plan-own')).toMatchObject({ state: 'overdue', writable: true })
+    expect(work.find((w) => w.id === 'plan-pig')).toMatchObject({ state: 'overdue', writable: true })
+  })
+
+  it('Flushing: not needed once she is bred — not on Tasks', () => {
+    const work = ownerPlanWork([plan('flush', 'sow', '35d-af', { category: 'practice' })], [sow], [litter(20), rebred], today)
+    expect(work).toEqual([])
+  })
+
+  it("Weaning marked done: the litter's care has ended (Record as done only)", () => {
+    const weaning = plan('wean', 'sow', '30d-af', { name: 'Weaning', category: 'practice', completed: true, completedDate: today })
+    const work = ownerPlanWork([weaning, plan('own', 'sow', '2w-af'), plan('pig', 'piglet', 'd21')], [sow], [litter(20), rebred], today)
     expect(work.find((w) => w.id === 'plan-own')?.state).toBe('ended')
-    expect(work.find((w) => w.id === 'plan-pig')?.state).toBe('overdue')
+    expect(work.find((w) => w.id === 'plan-pig')?.state).toBe('ended')
   })
 
   it('after weaning: both leave Tasks', () => {

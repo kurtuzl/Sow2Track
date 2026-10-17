@@ -10,6 +10,7 @@ import type { Boar, BoarRegistrationInput } from '../../lib/types'
 import { StillNeeded } from '../../components/ui/FormNotes'
 import { ModalFooter } from '../../components/ui/Modal'
 import { useTakenIds } from '../../hooks/useTakenIds'
+import { IdentificationFields } from '../../components/sows/IdentificationFields'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
 // or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
@@ -27,6 +28,9 @@ const BREEDS = [
 
 const EMPTY: BoarRegistrationInput = {
   boarNumber: '',
+  idType: null,
+  looks: '',
+  pen: '',
   breed: 'Landrace',
   weight: '',
   notes: '',
@@ -61,7 +65,8 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
     (takenIds.has(typedId.toLowerCase()) || addedThisSession.some((n) => n.toLowerCase() === typedId.toLowerCase()))
   const weightBad = form.weight !== '' && Number(form.weight) <= 0
   const missing = [
-    ...(typedId ? [] : [t('boarId')]),
+    ...(form.idType ? [] : [t('idTypeStillNeeded')]),
+    ...(typedId || !form.idType ? [] : [t('boarIdLabel')]),
     ...(form.breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
   ]
   const blocked = idTaken || weightBad || missing.length > 0
@@ -78,8 +83,9 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
     if (next === 'single') setAddedThisSession([])
   }
 
+  // Register Multiple: the next one is usually marked the same way.
   function resetFields() {
-    setForm(EMPTY)
+    setForm((prev) => ({ ...EMPTY, idType: prev.idType }))
     setOtherBreedText('')
   }
 
@@ -87,6 +93,10 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
    *  (a toast has already been shown). */
   async function create(): Promise<Boar | null> {
     const boarNumber = form.boarNumber.trim()
+    if (!form.idType) {
+      toast.error(t('idTypeNotSetHint'))
+      return null
+    }
     if (!boarNumber) {
       toast.error(t('boarIdRequired'))
       return null
@@ -119,6 +129,9 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
         ...form,
         boarNumber,
         breed,
+        // Looks only go with a name.
+        looks: form.idType === 'name' ? (form.looks ?? '').trim() : '',
+        pen: (form.pen ?? '').trim(),
         registrationDate: form.registrationDate || getTodayString(),
       })
       return boar
@@ -221,13 +234,17 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
           </div>
         )}
 
-        <TextField
-          label={t('boarId')}
-          required
-          value={form.boarNumber}
-          onChange={(e) => update('boarNumber', e.target.value)}
-          placeholder="BR-001"
-          error={idTaken ? t('idAlreadyUsed', { id: typedId }) : undefined}
+        <IdentificationFields
+          kind="boar"
+          idType={form.idType ?? null}
+          onIdType={(type) => update('idType', type)}
+          idValue={form.boarNumber}
+          onIdValue={(value) => update('boarNumber', value)}
+          idError={idTaken ? t('idAlreadyUsed', { id: typedId }) : undefined}
+          looks={form.looks ?? ''}
+          onLooks={(value) => update('looks', value)}
+          pen={form.pen ?? ''}
+          onPen={(value) => update('pen', value)}
         />
 
         <div>

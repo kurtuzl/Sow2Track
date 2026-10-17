@@ -5,6 +5,7 @@ import { BoarHeadIcon } from '../icons/PigIcons'
 import type { Boar, Breeding } from '../../lib/types'
 import { formatDisplayDate } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
+import { IdTypeBadge } from '../sows/IdentificationFields'
 
 interface BoarCardProps {
   boar: Boar
@@ -54,6 +55,7 @@ export function BoarCard({ boar, breedings }: BoarCardProps) {
           <div className="min-w-0">
             <h3 className="truncate text-lg font-semibold text-neutral-900">{boar.boarNumber}</h3>
             <p className="truncate text-sm text-neutral-500">{boar.breed || '—'}</p>
+            <IdTypeBadge kind="boar" type={boar.idType} pen={boar.pen} />
           </div>
         </div>
         <span className="flex-shrink-0 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">

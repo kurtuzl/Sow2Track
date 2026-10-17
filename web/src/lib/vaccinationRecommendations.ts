@@ -35,7 +35,6 @@ export const RECOMMENDED_SOW_SCHEDULE: RecommendedVaxItem[] = [
   { timingKey: '1w-af', name: 'Mycoplasma Vaccine', category: 'vaccine', type: 'sow' },
   { timingKey: '2w-af', name: 'Parvo/Lepto Vaccine', category: 'vaccine', type: 'sow' },
   { timingKey: '4w-af', name: 'Hog Cholera Vaccine', category: 'vaccine', type: 'sow' },
-  { timingKey: '30d-af', name: 'Weaning', category: 'practice', type: 'sow' },
   { timingKey: '30d-af', name: 'Deworming', category: 'medication', type: 'sow' },
   { timingKey: '35d-af', name: 'Flushing', category: 'practice', type: 'sow' },
 ]
@@ -51,7 +50,6 @@ export const RECOMMENDED_PIGLET_SCHEDULE: RecommendedVaxItem[] = [
   { timingKey: 'd21', name: 'PCV Vaccine', category: 'vaccine', type: 'piglet' },
   { timingKey: 'd24', name: 'PRDC Vaccine', category: 'vaccine', type: 'piglet' },
   { timingKey: 'd28', name: 'Hog Cholera Vaccine', category: 'vaccine', type: 'piglet' },
-  { timingKey: 'd30', name: 'Weaning', category: 'practice', type: 'piglet' },
   { timingKey: 'd37', name: 'Deworming', category: 'medication', type: 'piglet' },
 ]
 
@@ -66,6 +64,14 @@ export const RECOMMENDED_PIGLET_SCHEDULE: RecommendedVaxItem[] = [
 export function slotRecommendations(type: 'sow' | 'piglet', timingKey: string): RecommendedVaxItem[] {
   const list = type === 'piglet' ? RECOMMENDED_PIGLET_SCHEDULE : RECOMMENDED_SOW_SCHEDULE
   return list.filter((i) => i.timingKey === timingKey && i.name !== 'Transfer to Farrowing Pen')
+}
+
+/** The suggested Farrowing Day care not already planned for this cycle —
+ *  asked on the Farrowing Result form anyway (never pre-ticked). Same list
+ *  as the server's FARROWING_DAY_SUGGESTIONS. */
+export function farrowingDaySuggestions(plan: Pick<VaccinationRecord, 'name'>[]): RecommendedVaxItem[] {
+  const planned = new Set(plan.map((r) => r.name.trim().toLowerCase()))
+  return slotRecommendations('sow', 'farrowing').filter((i) => !planned.has(i.name.toLowerCase()))
 }
 
 export function pendingRecommendations(

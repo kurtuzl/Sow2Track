@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { Trash2, UserPlus, Users } from 'lucide-react'
+import { Trash2, UserPlus, UserX, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { InviteCaretakerModal } from '../../components/caretakers/InviteCaretakerModal'
@@ -12,7 +12,7 @@ import { RecentActivityCard } from '../../components/caretakers/RecentActivityCa
 import { LeaveRequestCard } from '../../components/caretakers/LeaveRequestCard'
 import { LeaveRequestReviewModal } from '../../components/caretakers/LeaveRequestReviewModal'
 import { TeamMemberCard } from '../../components/caretakers/TeamMemberCard'
-import { CaretakerDetailModal } from '../../components/caretakers/CaretakerDetailModal'
+import { CaretakerDetailsModal } from '../../components/caretakers/CaretakerDetailsModal'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { sowApi } from '../../lib/api/sows'
 import { taskApi } from '../../lib/api/tasks'
@@ -22,7 +22,6 @@ import { breedingApi } from '../../lib/api/breedings'
 import { useAuth } from '../../hooks/useAuth'
 import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
-import { getManilaToday } from '../../lib/dates'
 import type { AppNotification, Breeding, Caretaker, HealthAssessment, Sow, Task } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 
@@ -62,16 +61,8 @@ export function CaretakersPage() {
   const [assignModalFor, setAssignModalFor] = useState<Caretaker | null>(null)
   const [assignSowsModalFor, setAssignSowsModalFor] = useState<Caretaker | null>(null)
   const [reviewingLeaveFor, setReviewingLeaveFor] = useState<Caretaker | null>(null)
-  const [detailFor, setDetailFor] = useState<Caretaker | null>(null)
-  // Set only by the Team Member card's Overdue Tasks stat, so the modal
-  // knows to auto-scroll — the regular "View Full Details" path leaves this
-  // false, same as the existing `?caretakerId=` deep link from the
-  // Dashboard.
-  const [scrollToOverdueOnOpen, setScrollToOverdueOnOpen] = useState(false)
-  // Set only by a task notification forwarded here (`?taskId=`) — the modal
-  // scrolls to and highlights that task.
-  const [focusTaskIdOnOpen, setFocusTaskIdOnOpen] = useState<string | null>(null)
-
+  // Caretaker Details (the Figma popup) — whose, and a notification's task.
+  const [viewing, setViewing] = useState<{ id: string; taskId: string | null } | null>(null)
   const loadData = useCallback(async () => {
     try {
       const [caretakerList, sowList, taskList, notificationRes, assessmentList, breedingList] =
@@ -131,12 +122,11 @@ export function CaretakersPage() {
         setReviewingLeaveFor(target)
       } else {
         toast.info(t('leaveRequestNoLongerPending'))
-        setDetailFor(target)
+        setViewing({ id: target.id, taskId: null })
       }
     } else {
-      setScrollToOverdueOnOpen(false)
-      setFocusTaskIdOnOpen(taskId)
-      setDetailFor(target)
+      // Their details (on that task, if a notification sent one).
+      setViewing({ id: target.id, taskId })
     }
     setSearchParams(
       (prev) => {
@@ -176,20 +166,6 @@ export function CaretakersPage() {
 
   function activeTaskCount(caretaker: Caretaker): number {
     return tasks.filter((tsk) => tsk.assignedTo === caretaker.id && !tsk.completed).length
-  }
-
-  function completedTaskCount(caretaker: Caretaker): number {
-    return tasks.filter((tsk) => tsk.assignedTo === caretaker.id && tsk.completed).length
-  }
-
-  // Same "overdue" definition as CaretakerDetailModal's own `isOverdue`, so
-  // the count shown here always matches what the modal shows once opened.
-  function overdueTaskCount(caretaker: Caretaker): number {
-    const today = getManilaToday()
-    return tasks.filter((tsk) => {
-      if (tsk.assignedTo !== caretaker.id || tsk.completed) return false
-      return new Date(`${tsk.dueDate}T00:00:00`) < today
-    }).length
   }
 
   function handleInvited(caretaker: Caretaker) {
@@ -239,16 +215,8 @@ export function CaretakersPage() {
   function handleTasksAssigned(updated: Task[]) {
     setTasks((prev) => {
       const byId = new Map(updated.map((tsk) => [tsk.id, tsk]))
-      return prev.map((tsk) => byId.get(tsk.id) ?? tsk)
+      return [...prev.map((tsk) => byId.get(tsk.id) ?? tsk), ...updated.filter((u) => !prev.some((p) => p.id === u.id))]
     })
-  }
-
-  function handleTaskChanged(updated: Task) {
-    setTasks((prev) => prev.map((tsk) => (tsk.id === updated.id ? updated : tsk)))
-  }
-
-  function handleTaskDeleted(id: string) {
-    setTasks((prev) => prev.filter((tsk) => tsk.id !== id))
   }
 
   async function handleRemove() {
@@ -258,7 +226,6 @@ export function CaretakersPage() {
     try {
       await caretakerApi.remove(id)
       setCaretakers((prev) => prev.filter((c) => c.id !== id))
-      if (detailFor?.id === id) setDetailFor(null)
       toast.success(t('caretakerRemovedMessage'))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotRemoveCaretaker'))
@@ -268,10 +235,11 @@ export function CaretakersPage() {
     }
   }
 
+  const viewingCaretaker = viewing ? (active.find((c) => c.id === viewing.id) ?? null) : null
+
   function handleLeaveApproved(id: string) {
     setCaretakers((prev) => prev.filter((c) => c.id !== id))
     setReviewingLeaveFor(null)
-    if (detailFor?.id === id) setDetailFor(null)
   }
 
   function handleLeaveDeclined(updated: Caretaker) {
@@ -381,7 +349,7 @@ export function CaretakersPage() {
                   <p className="text-neutral-500">{t('noActiveCaretakers')}</p>
                 </div>
               ) : (
-                <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(360px,480px))]">
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                   {active.map((caretaker) => (
                     <TeamMemberCard
                       key={caretaker.id}
@@ -390,23 +358,14 @@ export function CaretakersPage() {
                         (s) => !s.archived && s.assignedTo === caretaker.id,
                       )}
                       breedings={breedings}
-                      activeTaskCount={activeTaskCount(caretaker)}
-                      overdueTaskCount={overdueTaskCount(caretaker)}
-                      completedTaskCount={completedTaskCount(caretaker)}
+                      tasks={tasks.filter((tsk) => tsk.assignedTo === caretaker.id)}
                       busy={busyId === caretaker.id}
                       onAssignSows={() => setAssignSowsModalFor(caretaker)}
-                      onRemove={() => setRemovingId(caretaker.id)}
                       onAssignTask={() => setAssignModalFor(caretaker)}
                       onCreateTask={() => setTaskModalFor(caretaker)}
                       onReviewLeaveRequest={() => setReviewingLeaveFor(caretaker)}
-                      onViewDetails={() => {
-                        setScrollToOverdueOnOpen(false)
-                        setDetailFor(caretaker)
-                      }}
-                      onViewOverdueTasks={() => {
-                        setScrollToOverdueOnOpen(true)
-                        setDetailFor(caretaker)
-                      }}
+                      onViewDetails={() => setViewing({ id: caretaker.id, taskId: null })}
+                      onViewOverdueTasks={() => setViewing({ id: caretaker.id, taskId: null })}
                     />
                   ))}
                 </div>
@@ -424,32 +383,24 @@ export function CaretakersPage() {
         />
       )}
 
-      {/* Declared before taskModalFor/assignModalFor/assignSowsModalFor below: all
-          share the same Modal z-index, so a modal opened FROM this detail view
-          (Assign Task / New Task / Assign Sow) must come later in the DOM to
-          stack above it, rather than behind it. */}
-      {detailFor && (
-        <CaretakerDetailModal
-          caretaker={detailFor}
+      {/* Before the task / sow modals, so they open on top of it. */}
+      {viewingCaretaker && viewing && (
+        <CaretakerDetailsModal
+          caretaker={viewingCaretaker}
           sows={sows}
+          tasks={tasks.filter((tsk) => tsk.assignedTo === viewingCaretaker.id)}
           breedings={breedings}
-          tasks={tasks}
+          focusTaskId={viewing.taskId}
           onClose={() => {
-            setDetailFor(null)
-            setFocusTaskIdOnOpen(null)
+            if (!taskModalFor && !assignModalFor && !assignSowsModalFor && !removingId) setViewing(null)
           }}
-          onTaskChanged={handleTaskChanged}
-          onTaskDeleted={handleTaskDeleted}
-          onAssignSows={() => setAssignSowsModalFor(detailFor)}
-          onAssignTask={() => setAssignModalFor(detailFor)}
-          onCreateTask={() => setTaskModalFor(detailFor)}
-          onRemove={() => setRemovingId(detailFor.id)}
-          onCaretakerUpdated={(updated) => {
-            setCaretakers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
-            setDetailFor(updated)
-          }}
-          initialScrollToOverdue={scrollToOverdueOnOpen}
-          initialFocusTaskId={focusTaskIdOnOpen}
+          onManageSows={() => setAssignSowsModalFor(viewingCaretaker)}
+          onAssignTask={() => setAssignModalFor(viewingCaretaker)}
+          onCreateTask={() => setTaskModalFor(viewingCaretaker)}
+          onRemove={() => setRemovingId(viewingCaretaker.id)}
+          onTaskChanged={(updated) => setTasks((prev) => prev.map((tsk) => (tsk.id === updated.id ? updated : tsk)))}
+          onTaskDeleted={(taskId) => setTasks((prev) => prev.filter((tsk) => tsk.id !== taskId))}
+          onCaretakerChanged={(updated) => setCaretakers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))}
         />
       )}
 
@@ -513,11 +464,11 @@ export function CaretakersPage() {
 
       {removingId && (
         <ConfirmDialog
-          icon={Trash2}
+          icon={UserX}
           title={t('removeCaretakerTitle')}
           message={t('removeCaretakerBody')}
           cancelLabel={t('cancel')}
-          confirmLabel={t('delete')}
+          confirmLabel={t('removeCaretaker')}
           busy={busyId === removingId}
           onCancel={() => setRemovingId(null)}
           onConfirm={() => void handleRemove()}

@@ -641,7 +641,7 @@ export function CalendarPage() {
     }
   }
 
-  // Mirrors CaretakerDetailModal.tsx's own handleReopenTask/`byOwner` gate —
+  // Mirrors Caretaker Details' own Undo (`completedByRole === 'owner'`) gate —
   // the backend's canReopenTask only allows the person who completed a task
   // to undo it. On this Owner-only app, completedByRole === 'owner' is
   // exactly that (the farm has exactly one owner), so this button is only

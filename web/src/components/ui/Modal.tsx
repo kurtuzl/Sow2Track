@@ -8,7 +8,7 @@ interface ModalProps {
   description?: string
   /** Panel max width. Defaults to `lg`; `2xl` matches the Figma Farrowing
    *  Result modal; `3xl` matches the Figma Make Caretaker Details modal
-   *  (`max-w-3xl`), used only by CaretakerDetailModal. */
+   *  (`max-w-3xl`), was used by the old Caretaker Details modal. */
   size?: 'lg' | '2xl' | '3xl'
   children: ReactNode
 }

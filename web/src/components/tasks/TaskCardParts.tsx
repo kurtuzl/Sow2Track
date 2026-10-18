@@ -14,14 +14,17 @@ import { SowHeadIcon } from '../icons/PigIcons'
 
 /** The sow a task is for: soft leaf green with the sow head (pink is Care, the
  *  greens are Expected Farrowing / Health Assessment). */
-export function SowTag({ label }: { label: string }) {
+export function SowTag({ label, truncate = false }: { label: string; /** Long IDs end in "…". */ truncate?: boolean }) {
   return (
     <span
       data-testid="sow-tag"
-      className="inline-flex items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-1 text-xs font-medium text-green-700"
+      title={truncate ? label : undefined}
+      className={`inline-flex items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-1 text-xs font-medium text-green-700 ${
+        truncate ? 'min-w-0 max-w-[10rem]' : ''
+      }`}
     >
       <SowHeadIcon className="size-3.5 flex-shrink-0" aria-hidden="true" />
-      {label}
+      {truncate ? <span className="truncate">{label}</span> : label}
     </span>
   )
 }

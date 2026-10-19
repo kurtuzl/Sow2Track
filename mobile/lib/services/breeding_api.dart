@@ -169,8 +169,10 @@ class BreedingApi {
     ),
   );
 
-  Future<Breeding> deleteFarrowingRecord(String id) =>
-      _one(_client.delete('/api/breedings/$id/farrow'));
+  /// [outcome]: 'still-pregnant' (back to In Gestation, up to Day 125) or
+  /// 'not-farrowed' (Needs Rebreeding from [lostDate]).
+  Future<Breeding> deleteFarrowingRecord(String id, {String outcome = 'still-pregnant', String? lostDate}) =>
+      _one(_client.delete('/api/breedings/$id/farrow', body: {'outcome': outcome, 'lostDate': ?lostDate}));
 
   Future<void> delete(String id) => _client.delete('/api/breedings/$id');
 

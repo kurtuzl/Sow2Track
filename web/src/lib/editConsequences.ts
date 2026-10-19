@@ -122,6 +122,8 @@ export interface FarrowingEditPreview {
   doneBefore: number
   /** With the new date she is past weaning: her care closes. */
   closes: boolean
+  /** Done litter care on this cycle (keeps its dates). */
+  doneCount: number
 }
 
 /** A corrected farrowing date. Null when nothing changes. */
@@ -153,6 +155,7 @@ export function farrowingEditPreview(input: {
       .filter((p, i) => p.date < today && moving[i].scheduledDate! >= today),
     doneBefore: litterCare.filter((r) => r.completed && r.completedDate && r.completedDate < newFarrowingDate).length,
     closes: weaningFrom >= today && weaningTo < today,
+    doneCount: litterCare.filter((r) => r.completed).length,
   }
 }
 

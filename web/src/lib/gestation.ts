@@ -228,3 +228,27 @@ export function farrowingUrgency(daysRemaining: number): FarrowingUrgency {
   if (daysRemaining <= 7) return 'near'
   return 'onTrack'
 }
+
+// ── Reproductive history in plain words ─────────────────────────────────────
+
+/** Her real gestation: Day 111–117 normal (avg 114), 105–110 early, 118–125 late. */
+export function gestationTagOf(days: number | null | undefined): 'early' | 'normal' | 'late' | null {
+  if (days == null) return null
+  if (days < 111) return 'early'
+  if (days > 117) return 'late'
+  return 'normal'
+}
+
+/** One breeding attempt's outcome: "Not pregnant" (it never took — before she
+ *  was confirmed) is different from "Pregnancy lost" (she was pregnant). */
+export function attemptOutcomeOf(attempt: {
+  date: string
+  result: string
+  lostDate?: string
+  reason?: string
+}): { kind: 'pregnant' | 'waiting' | 'not-pregnant' | 'lost'; day?: number } {
+  if (attempt.result === 'confirmed') return { kind: 'pregnant' }
+  if (attempt.result !== 'unsuccessful') return { kind: 'waiting' }
+  if (attempt.lostDate) return { kind: 'lost', day: daysBetweenDates(attempt.date, attempt.lostDate) }
+  return { kind: 'not-pregnant' }
+}

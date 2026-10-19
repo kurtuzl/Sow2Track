@@ -31,9 +31,9 @@ test("farrowingDayError — Day 105–125 is fine; earlier says Pregnancy lost, 
   const bred = "2026-01-01";
   assert.equal(farrowingDayError(bred, addDays(bred, 105)), null);
   assert.equal(farrowingDayError(bred, addDays(bred, 125)), null);
-  assert.match(farrowingDayError(bred, addDays(bred, 104)), /Too early to farrow \(Day 104\).*105–125.*Pregnancy lost/);
+  assert.match(farrowingDayError(bred, addDays(bred, 104)), /Day 104 is too early for a farrowing.*Day 105 and 125.*Pregnancy lost/);
   assert.match(farrowingDayError(bred, bred), /Day 0/);
-  assert.match(farrowingDayError(bred, addDays(bred, 126)), /Too late \(Day 126\).*breeding date/);
+  assert.match(farrowingDayError(bred, addDays(bred, 126)), /Day 126 is too late for a farrowing.*breeding date/);
 });
 
 test("litterSizeError — 1–30 piglets; 0 means use Pregnancy lost; over 30 is a typo", () => {
@@ -96,14 +96,14 @@ const farrow = async (breeding, body) => {
 test("Farrowed — Day 45 is refused (nothing saved)", async () => {
   const { res, tx } = await farrow(ROW, { farrowingDate: addDays(BRED, 45), ...LITTER });
   assert.equal(res.statusCode, 400);
-  assert.match(res.body.message, /Too early to farrow \(Day 45\)/);
+  assert.match(res.body.message, /Day 45 is too early for a farrowing/);
   assert.equal(tx.length, 0);
 });
 
 test("Farrowed — Day 140 is refused", async () => {
   const { res } = await farrow(ROW, { farrowingDate: addDays(BRED, 140), ...LITTER });
   assert.equal(res.statusCode, 400);
-  assert.match(res.body.message, /Too late \(Day 140\)/);
+  assert.match(res.body.message, /Day 140 is too late for a farrowing/);
 });
 
 test("Farrowed — only a confirmed pregnancy", async () => {

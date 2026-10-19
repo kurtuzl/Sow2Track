@@ -99,16 +99,19 @@ describe('Sow details — correcting a farrowing record', () => {
     expect(screen.getByTestId('remove-farrowing-link').textContent).toBe(en.removeFarrowingLink)
   })
 
-  it('Remove asks first, then removes the record', async () => {
+  it('Remove asks what is true now — bred long ago, so not "still pregnant" — then removes it', async () => {
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([farrowed('new', '2026-05-01', '2026-08-23')])
     vi.mocked(breedingsApi.breedingApi.deleteFarrowing).mockResolvedValue(farrowed('new', '2026-05-01', '2026-08-23'))
     renderPage()
     fireEvent.click(await screen.findByTestId('edit-farrowing-new'))
     fireEvent.click(screen.getByTestId('remove-farrowing-link'))
     const dialog = screen.getByTestId('remove-farrowing-confirm')
-    expect(within(dialog).getByText(en.removeFarrowingMessage)).toBeTruthy()
+    // Bred May 1: far past Day 125 — "still pregnant" isn't possible.
+    expect((within(dialog).getByTestId('remove-farrowing-still-pregnant').querySelector('input') as HTMLInputElement).disabled).toBe(true)
     fireEvent.click(within(dialog).getByRole('button', { name: en.removeFarrowingRecord }))
-    await waitFor(() => expect(breedingsApi.breedingApi.deleteFarrowing).toHaveBeenCalledWith('new'))
+    await waitFor(() =>
+      expect(breedingsApi.breedingApi.deleteFarrowing).toHaveBeenCalledWith('new', expect.objectContaining({ outcome: 'not-farrowed' })),
+    )
   })
 })
 

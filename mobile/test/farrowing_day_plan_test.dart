@@ -246,6 +246,7 @@ void main() {
       expect(find.byKey(const Key('farrowingDayChecklist')), findsOneWidget);
       // Says what happens to an item left unticked.
       expect(find.text(_en('farrowingDayNotTickedNote')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('farrowingDayPlan-ab')));
       await tester.tap(find.byKey(const Key('farrowingDayPlan-ab')));
       await tester.pump();
 
@@ -258,6 +259,9 @@ void main() {
       final save = find.text(_en('saveFarrowingResult'));
       await tester.ensureVisible(save);
       await tester.tap(save);
+      await tester.pumpAndSettle();
+      // One last look: is this the right sow?
+      await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text(_en('saveFarrowingResult'))));
       await tester.pumpAndSettle();
 
       expect(api.sentIds, ['ab']);
@@ -292,6 +296,9 @@ void main() {
       final save = find.text(_en('saveFarrowingResult'));
       await tester.ensureVisible(save);
       await tester.tap(save);
+      await tester.pumpAndSettle();
+      // One last look: is this the right sow?
+      await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text(_en('saveFarrowingResult'))));
       await tester.pumpAndSettle();
 
       expect(api.sentNames, ['Antibiotic Injection']);

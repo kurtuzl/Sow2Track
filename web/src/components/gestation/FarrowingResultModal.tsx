@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { AlertCircle, Syringe } from 'lucide-react'
+import { AlertCircle, PiggyBank, Syringe } from 'lucide-react'
 import { toast } from 'sonner'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
@@ -8,7 +8,7 @@ import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi, type FarrowingResultInput } from '../../lib/api/breedings'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
-import { BIG_LITTER, MAX_LITTER, farrowingDayIssue } from '../../lib/gestation'
+import { BIG_LITTER, MAX_LITTER, daysBetweenDates, expectedFarrowingDate, farrowingDayIssue } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding, VaccinationRecord } from '../../lib/types'
 import { CATEGORY_STYLES } from '../sowCondition/vaccination/categoryStyles'
@@ -116,7 +116,7 @@ export function FarrowingResultModal({
   const dateChanged = editMode && Boolean(breeding.farrowingDate) && farrowingDate !== breeding.farrowingDate
   const [care, setCare] = useState<{ records: VaccinationRecord[]; breedings: Breeding[] } | null>(null)
   useEffect(() => {
-    if (!dateChanged || care) return
+    if (care) return
     let alive = true
     Promise.all([
       Promise.resolve().then(() => vaccinationRecordApi.list()).catch(() => []),
@@ -127,19 +127,47 @@ export function FarrowingResultModal({
     return () => {
       alive = false
     }
-  }, [dateChanged, care])
-  const nextBreeding = dateChanged && care ? nextBreedingAfter(care.breedings, breeding) : null
+  }, [care])
+  const nextBreeding = care ? nextBreedingAfter(care.breedings, breeding) : null
   const overlapError =
-    nextBreeding && farrowingDate >= nextBreeding
+    dateChanged && nextBreeding && farrowingDate >= nextBreeding
       ? t('editNextBreeding', { date: formatDisplayDate(nextBreeding, language) })
-      : null
+      : // Her litter was weaned: the farrowing came before it (said up front).
+        dateChanged && breeding.weanedOn && farrowingDate >= breeding.weanedOn
+        ? t('farrowBeforeWeaning', { date: formatDisplayDate(breeding.weanedOn, language) })
+        : null
+
+  // The calendar only offers allowed days: Day 105–125 after breeding, not
+  // in the future, before her weaning and her next breeding.
+  const today = getTodayString()
+  const dayBefore = (d: string) => expectedFarrowingDate(d, -1)
+  const latest = [
+    today,
+    expectedFarrowingDate(breeding.breedingDate, 125),
+    ...(editMode && breeding.weanedOn ? [dayBefore(breeding.weanedOn)] : []),
+    ...(nextBreeding ? [dayBefore(nextBreeding)] : []),
+  ].sort()[0]
+  const earliest = expectedFarrowingDate(breeding.breedingDate, 105)
+  const limitsFit = earliest <= latest
+
+  // Farrowed: is this really her? Other sows due within 3 days of this date.
+  const dueAround = editMode
+    ? []
+    : (care?.breedings ?? []).filter(
+        (b) =>
+          b.id !== breeding.id &&
+          !b.completed &&
+          b.pregnancyStatus === 'confirmed' &&
+          Math.abs(daysBetweenDates(b.expectedFarrowingDate, farrowingDate)) <= 3,
+      )
+  const [askConfirmSave, setAskConfirmSave] = useState(false)
   const preview =
     dateChanged && !dayIssue && !overlapError
       ? farrowingEditPreview({ breeding, newFarrowingDate: farrowingDate, records: care?.records ?? [], today: getTodayString() })
       : null
   const [askSave, setAskSave] = useState(false)
 
-  async function handleSubmit(event: FormEvent | null, bigLitterOk = false, editOk = false) {
+  async function handleSubmit(event: FormEvent | null, bigLitterOk = false, editOk = false, sowOk = false) {
     event?.preventDefault()
     if (limitError || overlapError) return
     // Something to look at (amber): ask once.
@@ -161,6 +189,12 @@ export function FarrowingResultModal({
       toast.error(t('farrowingCountsMismatch', { total, sum }))
       return
     }
+    // A new farrowing: one last look — is this the right sow?
+    if (!editMode && !sowOk) {
+      setAskConfirmSave(true)
+      return
+    }
+    setAskConfirmSave(false)
 
     const input: FarrowingResultInput = {
       farrowingDate,
@@ -217,6 +251,25 @@ export function FarrowingResultModal({
         />
       )}
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
+        {/* Farrowed: who you're recording, big and clear. */}
+        {!editMode && (
+          <div data-testid="farrowing-sow-card" className="rounded-xl border border-pink-100 bg-pink-50/60 px-4 py-3">
+            <p className="text-lg font-bold text-neutral-900">{breeding.sowNumber}</p>
+            <p className="text-sm text-neutral-600">
+              {breeding.breed ? `${breeding.breed} · ` : ''}
+              {t('farrowSowLine', {
+                bred: formatDisplayDate(breeding.breedingDate, language),
+                day: daysBetweenDates(breeding.breedingDate, farrowingDate || today),
+                due: formatDisplayDate(breeding.expectedFarrowingDate, language),
+              })}
+            </p>
+          </div>
+        )}
+        {!editMode && dueAround.length > 0 && (
+          <FieldNote tone="warn" testId="farrowing-also-due">
+            {t('farrowAlsoDue', { list: dueAround.map((b) => b.sowNumber).join(', ') })}
+          </FieldNote>
+        )}
         {lockDateToToday ? (
           <div>
             <label className="mb-1.5 block text-sm font-medium text-neutral-700">
@@ -232,8 +285,8 @@ export function FarrowingResultModal({
             required
             value={farrowingDate}
             onChange={setFarrowingDate}
-            minDate={breeding.breedingDate}
-            maxDate={getTodayString()}
+            minDate={limitsFit ? earliest : breeding.breedingDate}
+            maxDate={limitsFit ? latest : today}
           />
         )}
         {overlapError && (
@@ -404,6 +457,31 @@ export function FarrowingResultModal({
             onCancel={() => setBigLitterAsk(false)}
             onConfirm={() => void handleSubmit(null, true)}
           />
+        )}
+
+        {askConfirmSave && (
+          <ConfirmDialog
+            icon={PiggyBank}
+            tone="emerald"
+            testId="farrowing-confirm-sow"
+            confirmTestId="farrowing-confirm-sow-yes"
+            title={t('farrowConfirmTitle', { sow: breeding.sowNumber })}
+            message={t('farrowConfirmBody', {
+              date: formatDisplayDate(farrowingDate, language),
+              total,
+              alive,
+            })}
+            cancelLabel={t('cancel')}
+            confirmLabel={t('saveFarrowingResult')}
+            onCancel={() => setAskConfirmSave(false)}
+            onConfirm={() => void handleSubmit(null, true, true, true)}
+          >
+            {dueAround.length > 0 && (
+              <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-left text-xs text-amber-800">
+                {t('farrowAlsoDue', { list: dueAround.map((b) => b.sowNumber).join(', ') })}
+              </p>
+            )}
+          </ConfirmDialog>
         )}
 
         <ModalFooter>

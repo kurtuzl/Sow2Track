@@ -18,6 +18,9 @@ import '../../core/gestation.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../core/edit_consequences.dart';
 import '../widgets/edit_consequences_notes.dart';
+import '../widgets/farrowing_sow_check.dart';
+import 'remove_farrowing_dialog.dart';
+import '../../core/vaccination_timeline.dart' show vaxAddDays;
 import '../../shared/widgets/lucide_icons.dart';
 
 /// Figma `modals/FarrowingResultModal.tsx` → `POST /api/breedings/:id/farrow`.
@@ -74,27 +77,38 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
   final Set<String> _givenNames = {};
 
   /// Edit mode, her latest cycle only: "Recorded on the wrong sow? Remove
-  /// this record" — asks first; she goes back to In Gestation.
+  /// this record" — asks what is true now (still pregnant only up to Day
+  /// 125; or she didn't farrow → Needs Rebreeding; or just fix the date).
   Future<void> _remove() async {
     final c = context.read<BreedingController>();
-    final ok = await showConfirmDialog(
+    final b = widget.breeding;
+    final records = readVaxController<VaccinationController>(context)?.records ?? const [];
+    final choice = await showRemoveFarrowingDialog(
       context,
-      icon: Lucide.trash2,
-      iconColor: AppColors.red600,
-      iconBackground: AppColors.red50,
-      title: context.tRead('removeFarrowingTitle'),
-      message: context.tRead('removeFarrowingMessage'),
-      confirmLabel: context.tRead('removeFarrowingRecord'),
-      confirmColor: AppColors.red600,
+      breeding: b,
+      doneLitterCare: records
+          .where(
+            (r) =>
+                r.breedingId == b.id &&
+                r.completed &&
+                (b.farrowingDate ?? '').isNotEmpty &&
+                (r.completedDate ?? '').compareTo(b.farrowingDate!) >= 0,
+          )
+          .length,
     );
-    if (!ok || !mounted) return;
+    // "She farrowed on another date": stay here and fix the date.
+    if (choice == null || choice.outcome == 'other-date' || !mounted) return;
     setState(() => _saving = true);
     final nav = Navigator.of(context);
     try {
-      await c.removeFarrowing(widget.breeding.id);
+      await c.removeFarrowing(b.id, outcome: choice.outcome, lostDate: choice.lostDate);
       if (!nav.mounted) return;
       nav.pop();
-      showSnack(nav.context, nav.context.tRead('farrowingRecordRemoved'));
+      showSnack(
+        nav.context,
+        '${nav.context.tRead(choice.outcome == 'not-farrowed' ? 'farrowingRemovedNotFarrowed' : 'farrowingRecordRemoved')} '
+        '${nav.context.tRead('farrowingRemovedNextStep')}',
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -158,20 +172,56 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
     return null;
   }
 
-  /// Editing the farrowing date: it must be before her next breeding.
+  /// Editing the farrowing date: it must be before her next breeding, and
+  /// before her weaning (said up front).
   String? _overlapError(BuildContext context, {bool listen = true}) {
     if (!widget.edit || _farrowingDate == widget.breeding.farrowingDate) {
       return null;
     }
+    String say(String key, Map<String, Object> values) =>
+        listen ? context.t(key, values) : context.tRead(key, values);
     final all = listen
         ? context.watch<BreedingController>().breedings
         : context.read<BreedingController>().breedings;
     final next = nextBreedingAfter(all, widget.breeding);
-    if (next == null || _farrowingDate.compareTo(next) < 0) return null;
-    return listen
-        ? context.t('editNextBreeding', {'date': formatDate(next)})
-        : context.tRead('editNextBreeding', {'date': formatDate(next)});
+    if (next != null && _farrowingDate.compareTo(next) >= 0) {
+      return say('editNextBreeding', {'date': formatDate(next)});
+    }
+    final weaned = widget.breeding.weanedOn;
+    if (weaned != null && weaned.isNotEmpty && _farrowingDate.compareTo(weaned) >= 0) {
+      return say('farrowBeforeWeaning', {'date': formatDate(weaned)});
+    }
+    return null;
   }
+
+  /// The calendar only offers allowed days: Day 105–125 after breeding, not
+  /// in the future, before her weaning and her next breeding.
+  ({String min, String max}) _dateLimits(BuildContext context) {
+    final b = widget.breeding;
+    final today = todayString();
+    final next = nextBreedingAfter(context.watch<BreedingController>().breedings, b);
+    final caps = [
+      today,
+      vaxAddDays(b.breedingDate, 125),
+      if (widget.edit && (b.weanedOn ?? '').isNotEmpty) vaxAddDays(b.weanedOn!, -1),
+      if (next != null) vaxAddDays(next, -1),
+    ]..sort();
+    final earliest = vaxAddDays(b.breedingDate, 105);
+    return earliest.compareTo(caps.first) <= 0
+        ? (min: earliest, max: caps.first)
+        : (min: b.breedingDate, max: today);
+  }
+
+  /// Farrowed: other sows due within 3 days of this date.
+  List<Breeding> _dueAround(BuildContext context, {bool listen = true}) => widget.edit
+      ? const []
+      : sowsDueAround(
+          listen
+              ? context.watch<BreedingController>().breedings
+              : context.read<BreedingController>().breedings,
+          widget.breeding,
+          _farrowingDate,
+        );
 
   /// What a corrected farrowing date changes (null when nothing does).
   FarrowingEditPreview? _editPreview(
@@ -221,6 +271,19 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
         message: context.tRead('bigLitterBody'),
         confirmLabel: context.tRead('saveAnyway'),
         confirmColor: AppColors.emerald600,
+      );
+      if (!ok || !mounted) return;
+    }
+
+    // A new farrowing: one last look — is this the right sow?
+    if (!widget.edit) {
+      final ok = await confirmFarrowingSow(
+        context,
+        breeding: widget.breeding,
+        date: _farrowingDate,
+        total: _int(_total),
+        alive: _int(_alive),
+        dueAround: _dueAround(context, listen: false),
       );
       if (!ok || !mounted) return;
     }
@@ -293,12 +356,21 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Farrowed: who you're recording, big and clear.
+          if (!widget.edit) ...[
+            FarrowingSowCard(
+              breeding: widget.breeding,
+              date: _farrowingDate,
+              dueAround: _dueAround(context),
+            ),
+            const SizedBox(height: 16),
+          ],
           DateField(
             label: context.t('farrowingDate'),
             value: _farrowingDate,
             enabled: !_saving && !widget.lockDateToToday,
-            minDate: widget.breeding.breedingDate,
-            maxDate: todayString(),
+            minDate: _dateLimits(context).min,
+            maxDate: _dateLimits(context).max,
             onChanged: (v) => setState(() => _farrowingDate = v),
           ),
           if (_overlapError(context) case final overlap?) ...[

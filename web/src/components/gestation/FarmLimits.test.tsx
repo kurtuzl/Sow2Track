@@ -96,6 +96,8 @@ describe('Farrowed form — real-farm limits', () => {
     expect(breedingsApi.breedingApi.farrow).not.toHaveBeenCalled()
     fireEvent.click(save())
     fireEvent.click(screen.getByRole('button', { name: en.saveAnyway }))
+    // One last look: is this the right sow?
+    fireEvent.click(screen.getByTestId('farrowing-confirm-sow-yes'))
     await waitFor(() => expect(breedingsApi.breedingApi.farrow).toHaveBeenCalledTimes(1))
   })
 
@@ -104,6 +106,8 @@ describe('Farrowed form — real-farm limits', () => {
     fill(12, 11, 1)
     fireEvent.click(save())
     expect(screen.queryByTestId('big-litter-check')).toBeNull()
+    // One last look: is this the right sow?
+    fireEvent.click(screen.getByTestId('farrowing-confirm-sow-yes'))
     await waitFor(() => expect(breedingsApi.breedingApi.farrow).toHaveBeenCalledTimes(1))
   })
 })

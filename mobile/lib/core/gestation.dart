@@ -119,6 +119,15 @@ int? nursingDayOf(List<Breeding> breedings, String sowId, String breedingDate) {
 
 /// How each reason a pregnancy was lost reads (`sow-archived` is set when the
 /// sow is archived). Mirrors Web's LOST_REASON_KEYS.
+/// Her real gestation: Day 111–117 normal (avg 114), 105–110 early,
+/// 118–125 late. Same as Web.
+String? gestationTagOf(int? days) {
+  if (days == null) return null;
+  if (days < 111) return 'early';
+  if (days > 117) return 'late';
+  return 'normal';
+}
+
 const Map<String, String> lostReasonKeys = {
   'returned-to-heat': 'lostReasonReturnedToHeat',
   'aborted': 'lostReasonAborted',

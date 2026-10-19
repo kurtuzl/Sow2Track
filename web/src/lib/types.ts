@@ -207,6 +207,8 @@ export interface BreedingAttempt {
   lostReason?: LostReason
   /** "Other": what happened, in the Owner's words. */
   lostNote?: string
+  /** Why she was marked not pregnant (before being confirmed). */
+  reason?: 'heat-seen' | 'other'
 }
 
 /** Who recorded a farrowing — derived and stored server-side, never client input. */

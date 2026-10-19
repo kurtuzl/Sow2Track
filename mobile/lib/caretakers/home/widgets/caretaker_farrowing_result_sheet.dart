@@ -14,6 +14,8 @@ import '../../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../../state/my_home_controller.dart';
 import '../../../state/vaccination_controller.dart';
 import '../../../shared/widgets/lucide_icons.dart';
+import '../../../breeding/widgets/farrowing_sow_check.dart';
+import '../../../core/vaccination_timeline.dart' show vaxAddDays;
 
 /// Caretaker farrowing-result sheet — Phase 7. Visually and functionally
 /// matches Owner's `breeding/sheets/farrowing_result_sheet.dart` /
@@ -93,9 +95,29 @@ class _CaretakerFarrowingResultFormState
       _allEntered &&
       _int(_alive) + _int(_still) + _int(_mummified) != _int(_total);
 
+  ({String min, String max}) get _limits {
+    final b = widget.breeding;
+    final today = todayString();
+    final latest = [today, vaxAddDays(b.breedingDate, 125)]..sort();
+    final earliest = vaxAddDays(b.breedingDate, 105);
+    return earliest.compareTo(latest.first) <= 0
+        ? (min: earliest, max: latest.first)
+        : (min: b.breedingDate, max: today);
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     if (_sumMismatch) return;
+    // One last look — is this the right sow?
+    final ok = await confirmFarrowingSow(
+      context,
+      breeding: widget.breeding,
+      date: _farrowingDate,
+      total: _int(_total),
+      alive: _int(_alive),
+      dueAround: sowsDueAround(context.read<MyHomeController>().breedings, widget.breeding, _farrowingDate),
+    );
+    if (!ok || !mounted) return;
 
     // Captured before the await: the farrowing dates (and may tick off)
     // this cycle's vaccination plan, so it's refreshed afterwards.
@@ -139,12 +161,20 @@ class _CaretakerFarrowingResultFormState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Who you're recording, big and clear.
+          FarrowingSowCard(
+            breeding: widget.breeding,
+            date: _farrowingDate,
+            dueAround: sowsDueAround(context.watch<MyHomeController>().breedings, widget.breeding, _farrowingDate),
+          ),
+          const SizedBox(height: 16),
           DateField(
             label: context.t('farrowingDate'),
             value: _farrowingDate,
             enabled: !_saving && !widget.lockDateToToday,
-            minDate: widget.breeding.breedingDate,
-            maxDate: todayString(),
+            // Only allowed days: Day 105–125 after breeding, not in the future.
+            minDate: _limits.min,
+            maxDate: _limits.max,
             onChanged: (v) => setState(() => _farrowingDate = v),
           ),
           const SizedBox(height: 16),

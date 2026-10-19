@@ -1702,11 +1702,36 @@ const deleteFarrowingRecord = async (req, res) => {
       });
     }
 
+    // What's true for her now: still pregnant (back to In Gestation — only
+    // while she could be: up to Day 125 after breeding), or she didn't farrow
+    // (her pregnancy ended → Needs Rebreeding, from the date given).
+    const body = req.body || {};
+    const notFarrowed = body.outcome === "not-farrowed";
+    const today = manilaToday();
+    const dayNow = daysBetween(current.breeding_date, today);
+    if (!notFarrowed && dayNow > MAX_GESTATION_DAYS) {
+      return res.status(409).json({
+        success: false,
+        code: "TOO_LATE_TO_BE_PREGNANT",
+        message: `She's Day ${dayNow} after breeding — no sow is pregnant that long. Choose "She didn't farrow" instead.`,
+      });
+    }
+    if (notFarrowed) {
+      const dateError = validateEventDate(body.lostDate, "lostDate");
+      if (dateError) return res.status(400).json({ success: false, message: dateError });
+      if (body.lostDate < current.breeding_date || body.lostDate > today) {
+        return res.status(400).json({
+          success: false,
+          message: `The date must be between her breeding date (${readableDate(current.breeding_date)}) and today.`,
+        });
+      }
+    }
+
     // The exact same condition the transaction below uses to decide whether
     // to actually put the sow back "In Gestation" — reused here so the
     // notification only fires when this deletion genuinely reopens the
     // gestation, not merely because some farrowing record was removed.
-    const reopensGestation = current.pregnancy_status === "confirmed";
+    const reopensGestation = current.pregnancy_status === "confirmed" && !notFarrowed;
 
     const saved = await withTransaction(async (client) => {
       const { rows: updatedRows } = await client.query(
@@ -1729,6 +1754,27 @@ const deleteFarrowingRecord = async (req, res) => {
 
       // Back in gestation: after-farrowing records wait for a farrowing day again.
       await syncVaccinationDatesToFarrowing(client, req.params.id, null);
+
+      // She didn't farrow: her pregnancy ended → Needs Rebreeding.
+      if (notFarrowed && current.pregnancy_status === "confirmed") {
+        const ended = await endPregnancy(
+          client,
+          updatedRows[0],
+          {
+            lostDate: body.lostDate,
+            lostReason: "other",
+            lostNote: "Farrowing record removed — she didn't farrow",
+            decidedBy: {
+              uid: req.user.uid,
+              name: req.userProfile?.displayName || req.userProfile?.email || "Owner",
+              role: "Owner",
+            },
+          },
+          SELECT_COLUMNS,
+        );
+        await setSowStatus(client, current.sow_id, req.farmId, "Open");
+        return ended;
+      }
 
       return updatedRows[0];
     });

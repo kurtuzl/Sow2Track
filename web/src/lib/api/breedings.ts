@@ -59,7 +59,12 @@ export interface BreedingApi {
    *  can be bred again. */
   wean(id: string, weanedOn: string, reason?: LitterEndReason): Promise<Breeding>
   /** Remove the farrowing record and reopen the gestation. */
-  deleteFarrowing(id: string): Promise<Breeding>
+  /** Remove a farrowing record: she's still pregnant (back to In Gestation,
+   *  up to Day 125), or she didn't farrow (Needs Rebreeding from lostDate). */
+  deleteFarrowing(
+    id: string,
+    what?: { outcome: 'still-pregnant' } | { outcome: 'not-farrowed'; lostDate: string },
+  ): Promise<Breeding>
   /** Hand this pregnancy's farrowing to the sow's caretaker, or take it back (null). */
   setFarrowingHandler(id: string, caretakerId: string | null): Promise<Breeding>
   /** `withRecords`: "Delete this cycle" — the Owner typed the code; it goes
@@ -149,10 +154,10 @@ export const breedingApi: BreedingApi = {
     })
     return res.breeding
   },
-  async deleteFarrowing(id) {
+  async deleteFarrowing(id, what) {
     const res = await apiRequest<{ breeding: Breeding }>(
       `/api/breedings/${id}/farrow`,
-      { method: 'DELETE' },
+      { method: 'DELETE', body: what },
     )
     return res.breeding
   },

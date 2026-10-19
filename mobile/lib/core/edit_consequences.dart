@@ -196,6 +196,7 @@ class FarrowingEditPreview {
     required this.pastPlans,
     required this.doneBefore,
     required this.closes,
+    this.doneCount = 0,
   });
 
   final int days;
@@ -210,6 +211,9 @@ class FarrowingEditPreview {
 
   /// With the new date she is past weaning: her care closes.
   final bool closes;
+
+  /// Done litter care on this cycle (keeps its dates).
+  final int doneCount;
 
   bool get warns => pastPlans.isNotEmpty || doneBefore > 0 || closes;
 }
@@ -267,6 +271,7 @@ FarrowingEditPreview? farrowingEditPreview({
         )
         .length,
     closes: weaningFrom.compareTo(today) >= 0 && weaningTo.compareTo(today) < 0,
+    doneCount: litterCare.where((r) => r.completed).length,
   );
 }
 

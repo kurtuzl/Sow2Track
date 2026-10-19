@@ -1260,6 +1260,20 @@ test("setFarrowingHandler — 409 once she has farrowed", async () => {
 
 // ── deleteFarrowingRecord ────────────────────────────────────────────────
 
+// Bred 100 days ago: she could still be pregnant (up to Day 125).
+const RECENT_BRED = new Date(Date.now() - 100 * 86400000).toISOString().slice(0, 10);
+
+test("deleteFarrowingRecord — back to In Gestation is refused past Day 125 (no sow is pregnant that long)", async () => {
+  queuePool([
+    { rows: [{ ...BREEDING_ROW, breeding_date: "2025-01-01", completed: true, pregnancy_status: "confirmed" }] },
+    { rows: [] },
+  ]);
+  const res = makeRes();
+  await deleteFarrowingRecord({ params: { id: "b1" }, ...REQ }, res);
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.code, "TOO_LATE_TO_BE_PREGNANT");
+});
+
 test("deleteFarrowingRecord — 409 when there is no farrowing record", async () => {
   queuePool([{ rows: [BREEDING_ROW] }]);
   const res = makeRes();
@@ -1269,7 +1283,7 @@ test("deleteFarrowingRecord — 409 when there is no farrowing record", async ()
 
 test("deleteFarrowingRecord — clears the record, resyncs, and reopens gestation if previously confirmed", async () => {
   const poolCalls = queuePool([
-    { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "confirmed" }] },
+    { rows: [{ ...BREEDING_ROW, breeding_date: RECENT_BRED, completed: true, pregnancy_status: "confirmed" }] },
     { rows: [] }, // no later breeding
     { rows: [{ assigned_to: null }] }, // sow lookup, AFTER the transaction — no caretaker, no notify
   ]);
@@ -1293,7 +1307,7 @@ test("deleteFarrowingRecord — clears the record, resyncs, and reopens gestatio
 
 test("deleteFarrowingRecord — tells the caretaker picked to farrow her when gestation actually reopens", async () => {
   const poolCalls = queuePool([
-    { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "confirmed", farrowing_caretaker_id: "c1" }] },
+    { rows: [{ ...BREEDING_ROW, breeding_date: RECENT_BRED, completed: true, pregnancy_status: "confirmed", farrowing_caretaker_id: "c1" }] },
     { rows: [] }, // no later breeding
     {}, // notifyCaretaker's INSERT INTO notifications
   ]);
@@ -1319,7 +1333,7 @@ test("deleteFarrowingRecord — tells the caretaker picked to farrow her when ge
 
 test("deleteFarrowingRecord — pregnancy_status NOT confirmed means gestation does not reopen, so no notification", async () => {
   const poolCalls = queuePool([
-    { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "pending" }] },
+    { rows: [{ ...BREEDING_ROW, breeding_date: RECENT_BRED, completed: true, pregnancy_status: "pending" }] },
     { rows: [] }, // no later breeding
   ]);
   queueTransaction([

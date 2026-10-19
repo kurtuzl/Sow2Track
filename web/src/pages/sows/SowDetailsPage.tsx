@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { EditSowModal } from '../../components/sows/EditSowModal'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
-import { Modal } from '../../components/ui/Modal'
+import { RemoveFarrowingModal } from '../../components/gestation/RemoveFarrowingModal'
 import { DeleteWithCodeModal } from '../../components/ui/DeleteWithCodeModal'
 import { GestationAssessmentsModal } from '../../components/sowCondition/GestationAssessmentsModal'
 import { breedingApi } from '../../lib/api/breedings'
@@ -32,7 +32,14 @@ import { CareRecordsModal } from '../../components/sows/CareRecordsModal'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { lactationOf, sowLifecycleOf, sowStageOf } from '../../lib/vaccinationTimeline'
 import { SowStageChip } from '../../components/sows/SowStageChip'
-import { daysBetweenDates, gestationDay, gestationProgress } from '../../lib/gestation'
+import {
+  LOST_REASON_KEYS,
+  attemptOutcomeOf,
+  daysBetweenDates,
+  gestationDay,
+  gestationProgress,
+  gestationTagOf,
+} from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import { useAuth } from '../../hooks/useAuth'
 import type { TranslationKey } from '../../lib/i18n/translations'
@@ -79,7 +86,6 @@ export function SowDetailsPage() {
   // Correcting a recorded farrowing (e.g. a caretaker's mistake).
   const [editingFarrowing, setEditingFarrowing] = useState<Breeding | null>(null)
   const [removingFarrowing, setRemovingFarrowing] = useState<Breeding | null>(null)
-  const [removing, setRemoving] = useState(false)
   const [viewAssessmentsFor, setViewAssessmentsFor] = useState<Breeding | null>(
     null,
   )
@@ -608,10 +614,28 @@ export function SowDetailsPage() {
                             <div className="text-xs text-neutral-500">
                               {t('actualGestationDaysLabel')}
                             </div>
-                            <div className="text-sm font-semibold text-neutral-900">
+                            <div className="flex items-center gap-1.5 text-sm font-semibold text-neutral-900">
                               {breeding.actualGestationDays != null
                                 ? t('daysLeftShort', { n: breeding.actualGestationDays })
                                 : '—'}
+                              {gestationTagOf(breeding.actualGestationDays) && (
+                                <span
+                                  data-testid={`gestation-tag-${breeding.id}`}
+                                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                                    gestationTagOf(breeding.actualGestationDays) === 'normal'
+                                      ? 'bg-emerald-50 text-emerald-700'
+                                      : 'bg-amber-50 text-amber-700'
+                                  }`}
+                                >
+                                  {t(
+                                    gestationTagOf(breeding.actualGestationDays) === 'early'
+                                      ? 'gestationTagEarly'
+                                      : gestationTagOf(breeding.actualGestationDays) === 'late'
+                                        ? 'gestationTagLate'
+                                        : 'gestationTagNormal',
+                                  )}
+                                </span>
+                              )}
                             </div>
                           </div>
                           {breeding.farrowedBy && (
@@ -690,14 +714,15 @@ export function SowDetailsPage() {
                       </div>
                     )}
 
-                    {breeding.breedingAttempts.length > 1 && (
+                    {(breeding.breedingAttempts.length > 1 ||
+                      breeding.breedingAttempts.some((a) => a.result === 'unsuccessful')) && (
                       <div className="mb-3 rounded-xl border border-neutral-100 bg-neutral-50 p-3">
                         <div className="mb-2 text-xs font-semibold text-neutral-600">
                           {t('breedingAttemptsLabel')}
                         </div>
                         <div className="space-y-1.5">
                           {breeding.breedingAttempts.map((attempt, i) => (
-                            <div key={i} className="flex items-center gap-2 text-xs">
+                            <div key={i} data-testid={`attempt-${breeding.id}-${i}`} className="flex items-start gap-2 text-xs">
                               {attempt.result === 'confirmed' ? (
                                 <CheckCircle2 className="size-3.5 flex-shrink-0 text-emerald-600" />
                               ) : attempt.result === 'unsuccessful' ? (
@@ -715,7 +740,7 @@ export function SowDetailsPage() {
                                   : ''}
                               </span>
                               <span
-                                className={`ml-auto font-medium capitalize ${
+                                className={`ml-auto text-right font-medium ${
                                   attempt.result === 'confirmed'
                                     ? 'text-emerald-600'
                                     : attempt.result === 'unsuccessful'
@@ -723,7 +748,19 @@ export function SowDetailsPage() {
                                       : 'text-amber-600'
                                 }`}
                               >
-                                {attempt.result}
+                                {(() => {
+                                  // "Not pregnant" (never took) ≠ "Pregnancy lost" (she was pregnant).
+                                  const out = attemptOutcomeOf(attempt)
+                                  if (out.kind === 'pregnant') return t('attemptPregnant')
+                                  if (out.kind === 'waiting') return t('attemptWaiting')
+                                  if (out.kind === 'not-pregnant')
+                                    return t(attempt.reason === 'heat-seen' ? 'attemptNotPregnantHeat' : 'attemptNotPregnant')
+                                  return `${t('attemptLost', {
+                                    day: out.day ?? 0,
+                                    date: formatDisplayDate(attempt.lostDate!, language),
+                                    reason: t(LOST_REASON_KEYS[attempt.lostReason ?? 'other'] ?? 'lostReasonOther'),
+                                  })}${attempt.lostNote ? ` — ${attempt.lostNote}` : ''}`
+                                })()}
                               </span>
                             </div>
                           ))}
@@ -840,41 +877,27 @@ export function SowDetailsPage() {
       )}
 
       {removingFarrowing && (
-        <Modal open onClose={() => !removing && setRemovingFarrowing(null)} title={t('removeFarrowingTitle')}>
-          <div className="space-y-5 p-6" data-testid="remove-farrowing-confirm">
-            <p className="text-sm leading-relaxed text-neutral-600">{t('removeFarrowingMessage')}</p>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                disabled={removing}
-                onClick={() => setRemovingFarrowing(null)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-neutral-700 hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={removing}
-                onClick={async () => {
-                  setRemoving(true)
-                  try {
-                    await breedingApi.deleteFarrowing(removingFarrowing.id)
-                    toast.success(t('farrowingRecordRemoved'))
-                    setRemovingFarrowing(null)
-                    void loadData()
-                  } catch (error) {
-                    toast.error(error instanceof Error ? error.message : t('couldNotSaveFarrowingResult'))
-                  } finally {
-                    setRemoving(false)
-                  }
-                }}
-                className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-              >
-                {t('removeFarrowingRecord')}
-              </button>
-            </div>
-          </div>
-        </Modal>
+        <RemoveFarrowingModal
+          breeding={removingFarrowing}
+          doneLitterCare={
+            careRecords.filter(
+              (r) =>
+                r.breedingId === removingFarrowing.id &&
+                r.completed &&
+                Boolean(removingFarrowing.farrowingDate) &&
+                (r.completedDate ?? '') >= removingFarrowing.farrowingDate!,
+            ).length
+          }
+          onClose={() => setRemovingFarrowing(null)}
+          onFixDate={() => {
+            setEditingFarrowing(removingFarrowing)
+            setRemovingFarrowing(null)
+          }}
+          onRemoved={() => {
+            setRemovingFarrowing(null)
+            void loadData()
+          }}
+        />
       )}
 
       {showEdit && (

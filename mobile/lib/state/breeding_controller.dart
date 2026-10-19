@@ -335,9 +335,9 @@ class BreedingController extends ChangeNotifier {
   Future<void> setFarrowingHandler(String id, String? caretakerId) =>
       _mutate(() => breedingApi.setFarrowingHandler(id, caretakerId));
 
-  Future<void> removeFarrowing(String id) async {
+  Future<void> removeFarrowing(String id, {String outcome = 'still-pregnant', String? lostDate}) async {
     await _mutate(() async {
-      await breedingApi.deleteFarrowingRecord(id);
+      await breedingApi.deleteFarrowingRecord(id, outcome: outcome, lostDate: lostDate);
     });
     await onFarrowingSynced?.call();
   }

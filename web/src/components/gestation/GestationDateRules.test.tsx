@@ -232,12 +232,12 @@ describe('breeding + farrowing date pickers', () => {
     expect(field.maxDate).toBe(getTodayString())
   })
 
-  it('farrowing result: from the breeding date to today', () => {
+  it('farrowing result: only Day 105–125 after breeding, never after today', () => {
     renderWithLang(
       <FarrowingResultModal breeding={breeding({ breedingDate: plusDays(-115) })} onClose={vi.fn()} onSaved={vi.fn()} />,
     )
     const field = lastField(en.farrowingDate)
-    expect(field.minDate).toBe(plusDays(-115))
+    expect(field.minDate).toBe(plusDays(-10))
     expect(field.maxDate).toBe(getTodayString())
   })
 })

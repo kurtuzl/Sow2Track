@@ -212,18 +212,16 @@ class FarrowingEditNotes extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = preview;
     if (p == null) return const SizedBox.shrink();
+    String short(String iso) =>
+        context.fmtDate(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
     final blue = [
-      context.t('editWeaningMoves', {
-        'from': formatDate(p.weaningFrom),
-        'to': formatDate(p.weaningTo),
-      }),
       if (p.plansMoving > 0)
         context.t('editLitterPlansMove', {
           'n': p.plansMoving,
           'move': moveText(context, p.days),
         }),
       if (p.tasksMoving > 0) context.t('editTasksMove', {'n': p.tasksMoving}),
-      context.t('editDoneStays'),
+      if (p.doneCount > 0) context.t('editDoneLitterStays', {'n': p.doneCount}),
     ];
     final amber = [
       if (p.pastPlans.isNotEmpty)
@@ -243,7 +241,30 @@ class FarrowingEditNotes extends StatelessWidget {
         FieldNote(
           key: const Key('editFarrowingMoves'),
           tone: NoteTone.tip,
-          text: '${context.t('editIfSave')}\n${_bullets(blue)}',
+          text: context.t('editIfSave'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 6),
+              _DatesTable(
+                key: const Key('editFarrowingDates'),
+                now: context.t('editColNow'),
+                next: context.t('editColNew'),
+                rows: [
+                  (
+                    label: context.t('editRowWeaning'),
+                    from: short(p.weaningFrom),
+                    to: short(p.weaningTo),
+                    note: moveText(context, p.days),
+                  ),
+                ],
+              ),
+              if (blue.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(_bullets(blue), style: const TextStyle(fontSize: 13, color: AppColors.blue700, height: 1.35)),
+              ],
+            ],
+          ),
         ),
         if (amber.isNotEmpty) ...[
           const SizedBox(height: 8),

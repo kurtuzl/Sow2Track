@@ -1046,7 +1046,7 @@ describe('Record heat check from the calendar — for that sow, right here', () 
     const form = await screen.findByTestId('heat-check-form')
     expect(form).toBeTruthy()
     // Her name and day are on the form.
-    expect(screen.getByText(/^SW-001 · Day 20/)).toBeTruthy()
+    expect(screen.getByText(/^SW-001 · 1st heat check · Day 20/)).toBeTruthy()
   })
 })
 

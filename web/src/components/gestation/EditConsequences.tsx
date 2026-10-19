@@ -25,6 +25,43 @@ function Lines({ title, lines }: { title?: string; lines: string[] }) {
   )
 }
 
+type DateRow = { label: string; from: string; to: string; note?: string }
+
+/** Before → after, one row each. Fixed columns and same-width digits:
+ *  nothing shifts when the date changes. Same look on every edit form. */
+function DatesTable({ rows }: { rows: DateRow[] }) {
+  const { t } = useLanguage()
+  if (rows.length === 0) return null
+  return (
+    <table data-testid="edit-dates-table" className="mt-1.5 w-full table-fixed border-collapse text-left tabular-nums">
+      <colgroup>
+        <col className="w-[38%]" />
+        <col className="w-[28%]" />
+        <col className="w-[34%]" />
+      </colgroup>
+      <thead>
+        <tr className="text-[11px] uppercase tracking-wide text-blue-600">
+          <th className="pb-1 pr-2 font-medium" />
+          <th className="pb-1 pr-2 font-medium">{t('editColNow')}</th>
+          <th className="pb-1 font-medium">{t('editColNew')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.label} className="border-t border-blue-100 align-top">
+            <td className="py-1 pr-2 font-medium">{r.label}</td>
+            <td className="py-1 pr-2 text-blue-700/80">{r.from}</td>
+            <td className="py-1 font-semibold">
+              {r.to}
+              {r.note && <span className="block text-xs font-normal text-blue-700/80">{r.note}</span>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
 /** What a corrected breeding date changes: blue (what moves), amber (look). */
 export function BreedingEditNotes({ preview }: { preview: BreedingEditPreview | null }) {
   const { t, language } = useLanguage()
@@ -79,35 +116,7 @@ export function BreedingEditNotes({ preview }: { preview: BreedingEditPreview | 
     <>
       <FieldNote tone="tip" testId="edit-breeding-moves">
         <p className="font-semibold">{t('editIfSave')}</p>
-        {rows.length > 0 && (
-          // Fixed columns and same-width digits: nothing shifts when the date changes.
-          <table data-testid="edit-breeding-dates" className="mt-1.5 w-full table-fixed border-collapse text-left tabular-nums">
-            <colgroup>
-              <col className="w-[38%]" />
-              <col className="w-[28%]" />
-              <col className="w-[34%]" />
-            </colgroup>
-            <thead>
-              <tr className="text-[11px] uppercase tracking-wide text-blue-600">
-                <th className="pb-1 pr-2 font-medium" />
-                <th className="pb-1 pr-2 font-medium">{t('editColNow')}</th>
-                <th className="pb-1 font-medium">{t('editColNew')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.label} className="border-t border-blue-100 align-top">
-                  <td className="py-1 pr-2 font-medium">{r.label}</td>
-                  <td className="py-1 pr-2 text-blue-700/80">{r.from}</td>
-                  <td className="py-1 font-semibold">
-                    {r.to}
-                    {r.note && <span className="block text-xs font-normal text-blue-700/80">{r.note}</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <DatesTable rows={rows} />
         {preview.heatWindows && <p className="mt-1 text-xs text-blue-700/80">{t('editRemindersFollow')}</p>}
         {blue.length > 0 && <Lines lines={blue} />}
       </FieldNote>
@@ -126,11 +135,11 @@ export function FarrowingEditNotes({ preview }: { preview: FarrowingEditPreview 
   const move = useMoveText()
   if (!preview) return null
   const fmt = (d: string) => formatDisplayDate(d, language)
+  const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
   const blue = [
-    t('editWeaningMoves', { from: fmt(preview.weaningFrom), to: fmt(preview.weaningTo) }),
     ...(preview.plansMoving > 0 ? [t('editLitterPlansMove', { n: preview.plansMoving, move: move(preview.days) })] : []),
     ...(preview.tasksMoving > 0 ? [t('editTasksMove', { n: preview.tasksMoving })] : []),
-    t('editDoneStays'),
+    ...(preview.doneCount > 0 ? [t('editDoneLitterStays', { n: preview.doneCount })] : []),
   ]
   const amber = [
     ...(preview.pastPlans.length > 0
@@ -142,7 +151,11 @@ export function FarrowingEditNotes({ preview }: { preview: FarrowingEditPreview 
   return (
     <>
       <FieldNote tone="tip" testId="edit-farrowing-moves">
-        <Lines title={t('editIfSave')} lines={blue} />
+        <p className="font-semibold">{t('editIfSave')}</p>
+        <DatesTable
+          rows={[{ label: t('editRowWeaning'), from: short(preview.weaningFrom), to: short(preview.weaningTo), note: move(preview.days) }]}
+        />
+        {blue.length > 0 && <Lines lines={blue} />}
       </FieldNote>
       {amber.length > 0 && (
         <FieldNote tone="warn" testId="edit-farrowing-warns">

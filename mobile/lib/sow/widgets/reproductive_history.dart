@@ -6,6 +6,8 @@ import '../../core/care_summary.dart';
 import '../../i18n/t.dart';
 import '../../core/pregnancy_check.dart';
 import '../../models/breeding.dart';
+import '../../core/gestation.dart' show gestationTagOf, lostReasonKeys;
+import '../../core/vaccination_timeline.dart' show vaxDaysBetween;
 import '../../state/auth_controller.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/health_icon.dart';
@@ -182,6 +184,13 @@ class _CycleBlock extends StatelessWidget {
               ? context.t('daysLeftShort', {'n': b.actualGestationDays!})
               : '—',
           bold: true,
+          tag: switch (gestationTagOf(b.actualGestationDays)) {
+            'early' => context.t('gestationTagEarly'),
+            'late' => context.t('gestationTagLate'),
+            'normal' => context.t('gestationTagNormal'),
+            _ => null,
+          },
+          tagGood: gestationTagOf(b.actualGestationDays) == 'normal',
         ),
         if (b.farrowedBy != null)
           _Cell(
@@ -285,7 +294,8 @@ class _CycleBlock extends StatelessWidget {
             const SizedBox(height: 12),
             _Progress(day: dayOf(b), total: b.gestationDays, percent: progressOf(b)),
           ],
-          if (isActive && b.breedingAttempts.length > 1) ...[
+          if (b.breedingAttempts.length > 1 ||
+              b.breedingAttempts.any((a) => a.result == Breeding.statusUnsuccessful)) ...[
             const SizedBox(height: 12),
             _Attempts(attempts: b.breedingAttempts, boarLabel: boarLabel),
           ],
@@ -529,6 +539,8 @@ class _Cell extends StatelessWidget {
     this.bold = false,
     this.labelColor = AppColors.neutral500,
     this.valueColor = AppColors.neutral900,
+    this.tag,
+    this.tagGood = true,
   });
 
   final String label;
@@ -537,6 +549,10 @@ class _Cell extends StatelessWidget {
   final Color labelColor;
   final Color valueColor;
 
+  /// A small chip after the value (e.g. Normal / Early / Late).
+  final String? tag;
+  final bool tagGood;
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -544,13 +560,35 @@ class _Cell extends StatelessWidget {
       children: [
         Text(label, style: TextStyle(fontSize: 12, color: labelColor)),
         const SizedBox(height: 2),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-            color: valueColor,
-          ),
+        Wrap(
+          spacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+                color: valueColor,
+              ),
+            ),
+            if (tag != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                decoration: BoxDecoration(
+                  color: tagGood ? AppColors.emerald50 : AppColors.amber50,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  tag!,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: tagGood ? AppColors.emerald700 : AppColors.amber700,
+                  ),
+                ),
+              ),
+          ],
         ),
       ],
     );
@@ -686,10 +724,22 @@ class _AttemptRow extends StatelessWidget {
           'date': context.fmtDate(attempt.date),
         }) +
         (boar.isEmpty ? '' : ' — $boar');
+    // "Not pregnant" (never took) is different from "Pregnancy lost" (she
+    // was pregnant): when, and why.
+    final lost = attempt.lostDate;
     final result = switch (attempt.result) {
-      Breeding.statusConfirmed => context.t('confirmedLabel'),
-      Breeding.statusUnsuccessful => context.t('unsuccessful'),
-      _ => attempt.result.isEmpty ? '' : context.t('pendingStatus'),
+      Breeding.statusConfirmed => context.t('attemptPregnant'),
+      Breeding.statusUnsuccessful when lost != null && lost.isNotEmpty =>
+        context.t('attemptLost', {
+          'day': vaxDaysBetween(attempt.date, lost),
+          'date': context.fmtDate(lost),
+          'reason': context.t(lostReasonKeys[attempt.lostReason ?? 'other'] ?? 'lostReasonOther'),
+        }) +
+            ((attempt.lostNote ?? '').isEmpty ? '' : ' — ${attempt.lostNote}'),
+      Breeding.statusUnsuccessful => context.t(
+        attempt.reason == 'heat-seen' ? 'attemptNotPregnantHeat' : 'attemptNotPregnant',
+      ),
+      _ => attempt.result.isEmpty ? '' : context.t('attemptWaiting'),
     };
 
     return Row(
@@ -706,12 +756,15 @@ class _AttemptRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text(
-          result,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: color,
+        Flexible(
+          child: Text(
+            result,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: color,
+            ),
           ),
         ),
       ],

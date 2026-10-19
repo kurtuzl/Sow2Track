@@ -121,6 +121,8 @@ describe('Record Farrowing — farrowing day checklist', () => {
     fireEvent.click(screen.getByLabelText(/Antibiotic Injection/))
     fillCounts()
     fireEvent.click(screen.getByRole('button', { name: en.saveFarrowingResult }))
+    // One last look: is this the right sow?
+    fireEvent.click(screen.getByTestId('farrowing-confirm-sow-yes'))
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
     expect(breedingsApi.breedingApi.farrow).toHaveBeenCalledWith(
@@ -134,6 +136,8 @@ describe('Record Farrowing — farrowing day checklist', () => {
     withLanguage(<FarrowingResultModal breeding={DUE_TODAY} farrowingDayPlan={[PLAN]} onClose={vi.fn()} onSaved={vi.fn()} />)
     fillCounts()
     fireEvent.click(screen.getByRole('button', { name: en.saveFarrowingResult }))
+    // One last look: is this the right sow?
+    fireEvent.click(screen.getByTestId('farrowing-confirm-sow-yes'))
     await waitFor(() => expect(breedingsApi.breedingApi.farrow).toHaveBeenCalled())
     expect(vi.mocked(breedingsApi.breedingApi.farrow).mock.calls[0][1].completeVaccinationIds).toBeUndefined()
   })
@@ -156,6 +160,8 @@ describe('Record Farrowing — farrowing day checklist', () => {
     fireEvent.click(box)
     fillCounts()
     fireEvent.click(screen.getByRole('button', { name: en.saveFarrowingResult }))
+    // One last look: is this the right sow?
+    fireEvent.click(screen.getByTestId('farrowing-confirm-sow-yes'))
     await waitFor(() => expect(breedingsApi.breedingApi.farrow).toHaveBeenCalled())
     const sent = vi.mocked(breedingsApi.breedingApi.farrow).mock.calls[0][1]
     expect(sent.recordGivenNames).toEqual(['Antibiotic Injection'])
@@ -167,6 +173,8 @@ describe('Record Farrowing — farrowing day checklist', () => {
     withLanguage(<FarrowingResultModal breeding={DUE_TODAY} onClose={vi.fn()} onSaved={vi.fn()} />)
     fillCounts()
     fireEvent.click(screen.getByRole('button', { name: en.saveFarrowingResult }))
+    // One last look: is this the right sow?
+    fireEvent.click(screen.getByTestId('farrowing-confirm-sow-yes'))
     await waitFor(() => expect(breedingsApi.breedingApi.farrow).toHaveBeenCalled())
     expect(vi.mocked(breedingsApi.breedingApi.farrow).mock.calls[0][1].recordGivenNames).toBeUndefined()
   })

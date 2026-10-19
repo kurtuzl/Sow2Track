@@ -46,7 +46,7 @@ class _FakeBreedingApi extends BreedingApi {
   @override
   Future<List<Breeding>> list() async => items;
   @override
-  Future<Breeding> deleteFarrowingRecord(String id) async {
+  Future<Breeding> deleteFarrowingRecord(String id, {String outcome = 'still-pregnant', String? lostDate}) async {
     removed.add(id);
     return items.first;
   }
@@ -92,7 +92,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('her latest farrowing: one Edit; Remove is inside the form and asks first', (tester) async {
+  testWidgets('her latest farrowing: one Edit; Remove is inside the form and asks what is true now', (tester) async {
     final latest = _farrowed('new', '2026-05-01');
     final api = await _pump(tester, [_farrowed('old', '2025-01-01'), latest], latest);
     expect(find.byKey(const Key('removeFarrowingRecord')), findsNothing); // not on the record
@@ -101,7 +101,8 @@ void main() {
     await tester.tap(find.byKey(const Key('removeFarrowingRecord')));
     await tester.pumpAndSettle();
     expect(find.text('Remove this farrowing record?'), findsOneWidget);
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Remove Farrowing Record'));
+    // Bred May 1: far past Day 125 — "She didn't farrow" is chosen.
+    await tester.tap(find.byKey(const Key('removeFarrowingYes')));
     await tester.pumpAndSettle();
     expect(api.removed, ['new']);
   });

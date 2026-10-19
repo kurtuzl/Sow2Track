@@ -191,6 +191,9 @@ void main() {
     expect(api.farrowed, 0);
     await tester.tap(find.text(_en('saveAnyway')));
     await tester.pumpAndSettle();
+    // One last look: is this the right sow?
+    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text(_en('saveFarrowingResult'))));
+    await tester.pumpAndSettle();
     expect(api.farrowed, 1);
   });
 

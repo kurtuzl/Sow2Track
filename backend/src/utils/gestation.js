@@ -116,10 +116,10 @@ const dayOf = (fromDate, toDate) => Math.round((toUTC(toDate) - toUTC(fromDate))
 const farrowingDayError = (breedingDate, farrowingDate) => {
   const day = dayOf(breedingDate, farrowingDate);
   if (day < MIN_GESTATION_DAYS) {
-    return `Too early to farrow (Day ${day}). Sows farrow ${MIN_GESTATION_DAYS}–${MAX_GESTATION_DAYS} days after breeding. If she lost the pregnancy, use "Pregnancy lost".`;
+    return `Day ${day} is too early for a farrowing. Sows farrow around Day 114 (between Day ${MIN_GESTATION_DAYS} and ${MAX_GESTATION_DAYS}). If she lost the pregnancy, use "Pregnancy lost". If a date is wrong, check her breeding date.`;
   }
   if (day > MAX_GESTATION_DAYS) {
-    return `Too late (Day ${day}). Sows farrow ${MIN_GESTATION_DAYS}–${MAX_GESTATION_DAYS} days after breeding. Check her breeding date.`;
+    return `Day ${day} is too late for a farrowing — no sow is pregnant that long. Check her breeding date.`;
   }
   return null;
 };

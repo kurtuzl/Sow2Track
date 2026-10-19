@@ -26,8 +26,12 @@ const _authRoutes = {'/login', '/signup', '/forgot-password'};
 /// wired. Caretaker's own (accept-invite, caretaker-side dashboards) UI is a
 /// separate, later, deferred phase — this route is the Owner-side management
 /// screen only.
+/// The Owner app's navigator — a tapped push pop-up opens the 🔔 list from it.
+final ownerNavigatorKey = GlobalKey<NavigatorState>();
+
 GoRouter createRouter(AuthController auth) {
   return GoRouter(
+    navigatorKey: ownerNavigatorKey,
     initialLocation: '/',
     refreshListenable: auth,
     redirect: (context, state) {

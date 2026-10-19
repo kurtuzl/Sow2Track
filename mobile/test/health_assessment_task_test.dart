@@ -525,16 +525,14 @@ void main() {
     expect(h.taskController.completedTasks.map((t) => t.id), ['t1']);
   });
 
-  testWidgets('normal tasks are unchanged: the circle opens the completion notes sheet and ticks it', (tester) async {
+  testWidgets('normal tasks: one tap finishes it — no notes sheet, "Add a note" offered after', (tester) async {
     final h = await _pump(tester, const CaretakerTasksScreen(), tasks: [_task(id: 't2', title: 'Clean pen', category: 'cleaning', action: null)]);
     await _tapCircle(tester, 'Clean pen');
     expect(find.byType(CaretakerHealthScreen), findsNothing);
-    // Existing completion-notes sheet → confirm.
-    final confirm = find.text('Mark as Complete');
-    expect(confirm, findsOneWidget);
-    await tester.tap(confirm);
-    await _settle(tester);
+    expect(find.text('Mark as Complete'), findsNothing);
     expect(h.tasks.completed, ['t2']);
+    expect(find.byKey(const Key('appToastAction')), findsOneWidget);
+    expect(find.text('Add a note'), findsOneWidget);
   });
 
   testWidgets('History (existing UI): task, assigned by/assigned, completed by/at, Undone kept read-only, full trail; editing never reopens the task', (tester) async {

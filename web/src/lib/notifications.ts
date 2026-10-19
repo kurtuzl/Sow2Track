@@ -12,6 +12,7 @@ const KNOWN_TYPES = {
   invitationDeclined: true,
   caretakerLeaveRequested: true,
   taskCompleted: true,
+  taskNoteAdded: true,
   farrowingRecorded: true,
   taskReopened: true,
   taskCreated: true,
@@ -61,6 +62,7 @@ const TASK_TYPES: ReadonlySet<NotificationType> = new Set<NotificationType>([
   'taskReminder',
   'taskOverdue',
   'taskCompleted',
+  'taskNoteAdded',
   'taskReopened',
   'taskCreated',
   'taskEdited',
@@ -106,6 +108,7 @@ export function notificationDestination(
     case 'taskReminder':
     case 'taskOverdue':
     case 'taskCompleted':
+    case 'taskNoteAdded':
     case 'taskReopened':
     case 'taskCreated':
     case 'taskEdited':

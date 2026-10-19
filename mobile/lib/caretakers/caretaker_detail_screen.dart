@@ -1107,6 +1107,36 @@ class _DoneTaskCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                // Their note on it ("Task done · Add a note").
+                if ((task.completionNotes ?? '').trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: Key('doneNote-${task.id}'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.emerald100),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: LucideIcon(Lucide.stickyNote, size: 14, color: AppColors.emerald600),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            task.completionNotes!.trim(),
+                            style: const TextStyle(fontSize: 13, color: AppColors.neutral700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Row(
                   children: [

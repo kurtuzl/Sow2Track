@@ -18,6 +18,7 @@ const {
   deleteTask,
   getMyTasks,
   completeMyTask,
+  saveMyCompletionNote,
   reopenMyTask,
   createMyTask,
   updateMyTask,
@@ -852,4 +853,41 @@ test("listTasks — 500 on a PostgreSQL error", async () => {
   const res = makeRes();
   await listTasks({ farmId: "farm-1" }, res);
   assert.equal(res.statusCode, 500);
+});
+
+test("saveMyCompletionNote — the caretaker who finished it adds a note; only the note changes; the Owner is told", async () => {
+  const calls = queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
+    { rows: [{ ...TASK_ROW, assigned_to: "c1", completed: true, completed_by: "caretaker-uid" }] },
+    { rows: [{ ...TASK_ROW, assigned_to: "c1", completed: true, completed_by: "caretaker-uid", completion_notes: "Pen 3 only" }] },
+    {}, // notifyOwner INSERT
+    { rows: [{ display_name: "Ana", email: "ana@farm.com" }] },
+    { rows: [{ display_name: "Ana", email: "ana@farm.com" }] },
+  ]);
+  const res = makeRes();
+  await saveMyCompletionNote(
+    { params: { id: "t1" }, user: { uid: "caretaker-uid" }, userProfile: { displayName: "Ana" }, body: { completionNotes: "  Pen 3 only " } },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  const update = calls.find((c) => /UPDATE tasks/.test(c.sql));
+  assert.match(update.sql, /SET completion_notes = \$1, updated_at = now\(\) WHERE/);
+  assert.doesNotMatch(update.sql.split("RETURNING")[0], /completed_at|completed_by/);
+  assert.deepEqual(update.params, ["Pen 3 only", "t1"]);
+  const notice = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
+  assert.equal(notice.params[0], "taskNoteAdded");
+  assert.equal(notice.params[2], "owner-1");
+  const data = JSON.parse(notice.params[7]);
+  assert.equal(data.caretakerName, "Ana");
+  assert.equal(data.note, "Pen 3 only");
+});
+
+test("saveMyCompletionNote — 409 when someone else finished it (or it isn't done)", async () => {
+  queuePool([
+    { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
+    { rows: [{ ...TASK_ROW, assigned_to: "c1", completed: true, completed_by: "owner-1" }] },
+  ]);
+  const res = makeRes();
+  await saveMyCompletionNote({ params: { id: "t1" }, user: { uid: "caretaker-uid" }, body: { completionNotes: "x" } }, res);
+  assert.equal(res.statusCode, 409);
 });

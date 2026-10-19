@@ -72,6 +72,7 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     invitationDeclined: 'invitationDeclinedLabel',
     caretakerLeaveRequested: 'caretakerLeaveRequestedLabel',
     taskCompleted: 'taskCompletedLabel',
+    taskNoteAdded: 'taskNoteAddedLabel',
     farrowingRecorded: 'farrowingRecordedLabel',
     taskReopened: 'taskReopenedLabel',
     taskCreated: 'taskCreatedLabel',
@@ -101,6 +102,8 @@ function useNotificationText(notification: AppNotification): { title: string; bo
         ? t('notifTitleOverdue', { kind })
         : type === 'taskCompleted'
           ? t('notifTitleDone', { kind })
+          : type === 'taskNoteAdded'
+          ? t('notifTitleNote', { kind })
           : type === 'taskReopened'
             ? t('notifTitleReopened', { kind })
             : type === 'taskCreated'
@@ -205,6 +208,13 @@ function useNotificationText(notification: AppNotification): { title: string; bo
       body = t('notifTaskCompletedBody', {
         name: data.caretakerName || '',
         task: data.taskTitle || '',
+      })
+      break
+    case 'taskNoteAdded':
+      body = t('notifTaskNoteAddedBody', {
+        name: data.caretakerName || '',
+        task: data.taskTitle || '',
+        note: data.note || '',
       })
       break
     case 'farrowingRecorded':

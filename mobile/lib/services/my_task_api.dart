@@ -79,6 +79,12 @@ class MyTaskApi {
         ),
       );
 
+  /// `PATCH /api/tasks/mine/:id/note` — the note on a task I finished
+  /// (only the note changes).
+  Future<Task> saveNote(String id, String completionNotes) => _one(
+        _client.patch('/api/tasks/mine/$id/note', body: {'completionNotes': completionNotes}),
+      );
+
   Future<Task> reopen(String id) =>
       _one(_client.post('/api/tasks/mine/$id/reopen'));
 

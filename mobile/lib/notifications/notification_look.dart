@@ -313,6 +313,7 @@ NotifLook _baseLook(AppNotification n) {
       return look(Lucide.userMinus, NotifColour.people);
     case AppNotificationType.taskAssigned:
     case AppNotificationType.taskCompleted:
+    case AppNotificationType.taskNoteAdded:
     case AppNotificationType.taskCompletedByOwner:
     case AppNotificationType.taskReopened:
     case AppNotificationType.taskReopenedByOwner:
@@ -395,6 +396,7 @@ String? notificationKindTitle(BuildContext context, AppNotification n) {
     AppNotificationType.taskOverdue => k('notifTitleOverdue', kind),
     AppNotificationType.taskCompleted ||
     AppNotificationType.taskCompletedByOwner => k('notifTitleDone', kind),
+    AppNotificationType.taskNoteAdded => k('notifTitleNote', kind),
     AppNotificationType.taskReopened ||
     AppNotificationType.taskReopenedByOwner => k('notifTitleReopened', kind),
     AppNotificationType.taskCreated ||

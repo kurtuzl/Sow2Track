@@ -161,6 +161,7 @@ function baseStyle(notification: AppNotification): {
     case 'caretakerLeaveRequested':
       return { Icon: LogOut, colour: 'people', urgency: 'actionNeeded' }
     case 'taskCompleted':
+    case 'taskNoteAdded':
     case 'taskReopened':
     case 'taskCreated':
     case 'taskEdited':

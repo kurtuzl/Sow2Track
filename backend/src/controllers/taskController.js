@@ -373,7 +373,8 @@ const buildOwnerNotification = (type, fields) => {
     type !== "taskReopened" &&
     type !== "taskCreated" &&
     type !== "taskEdited" &&
-    type !== "taskDeleted"
+    type !== "taskDeleted" &&
+    type !== "taskNoteAdded"
   ) {
     return null;
   }
@@ -383,7 +384,12 @@ const buildOwnerNotification = (type, fields) => {
     breedingId: null,
     taskId: fields.taskId ?? null,
     healthAssessmentId: null,
-    data: { caretakerName: fields.caretakerName || "", taskTitle: fields.taskTitle || "" },
+    data: {
+      caretakerName: fields.caretakerName || "",
+      taskTitle: fields.taskTitle || "",
+      // "Ana added a note": the note itself.
+      ...(type === "taskNoteAdded" ? { note: fields.note || "" } : {}),
+    },
   };
 };
 
@@ -396,7 +402,7 @@ const taskKindOf = (fields) => ({
   ...(fields.careCategory ? { careCategory: fields.careCategory } : {}),
 });
 
-const TASK_TYPES = new Set(["taskCompleted", "taskReopened", "taskCreated", "taskEdited", "taskDeleted"]);
+const TASK_TYPES = new Set(["taskCompleted", "taskReopened", "taskCreated", "taskEdited", "taskDeleted", "taskNoteAdded"]);
 
 const notifyOwner = async (ownerId, farmId, type, fields) => {
   const notification = buildOwnerNotification(type, fields);
@@ -1183,6 +1189,54 @@ const completeMyTask = async (req, res) => {
   }
 };
 
+// PATCH /api/tasks/mine/:id/note — the Caretaker adds (or changes) the note on
+// a task they finished ("Task done · Add a note"). Only the note changes —
+// not who finished it or when. The Owner is told, with the note
+// (taskNoteAdded — never another "completed").
+const MAX_COMPLETION_NOTE = 1000;
+const saveMyCompletionNote = async (req, res) => {
+  try {
+    const resolved = await resolveMyVisibleTask(req, req.params.id);
+    if (!resolved) {
+      return res.status(404).json({ success: false, message: "Task not found." });
+    }
+    const { caretaker, row } = resolved;
+    if (!row.completed || row.completed_by !== req.user.uid) {
+      return res.status(409).json({
+        success: false,
+        reason: "NOT_DONE_BY_YOU",
+        message: "Only the person who finished this task can add its note.",
+      });
+    }
+    const body = req.body || {};
+    const notes =
+      typeof body.completionNotes === "string" ? body.completionNotes.trim().slice(0, MAX_COMPLETION_NOTE) : "";
+    const { rows } = await pool.query(
+      `UPDATE tasks SET completion_notes = $1, updated_at = now() WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
+      [notes || null, row.id]
+    );
+    if (notes) {
+      try {
+        await notifyOwner(caretaker.owner_id, caretaker.farm_id, "taskNoteAdded", {
+          caretakerName: actingCaretakerName(req),
+          taskTitle: row.title,
+          taskCategory: row.category,
+          taskAction: row.action ?? null,
+          sowId: row.sow_id ?? null,
+          taskId: row.id,
+          note: notes.slice(0, 200),
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
+    res.json({ success: true, task: await serializeTask(rows[0]) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to save the note." });
+  }
+};
+
 // POST /api/tasks/mine/:id/reopen — the signed-in Caretaker un-completes one
 // of their own visible tasks. Only the person who actually completed it may
 // reopen it: if the Owner completed this Caretaker-assigned task themselves,
@@ -1538,6 +1592,7 @@ module.exports = {
   deleteTask,
   getMyTasks,
   completeMyTask,
+  saveMyCompletionNote,
   reopenMyTask,
   createMyTask,
   updateMyTask,

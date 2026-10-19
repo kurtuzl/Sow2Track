@@ -1,40 +1,33 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/app_colors.dart';
+import '../../../core/errors.dart';
+import '../../../models/task.dart';
+import '../../../shared/widgets/snack.dart';
+import '../../../state/my_task_controller.dart';
 import '../../../i18n/t.dart';
 import '../../../shared/widgets/app_bottom_sheet.dart';
 import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/lucide_icons.dart';
 
-/// Caretaker completion flow — Figma `Tasks.tsx`'s "Complete Task" bottom
-/// sheet: an optional multi-line notes field, then Cancel / "Mark as
-/// Complete". Returns the trimmed notes (possibly empty) on confirm, or null
-/// when cancelled — the caller distinguishes "confirmed with no notes" from
-/// "cancelled" by null-ness.
-///
-/// [planName]: the task is for a planned vaccine / medicine / practice —
-/// completing it also marks that plan done (today), so the sheet says so.
-Future<String?> openCompleteTaskSheet(
-  BuildContext context, {
-  String? planName,
-}) {
+/// "Add a note" — opened from "Task done · Add a note" after a caretaker
+/// finishes a task (finishing is one tap; a note is never required). Returns
+/// the trimmed note on Save, or null when cancelled.
+Future<String?> openTaskNoteSheet(BuildContext context) {
   return showAppBottomSheet<String?>(
     context,
-    title: context.tRead('completeTaskTitle'),
-    child: _CompleteTaskForm(planName: planName),
+    title: context.tRead('taskNoteTitle'),
+    child: const _TaskNoteForm(),
   );
 }
 
-class _CompleteTaskForm extends StatefulWidget {
-  const _CompleteTaskForm({this.planName});
-
-  final String? planName;
+class _TaskNoteForm extends StatefulWidget {
+  const _TaskNoteForm();
 
   @override
-  State<_CompleteTaskForm> createState() => _CompleteTaskFormState();
+  State<_TaskNoteForm> createState() => _TaskNoteFormState();
 }
 
-class _CompleteTaskFormState extends State<_CompleteTaskForm> {
+class _TaskNoteFormState extends State<_TaskNoteForm> {
   final _notes = TextEditingController();
 
   @override
@@ -49,63 +42,20 @@ class _CompleteTaskFormState extends State<_CompleteTaskForm> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.planName != null) ...[
-          Container(
-            key: const Key('vaxTaskCompleteNote'),
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.emerald50,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.emerald200),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const LucideIcon(
-                  Lucide.syringe,
-                  size: 16,
-                  color: AppColors.emerald700,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    context.t('vaxTaskCompleteNote', {
-                      'name': widget.planName!,
-                    }),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.emerald800,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
         Text(
-          context.t('completionNotesPrompt'),
+          context.t('taskNotePrompt'),
           style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
         ),
-        const SizedBox(height: 16),
-        Text(
-          context.t('completionNotesLabel'),
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: AppColors.neutral700,
-          ),
-        ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 12),
         TextField(
+          key: const Key('taskNoteField'),
           controller: _notes,
+          autofocus: true,
           maxLines: 4,
-          decoration: InputDecoration(
-            hintText: context.t('completionNotesHint'),
-          ),
+          maxLength: 1000,
+          decoration: InputDecoration(hintText: context.t('taskNoteHint')),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
@@ -116,9 +66,15 @@ class _CompleteTaskFormState extends State<_CompleteTaskForm> {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: PrimaryButton(
-                label: context.t('markAsComplete'),
-                onPressed: () => Navigator.of(context).pop(_notes.text.trim()),
+              child: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _notes,
+                builder: (context, value, _) => PrimaryButton(
+                  key: const Key('taskNoteSave'),
+                  label: context.t('taskNoteSave'),
+                  onPressed: value.text.trim().isEmpty
+                      ? null
+                      : () => Navigator.of(context).pop(_notes.text.trim()),
+                ),
               ),
             ),
           ],
@@ -126,4 +82,29 @@ class _CompleteTaskFormState extends State<_CompleteTaskForm> {
       ],
     );
   }
+}
+
+/// After a caretaker finishes a task (one tap): "Task done" — or, for a
+/// planned vaccine / medicine, that it's done on Vaccination & Care too —
+/// with "Add a note" for a few seconds.
+void showTaskDone(BuildContext context, MyTaskController c, Task task) {
+  final plan = task.isVaccinationRecordTask ? task.vaccinationRecord?.name : null;
+  showSnack(
+    context,
+    plan != null
+        ? context.tRead('taskDoneAlsoPlan', {'name': plan})
+        : context.tRead('taskCompletedMessage'),
+    actionLabel: context.tRead('taskDoneAddNote'),
+    onAction: () async {
+      if (!context.mounted) return;
+      final note = await openTaskNoteSheet(context);
+      if (note == null || !context.mounted) return;
+      try {
+        await c.saveNote(task.id, note);
+        if (context.mounted) showSnack(context, context.tRead('taskNoteSaved'));
+      } catch (error) {
+        if (context.mounted) showSnack(context, describeError(error), isError: true);
+      }
+    },
+  );
 }

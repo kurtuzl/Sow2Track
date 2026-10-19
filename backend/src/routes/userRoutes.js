@@ -4,12 +4,17 @@ const {
   getMyProfile,
   updateMyProfile
 } = require("../controllers/userController");
+const { savePushToken, deletePushToken } = require("../controllers/pushTokenController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
 
 const router = express.Router();
 
 router.post("/profile", verifyToken, createUserProfile);
+
+// This phone's push device ID: saved after sign-in, removed on log out.
+router.post("/push-token", verifyToken, savePushToken);
+router.delete("/push-token", verifyToken, deletePushToken);
 
 // Auth required, no role required — a user reading their own profile/role.
 router.get("/me", verifyToken, getMyProfile);

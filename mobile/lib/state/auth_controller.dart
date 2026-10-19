@@ -173,7 +173,16 @@ class AuthController extends ChangeNotifier {
   Future<void> sendPasswordResetEmail(String email) =>
       _authService.sendPasswordResetEmail(email);
 
-  Future<void> signOut() => _authService.signOut();
+  /// Runs just before signing out, while still signed in (the app uses it
+  /// to stop push pop-ups on this phone).
+  Future<void> Function()? beforeSignOut;
+
+  Future<void> signOut() async {
+    try {
+      await beforeSignOut?.call();
+    } catch (_) {}
+    await _authService.signOut();
+  }
 
   /// Updates the display name (Firebase Auth + Firestore, kept in sync by
   /// [AuthService]) and refreshes the cached profile so the UI (e.g. the

@@ -15,6 +15,7 @@ const {
   generateMyCareReminders,
   loadWaitingBreedings,
 } = require("../controllers/notificationController");
+const { requestPushSend } = require("../utils/pushSender");
 
 // Proactive scheduler. Runs the EXACT SAME generation functions the on-demand
 // endpoints call — no separate/duplicate notification logic — just triggered
@@ -160,6 +161,8 @@ const runTick = async ({ force = false } = {}) => {
   try {
     await runOwnerGeneration(today, now);
     await runCaretakerGeneration(today, now);
+    // Pop-ups for the reminders this pass just made.
+    requestPushSend(0);
   } catch (error) {
     // Best-effort — one failed tick (e.g. a transient PostgreSQL connection
     // error) must never crash the server; the next tick a minute later

@@ -14,6 +14,8 @@ enum AppNotificationType {
   invitationDeclined('invitationDeclined'),
   caretakerLeaveRequested('caretakerLeaveRequested'),
   taskCompleted('taskCompleted'),
+  // A caretaker added a note to a task they finished (the Owner is told).
+  taskNoteAdded('taskNoteAdded'),
   farrowingRecorded('farrowingRecorded'),
   // Owner-assigns-task-to-Caretaker (see taskController.js's
   // `notifyCaretaker`) — a one-shot action event, not regenerated on poll,
@@ -253,6 +255,9 @@ class AppNotification {
 
   String? get sowNumber => data['sowNumber'] as String?;
   String? get taskTitle => data['taskTitle'] as String?;
+
+  /// taskNoteAdded: the caretaker's note.
+  String? get note => data['note'] as String?;
   int get days => (data['days'] as num?)?.toInt() ?? 0;
   String? get dueDate => data['dueDate'] as String?;
 

@@ -14,6 +14,7 @@ import {
   Plus,
   RotateCcw,
   Lock,
+  StickyNote,
   Shield,
   Trash2,
   UserX,
@@ -550,6 +551,16 @@ export function CaretakerDetailsModal({
               <KindChip category={task.category} />
               {sow && <SowTag label={sow.tagId} truncate />}
             </div>
+            {/* Their note on it ("Task done · Add a note"). */}
+            {task.completionNotes && (
+              <p
+                data-testid={`history-note-${task.id}`}
+                className="mt-2 flex items-start gap-1.5 rounded-lg border border-emerald-100 bg-white px-2.5 py-1.5 text-sm text-neutral-700"
+              >
+                <StickyNote className="mt-0.5 size-3.5 flex-shrink-0 text-emerald-600" aria-hidden="true" />
+                <span className="min-w-0 whitespace-pre-line break-words">{task.completionNotes}</span>
+              </p>
+            )}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <Highlighted testId={`history-by-${task.id}`} time={doneTime(task)} {...doneLine(task)} />
               <div className="flex flex-shrink-0 items-center gap-1.5">

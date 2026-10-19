@@ -29,6 +29,7 @@ const vaccinationRecordRoutes = require("./src/routes/vaccinationRecordRoutes");
 const notificationRoutes = require("./src/routes/notificationRoutes");
 const caretakerRoutes = require("./src/routes/caretakerRoutes");
 const { startNotificationScheduler } = require("./src/jobs/notificationScheduler");
+const { pushAfterResponse } = require("./src/utils/pushSender");
 
 
 const app = express();
@@ -47,6 +48,8 @@ const allowedOrigins = (
 
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
+// Push pop-ups for notifications a request just made (no polling).
+app.use(pushAfterResponse);
 
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);

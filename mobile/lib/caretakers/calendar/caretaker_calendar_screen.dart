@@ -422,14 +422,10 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       if (mounted) await taskC.load(silent: true);
       return;
     }
-    final notes = await openCompleteTaskSheet(context);
-    if (notes == null || !mounted) return; // sheet cancelled
+    // One tap — a note is never required ("Add a note" right after).
     try {
-      await taskC.complete(
-        task.id,
-        completionNotes: notes.isEmpty ? null : notes,
-      );
-      if (mounted) showSnack(context, context.tRead('taskCompletedMessage'));
+      await taskC.complete(task.id);
+      if (mounted) showTaskDone(context, taskC, task);
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     }

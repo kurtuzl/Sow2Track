@@ -132,6 +132,12 @@ class MyTaskController extends ChangeNotifier {
     return updated;
   }
 
+  Future<Task> saveNote(String id, String completionNotes) async {
+    final updated = await api.saveNote(id, completionNotes);
+    await load(silent: true);
+    return updated;
+  }
+
   Future<Task> reopen(String id) async {
     final updated = await api.reopen(id);
     await load(silent: true);

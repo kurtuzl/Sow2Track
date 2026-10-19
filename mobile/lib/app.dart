@@ -44,6 +44,9 @@ import 'state/pregnancy_check_controller.dart';
 import 'state/sow_controller.dart';
 import 'state/task_controller.dart';
 import 'state/vaccination_controller.dart';
+import 'services/push_service.dart';
+import 'notifications/notification_center_sheet.dart' show openNotificationCenterSheet;
+import 'caretakers/notifications/caretaker_notification_center_sheet.dart' show openCaretakerNotificationCenterSheet;
 
 /// Composition root: wires services + state once, then renders the router.
 class Sow2TrackApp extends StatefulWidget {
@@ -96,6 +99,11 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
   late final PregnancyCheckController _pregnancyCheckController;
   late final MyPregnancyCheckController _myPregnancyCheckController;
   GoRouter? _router;
+
+  /// Push pop-ups on this phone; the caretaker app's navigator (a tapped
+  /// pop-up opens the 🔔 list from it).
+  late final PushService _push;
+  final _caretakerNavigatorKey = GlobalKey<NavigatorState>();
 
   /// UID of the account the data controllers currently hold data for. Tracked so
   /// a change (sign-in as a different account, or sign-out) can flush that data.
@@ -186,6 +194,33 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
     }
     _authController.addListener(_handleAuthChange);
     _authController.addListener(_loadCaretakerBellOnce);
+
+    _push = PushService(_apiClient)
+      ..onReceived = _refreshBell
+      ..onOpen = _openBellFromPush;
+    _authController.beforeSignOut = _push.stop;
+    _authController.addListener(_startPushWhenSignedIn);
+  }
+
+  /// Signed in (and the role is known): this phone gets pop-ups.
+  void _startPushWhenSignedIn() {
+    final auth = _authController;
+    if (auth.status == AuthStatus.authenticated && !auth.roleLoading) _push.start();
+  }
+
+  /// A tapped pop-up: this person's 🔔 list, fresh (the new one on top).
+  void _openBellFromPush() {
+    _refreshBell();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final caretaker = _authController.isCaretaker;
+      final context = (caretaker ? _caretakerNavigatorKey : ownerNavigatorKey).currentState?.overlay?.context;
+      if (context == null || !context.mounted) return;
+      if (caretaker) {
+        openCaretakerNotificationCenterSheet(context);
+      } else {
+        openNotificationCenterSheet(context);
+      }
+    });
   }
 
   @override
@@ -279,6 +314,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
     WidgetsBinding.instance.removeObserver(this);
     _bellTimer?.cancel();
     _authController.removeListener(_loadCaretakerBellOnce);
+    _authController.removeListener(_startPushWhenSignedIn);
     _authController.removeListener(_handleAuthChange);
     _farmController.dispose();
     _sowController.dispose();
@@ -391,6 +427,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
             return MaterialApp(
               debugShowCheckedModeBanner: false,
               theme: theme,
+              navigatorKey: _caretakerNavigatorKey,
               navigatorObservers: [caretakerRouteObserver],
               home: const CaretakerRootScreen(),
             );

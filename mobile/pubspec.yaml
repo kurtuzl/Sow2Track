@@ -49,6 +49,8 @@ dependencies:
   # language preference — there is no signed-in user yet to own a Firestore
   # doc at that point. See Phase 3 language system in lib/i18n/translations.dart.
   shared_preferences: ^2.3.3
+  firebase_messaging: ^16.7.0
+  flutter_local_notifications: ^22.3.2
 
 dev_dependencies:
   flutter_test:

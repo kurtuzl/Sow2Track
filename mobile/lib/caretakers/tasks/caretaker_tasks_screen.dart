@@ -328,18 +328,11 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       return;
     }
 
-    final notes = await openCompleteTaskSheet(
-      context,
-      planName: task.isVaccinationRecordTask
-          ? task.vaccinationRecord?.name
-          : null,
-    );
-    if (notes == null || !mounted) return; // sheet cancelled
-
+    // One tap — a note is never required ("Add a note" right after).
     setState(() => _busy.add(task.id));
     try {
-      await c.complete(task.id, completionNotes: notes.isEmpty ? null : notes);
-      if (mounted) showSnack(context, context.tRead('taskCompletedMessage'));
+      await c.complete(task.id);
+      if (mounted) showTaskDone(context, c, task);
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     } finally {

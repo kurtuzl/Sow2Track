@@ -783,6 +783,8 @@ export type NotificationType =
   // types (taskAssigned, taskCompletedByOwner, taskEditedByOwner,
   // taskDeletedByOwner, sowAssigned) only ever reach the mobile app.
   | 'taskReopened'
+  // A caretaker added a note to a task they finished.
+  | 'taskNoteAdded'
   | 'taskCreated'
   | 'taskEdited'
   | 'taskDeleted'
@@ -816,6 +818,8 @@ export interface AppNotification {
   data: {
     sowNumber?: string
     taskTitle?: string
+    /** taskNoteAdded: the caretaker's note. */
+    note?: string
     days?: number
     dueDate?: string
     /** Phase 11 — "high" | "medium", set on sowAttention notifications. */

@@ -23,15 +23,37 @@ void _remove(OverlayEntry entry) {
 /// Web's toasts: a light tinted box with an icon and ✕, gone after a few
 /// seconds (or swipe it away). [isError] is the same as
 /// `tone: SnackTone.error`; with neither, it's a success.
-void showSnack(BuildContext context, String message, {bool isError = false, SnackTone? tone}) {
+///
+/// [actionLabel] / [onAction]: one button on the message (e.g. "Add a
+/// note"); tapping it closes the message and runs [onAction].
+void showSnack(
+  BuildContext context,
+  String message, {
+  bool isError = false,
+  SnackTone? tone,
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
-  showSnackIn(overlay, message, tone: tone ?? (isError ? SnackTone.error : SnackTone.success));
+  showSnackIn(
+    overlay,
+    message,
+    tone: tone ?? (isError ? SnackTone.error : SnackTone.success),
+    actionLabel: actionLabel,
+    onAction: onAction,
+  );
 }
 
 /// [showSnack] on an overlay taken earlier (for after an await, when the
 /// screen that asked may already be gone).
-void showSnackIn(OverlayState overlay, String message, {SnackTone tone = SnackTone.success}) {
+void showSnackIn(
+  OverlayState overlay,
+  String message, {
+  SnackTone tone = SnackTone.success,
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
   // One at a time: a new message replaces the one showing.
   final previous = _current;
   if (previous != null) _remove(previous);
@@ -41,6 +63,8 @@ void showSnackIn(OverlayState overlay, String message, {SnackTone tone = SnackTo
       message: message,
       tone: tone,
       onClose: () => _remove(entry),
+      actionLabel: actionLabel,
+      onAction: onAction,
     ),
   );
   _current = entry;
@@ -49,11 +73,19 @@ void showSnackIn(OverlayState overlay, String message, {SnackTone tone = SnackTo
 }
 
 class _Toast extends StatefulWidget {
-  const _Toast({required this.message, required this.tone, required this.onClose});
+  const _Toast({
+    required this.message,
+    required this.tone,
+    required this.onClose,
+    this.actionLabel,
+    this.onAction,
+  });
 
   final String message;
   final SnackTone tone;
   final VoidCallback onClose;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   State<_Toast> createState() => _ToastState();
@@ -68,7 +100,11 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     // Errors stay a little longer — there's more to read.
-    _timer = Timer(Duration(seconds: widget.tone == SnackTone.error ? 6 : 4), widget.onClose);
+    // A button stays a little longer too — time to tap it.
+    _timer = Timer(
+      Duration(seconds: widget.tone == SnackTone.error || widget.onAction != null ? 6 : 4),
+      widget.onClose,
+    );
   }
 
   @override
@@ -141,6 +177,21 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                           ),
                         ),
                       ),
+                      if (widget.actionLabel != null && widget.onAction != null)
+                        TextButton(
+                          key: const Key('appToastAction'),
+                          onPressed: () {
+                            widget.onClose();
+                            widget.onAction!();
+                          },
+                          style: TextButton.styleFrom(
+                            foregroundColor: fg,
+                            minimumSize: const Size(0, 28),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                          ),
+                          child: Text(widget.actionLabel!),
+                        ),
                       SizedBox(
                         width: 32,
                         height: 28,

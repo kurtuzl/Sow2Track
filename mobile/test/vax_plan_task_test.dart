@@ -26,6 +26,9 @@ import 'package:mobile/sow_condition/vaccination/vax_record_card.dart';
 import 'package:mobile/state/auth_controller.dart';
 import 'package:mobile/state/breeding_controller.dart';
 import 'package:mobile/state/task_controller.dart';
+import 'package:mobile/state/my_task_controller.dart';
+import 'package:mobile/services/my_task_api.dart';
+import 'package:mobile/services/my_home_api.dart';
 import 'package:mobile/state/vaccination_controller.dart';
 
 import 'test_helpers/fake_auth.dart';
@@ -306,8 +309,32 @@ void main() {
   });
 
   testWidgets(
-    'Caretaker: completing a plan task says it also marks the plan done',
+    'Caretaker: finishing a plan task says the plan is done too, with "Add a note"',
     (tester) async {
+      final task = Task.fromJson({
+        'id': 't1',
+        'title': 'Give Mycoplasma Vaccine — AYUN',
+        'category': 'vaccination',
+        'sowId': 's1',
+        'dueDate': '2026-12-04',
+        'completed': true,
+        'ownerId': 'owner-1',
+        'action': 'vaccination_record',
+        'vaccinationRecordId': 'v1',
+        'vaccinationRecord': {
+          'id': 'v1',
+          'name': 'Mycoplasma Vaccine',
+          'category': 'vaccine',
+          'type': 'sow',
+          'timingKey': '3w-bf',
+          'scheduledDate': '2026-12-04',
+          'completed': true,
+        },
+      });
+      final c = MyTaskController(
+        api: MyTaskApi(ApiClient(tokenProvider: _noToken)),
+        myHomeApi: MyHomeApi(ApiClient(tokenProvider: _noToken)),
+      );
       await tester.pumpWidget(
         ChangeNotifierProvider<AuthController>.value(
           value: fakeAuthController(),
@@ -315,10 +342,7 @@ void main() {
             home: Builder(
               builder: (context) => Scaffold(
                 body: TextButton(
-                  onPressed: () => openCompleteTaskSheet(
-                    context,
-                    planName: 'Mycoplasma Vaccine',
-                  ),
+                  onPressed: () => showTaskDone(context, c, task),
                   child: const Text('open'),
                 ),
               ),
@@ -327,12 +351,14 @@ void main() {
         ),
       );
       await tester.tap(find.text('open'));
+      await tester.pump();
+      expect(find.text(_en('taskDoneAlsoPlan', {'name': 'Mycoplasma Vaccine'})), findsOneWidget);
+      expect(find.text('Add a note'), findsOneWidget);
+      // Tap it: the note sheet (Save waits for a note).
+      await tester.tap(find.text('Add a note'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('vaxTaskCompleteNote')), findsOneWidget);
-      expect(
-        find.text(_en('vaxTaskCompleteNote', {'name': 'Mycoplasma Vaccine'})),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('taskNoteField')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 7));
     },
   );
 

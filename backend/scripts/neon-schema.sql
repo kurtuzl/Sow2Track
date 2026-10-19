@@ -445,7 +445,9 @@ CREATE TABLE notifications (
                            -- 2026-10-14 Reminders for the Owner's own care plans.
                            'careDue', 'careOverdue',
                            -- 2026-10-15 Decide her pregnancy.
-                           'pregnancyDecisionDue'
+                           'pregnancyDecisionDue',
+                           -- 2026-10-19 A caretaker's note on a task they finished.
+                           'taskNoteAdded'
                          )),
   farm_id               TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   -- owner_id / caretaker_id: deliberately nullable, no CHECK requiring one of

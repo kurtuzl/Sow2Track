@@ -80,6 +80,7 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.taskReminder:
       case AppNotificationType.taskOverdue:
       case AppNotificationType.taskCompleted:
+      case AppNotificationType.taskNoteAdded:
       case AppNotificationType.taskReopened:
       case AppNotificationType.taskCreated:
       case AppNotificationType.taskEdited:
@@ -135,6 +136,7 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.taskReminder:
       case AppNotificationType.taskOverdue:
       case AppNotificationType.taskCompleted:
+      case AppNotificationType.taskNoteAdded:
       case AppNotificationType.taskReopened:
       case AppNotificationType.taskCreated:
       case AppNotificationType.taskEdited:
@@ -371,6 +373,8 @@ class _NotificationRow extends StatelessWidget {
         return context.t('caretakerLeaveRequestedLabel');
       case AppNotificationType.taskCompleted:
         return context.t('taskCompletedLabel');
+      case AppNotificationType.taskNoteAdded:
+        return context.t('taskNoteAddedLabel');
       case AppNotificationType.farrowingRecorded:
         return context.t('farrowingRecordedLabel');
       case AppNotificationType.taskReopened:
@@ -561,6 +565,12 @@ class _NotificationRow extends StatelessWidget {
         return context.t('notifTaskCompletedBody', {
           'name': notification.caretakerName ?? '',
           'task': notification.taskTitle ?? '',
+        });
+      case AppNotificationType.taskNoteAdded:
+        return context.t('notifTaskNoteAddedBody', {
+          'name': notification.caretakerName ?? '',
+          'task': notification.taskTitle ?? '',
+          'note': notification.note ?? '',
         });
       case AppNotificationType.farrowingRecorded:
         return context.t('notifFarrowingRecordedBody', {

@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../auth/login_help.dart';
 import 'api_exception.dart';
 
 /// Maps Firebase Auth / API errors to short, user-facing strings for the auth
@@ -10,7 +11,7 @@ String authErrorMessage(Object error) {
       case 'invalid-email':
         return 'That email address is not valid.';
       case 'user-disabled':
-        return 'This account has been disabled.';
+        return 'This account is disabled. Contact the Sow2Track team at $supportEmail.';
       case 'user-not-found':
       case 'wrong-password':
       case 'invalid-credential':

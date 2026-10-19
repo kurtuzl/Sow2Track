@@ -5,6 +5,8 @@ export interface SignUpParams {
   displayName: string
   email: string
   password: string
+  /** Optional: so the Sow2Track team can confirm it's them if locked out. */
+  phone?: string
 }
 
 export interface AuthContextValue {

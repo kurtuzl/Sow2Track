@@ -33,7 +33,14 @@ export type AdminActionKind =
 export interface AdminAction {
   id: string
   action: AdminActionKind
-  details: { oldEmail?: string; newEmail?: string; email?: string; checks?: string[] }
+  details: {
+    oldEmail?: string
+    newEmail?: string
+    email?: string
+    confirmedBy?: ConfirmMethod
+    /** The saved phone / recovery email that was used. */
+    confirmedWith?: string
+  }
   reason: string
   createdAt: string
   adminName: string | null
@@ -58,15 +65,10 @@ export interface AdminAccountDetails extends AdminAccount {
   actions: AdminAction[]
 }
 
-/** The ways the team can confirm an Owner is really them. */
-export const IDENTITY_CHECKS = [
-  'farmName',
-  'sowCount',
-  'caretakerName',
-  'phoneCall',
-  'recoveryEmailReply',
-] as const
-export type IdentityCheck = (typeof IDENTITY_CHECKS)[number]
+/** How the team confirms an Owner is really them: something only the
+ *  Owner has, SAVED on the account (farm questions don't count — a
+ *  caretaker knows those too). */
+export type ConfirmMethod = 'phoneCall' | 'recoveryEmailCode'
 
 export async function listAdminAccounts(q: string): Promise<AdminAccount[]> {
   const res = await apiRequest<{ accounts: AdminAccount[] }>(
@@ -92,7 +94,7 @@ export const adminDisable = (uid: string, reason: string) => post(uid, 'disable'
 export const adminEnable = (uid: string, reason: string) => post(uid, 'enable', { reason })
 export const adminChangeEmail = (
   uid: string,
-  body: { newEmail: string; checks: IdentityCheck[]; notes: string },
+  body: { newEmail: string; confirmedBy: ConfirmMethod; notes: string },
 ) => post(uid, 'change-email', body)
 
 export async function listAdminActions(): Promise<AdminLogEntry[]> {

@@ -13,16 +13,21 @@ const inTests = () => Boolean(process.env.NODE_TEST_CONTEXT);
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** The ways the team can confirm an Owner is really them. */
-const IDENTITY_CHECKS = ["farmName", "sowCount", "caretakerName", "phoneCall", "recoveryEmailReply"];
+/** How the team confirms an Owner is really them: something only the Owner
+ *  has — a call to the phone SAVED on the account, or a code sent to the
+ *  recovery email SAVED on it. (Farm questions don't count: a caretaker
+ *  knows those answers too.) */
+const CONFIRM_METHODS = ["phoneCall", "recoveryEmailCode"];
 
-/** Pure: why a login-email change can't go ahead, or null when it can. */
-const emailChangeProblem = ({ newEmail, checks, notes }, currentEmail) => {
+/** Pure: why a login-email change can't go ahead, or null when it can.
+ *  `target` is the account row (email, phone, recovery_email). */
+const emailChangeProblem = ({ newEmail, confirmedBy, notes }, target) => {
   const email = typeof newEmail === "string" ? newEmail.trim().toLowerCase() : "";
   if (!EMAIL_RE.test(email)) return "INVALID_EMAIL";
-  if (email === String(currentEmail || "").trim().toLowerCase()) return "SAME_EMAIL";
-  const picked = Array.isArray(checks) ? [...new Set(checks.filter((c) => IDENTITY_CHECKS.includes(c)))] : [];
-  if (picked.length < 2) return "NEED_TWO_CHECKS";
+  if (email === String(target.email || "").trim().toLowerCase()) return "SAME_EMAIL";
+  if (!CONFIRM_METHODS.includes(confirmedBy)) return "NEED_CONFIRMATION";
+  if (confirmedBy === "phoneCall" && !target.phone) return "NO_PHONE_SAVED";
+  if (confirmedBy === "recoveryEmailCode" && !target.recovery_email) return "NO_RECOVERY_EMAIL_SAVED";
   if (typeof notes !== "string" || !notes.trim()) return "NEED_NOTES";
   return null;
 };
@@ -254,8 +259,9 @@ const setDisabled = (disabled) => async (req, res) => {
   }
 };
 
-// POST /api/admin/accounts/:uid/change-email { newEmail, checks, notes } —
-// Owners only, after at least two identity checks. Same account, so the
+// POST /api/admin/accounts/:uid/change-email { newEmail, confirmedBy, notes }
+// — Owners only, after a call to their saved phone or a code to their saved
+// recovery email. Same account, so the
 // farm and all its records stay; the Web page then sends a setup (reset)
 // link to the new email so the Owner picks their own password.
 const changeLoginEmail = async (req, res) => {
@@ -270,18 +276,21 @@ const changeLoginEmail = async (req, res) => {
         message: "Only an Owner's login email is changed here. A caretaker's Owner re-invites them instead.",
       });
     }
-    const problem = emailChangeProblem(req.body || {}, target.email);
+    const problem = emailChangeProblem(req.body || {}, target);
     if (problem) {
       const messages = {
         INVALID_EMAIL: "Check the new email.",
         SAME_EMAIL: "That is already their login email.",
-        NEED_TWO_CHECKS: "Tick at least two identity checks.",
+        NEED_CONFIRMATION: "Confirm it's them first: call their saved phone or send a code to their recovery email.",
+        NO_PHONE_SAVED: "This account has no phone saved — use the recovery email, or it can't be confirmed.",
+        NO_RECOVERY_EMAIL_SAVED: "This account has no recovery email saved — call their saved phone instead.",
         NEED_NOTES: "Add notes on how you confirmed it's them.",
       };
       return res.status(400).json({ success: false, reason: problem, message: messages[problem] });
     }
     const newEmail = req.body.newEmail.trim().toLowerCase();
-    const checks = [...new Set(req.body.checks.filter((c) => IDENTITY_CHECKS.includes(c)))];
+    const confirmedBy = req.body.confirmedBy;
+    const confirmedWith = confirmedBy === "phoneCall" ? target.phone : target.recovery_email;
 
     const { rows: taken } = await pool.query(`SELECT 1 FROM users WHERE lower(email) = $1 AND uid <> $2`, [newEmail, target.uid]);
     if (taken.length > 0) {
@@ -303,7 +312,7 @@ const changeLoginEmail = async (req, res) => {
       req.user.uid,
       target.uid,
       "changeLoginEmail",
-      { oldEmail: target.email, newEmail, checks },
+      { oldEmail: target.email, newEmail, confirmedBy, confirmedWith },
       req.body.notes
     );
     res.json({ success: true, email: newEmail });
@@ -348,7 +357,7 @@ const listActions = async (req, res) => {
 };
 
 module.exports = {
-  IDENTITY_CHECKS,
+  CONFIRM_METHODS,
   emailChangeProblem,
   actionBlockedFor,
   listAccounts,

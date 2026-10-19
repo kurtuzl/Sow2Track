@@ -1,8 +1,9 @@
 import { FirebaseError } from 'firebase/app'
+import { SUPPORT_EMAIL } from './support'
 
 const MESSAGES: Record<string, string> = {
   'auth/invalid-email': 'That email address looks invalid.',
-  'auth/user-disabled': 'This account has been disabled.',
+  'auth/user-disabled': `This account is disabled. Contact the Sow2Track team at ${SUPPORT_EMAIL}.`,
   'auth/user-not-found': 'No account found with that email.',
   'auth/wrong-password': 'Incorrect email or password.',
   'auth/invalid-credential': 'Incorrect email or password.',

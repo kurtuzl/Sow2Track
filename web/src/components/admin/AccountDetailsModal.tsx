@@ -8,7 +8,6 @@ import { TextArea } from '../ui/TextArea'
 import { TextField } from '../ui/TextField'
 import { AuthContext } from '../../context/auth-context'
 import {
-  IDENTITY_CHECKS,
   adminChangeEmail,
   adminDisable,
   adminEnable,
@@ -16,9 +15,9 @@ import {
   getAdminAccount,
   recordResetLink,
   type AdminAccountDetails,
-  type IdentityCheck,
+  type ConfirmMethod,
 } from '../../lib/api/admin'
-import { ACTION_LABEL, CHECK_LABEL, day, when } from './adminText'
+import { ACTION_LABEL, CONFIRM_LABEL, day, when } from './adminText'
 import { RoleBadge, StatusBadge, VerifiedMark } from './AccountBadges'
 
 type QuickAction = 'resetLink' | 'signOut' | 'disable' | 'enable'
@@ -283,9 +282,10 @@ export function AccountDetailsModal({ uid, onClose, onChanged }: Props) {
   )
 }
 
-/** Owners only: after confirming it's really them (two checks + notes),
- *  move the same account (farm and records stay) to an email they can open,
- *  then send a setup link there so they pick their own password. */
+/** Owners only: after confirming it's really them — a call to the phone
+ *  SAVED on the account, or a code to the SAVED recovery email — move the
+ *  same account (farm and records stay) to an email they can open, then send
+ *  a setup link there so they pick their own password. */
 function ChangeEmailModal({
   account,
   onClose,
@@ -296,7 +296,7 @@ function ChangeEmailModal({
   onDone: (newEmail: string) => void
 }) {
   const sendReset = useContext(AuthContext)?.sendReset
-  const [checks, setChecks] = useState<IdentityCheck[]>([])
+  const [confirmedBy, setConfirmedBy] = useState<ConfirmMethod | null>(null)
   const [notes, setNotes] = useState('')
   const [newEmail, setNewEmail] = useState('')
   const [again, setAgain] = useState('')
@@ -304,15 +304,18 @@ function ChangeEmailModal({
 
   const typed = newEmail.trim().toLowerCase()
   const mismatch = again.trim() !== '' && again.trim().toLowerCase() !== typed
-  const ready = checks.length >= 2 && notes.trim() !== '' && typed !== '' && again.trim().toLowerCase() === typed
-
-  const toggle = (c: IdentityCheck) =>
-    setChecks((list) => (list.includes(c) ? list.filter((x) => x !== c) : [...list, c]))
+  const ready = confirmedBy !== null && notes.trim() !== '' && typed !== '' && again.trim().toLowerCase() === typed
+  const saved: Record<ConfirmMethod, string | null | undefined> = {
+    phoneCall: account.phone,
+    recoveryEmailCode: account.recoveryEmail,
+  }
+  const canConfirm = Boolean(account.phone || account.recoveryEmail)
 
   async function submit() {
     setSaving(true)
     try {
-      await adminChangeEmail(account.uid, { newEmail: typed, checks, notes: notes.trim() })
+      if (!confirmedBy) return
+      await adminChangeEmail(account.uid, { newEmail: typed, confirmedBy, notes: notes.trim() })
       // The setup link: the Owner sets their own password at the new email.
       try {
         await sendReset?.(typed)
@@ -335,31 +338,47 @@ function ChangeEmailModal({
           account, so the farm and all its records stay.
         </p>
 
-        <fieldset>
-          <legend className="mb-1.5 text-sm font-medium text-neutral-700">
-            Confirm it's really them (tick at least 2)
-          </legend>
-          <div className="space-y-1.5">
-            {IDENTITY_CHECKS.map((c) => (
-              <label key={c} className="flex cursor-pointer items-start gap-2 text-sm text-neutral-800">
-                <input
-                  type="checkbox"
-                  checked={checks.includes(c)}
-                  onChange={() => toggle(c)}
-                  className="mt-0.5 size-4 rounded border-neutral-300 text-emerald-600 focus:ring-emerald-500"
-                />
-                {CHECK_LABEL[c]}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        {!canConfirm ? (
+          <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+            This account has no phone or recovery email saved, so it can't be confirmed that it's really the Owner.
+            Don't change the email.
+          </p>
+        ) : (
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium text-neutral-700">How did you confirm it's really them?</legend>
+            <p className="mb-2 text-xs text-neutral-500">
+              Only use what's saved on the account — never a number or email the person gives you now.
+            </p>
+            <div className="space-y-1.5">
+              {(Object.keys(CONFIRM_LABEL) as ConfirmMethod[]).map((m) => (
+                <label
+                  key={m}
+                  className={`flex items-start gap-2 text-sm ${saved[m] ? 'cursor-pointer text-neutral-800' : 'text-neutral-400'}`}
+                >
+                  <input
+                    type="radio"
+                    name="confirmedBy"
+                    disabled={!saved[m]}
+                    checked={confirmedBy === m}
+                    onChange={() => setConfirmedBy(m)}
+                    className="mt-0.5 size-4 border-neutral-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>
+                    {CONFIRM_LABEL[m]}
+                    <span className="block text-xs text-neutral-500">{saved[m] ?? 'Not saved on this account'}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
 
         <TextArea
           label="Notes (how you confirmed it)"
           rows={2}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="e.g. Called 0917…, answered farm name and sow count"
+          placeholder="e.g. Called the saved phone at 3 PM, Owner answered and asked for the change"
         />
         <TextField
           label="New login email"
@@ -377,12 +396,17 @@ function ChangeEmailModal({
           error={mismatch ? "The two emails don't match." : undefined}
         />
 
+        <p className="text-xs text-neutral-500">
+          After: email the old login email{account.recoveryEmail ? ' and the recovery email' : ''} from the team inbox
+          that the login email was changed.
+        </p>
+
         <ModalFooter>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose} disabled={saving}>
               Cancel
             </Button>
-            <Button onClick={() => void submit()} disabled={!ready} loading={saving}>
+            <Button onClick={() => void submit()} disabled={!ready || !canConfirm} loading={saving}>
               Change &amp; send setup link
             </Button>
           </div>

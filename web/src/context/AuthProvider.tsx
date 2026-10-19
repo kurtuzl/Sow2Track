@@ -52,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await signInWithEmailAndPassword(auth, email, password)
       },
 
-      async signUp({ displayName, email, password }: SignUpParams) {
+      async signUp({ displayName, email, password, phone }: SignUpParams) {
         // 1. Create the auth user via the backend (Admin SDK).
         const { user: created } = await registerUser({ email, password, displayName })
 
@@ -70,6 +70,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           displayName,
           role: 'Owner',
         })
+
+        // Optional contact phone (best-effort: never blocks sign-up; it can
+        // be added later in Account Settings).
+        if (phone?.trim()) {
+          await updateMyProfile({ phone: phone.trim() }).catch(() => {})
+        }
 
         // 4. "Verify your email" — a typo is caught now, not when they're
         // locked out. Never blocks sign-up (a reminder shows until done).

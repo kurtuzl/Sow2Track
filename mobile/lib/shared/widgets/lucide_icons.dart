@@ -370,6 +370,22 @@ abstract final class Lucide {
     LucidePart.circle(16.5, 7.5, 0.5),
   ]);
 
+  /// Lucide `life-buoy`.
+  static const lifeBuoy = LucideGlyph([
+    LucidePart.circle(12, 12, 10),
+    LucidePart.path('m4.93 4.93 4.24 4.24'),
+    LucidePart.path('m14.83 9.17 4.24-4.24'),
+    LucidePart.path('m14.83 14.83 4.24 4.24'),
+    LucidePart.path('m9.17 14.83-4.24 4.24'),
+    LucidePart.circle(12, 12, 4),
+  ]);
+
+  /// Lucide `copy`.
+  static const copy = LucideGlyph([
+    LucidePart.rect(8, 8, 14, 14, 2),
+    LucidePart.path('M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'),
+  ]);
+
   /// Lucide `arrow-right`.
   static const arrowRight = LucideGlyph([
     LucidePart.path('M5 12h14'),

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
+import 'login_help.dart';
 import '../core/auth_error_messages.dart';
 import '../i18n/t.dart';
 import '../state/auth_controller.dart';
@@ -183,15 +184,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               loading: _loading,
               onPressed: _submit,
             ),
-            const SizedBox(height: 14),
-            Text(
-              context.t('authAskOwnerEmail'),
-              key: const Key('forgotAskOwner'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
-            ),
             const SizedBox(height: 12),
             BackToSignInLink(onTap: _loading ? null : _backToSignIn),
+            const SizedBox(height: 16),
+            const LoginHelpBox(),
           ],
         ),
       ),
@@ -266,6 +262,8 @@ class _SentView extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           PrimaryButton(label: context.t('backToSignIn'), onPressed: onBack),
+          const SizedBox(height: 20),
+          const LoginHelpBox(),
         ],
       ),
     );

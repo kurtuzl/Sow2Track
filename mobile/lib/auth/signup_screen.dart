@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../core/app_colors.dart';
 import '../core/auth_error_messages.dart';
 import '../i18n/t.dart';
 import '../models/user_profile.dart';
@@ -13,6 +14,7 @@ import '../shared/widgets/app_text_field.dart';
 import '../shared/widgets/password_field.dart';
 import '../shared/widgets/primary_button.dart';
 import '../shared/widgets/role_selector.dart';
+import 'login_help.dart';
 
 /// Create-account screen — Figma `auth/SignUp.tsx`.
 ///
@@ -40,6 +42,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _farmName = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _phone = TextEditingController();
 
   SignUpRole _role = SignUpRole.owner;
   bool _loading = false;
@@ -51,6 +54,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     _farmName.dispose();
     _email.dispose();
     _password.dispose();
+    _phone.dispose();
     super.dispose();
   }
 
@@ -74,6 +78,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 ? UserProfile.roleOwner
                 : UserProfile.roleCaretaker,
             farmName: _role == SignUpRole.owner ? _farmName.text.trim() : null,
+            phone: _role == SignUpRole.owner ? _phone.text.trim() : null,
           );
     } catch (error) {
       if (!mounted) return;
@@ -151,6 +156,28 @@ class _SignUpScreenState extends State<SignUpScreen> {
               enabled: !_loading,
               validator: _validateEmail,
             ),
+            if (isOwner) ...[
+              const SizedBox(height: 14),
+              AppTextField(
+                key: const Key('signupPhone'),
+                label: context.t('phoneOptionalLabel'),
+                controller: _phone,
+                hintText: '0917 123 4567',
+                keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.telephoneNumber],
+                enabled: !_loading,
+                validator: (value) {
+                  final text = value?.trim() ?? '';
+                  return text.isEmpty || isPhoneNumber(text) ? null : context.tRead('phoneInvalid');
+                },
+              ),
+              const SizedBox(height: 6),
+              Text(
+                context.t('signupPhoneHint'),
+                style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral500),
+              ),
+            ],
             const SizedBox(height: 14),
             PasswordField(
               controller: _password,
@@ -162,7 +189,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ? context.tRead('atLeastSixCharacters')
                   : null,
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
+            Text(
+              context.t('signupSafetyLine'),
+              style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral500),
+            ),
+            const AccountRulesLink(),
+            const SizedBox(height: 10),
             PrimaryButton(
               label: context.t('authCreateAccount'),
               loading: _loading,

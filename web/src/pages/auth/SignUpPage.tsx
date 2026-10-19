@@ -8,6 +8,7 @@ import { TextField } from '../../components/ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
+import { isPhoneNumber } from '../../lib/support'
 
 export function SignUpPage() {
   const { signUp } = useAuth()
@@ -18,9 +19,11 @@ export function SignUpPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [phone, setPhone] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   const passwordMismatch = confirm.length > 0 && confirm !== password
+  const phoneInvalid = phone.trim() !== '' && !isPhoneNumber(phone)
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -32,10 +35,14 @@ export function SignUpPage() {
       toast.error('Passwords do not match.')
       return
     }
+    if (phoneInvalid) {
+      toast.error(t('phoneInvalid'))
+      return
+    }
 
     setSubmitting(true)
     try {
-      await signUp({ displayName: displayName.trim(), email: email.trim(), password })
+      await signUp({ displayName: displayName.trim(), email: email.trim(), password, phone: phone.trim() })
       toast.success('Account created. Welcome to Sow2Track!')
       navigate('/dashboard', { replace: true })
     } catch (error) {
@@ -79,6 +86,17 @@ export function SignUpPage() {
           placeholder="you@farm.com"
         />
         <TextField
+          label={t('phoneOptionalLabel')}
+          type="tel"
+          name="phone"
+          autoComplete="tel"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          placeholder="0917 123 4567"
+          hint={phoneInvalid ? undefined : t('signupPhoneHint')}
+          error={phoneInvalid ? t('phoneInvalid') : undefined}
+        />
+        <TextField
           label={t('authPassword')}
           type="password"
           name="new-password"
@@ -100,6 +118,12 @@ export function SignUpPage() {
           error={passwordMismatch ? 'Passwords do not match.' : undefined}
           placeholder="••••••••"
         />
+        <p className="text-xs text-neutral-500">
+          {t('signupSafetyLine')}{' '}
+          <Link to="/account-rules" className="font-medium text-emerald-700 hover:underline">
+            {t('accountRulesLink')}
+          </Link>
+        </p>
         <Button type="submit" loading={submitting} fullWidth className="mt-1">
           {t('authCreateAccount')}
         </Button>

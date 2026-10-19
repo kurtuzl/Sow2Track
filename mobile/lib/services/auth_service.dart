@@ -43,6 +43,7 @@ class AuthService {
     required String displayName,
     String role = UserProfile.roleOwner,
     String? farmName,
+    String? phone,
   }) async {
     await userApi.register(
       email: email,
@@ -59,6 +60,13 @@ class AuthService {
         role: role,
         farmName: farmName,
       );
+      // Optional contact phone (best-effort: never blocks sign-up; it can
+      // be added later in Account Settings).
+      if (phone != null && phone.trim().isNotEmpty) {
+        try {
+          await userApi.updateContact(phone: phone.trim());
+        } catch (_) {}
+      }
     }
     // "Verify your email" — a typo is caught now, not when they're locked
     // out. Never blocks sign-up (a reminder shows until done).

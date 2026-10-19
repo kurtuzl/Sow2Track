@@ -7,6 +7,7 @@ import { AdminPage } from './pages/admin/AdminPage'
 import { FarmProvider } from './context/FarmProvider'
 import { NotificationProvider } from './context/NotificationProvider'
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
+import { AccountRulesPage } from './pages/auth/AccountRulesPage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { SignUpPage } from './pages/auth/SignUpPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
@@ -41,6 +42,7 @@ export default function App() {
         }
       />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/account-rules" element={<AccountRulesPage />} />
 
       <Route
         element={

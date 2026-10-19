@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ArrowLeft, Mail, RotateCcw } from 'lucide-react'
 import { AuthShell } from '../../components/auth/AuthShell'
+import { LoginHelpBox } from '../../components/auth/LoginHelpBox'
 import { Button } from '../../components/ui/Button'
 import { TextField } from '../../components/ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
@@ -104,6 +105,7 @@ export function ForgotPasswordPage() {
               ? `Resend available in ${cooldown}s`
               : 'Resend Reset Link'}
         </button>
+        <LoginHelpBox />
       </AuthShell>
     )
   }
@@ -143,6 +145,8 @@ export function ForgotPasswordPage() {
         <ArrowLeft className="size-4" />
         Back to Sign In
       </Link>
+
+      <LoginHelpBox />
     </AuthShell>
   )
 }

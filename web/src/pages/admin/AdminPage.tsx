@@ -3,14 +3,13 @@ import { LogOut, Search } from 'lucide-react'
 import { BrandMark } from '../../components/BrandMark'
 import { AccountDetailsModal } from '../../components/admin/AccountDetailsModal'
 import { RoleBadge, StatusBadge, VerifiedMark } from '../../components/admin/AccountBadges'
-import { ACTION_LABEL, CHECK_LABEL, when } from '../../components/admin/adminText'
+import { ACTION_LABEL, CONFIRM_LABEL, when } from '../../components/admin/adminText'
 import { useAuth } from '../../hooks/useAuth'
 import {
   listAdminAccounts,
   listAdminActions,
   type AdminAccount,
   type AdminLogEntry,
-  type IdentityCheck,
 } from '../../lib/api/admin'
 import type { UserRole } from '../../lib/types'
 
@@ -309,8 +308,11 @@ function ActionLogView() {
                       {e.details.oldEmail} → {e.details.newEmail}
                     </div>
                   )}
-                  {e.details.checks && e.details.checks.length > 0 && (
-                    <div>Checks: {e.details.checks.map((c) => CHECK_LABEL[c as IdentityCheck] ?? c).join('; ')}</div>
+                  {e.details.confirmedBy && (
+                    <div>
+                      Confirmed: {CONFIRM_LABEL[e.details.confirmedBy]}
+                      {e.details.confirmedWith && ` (${e.details.confirmedWith})`}
+                    </div>
                   )}
                   {e.reason && <div>“{e.reason}”</div>}
                   {!e.details.newEmail && !e.reason && '—'}

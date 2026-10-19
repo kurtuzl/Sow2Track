@@ -1,4 +1,4 @@
-import type { AdminActionKind, IdentityCheck } from '../../lib/api/admin'
+import type { AdminActionKind, ConfirmMethod } from '../../lib/api/admin'
 
 // The Admin page is the Sow2Track team's own tool, so its words are English
 // only (the farm app stays bilingual).
@@ -11,12 +11,9 @@ export const ACTION_LABEL: Record<AdminActionKind, string> = {
   changeLoginEmail: 'Changed login email',
 }
 
-export const CHECK_LABEL: Record<IdentityCheck, string> = {
-  farmName: 'Answered the farm name correctly',
-  sowCount: 'Knew roughly how many sows',
-  caretakerName: 'Named one of their caretakers',
-  phoneCall: 'Confirmed by a call to the phone on file',
-  recoveryEmailReply: 'Confirmed by a reply from the recovery email',
+export const CONFIRM_LABEL: Record<ConfirmMethod, string> = {
+  phoneCall: 'Called the phone saved on the account',
+  recoveryEmailCode: 'Code sent to the saved recovery email',
 }
 
 /** "Today, 3:10 PM", "Oct 19, 2026, 3:10 PM", or "—". */

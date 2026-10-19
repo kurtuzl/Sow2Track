@@ -207,8 +207,9 @@ class CaretakerDrawer extends StatelessWidget {
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
                     icon: Lucide.house,
-                    labelKey: 'caretakerNavHome',
-                    subtitleKey: 'myAssignedSowsTitle',
+                    // Same name as the Owner's page — it's the same page.
+                    labelKey: 'navHome',
+                    subtitleKey: 'navDescBreedingCaretaker',
                   ),
                   enabled: true,
                   active: current == CaretakerDestination.home,
@@ -218,7 +219,7 @@ class CaretakerDrawer extends StatelessWidget {
                   item: const _CaretakerNavItem(
                     icon: Lucide.piggyBank,
                     labelKey: 'navSowManagement',
-                    subtitleKey: 'navSowManagementSubtitle',
+                    subtitleKey: 'navDescFarmSows',
                   ),
                   enabled: true,
                   active: current == CaretakerDestination.sowManagement,
@@ -229,6 +230,7 @@ class CaretakerDrawer extends StatelessWidget {
                   item: const _CaretakerNavItem(
                     icon: Lucide.calendar,
                     labelKey: 'navCalendar',
+                    subtitleKey: 'navDescCalendar',
                   ),
                   enabled: true,
                   active: current == CaretakerDestination.calendar,
@@ -238,6 +240,7 @@ class CaretakerDrawer extends StatelessWidget {
                   item: const _CaretakerNavItem(
                     icon: Lucide.squareCheckBig,
                     labelKey: 'navTasks',
+                    subtitleKey: 'navDescTasksCaretaker',
                   ),
                   enabled: true,
                   active: current == CaretakerDestination.tasks,
@@ -247,9 +250,9 @@ class CaretakerDrawer extends StatelessWidget {
                   item: const _CaretakerNavItem(
                     icon: healthGlyph,
                     // "Health Assessment" — same label as the Owner nav item and the
-                    // page's own title; subtitle "Health monitoring".
+                    // page's own title.
                     labelKey: 'healthPageTitle',
-                    subtitleKey: 'sowConditionSubtitle',
+                    subtitleKey: 'navDescHealth',
                   ),
                   enabled: true,
                   active: current == CaretakerDestination.health,
@@ -259,7 +262,7 @@ class CaretakerDrawer extends StatelessWidget {
                   item: const _CaretakerNavItem(
                     icon: Lucide.syringe,
                     labelKey: 'navCare',
-                    subtitleKey: 'navCareSubtitle',
+                    subtitleKey: 'navDescCareCaretaker',
                   ),
                   enabled: true,
                   active: current == CaretakerDestination.care,
@@ -270,6 +273,7 @@ class CaretakerDrawer extends StatelessWidget {
                   item: const _CaretakerNavItem(
                     icon: Lucide.settings,
                     labelKey: 'navSettings',
+                    subtitleKey: 'navDescSettingsCaretaker',
                   ),
                   enabled: true,
                   active: current == CaretakerDestination.settings,

@@ -622,7 +622,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final subtitle = c.initialised
-        ? context.t('tasksSubtitle', {
+        ? context.t('tasksSubtitleCaretaker', {
             'active': c.activeTasks.length,
             'completed': c.completedTasks.length,
           })

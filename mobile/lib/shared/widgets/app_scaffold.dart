@@ -186,26 +186,28 @@ class _AppDrawerState extends State<_AppDrawer> {
       icon: Lucide.house,
       labelKey: 'navHome',
       route: '/',
-      subtitleKey: 'sowsInGestation',
+      subtitleKey: 'navDescBreeding',
       enabled: true,
     ),
     _NavDestination(
       icon: Lucide.piggyBank,
       labelKey: 'navSowBoarManagement',
       route: '/sow',
+      subtitleKey: 'navDescSowsBoars',
       enabled: true,
     ),
     _NavDestination(
       icon: Lucide.calendar,
       labelKey: 'navCalendar',
       route: '/calendar',
-      subtitleKey: 'calendarSubtitle',
+      subtitleKey: 'navDescCalendar',
       enabled: true,
     ),
     _NavDestination(
       icon: Lucide.squareCheckBig,
       labelKey: 'navTasks',
       route: '/tasks',
+      subtitleKey: 'navDescTasks',
       enabled: true,
     ),
     _NavDestination(
@@ -214,20 +216,21 @@ class _AppDrawerState extends State<_AppDrawer> {
       // drawer uses the same key.
       labelKey: 'healthPageTitle',
       route: '/sow-condition',
-      subtitleKey: 'sowConditionSubtitle',
+      subtitleKey: 'navDescHealth',
       enabled: true,
     ),
     _NavDestination(
       icon: Lucide.syringe,
       labelKey: 'navCare',
       route: '/care',
-      subtitleKey: 'navCareSubtitle',
+      subtitleKey: 'navDescCare',
       enabled: true,
     ),
     _NavDestination(
       icon: Lucide.users,
       labelKey: 'navCaretaker',
       route: '/caretaker',
+      subtitleKey: 'navDescCaretaker',
       // Owner-only — enabled state computed dynamically in _buildDrawerRow,
       // same as Settings below. Caretaker-side accounts never see this row
       // as enabled since the Caretaker-side experience is a separate,
@@ -237,6 +240,7 @@ class _AppDrawerState extends State<_AppDrawer> {
       icon: Lucide.settings,
       labelKey: 'navSettings',
       route: '/settings',
+      subtitleKey: 'navDescSettings',
     ),
   ];
 

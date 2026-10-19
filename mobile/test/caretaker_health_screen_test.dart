@@ -211,6 +211,7 @@ Future<_Harness> _pump(
   List<Breeding> breedings = const [],
   List<HealthAssessment> assessments = const [],
   Widget screen = const CaretakerHealthScreen(),
+  AuthController? auth,
 }) async {
   // The test font is wider than real glyphs — give the cards phone-tablet
   // width (as other sheet tests do) and a tall page.
@@ -227,7 +228,7 @@ Future<_Harness> _pump(
   await tester.pumpWidget(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider<AuthController>.value(value: fakeAuthController()),
+        ChangeNotifierProvider<AuthController>.value(value: auth ?? fakeAuthController()),
         ChangeNotifierProvider<MyCaretakerController>.value(value: myCaretakerController),
         ChangeNotifierProvider<MySowConditionController>.value(
             value: MySowConditionController(api: home)),
@@ -291,7 +292,7 @@ void main() {
       expect(find.descendant(of: drawer, matching: find.text('Health Assessment')), findsOneWidget);
     });
 
-    testWidgets('drawer item reads "Health Assessment" / "Health monitoring" and is active here', (tester) async {
+    testWidgets('drawer item reads "Health Assessment" / "Check each sow\'s health" and is active here', (tester) async {
       await _pump(tester);
 
       await tester.tap(findLucide(Lucide.menu).first);
@@ -299,7 +300,7 @@ void main() {
 
       final drawer = find.byType(Drawer);
       expect(find.descendant(of: drawer, matching: find.text('Health Assessment')), findsOneWidget);
-      expect(find.descendant(of: drawer, matching: find.text('Health monitoring')), findsOneWidget);
+      expect(find.descendant(of: drawer, matching: find.text("Check each sow's health")), findsOneWidget);
       expect(find.descendant(of: drawer, matching: find.textContaining('Sow Condition')), findsNothing);
     });
 
@@ -364,7 +365,9 @@ void main() {
       final h = await _pump(tester,
           sows: [_sow('s1', 'S-001')],
           breedings: [_breeding('b1', 's1', 'S-001')],
-          assessments: [_assessment('a1', 'b1', 's1', 'S-001')]);
+          assessments: [_assessment('a1', 'b1', 's1', 'S-001')],
+          // Their own check, made today — the only one they can edit.
+          auth: fakeCaretakerAuthController(uid: 'caretaker-uid-1'));
 
       await tester.tap(find.text('History'));
       await tester.pumpAndSettle();

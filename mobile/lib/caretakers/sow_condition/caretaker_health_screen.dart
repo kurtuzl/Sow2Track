@@ -292,6 +292,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
           padding: EdgeInsets.zero,
           children: [
             HealthPageHeader(
+              forCaretaker: true,
               tab: _tab,
               counts: c.countsFor(_focusSowId == null ? _stage : null),
               filter: _filter,

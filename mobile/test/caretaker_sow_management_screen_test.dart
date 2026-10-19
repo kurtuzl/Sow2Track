@@ -150,7 +150,7 @@ void main() {
   testWidgets('shows the Owner-style header and only sows assigned to the current caretaker', (tester) async {
     await _pump(tester, mine: [_sow(id: 's1', tagId: 'S-001')]);
 
-    expect(find.text('Sow Management'), findsOneWidget);
+    expect(find.text('Farm Sows'), findsOneWidget);
     expect(find.text('1 sow'), findsOneWidget);
     expect(find.text('S-001'), findsOneWidget);
   });
@@ -342,7 +342,7 @@ void main() {
 
   testWidgets('empty state shows "0 sows" and the clean empty message', (tester) async {
     await _pump(tester, mine: []);
-    expect(find.text('Sow Management'), findsOneWidget);
+    expect(find.text('Farm Sows'), findsOneWidget);
     expect(find.text('0 sows'), findsOneWidget);
     expect(find.text('No sows on the farm yet.'), findsOneWidget);
   });

@@ -232,7 +232,7 @@ void main() {
     expect(later, findsOneWidget);
     expect(tester.widget<FilledButton>(find.descendant(of: later, matching: find.byWidgetPredicate((w) => w is FilledButton)).first).onPressed, isNull);
     // The vaccine + her 1st check (due) + her 2nd check (later): counted.
-    expect(find.text('3 active, 0 completed'), findsOneWidget);
+    expect(find.textContaining('3 active, 0 completed'), findsOneWidget);
   });
 
   testWidgets('Mark done completes the plan', (tester) async {

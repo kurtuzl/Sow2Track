@@ -40,6 +40,7 @@ class HealthPageHeader extends StatelessWidget {
     required this.onStatTap,
     this.stageFilter,
     this.showAssessmentControls = true,
+    this.forCaretaker = false,
   });
 
   final HealthTab tab;
@@ -56,6 +57,9 @@ class HealthPageHeader extends StatelessWidget {
   /// False hides the stat cards + chips even on the assessment tab (e.g. a
   /// Caretaker with no assigned sows has nothing to filter).
   final bool showAssessmentControls;
+
+  /// The Caretaker's page: the line under the title says what they do here.
+  final bool forCaretaker;
 
   @override
   Widget build(BuildContext context) {
@@ -82,7 +86,7 @@ class HealthPageHeader extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             context.t(
-              onAssessment ? 'dailyConditionMonitoring' : 'carePageSubtitle',
+              '${onAssessment ? 'dailyConditionMonitoring' : 'carePageSubtitle'}${forCaretaker ? 'Caretaker' : ''}',
             ),
             style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
           ),

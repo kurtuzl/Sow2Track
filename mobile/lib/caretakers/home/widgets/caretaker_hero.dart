@@ -69,7 +69,7 @@ class CaretakerHero extends StatelessWidget {
                     key: const Key('caretakerStat-all'),
                     onTap: onStat == null ? null : () => onStat!(DueFilter.all),
                     value: controller.assignedCount,
-                    label: context.t('assignedStatLabel'),
+                    label: context.t('inGestation'),
                     background: AppColors.emerald50,
                     border: AppColors.emerald200,
                     valueColor: AppColors.emerald700,

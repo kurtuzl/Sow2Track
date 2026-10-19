@@ -91,7 +91,10 @@ class CaretakerGestationCard extends StatelessWidget {
                   icon: Lucide.user,
                   iconColor: mine ? AppColors.emerald600 : AppColors.neutral400,
                   label: context.t('farrowingWhoLabel'),
-                  value: context.t(mine ? 'heatWhoNobody' : 'heatWhoOwner'),
+                  value: mine
+                      ? context.t('heatWhoNobody')
+                      : breeding.farrowingCaretakerName ??
+                            context.t('heatWhoOwner'),
                   valueColor: mine
                       ? AppColors.emerald700
                       : AppColors.neutral900,

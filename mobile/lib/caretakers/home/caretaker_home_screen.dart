@@ -21,6 +21,7 @@ import 'widgets/caretaker_farrowing_result_sheet.dart';
 import 'widgets/caretaker_gestation_card.dart';
 import 'widgets/caretaker_pregnancy_check_card.dart';
 import 'widgets/caretaker_hero.dart';
+import '../../home/widgets/after_farrowing_card.dart';
 import '../../shared/widgets/manila_clock.dart';
 import '../../core/home_focus.dart';
 import '../../shared/widgets/highlight_frame.dart';
@@ -29,14 +30,11 @@ import '../../shared/widgets/lucide_icons.dart';
 /// Caretaker Home — a personalized dashboard that visually matches the Owner
 /// Flutter Home (`home/home_screen.dart`): white app bar with branding + bell
 /// (Notifications), white "Welcome back!" hero with bordered pastel stat
-/// cards, then Sows in Gestation — this caretaker's ASSIGNED sows only
-/// (`GET /api/breedings/mine`), or a "No Sows Assigned" empty state.
-/// (Today's Summary, Upcoming Farrowing and Tasks Due were removed from Home;
-/// tasks are on the Tasks screen.)
-/// Sow Assignment alone makes the caretaker responsible for a sow's
-/// gestation and farrowing, so "Farrowed" shows for every assigned sow; the
-/// backend re-verifies the assignment on every submit. No Owner-only
-/// elements (New Breeding, Awaiting Confirmation, Edit/Delete) appear here.
+/// cards, then the farm's sows (`GET /api/breedings/mine`) in the same four
+/// views as the Owner's: In Gestation, Awaiting Check, Needs Rebreeding and
+/// After Farrowing. Every caretaker sees every sow; Needs Rebreeding and
+/// After Farrowing are view only (breeding and weaning are the Owner's).
+/// "Farrowed" works only for the farrowings the Owner gave them.
 class CaretakerHomeScreen extends StatefulWidget {
   const CaretakerHomeScreen({super.key});
 
@@ -174,11 +172,12 @@ class _Body extends StatefulWidget {
   State<_Body> createState() => _BodyState();
 }
 
-/// Sows in Gestation | Awaiting Check — the caretaker's own sows. Awaiting
-/// Check gets a dot when a heat check is due now or missed, and opens first
-/// while one is due.
+/// In Gestation | Awaiting Check | Needs Rebreeding | After Farrowing — the
+/// farm's sows. Awaiting Check gets a dot when a heat check is due now or
+/// missed, and opens first while one is due.
 class _BodyState extends State<_Body> {
-  bool? _awaiting;
+  /// 'gestation' / 'awaiting' / 'rebreed' / 'after'; null = the default.
+  String? _view;
 
   /// Sows in Gestation: 'all' / 'mine' (they record it) / 'owner' — same
   /// chips as the Owner's.
@@ -210,7 +209,7 @@ class _BodyState extends State<_Body> {
     // Never come back to Home with the menu open.
     Scaffold.maybeOf(context)?.closeDrawer();
     setState(() {
-      _awaiting = true;
+      _view = 'awaiting';
       _highlight = request;
     });
   }
@@ -219,7 +218,7 @@ class _BodyState extends State<_Body> {
   void didUpdateWidget(_Body oldWidget) {
     super.didUpdateWidget(oldWidget);
     // A stat card filters In Gestation, so show it.
-    if (widget.statTaps != oldWidget.statTaps) _awaiting = false;
+    if (widget.statTaps != oldWidget.statTaps) _view = 'gestation';
   }
 
   Future<void> _openFarrowing(BuildContext context, Breeding breeding) =>
@@ -253,12 +252,15 @@ class _BodyState extends State<_Body> {
         'second-missed',
       }.contains(phase);
     });
-    final showAwaiting = waiting.isNotEmpty && (_awaiting ?? needsCheck);
+    final rebreed = c.needsRebreedingBreedings;
+    final after = c.afterFarrowing;
+    final view =
+        _view ?? (waiting.isNotEmpty && needsCheck ? 'awaiting' : 'gestation');
+    final showAwaiting = view == 'awaiting';
+    final me = context.watch<MyCaretakerController?>()?.record?.id;
 
-    // Personalized dashboard: the stat cards (hero), then their sows — in
-    // gestation, or waiting for the pregnancy check — scoped server-side to
-    // this caretaker's own ASSIGNED sows (`/api/*/mine`). Tasks live on the
-    // Tasks screen (drawer).
+    // The stat cards (hero), then the farm's sows in four views. Tasks live
+    // on the Tasks screen (drawer).
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -270,7 +272,7 @@ class _BodyState extends State<_Body> {
         else ...[
           // One switch, same as the Owner's (and Health): a dot and a count.
           // Awaiting Check gets a small amber dot when a heat check is due now.
-          if (waiting.isNotEmpty) ...[
+          ...[
             Container(
               key: const Key('caretakerViewTabs'),
               padding: const EdgeInsets.all(4),
@@ -288,8 +290,8 @@ class _BodyState extends State<_Body> {
                         label: context.t('inGestation'),
                         count: confirmed.length,
                         dot: AppColors.emerald600,
-                        active: !showAwaiting,
-                        onTap: () => setState(() => _awaiting = false),
+                        active: view == 'gestation',
+                        onTap: () => setState(() => _view = 'gestation'),
                       ),
                     ),
                     Expanded(
@@ -301,7 +303,27 @@ class _BodyState extends State<_Body> {
                         active: showAwaiting,
                         alert: needsCheck,
                         alertKey: const Key('homeAwaitingDot'),
-                        onTap: () => setState(() => _awaiting = true),
+                        onTap: () => setState(() => _view = 'awaiting'),
+                      ),
+                    ),
+                    Expanded(
+                      child: GestationViewTab(
+                        key: const Key('homeTabRebreed'),
+                        label: context.t('needsRebreedingGroup'),
+                        count: rebreed.length,
+                        dot: AppColors.red500,
+                        active: view == 'rebreed',
+                        onTap: () => setState(() => _view = 'rebreed'),
+                      ),
+                    ),
+                    Expanded(
+                      child: GestationViewTab(
+                        key: const Key('homeTabAfter'),
+                        label: context.t('afterFarrowingPhase'),
+                        count: after.length,
+                        dot: AppColors.pink500,
+                        active: view == 'after',
+                        onTap: () => setState(() => _view = 'after'),
                       ),
                     ),
                   ],
@@ -309,18 +331,29 @@ class _BodyState extends State<_Body> {
               ),
             ),
             const SizedBox(height: 16),
-          ] else ...[
-            Text(
-              context.t('sowsInGestation'),
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: AppColors.neutral900,
-              ),
-            ),
-            const SizedBox(height: 12),
           ],
-          if (showAwaiting)
+          if (view == 'rebreed') ...[
+            _Hint(context.t('caretakerRebreedHint')),
+            if (rebreed.isEmpty) _EmptyNote(context.t('awaitingGroupEmpty')),
+            for (final breeding in rebreed) ...[
+              _RebreedCard(breeding: breeding),
+              const SizedBox(height: 12),
+            ],
+          ] else if (view == 'after') ...[
+            _Hint(context.t('caretakerAfHint')),
+            if (after.isEmpty) _EmptyNote(context.t('afEmpty')),
+            for (final a in after) ...[
+              AfterFarrowingCard(
+                breeding: a.breeding,
+                sow: a.sow,
+                readOnly: true,
+                caredBy: _farrowerName(context, a.breeding, me),
+              ),
+              const SizedBox(height: 12),
+            ],
+          ] else if (showAwaiting && waiting.isEmpty)
+            _EmptyNote(context.t('awaitingGroupEmpty'))
+          else if (showAwaiting)
             for (final breeding in waiting) ...[
               HighlightFrame(
                 key: breeding.sowId == _highlight?.sowId ? ObjectKey(_highlight) : null,
@@ -334,7 +367,6 @@ class _BodyState extends State<_Body> {
           else ...[
             Builder(
               builder: (context) {
-                final me = context.watch<MyCaretakerController?>()?.record?.id;
                 bool mine(Breeding b) =>
                     me != null && b.farrowingCaretakerId == me;
                 final mineCount = confirmed.where(mine).length;
@@ -381,7 +413,7 @@ class _BodyState extends State<_Body> {
                           ),
                           (
                             'owner',
-                            context.t('ownerRecordsGroup', {
+                            context.t('othersFarrowGroup', {
                               'n': confirmed.length - mineCount,
                             }),
                           ),
@@ -471,6 +503,110 @@ class _BodyState extends State<_Body> {
   }
 }
 
+/// Who farrowed her, as the caretaker sees it: "You", the caretaker who
+/// recorded it or was given it, else the farm owner.
+String _farrowerName(BuildContext context, Breeding b, String? me) {
+  if (me != null && b.farrowingCaretakerId == me) return context.t('heatWhoNobody');
+  final by = b.farrowedBy;
+  if (by != null && by.role == 'Caretaker' && by.name.isNotEmpty) return by.name;
+  return b.farrowingCaretakerName ?? context.t('heatWhoOwner');
+}
+
+/// A short line under the tabs saying what the view is for.
+class _Hint extends StatelessWidget {
+  const _Hint(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+    ),
+  );
+}
+
+class _EmptyNote extends StatelessWidget {
+  const _EmptyNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: AppColors.neutral200),
+    ),
+    child: Text(
+      text,
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+    ),
+  );
+}
+
+/// Needs Rebreeding, view only: her number, breed, and when she was bred.
+/// The Owner records the new breeding.
+class _RebreedCard extends StatelessWidget {
+  const _RebreedCard({required this.breeding});
+
+  final Breeding breeding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: Key('caretakerRebreedCard-${breeding.id}'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.neutral100),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(height: 4, color: AppColors.red500),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  breeding.sowNumber,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.neutral900,
+                  ),
+                ),
+                Text(
+                  breeding.breed.isEmpty ? '—' : breeding.breed,
+                  style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  context.t('caretakerRebreedBred', {
+                    'date': context.fmtDate(breeding.breedingDate),
+                  }),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.red700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _EmptyAssignedSows extends StatelessWidget {
   const _EmptyAssignedSows();
 
@@ -492,7 +628,7 @@ class _EmptyAssignedSows extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            context.t('noSowsAssignedTitle'),
+            context.t('noGestationTitle'),
             style: const TextStyle(
               fontWeight: FontWeight.w600,
               color: AppColors.neutral900,
@@ -500,7 +636,7 @@ class _EmptyAssignedSows extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            context.t('noSowsAssignedDesc'),
+            context.t('noGestationDesc'),
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
           ),

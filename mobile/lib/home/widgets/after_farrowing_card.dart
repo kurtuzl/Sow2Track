@@ -59,11 +59,21 @@ class AfterFarrowingCard extends StatelessWidget {
     super.key,
     required this.breeding,
     required this.sow,
+    this.readOnly = false,
+    this.caredBy,
   });
 
   /// Her farrowed breeding (the litter she's nursing).
   final Breeding breeding;
   final Sow sow;
+
+  /// A caretaker's view: no weaning button (the Owner records it) and no
+  /// Owner care row — just when weaning is due.
+  final bool readOnly;
+
+  /// Who farrowed her, already worked out by the caller ("You", "Ben", "The
+  /// farm owner"); null = the Owner's own rule below.
+  final String? caredBy;
 
   Future<void> _recordWeaning(BuildContext context) async {
     final today = todayString();
@@ -352,16 +362,23 @@ class AfterFarrowingCard extends StatelessWidget {
                       ? AppColors.emerald600
                       : AppColors.neutral400,
                   label: context.t('afCaredByLabel'),
-                  value: caretakerName ?? context.t('heatWhoNobody'),
-                  valueColor: caretakerName != null
+                  value: caredBy ?? caretakerName ?? context.t('heatWhoNobody'),
+                  valueColor: (caredBy ?? caretakerName) != null
                       ? AppColors.emerald700
                       : AppColors.neutral900,
                 ),
                 // Her litter's care: what's next — or that none is planned.
-                CareRow(breedingId: breeding.id, sowId: sow.id),
+                if (!readOnly) CareRow(breedingId: breeding.id, sowId: sow.id),
                 const SizedBox(height: 12),
                 // The weaning: a small link before its day, the button from it.
-                if (bornToday)
+                if (readOnly)
+                  Text(
+                    context.t('afWeaningOwnerRecords', {'date': short(weaning)}),
+                    key: Key('afterFarrowingOwnerWeans-${breeding.id}'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                  )
+                else if (bornToday)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(

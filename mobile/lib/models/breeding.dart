@@ -100,6 +100,7 @@ class Breeding {
     this.farrowedBy,
     this.decidedBy,
     this.farrowingCaretakerId,
+    this.farrowingCaretakerName,
     this.weanedOn,
     this.litterEndReason,
     this.actualGestationDays,
@@ -143,6 +144,10 @@ class Breeding {
   /// Who records this pregnancy's farrowing: null = the Owner; else the
   /// caretaker it was handed over to on the gestation card. Same as Web.
   final String? farrowingCaretakerId;
+
+  /// That caretaker's name — sent on the caretaker's own list only, so a
+  /// caretaker sees "Ben", not "the farm owner", on another's sow.
+  final String? farrowingCaretakerName;
 
   /// The day her litter was weaned (or her piglets died / were moved); null
   /// = not yet. Weaning ends her After Farrowing stage. Same as Web.
@@ -225,6 +230,7 @@ class Breeding {
             ? PregnancyDecidedBy.fromJson(json['decidedBy'] as Map<String, dynamic>)
             : null,
         farrowingCaretakerId: json['farrowingCaretakerId'] as String?,
+        farrowingCaretakerName: json['farrowingCaretakerName'] as String?,
         weanedOn: json['weanedOn'] as String?,
         litterEndReason: json['litterEndReason'] as String?,
         actualGestationDays: (json['actualGestationDays'] as num?)?.toInt(),

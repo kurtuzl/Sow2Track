@@ -496,14 +496,26 @@ const getMyBreedings = async (req, res) => {
     }
 
     const { rows } = await pool.query(
-      `SELECT ${SELECT_COLUMNS} FROM breedings
+      // With the name of the caretaker who farrows her, so a caretaker sees
+      // "Ben" (not "the farm owner") on another caretaker's sow.
+      `SELECT ${SELECT_COLUMNS},
+              (SELECT COALESCE(u.display_name, c.email)
+                 FROM caretakers c LEFT JOIN users u ON u.uid = c.caretaker_uid
+                WHERE c.id = breedings.farrowing_caretaker_id) AS farrowing_caretaker_name
+       FROM breedings
        WHERE farm_id = $1
          AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND NOT archived)
        ORDER BY created_at DESC`,
       [caretaker.farm_id]
     );
 
-    res.json({ success: true, breedings: rows.map(serializeBreeding) });
+    res.json({
+      success: true,
+      breedings: rows.map((row) => ({
+        ...serializeBreeding(row),
+        farrowingCaretakerName: row.farrowing_caretaker_name ?? null
+      }))
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({

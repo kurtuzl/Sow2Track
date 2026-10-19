@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/date_utils.dart';
 import '../core/errors.dart';
+import '../core/vaccination_timeline.dart' show SowLifecycle, sowLifecycleOf;
 import '../models/breeding.dart';
 import '../models/health_assessment.dart';
 import '../models/sow.dart';
@@ -181,6 +182,38 @@ class MyHomeController extends ChangeNotifier {
   }
 
   int get assignedCount => confirmedBreedings.length;
+
+  /// Needs Rebreeding: her breeding didn't take (view only — the Owner
+  /// records the new breeding). Same as the Owner's.
+  List<Breeding> get needsRebreedingBreedings => _activeBreedings
+      .where((b) => b.pregnancyStatus == Breeding.statusUnsuccessful)
+      .toList()
+    ..sort((a, b) => a.breedingDate.compareTo(b.breedingDate));
+
+  /// After Farrowing: farrowed, her litter not weaned yet — until the Owner
+  /// records the weaning. Oldest litter first. Same as
+  /// `BreedingController.afterFarrowing`.
+  List<({Breeding breeding, Sow sow})> get afterFarrowing {
+    final today = todayString();
+    final out = <({Breeding breeding, Sow sow})>[];
+    for (final sow in _sows) {
+      if (sow.archived) continue;
+      final life = sowLifecycleOf([
+        for (final b in _breedings)
+          if (b.sowId == sow.id) b,
+      ], today);
+      final b = life.breeding;
+      if (life.status == SowLifecycle.lactating &&
+          b != null &&
+          (b.farrowingDate ?? '').isNotEmpty) {
+        out.add((breeding: b, sow: sow));
+      }
+    }
+    out.sort(
+      (a, b) => a.breeding.farrowingDate!.compareTo(b.breeding.farrowingDate!),
+    );
+    return out;
+  }
 
   int get nearFarrowingCount => confirmedBreedings.where((b) {
         final d = daysRemaining(b);

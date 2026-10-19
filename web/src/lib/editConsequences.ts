@@ -1,5 +1,5 @@
 import { addDaysToDate, daysBetween, PLANNED_WEANING_DAYS, SOW_COLS } from './vaccinationTimeline'
-import type { PregnancyCheck, OpenHeatTask } from './pregnancyCheck'
+import { dayOf, FIRST_WINDOW, windowsOf, type PregnancyCheck, type OpenHeatTask } from './pregnancyCheck'
 import type { Breeding, VaccinationRecord } from './types'
 
 // What a corrected breeding / farrowing date changes — shown on the edit
@@ -30,6 +30,19 @@ export interface BreedingEditPreview {
   otherBefore: string[]
   /** A farrowed cycle: its real gestation length after the change. */
   realGestation: number | null
+  /** Awaiting Check: her heat check days, before → after. */
+  heatWindows: { before: ReturnType<typeof windowsOf>; after: ReturnType<typeof windowsOf> } | null
+  /** Awaiting Check, nothing recorded: the new 1st check window is already over. */
+  firstMissedNow: { from: string; to: string } | null
+  /** Recorded heat checks that would fall before Day 18 (no longer count). */
+  checksTooEarly: { date: string; day: number }[]
+  /** Confirmed pregnancy that would be under Day 18 today. */
+  confirmedTooEarlyDay: number | null
+  /** Not possible: the date would be after her first recorded heat / health check. */
+  block: { kind: 'heat' | 'health'; date: string } | null
+  /** Only say what she actually has. */
+  hasHealthChecks: boolean
+  hasDoneCare: boolean
 }
 
 /** A corrected breeding date (gestation days stay). Null when nothing changes. */
@@ -39,12 +52,19 @@ export function breedingEditPreview(input: {
   records: VaccinationRecord[]
   checks: PregnancyCheck[]
   openHeatTasks: OpenHeatTask[]
+  /** Her health check dates on this pregnancy. */
+  healthCheckDates?: string[]
   today: string
 }): BreedingEditPreview | null {
-  const { breeding, newBreedingDate, records, checks, openHeatTasks, today } = input
+  const { breeding, newBreedingDate, records, checks, openHeatTasks, today, healthCheckDates = [] } = input
   if (!newBreedingDate || newBreedingDate === breeding.breedingDate) return null
   const days = daysBetween(breeding.breedingDate, newBreedingDate)
   const mine = records.filter((r) => r.breedingId === breeding.id)
+  // Waiting for her heat checks (not decided yet).
+  const awaiting = !breeding.completed && breeding.pregnancyStatus === 'pending'
+  const attempt = checks.filter((c) => c.breedingId === breeding.id && c.attemptDate === breeding.breedingDate)
+  const firstCheck = attempt.map((c) => c.checkDate).sort()[0] ?? null
+  const firstHealth = [...healthCheckDates].sort()[0] ?? null
   const moving = breeding.completed
     ? []
     : mine.filter((r) => r.type === 'sow' && !r.completed && r.scheduledDate && r.timingKey && BEFORE_KEYS.has(r.timingKey))
@@ -65,6 +85,29 @@ export function breedingEditPreview(input: {
       .filter((r) => !r.timingKey && (r.completedDate ?? r.scheduledDate ?? '') !== '' && (r.completedDate ?? r.scheduledDate)! < newBreedingDate)
       .map((r) => r.name),
     realGestation: breeding.completed && breeding.farrowingDate ? daysBetween(newBreedingDate, breeding.farrowingDate) : null,
+    heatWindows: awaiting ? { before: windowsOf(breeding.breedingDate), after: windowsOf(newBreedingDate) } : null,
+    firstMissedNow:
+      awaiting &&
+      attempt.length === 0 &&
+      windowsOf(newBreedingDate).first.to < today &&
+      windowsOf(breeding.breedingDate).first.to >= today
+        ? windowsOf(newBreedingDate).first
+        : null,
+    checksTooEarly: attempt
+      .map((c) => ({ date: c.checkDate, day: dayOf(newBreedingDate, c.checkDate) }))
+      .filter((c) => c.day < FIRST_WINDOW.from),
+    confirmedTooEarlyDay:
+      !breeding.completed && breeding.pregnancyStatus === 'confirmed' && dayOf(newBreedingDate, today) < FIRST_WINDOW.from
+        ? dayOf(newBreedingDate, today)
+        : null,
+    block:
+      firstCheck && newBreedingDate > firstCheck
+        ? { kind: 'heat', date: firstCheck }
+        : firstHealth && newBreedingDate > firstHealth
+          ? { kind: 'health', date: firstHealth }
+          : null,
+    hasHealthChecks: healthCheckDates.length > 0,
+    hasDoneCare: mine.some((r) => r.completed),
   }
 }
 
@@ -125,6 +168,14 @@ export function nextBreedingAfter(breedings: Breeding[], breeding: Breeding): st
 
 /** Something to look at before saving (amber) — Save then asks once. */
 export const breedingPreviewWarns = (p: BreedingEditPreview | null) =>
-  Boolean(p && (p.pastPlans.length > 0 || p.checkDays.length > 0 || p.otherBefore.length > 0))
+  Boolean(
+    p &&
+      (p.pastPlans.length > 0 ||
+        p.checkDays.length > 0 ||
+        p.otherBefore.length > 0 ||
+        p.firstMissedNow !== null ||
+        p.checksTooEarly.length > 0 ||
+        p.confirmedTooEarlyDay !== null),
+  )
 export const farrowingPreviewWarns = (p: FarrowingEditPreview | null) =>
   Boolean(p && (p.pastPlans.length > 0 || p.doneBefore > 0 || p.closes))

@@ -1,6 +1,6 @@
 import { FieldNote } from '../ui/FormNotes'
 import { useLanguage } from '../../hooks/useLanguage'
-import { formatDisplayDate } from '../../lib/dates'
+import { formatDisplayDate, formatReadableDate } from '../../lib/dates'
 import type { BreedingEditPreview, FarrowingEditPreview } from '../../lib/editConsequences'
 
 /** "3 days earlier" / "1 day later". */
@@ -31,15 +31,32 @@ export function BreedingEditNotes({ preview }: { preview: BreedingEditPreview | 
   const move = useMoveText()
   if (!preview) return null
   const fmt = (d: string) => formatDisplayDate(d, language)
-  const blue = [
+  const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
+  // "Nov 1 – 7" within a month; "Oct 28 – Nov 3" across two.
+  const range = (w: { from: string; to: string }) => {
+    const [a, b] = [short(w.from), short(w.to)]
+    const [am, bm] = [a.split(' ')[0], b.split(' ')[0]]
+    return am === bm ? `${a} – ${b.slice(bm.length + 1)}` : `${a} – ${b}`
+  }
+  // Before → after, one row each: expected farrowing, then her heat checks.
+  const rows: { label: string; from: string; to: string; note?: string }[] = [
     ...(preview.realGestation === null
-      ? [t('editEfdMoves', { from: fmt(preview.efdFrom), to: fmt(preview.efdTo), move: move(preview.days) })]
-      : [t('editRealGestation', { n: preview.realGestation })]),
+      ? [{ label: t('editRowFarrowing'), from: short(preview.efdFrom), to: short(preview.efdTo), note: move(preview.days) }]
+      : []),
+    ...(preview.heatWindows
+      ? [
+          { label: t('heatRowFirst'), from: range(preview.heatWindows.before.first), to: range(preview.heatWindows.after.first) },
+          { label: t('heatRowSecond'), from: range(preview.heatWindows.before.second), to: range(preview.heatWindows.after.second) },
+        ]
+      : []),
+  ]
+  const blue = [
+    ...(preview.realGestation === null ? [] : [t('editRealGestation', { n: preview.realGestation })]),
     ...(preview.plansMoving > 0 ? [t('editPlansMove', { n: preview.plansMoving, move: move(preview.days) })] : []),
     ...(preview.tasksMoving > 0 ? [t('editTasksMove', { n: preview.tasksMoving })] : []),
     ...(preview.heatTasksMoving > 0 ? [t('editHeatTasksMove', { n: preview.heatTasksMoving })] : []),
-    t('editAssessDays'),
-    t('editDoneStays'),
+    ...(preview.hasHealthChecks ? [t('editAssessDays')] : []),
+    ...(preview.hasDoneCare ? [t('editDoneStays')] : []),
   ]
   const amber = [
     ...(preview.pastPlans.length > 0
@@ -47,11 +64,52 @@ export function BreedingEditNotes({ preview }: { preview: BreedingEditPreview | 
       : []),
     ...(preview.checkDays.length > 0 ? [t('editChecksDays', { list: preview.checkDays.map((d) => t('vaxDayN', { n: d })).join(', ') })] : []),
     ...(preview.otherBefore.length > 0 ? [t('editOtherBefore', { list: preview.otherBefore.join(', ') })] : []),
+    ...(preview.firstMissedNow ? [t('editFirstCheckMissed', { from: short(preview.firstMissedNow.from), to: short(preview.firstMissedNow.to) })] : []),
+    ...preview.checksTooEarly.map((c) => t('editCheckTooEarly', { date: short(c.date), day: c.day })),
+    ...(preview.confirmedTooEarlyDay !== null ? [t('editConfirmedTooEarly', { day: preview.confirmedTooEarlyDay })] : []),
   ]
+  if (preview.block) {
+    return (
+      <FieldNote tone="error" testId="edit-breeding-blocked">
+        {t(preview.block.kind === 'heat' ? 'editAfterHeatCheck' : 'editAfterHealthCheck', { date: fmt(preview.block.date) })}
+      </FieldNote>
+    )
+  }
   return (
     <>
       <FieldNote tone="tip" testId="edit-breeding-moves">
-        <Lines title={t('editIfSave')} lines={blue} />
+        <p className="font-semibold">{t('editIfSave')}</p>
+        {rows.length > 0 && (
+          // Fixed columns and same-width digits: nothing shifts when the date changes.
+          <table data-testid="edit-breeding-dates" className="mt-1.5 w-full table-fixed border-collapse text-left tabular-nums">
+            <colgroup>
+              <col className="w-[38%]" />
+              <col className="w-[28%]" />
+              <col className="w-[34%]" />
+            </colgroup>
+            <thead>
+              <tr className="text-[11px] uppercase tracking-wide text-blue-600">
+                <th className="pb-1 pr-2 font-medium" />
+                <th className="pb-1 pr-2 font-medium">{t('editColNow')}</th>
+                <th className="pb-1 font-medium">{t('editColNew')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.label} className="border-t border-blue-100 align-top">
+                  <td className="py-1 pr-2 font-medium">{r.label}</td>
+                  <td className="py-1 pr-2 text-blue-700/80">{r.from}</td>
+                  <td className="py-1 font-semibold">
+                    {r.to}
+                    {r.note && <span className="block text-xs font-normal text-blue-700/80">{r.note}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {preview.heatWindows && <p className="mt-1 text-xs text-blue-700/80">{t('editRemindersFollow')}</p>}
+        {blue.length > 0 && <Lines lines={blue} />}
       </FieldNote>
       {amber.length > 0 && (
         <FieldNote tone="warn" testId="edit-breeding-warns">

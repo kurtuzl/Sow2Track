@@ -20,6 +20,8 @@ import '../../shared/widgets/confirm_dialog.dart';
 import '../../sow_condition/vaccination/farrowing_day_plan.dart'
     show watchVaxController;
 import '../../state/pregnancy_check_controller.dart';
+import '../../state/health_assessment_controller.dart';
+import '../../models/health_assessment.dart';
 import '../../state/vaccination_controller.dart';
 import '../widgets/edit_consequences_notes.dart';
 import '../../shared/widgets/lucide_icons.dart';
@@ -135,12 +137,19 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
     final checks = listen
         ? context.watch<PregnancyCheckController?>()
         : context.read<PregnancyCheckController?>();
+    final health = listen
+        ? context.watch<HealthAssessmentController?>()
+        : context.read<HealthAssessmentController?>();
     return breedingEditPreview(
       breeding: widget.breeding,
       newBreedingDate: _breedingDate,
       records: vax?.records ?? _records,
       checks: checks?.checks ?? const [],
       openHeatTasks: checks?.openTasks ?? const [],
+      healthCheckDates: [
+        for (final a in health?.assessments ?? const <HealthAssessment>[])
+          if (a.breedingId == widget.breeding.id) a.assessmentDate,
+      ],
       today: todayString(),
     );
   }
@@ -334,7 +343,10 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
           PrimaryButton(
             label: context.t('updateBreeding'),
             loading: _saving,
-            onPressed: options.isEmpty || _dateTooEarly(context)
+            onPressed:
+                options.isEmpty ||
+                    _dateTooEarly(context) ||
+                    _preview(context)?.block != null
                 ? null
                 : _submit,
           ),

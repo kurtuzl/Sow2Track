@@ -364,3 +364,20 @@ test("markUnsuccessful — refused before Day 18 without a heat check; allowed o
   await undoUnsuccessful({ ...OWNER, params: { id: "b9" } }, res);
   assert.equal(res.statusCode, 200);
 });
+
+test("updateBreeding — the date can't move past her first recorded heat check", async () => {
+  const { updateBreeding } = require("../src/controllers/breedingController");
+  const row = {
+    id: "b8", farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1", sow_number: "BELLA",
+    breeding_date: addDays(TODAY, -25), pregnancy_status: "pending", completed: false, gestation_days: 114,
+    breeding_attempts: [{ date: addDays(TODAY, -25), result: "pending" }],
+  };
+  stubDb([
+    [/FROM breedings WHERE id/, { rows: [row] }],
+    [/MIN\(check_date\)/, { rows: [{ heat: addDays(TODAY, -5), health: null }] }],
+  ]);
+  const res = makeRes();
+  await updateBreeding({ ...OWNER, params: { id: "b8" }, body: { breedingDate: addDays(TODAY, -2) } }, res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.reason, "AFTER_HEAT_CHECK");
+});

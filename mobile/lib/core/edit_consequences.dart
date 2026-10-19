@@ -30,6 +30,13 @@ class BreedingEditPreview {
     required this.checkDays,
     required this.otherBefore,
     required this.realGestation,
+    this.heatWindows,
+    this.firstMissedNow,
+    this.checksTooEarly = const [],
+    this.confirmedTooEarlyDay,
+    this.block,
+    this.hasHealthChecks = false,
+    this.hasDoneCare = false,
   });
 
   final int days;
@@ -46,8 +53,36 @@ class BreedingEditPreview {
   /// A farrowed cycle: its real gestation length after the change.
   final int? realGestation;
 
+  /// Awaiting Check: her heat check days, before → after.
+  final ({
+    ({CheckWindow first, CheckWindow second}) before,
+    ({CheckWindow first, CheckWindow second}) after,
+  })? heatWindows;
+
+  /// Awaiting Check, nothing recorded: the new 1st check window is already over.
+  final CheckWindow? firstMissedNow;
+
+  /// Recorded heat checks that would fall before Day 18 (no longer count).
+  final List<({String date, int day})> checksTooEarly;
+
+  /// A confirmed pregnancy that would be under Day 18 today.
+  final int? confirmedTooEarlyDay;
+
+  /// Not possible: the date would be after her first recorded heat check
+  /// ('heat') or health check ('health').
+  final ({String kind, String date})? block;
+
+  /// Only say what she actually has.
+  final bool hasHealthChecks;
+  final bool hasDoneCare;
+
   bool get warns =>
-      pastPlans.isNotEmpty || checkDays.isNotEmpty || otherBefore.isNotEmpty;
+      pastPlans.isNotEmpty ||
+      checkDays.isNotEmpty ||
+      otherBefore.isNotEmpty ||
+      firstMissedNow != null ||
+      checksTooEarly.isNotEmpty ||
+      confirmedTooEarlyDay != null;
 }
 
 /// A corrected breeding date (gestation days stay). Null when nothing changes.
@@ -58,10 +93,22 @@ BreedingEditPreview? breedingEditPreview({
   required List<PregnancyCheck> checks,
   required List<OpenHeatTask> openHeatTasks,
   required String today,
+  List<String> healthCheckDates = const [],
 }) {
   if (newBreedingDate.isEmpty || newBreedingDate == breeding.breedingDate) {
     return null;
   }
+  // Waiting for her heat checks (not decided yet).
+  final awaiting = !breeding.completed && breeding.pregnancyStatus == Breeding.statusPending;
+  final attempt = [
+    for (final c in checks)
+      if (c.breedingId == breeding.id && c.attemptDate == breeding.breedingDate) c,
+  ];
+  final firstCheck = ([for (final c in attempt) c.checkDate]..sort()).firstOrNull;
+  final firstHealth = ([...healthCheckDates]..sort()).firstOrNull;
+  final before = checkWindowsOf(breeding.breedingDate);
+  final after = checkWindowsOf(newBreedingDate);
+  final dayToday = checkDayOf(newBreedingDate, today);
   final days = vaxDaysBetween(breeding.breedingDate, newBreedingDate);
   final mine = [
     for (final r in records)
@@ -112,6 +159,30 @@ BreedingEditPreview? breedingEditPreview({
     realGestation: breeding.completed && farrowed != null && farrowed.isNotEmpty
         ? vaxDaysBetween(newBreedingDate, farrowed)
         : null,
+    heatWindows: awaiting ? (before: before, after: after) : null,
+    firstMissedNow: awaiting &&
+            attempt.isEmpty &&
+            after.first.to.compareTo(today) < 0 &&
+            before.first.to.compareTo(today) >= 0
+        ? after.first
+        : null,
+    checksTooEarly: [
+      for (final c in attempt)
+        if (checkDayOf(newBreedingDate, c.checkDate) < firstWindowFrom)
+          (date: c.checkDate, day: checkDayOf(newBreedingDate, c.checkDate)),
+    ],
+    confirmedTooEarlyDay: !breeding.completed &&
+            breeding.pregnancyStatus == Breeding.statusConfirmed &&
+            dayToday < firstWindowFrom
+        ? dayToday
+        : null,
+    block: firstCheck != null && newBreedingDate.compareTo(firstCheck) > 0
+        ? (kind: 'heat', date: firstCheck)
+        : firstHealth != null && newBreedingDate.compareTo(firstHealth) > 0
+        ? (kind: 'health', date: firstHealth)
+        : null,
+    hasHealthChecks: healthCheckDates.isNotEmpty,
+    hasDoneCare: mine.any((r) => r.completed),
   );
 }
 

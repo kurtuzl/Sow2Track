@@ -12,10 +12,13 @@ import 'lucide_icons.dart';
 enum NoteTone { error, warn, info, tip }
 
 class FieldNote extends StatelessWidget {
-  const FieldNote({super.key, required this.tone, required this.text});
+  const FieldNote({super.key, required this.tone, required this.text, this.child});
 
   final NoteTone tone;
   final String text;
+
+  /// Shown under the text (e.g. a small table).
+  final Widget? child;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +45,17 @@ class FieldNote extends StatelessWidget {
                   child: LucideIcon(Lucide.info, size: 16, color: AppColors.blue600),
                 ),
                 const SizedBox(width: 8),
-                Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: fg, height: 1.35))),
+                Expanded(
+                  child: child == null
+                      ? Text(text, style: TextStyle(fontSize: 13, color: fg, height: 1.35))
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (text.isNotEmpty) Text(text, style: TextStyle(fontSize: 13, color: fg, height: 1.35)),
+                            child!,
+                          ],
+                        ),
+                ),
               ],
             )
           : Text(text, style: TextStyle(fontSize: 13, color: fg, height: 1.35)),

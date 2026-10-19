@@ -734,6 +734,29 @@ const updateBreeding = async (req, res) => {
           message: `The breeding date can't be before the previous breeding attempt (${readableDate(prior)}).`,
         });
       }
+      // Her recorded checks happened after the breeding — the date can't move
+      // past the first one (its Day would be wrong, even negative).
+      const { rows: firstRows } = await pool.query(
+        `SELECT
+           (SELECT MIN(check_date)::text FROM pregnancy_checks WHERE breeding_id = $1 AND attempt_date = $2) AS heat,
+           (SELECT MIN(assessment_date)::text FROM health_assessments WHERE breeding_id = $1) AS health`,
+        [req.params.id, current.breeding_date]
+      );
+      const first = firstRows[0] || {};
+      if (first.heat && body.breedingDate > first.heat) {
+        return res.status(400).json({
+          success: false,
+          reason: "AFTER_HEAT_CHECK",
+          message: `The breeding date can't be after her first recorded heat check (${readableDate(first.heat)}). Delete that check first if it was wrong.`,
+        });
+      }
+      if (first.health && body.breedingDate > first.health) {
+        return res.status(400).json({
+          success: false,
+          reason: "AFTER_HEALTH_CHECK",
+          message: `The breeding date can't be after her first health check on this pregnancy (${readableDate(first.health)}).`,
+        });
+      }
     }
     const nextFarrowingDate = isFarrowingEdit ? farrowingValue.farrowingDate : current.farrowing_date;
     if (nextFarrowingDate && nextFarrowingDate < nextBreedingDate) {

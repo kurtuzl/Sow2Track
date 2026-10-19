@@ -12,6 +12,7 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, VaccinationRecord } from '../../lib/types'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
+import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import type { OpenHeatTask, PregnancyCheck } from '../../lib/pregnancyCheck'
 import { breedingEditPreview, breedingPreviewWarns } from '../../lib/editConsequences'
 import { BreedingEditNotes } from './EditConsequences'
@@ -84,7 +85,12 @@ export function EditBreedingModal({
       : ''
 
   // What a corrected date changes — said before saving.
-  const [care, setCare] = useState<{ records: VaccinationRecord[]; checks: PregnancyCheck[]; openTasks: OpenHeatTask[] } | null>(null)
+  const [care, setCare] = useState<{
+    records: VaccinationRecord[]
+    checks: PregnancyCheck[]
+    openTasks: OpenHeatTask[]
+    healthDates: string[]
+  } | null>(null)
   const dateChanged = Boolean(breedingDate) && breedingDate !== breeding.breedingDate
   useEffect(() => {
     if (!dateChanged || care) return
@@ -92,13 +98,20 @@ export function EditBreedingModal({
     Promise.all([
       Promise.resolve().then(() => vaccinationRecordApi.list()).catch(() => []),
       Promise.resolve().then(() => pregnancyCheckApi.overview()).catch(() => ({ checks: [], openTasks: [] })),
-    ]).then(([records, overview]) => {
-      if (alive) setCare({ records: records ?? [], checks: overview?.checks ?? [], openTasks: overview?.openTasks ?? [] })
+      Promise.resolve().then(() => healthAssessmentApi.list()).catch(() => []),
+    ]).then(([records, overview, assessments]) => {
+      if (alive)
+        setCare({
+          records: records ?? [],
+          checks: overview?.checks ?? [],
+          openTasks: overview?.openTasks ?? [],
+          healthDates: (assessments ?? []).filter((a) => a.breedingId === breeding.id).map((a) => a.assessmentDate),
+        })
     })
     return () => {
       alive = false
     }
-  }, [dateChanged, care])
+  }, [dateChanged, care, breeding.id])
   const preview =
     dateChanged && !dateTooEarly
       ? breedingEditPreview({
@@ -107,6 +120,7 @@ export function EditBreedingModal({
           records: care?.records ?? [],
           checks: care?.checks ?? [],
           openHeatTasks: care?.openTasks ?? [],
+          healthCheckDates: care?.healthDates ?? [],
           today,
         })
       : null
@@ -255,7 +269,7 @@ export function EditBreedingModal({
         </div>
 
         <ModalFooter>
-          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={dateTooEarly}>
+          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={dateTooEarly || Boolean(preview?.block)}>
             {t('updateBreeding')}
           </Button>
         </ModalFooter>

@@ -327,3 +327,40 @@ test("listChecks also returns each sow's open Heat Check task (who and when)", a
   await listChecks({ farmId: "farm-1" }, res);
   assert.deepEqual(res.body.openTasks, [{ taskId: "t1", sowId: "s1", assignedTo: "c1", assigneeName: "Juan", dueDate: "2026-10-19", dueTime: "07:00" }]);
 });
+
+// "Not pregnant": nobody can tell before Day 18 — unless heat was recorded.
+test("markUnsuccessful — refused before Day 18 without a heat check; allowed once heat was seen; Undo reopens it", async () => {
+  const { markUnsuccessful, undoUnsuccessful } = require("../src/controllers/breedingController");
+  const early = {
+    id: "b9", farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1", sow_number: "BELLA",
+    breeding_date: addDays(TODAY, -6), pregnancy_status: "pending", completed: false,
+    breeding_attempts: [{ date: addDays(TODAY, -6), result: "pending" }],
+  };
+  stubDb([[/FROM breedings WHERE id/, { rows: [early] }]]);
+  let res = makeRes();
+  await markUnsuccessful({ ...OWNER, params: { id: "b9" }, body: {} }, res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.message, /Too early to decide/);
+
+  let saved = null;
+  stubDb([
+    [/FROM breedings WHERE id/, { rows: [early] }],
+    [/FROM pregnancy_checks/, { rows: [{ "?column?": 1 }] }],
+    [/UPDATE breedings SET pregnancy_status/, (sql, params) => {
+      saved = JSON.parse(params[1]);
+      return { rows: [{ ...early, pregnancy_status: "unsuccessful" }] };
+    }],
+  ]);
+  res = makeRes();
+  await markUnsuccessful({ ...OWNER, params: { id: "b9" }, body: { reason: "heat-seen" } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(saved[0].reason, "heat-seen");
+
+  stubDb([
+    [/FROM breedings WHERE id/, { rows: [{ ...early, pregnancy_status: "unsuccessful" }] }],
+    [/UPDATE breedings SET pregnancy_status = 'pending'/, { rows: [early] }],
+  ]);
+  res = makeRes();
+  await undoUnsuccessful({ ...OWNER, params: { id: "b9" } }, res);
+  assert.equal(res.statusCode, 200);
+});

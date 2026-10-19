@@ -61,8 +61,14 @@ class BreedingApi {
   Future<Breeding> confirmPregnancy(String id) =>
       _one(_client.post('/api/breedings/$id/confirm'));
 
-  Future<Breeding> markUnsuccessful(String id) =>
-      _one(_client.post('/api/breedings/$id/unsuccessful'));
+  /// "Not pregnant" — with why ('heat-seen' / 'other').
+  Future<Breeding> markUnsuccessful(String id, {String? reason}) => _one(
+    _client.post('/api/breedings/$id/unsuccessful', body: {'reason': ?reason}),
+  );
+
+  /// Undo "Not pregnant" — back to Awaiting Check.
+  Future<Breeding> undoUnsuccessful(String id) =>
+      _one(_client.post('/api/breedings/$id/undo-unsuccessful'));
 
   /// A confirmed pregnancy lost before farrowing — kept as a failed breeding.
   /// [note]: "other" — what happened, in the Owner's words.

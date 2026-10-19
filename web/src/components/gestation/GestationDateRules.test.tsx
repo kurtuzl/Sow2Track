@@ -169,8 +169,8 @@ describe('PendingBreedingCard — confirm + rebreed date rules', () => {
     expect(screen.getByTestId('confirm-from-day').textContent).toBe(
       t('confirmFromDay', { date: formatDisplayDate(plusDays(13), 'en') }),
     )
-    // Unsuccessful stays allowed any time.
-    expect((screen.getByRole('button', { name: en.unsuccessful }) as HTMLButtonElement).disabled).toBe(false)
+    // Not pregnant waits too (unless heat was recorded) — nobody can tell yet.
+    expect((screen.getByRole('button', { name: en.notPregnantButton }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('enables Confirm (no hint) from Day 18', () => {

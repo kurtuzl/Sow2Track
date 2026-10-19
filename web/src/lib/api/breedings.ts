@@ -8,6 +8,9 @@ import { apiRequest } from './client'
  * request carries the Firebase ID token as a Bearer header via `apiRequest`.
  */
 
+/** Why the Owner marked her not pregnant. */
+export type NotPregnantReason = 'heat-seen' | 'other'
+
 export interface BreedingUpdateInput {
   breedingDate?: string
   gestationDays?: number
@@ -41,7 +44,10 @@ export interface BreedingApi {
   create(input: BreedingInput): Promise<Breeding>
   update(id: string, patch: BreedingUpdateInput): Promise<Breeding>
   confirm(id: string): Promise<Breeding>
-  markUnsuccessful(id: string): Promise<Breeding>
+  /** "Not pregnant" — with why (heat seen / other). */
+  markUnsuccessful(id: string, reason?: NotPregnantReason): Promise<Breeding>
+  /** Undo "Not pregnant" — back to Awaiting Check. */
+  undoUnsuccessful(id: string): Promise<Breeding>
   /** A confirmed pregnancy lost before farrowing — kept as a failed breeding. */
   markLost(id: string, input: { lostDate: string; reason: LostReason; note?: string }): Promise<Breeding>
   rebreed(id: string, input: RebreedInput): Promise<Breeding>
@@ -87,9 +93,16 @@ export const breedingApi: BreedingApi = {
     )
     return res.breeding
   },
-  async markUnsuccessful(id) {
+  async markUnsuccessful(id, reason) {
     const res = await apiRequest<{ breeding: Breeding }>(
       `/api/breedings/${id}/unsuccessful`,
+      { method: 'POST', body: reason ? { reason } : undefined },
+    )
+    return res.breeding
+  },
+  async undoUnsuccessful(id) {
+    const res = await apiRequest<{ breeding: Breeding }>(
+      `/api/breedings/${id}/undo-unsuccessful`,
       { method: 'POST' },
     )
     return res.breeding

@@ -5,16 +5,20 @@ import { DateField } from '../ui/DateField'
 import { TextArea } from '../ui/TextArea'
 import { Button } from '../ui/Button'
 import { useLanguage } from '../../hooks/useLanguage'
-import { getTodayString } from '../../lib/dates'
+import { formatReadableDate, getTodayString } from '../../lib/dates'
 import {
   addDays,
   checkInputError,
+  checkRoundOf,
   dayOf,
   FIRST_WINDOW,
+  meaningOf,
   type CheckMethod,
   type CheckResult,
+  type PregnancyCheck,
   type PregnancyCheckInput,
 } from '../../lib/pregnancyCheck'
+import { HeatMeaningBox } from './HeatMeaningBox'
 
 interface HeatCheckModalProps {
   open: boolean
@@ -25,42 +29,49 @@ interface HeatCheckModalProps {
   onSave: (input: PregnancyCheckInput) => void
   /** "This completes the heat check task (due Nov 1)" — when she has one. */
   taskLine?: string | null
+  /** This attempt's checks so far — "What this means" counts them too. */
+  checks?: PregnancyCheck[]
 }
 
-const METHODS: [CheckMethod, 'heatMethodBoar' | 'heatMethodBackPressure' | 'heatMethodUltrasound'][] = [
-  ['boar', 'heatMethodBoar'],
+// Small farms check by watching her: a boar near her, or pressing on her
+// back. (Ultrasound isn't offered; old scan records still show.)
+const METHODS: [CheckMethod, 'heatMethodBoar' | 'heatMethodBackPressure'][] = [
   ['back-pressure', 'heatMethodBackPressure'],
-  ['ultrasound', 'heatMethodUltrasound'],
+  ['boar', 'heatMethodBoar'],
 ]
 
-/** "Record heat check": how she was checked and what was seen. */
-export function HeatCheckModal({ open, onClose, sowNumber, breedingDate, saving, onSave, taskLine }: HeatCheckModalProps) {
-  const { t } = useLanguage()
+const RESULTS: [CheckResult, 'heatResultHeat' | 'heatResultNoHeat'][] = [
+  ['no-heat', 'heatResultNoHeat'],
+  ['heat', 'heatResultHeat'],
+]
+
+/** "Record heat check": which check it is, how she was checked, whether she
+ *  is in heat — and what that means, shown while choosing. */
+export function HeatCheckModal({
+  open,
+  onClose,
+  sowNumber,
+  breedingDate,
+  saving,
+  onSave,
+  taskLine,
+  checks = [],
+}: HeatCheckModalProps) {
+  const { t, language } = useLanguage()
   const today = getTodayString()
   const [method, setMethod] = useState<CheckMethod | null>(null)
   const [result, setResult] = useState<CheckResult | null>(null)
   const [checkDate, setCheckDate] = useState(today)
   const [notes, setNotes] = useState('')
 
-  const scan = method === 'ultrasound'
-  const results: [CheckResult, 'heatResultHeat' | 'heatResultNoHeat' | 'scanResultPregnant' | 'scanResultNotPregnant'][] =
-    scan
-      ? [
-          ['pregnant', 'scanResultPregnant'],
-          ['not-pregnant', 'scanResultNotPregnant'],
-        ]
-      : [
-          ['heat', 'heatResultHeat'],
-          ['no-heat', 'heatResultNoHeat'],
-        ]
   const input = method && result ? { method, result, checkDate, notes: notes.trim() } : null
   const error = input ? checkInputError(input, breedingDate, today) : null
-
-  function pickMethod(m: CheckMethod) {
-    // Heat results and scan results are different answers.
-    if ((m === 'ultrasound') !== scan) setResult(null)
-    setMethod(m)
-  }
+  const day = dayOf(breedingDate, checkDate || today)
+  const round = checkRoundOf(breedingDate, checkDate || today)
+  // What this check would mean, counted with her earlier ones.
+  const preview =
+    result && !error ? meaningOf(breedingDate, [...checks, { checkDate, result, createdAt: '~' }], today) : null
+  const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
 
   const choice = (selected: boolean, label: string, onClick: () => void, testId: string) => (
     <button
@@ -89,7 +100,7 @@ export function HeatCheckModal({ open, onClose, sowNumber, breedingDate, saving,
       open={open}
       onClose={onClose}
       title={t('recordHeatCheck')}
-      description={`${sowNumber} · ${t('heatCheckDayLine', { day: dayOf(breedingDate, checkDate || today) })}`}
+      description={`${sowNumber} · ${t(round === 1 ? 'heatRowFirst' : 'heatRowSecond')} · ${t('heatCheckDayLine', { day })}`}
     >
       <div className="space-y-5 p-6" data-testid="heat-check-form">
         {taskLine && (
@@ -102,21 +113,19 @@ export function HeatCheckModal({ open, onClose, sowNumber, breedingDate, saving,
           </p>
         )}
         <div>
-          <p className="mb-2 text-sm font-semibold text-neutral-800">{t('heatCheckHowLabel')}</p>
+          <p className="text-sm font-semibold text-neutral-800">{t('heatCheckSignsLabel')}</p>
+          <p className="mb-2 mt-0.5 text-xs text-neutral-500">{t('heatSignsHint')}</p>
           <div className="flex flex-wrap gap-2">
-            {METHODS.map(([m, key]) => choice(method === m, t(key), () => pickMethod(m), `heat-method-${m}`))}
+            {RESULTS.map(([r, key]) => choice(result === r, t(key), () => setResult(r), `heat-result-${r}`))}
           </div>
         </div>
 
-        {method && (
-          <div>
-            <p className="text-sm font-semibold text-neutral-800">{t(scan ? 'scanResultLabel' : 'heatCheckSignsLabel')}</p>
-            {!scan && <p className="mb-2 mt-0.5 text-xs text-neutral-500">{t('heatSignsHint')}</p>}
-            <div className={`flex flex-wrap gap-2 ${scan ? 'mt-2' : ''}`}>
-              {results.map(([r, key]) => choice(result === r, t(key), () => setResult(r), `heat-result-${r}`))}
-            </div>
+        <div>
+          <p className="mb-2 text-sm font-semibold text-neutral-800">{t('heatCheckHowLabel')}</p>
+          <div className="flex flex-wrap gap-2">
+            {METHODS.map(([m, key]) => choice(method === m, t(key), () => setMethod(m), `heat-method-${m}`))}
           </div>
-        )}
+        </div>
 
         <DateField
           label={t('heatCheckDateLabel')}
@@ -126,6 +135,15 @@ export function HeatCheckModal({ open, onClose, sowNumber, breedingDate, saving,
           minDate={addDays(breedingDate, FIRST_WINDOW.from)}
           maxDate={today}
         />
+
+        {preview && (
+          <HeatMeaningBox
+            testId="heat-check-meaning"
+            title={t('heatMeaningTitle')}
+            meaning={preview}
+            text={t(preview.key, preview.next ? { from: short(preview.next.from), to: short(preview.next.to) } : {})}
+          />
+        )}
 
         <TextArea label={t('heatCheckNotesLabel')} value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={500} />
 
@@ -156,4 +174,3 @@ export function HeatCheckModal({ open, onClose, sowNumber, breedingDate, saving,
     </Modal>
   )
 }
-

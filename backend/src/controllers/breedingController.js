@@ -997,7 +997,25 @@ const updateBreeding = async (req, res) => {
 
 /** The decision's state change. `actor` = { uid, name, role }. Returns
  *  { saved, changed } or { error: { status, message } }. */
-const applyDecision = async (current, decision, actor, farmId) => {
+/** Why the Owner marked her not pregnant (saved on that attempt). */
+const NOT_PREGNANT_REASONS = ["heat-seen", "other"];
+
+/** "Not pregnant" before Day 18: nobody can tell yet — unless heat was
+ *  already recorded for this attempt. (A breeding entered by mistake is
+ *  deleted instead.) */
+const notPregnantTooEarlyError = async (current, today) => {
+  if (!confirmTooEarlyError(current.breeding_date, today)) return null;
+  const { rows } = await pool.query(
+    `SELECT 1 FROM pregnancy_checks
+      WHERE breeding_id = $1 AND attempt_date = $2 AND result IN ('heat', 'not-pregnant')
+      LIMIT 1`,
+    [current.id, current.breeding_date]
+  );
+  if (rows.length > 0) return null;
+  return confirmTooEarlyError(current.breeding_date, today).replace("to confirm", "to decide");
+};
+
+const applyDecision = async (current, decision, actor, farmId, reason = null) => {
   const toConfirmed = decision === "confirmed";
   // A pregnancy can't be confirmed for a breeding that hasn't happened yet.
   if (toConfirmed && current.breeding_date > manilaToday()) {
@@ -1006,13 +1024,19 @@ const applyDecision = async (current, decision, actor, farmId) => {
     };
   }
   // Nobody can tell before the first heat check (Day 18).
-  const tooEarly = toConfirmed ? confirmTooEarlyError(current.breeding_date, manilaToday()) : null;
+  const tooEarly = toConfirmed
+    ? confirmTooEarlyError(current.breeding_date, manilaToday())
+    : current.pregnancy_status === "unsuccessful"
+      ? null
+      : await notPregnantTooEarlyError(current, manilaToday());
   if (tooEarly) return { error: { status: 400, message: tooEarly } };
   // Captured BEFORE the update: a repeated call must not re-notify (or plan
   // the pen transfer again).
   const changed = current.pregnancy_status !== decision;
   const saved = await withTransaction(async (client) => {
     const nextAttempts = withLastAttempt(current.breeding_attempts, decision);
+    // Why she's not pregnant, kept on that attempt.
+    if (!toConfirmed && reason && nextAttempts.length > 0) nextAttempts[nextAttempts.length - 1].reason = reason;
     const { rows: updatedRows } = await client.query(
       `UPDATE breedings SET pregnancy_status = $1, breeding_attempts = $2,
          pregnancy_decided_by_uid = $3, pregnancy_decided_by_name = $4, pregnancy_decided_by_role = $5,
@@ -1115,8 +1139,37 @@ const markPregnancyLost = async (req, res) => {
 
 // POST /api/breedings/:id/confirm
 const confirmPregnancy = (req, res) => ownerDecision(req, res, "confirmed");
-// POST /api/breedings/:id/unsuccessful
+// POST /api/breedings/:id/unsuccessful { reason?: "heat-seen" | "other" }
 const markUnsuccessful = (req, res) => ownerDecision(req, res, "unsuccessful");
+
+// POST /api/breedings/:id/undo-unsuccessful — Owner. "Undo" right after
+// marking her not pregnant: back to Awaiting Check (her heat checks stay).
+// Only while she hasn't been bred again.
+const undoUnsuccessful = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [req.params.id]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    if (current.completed || current.pregnancy_status !== "unsuccessful") {
+      return res.status(409).json({ success: false, message: "Only a breeding marked not pregnant can be undone." });
+    }
+    const attempts = withLastAttempt(current.breeding_attempts, "pending");
+    if (attempts.length > 0) delete attempts[attempts.length - 1].reason;
+    const { rows: updated } = await pool.query(
+      `UPDATE breedings SET pregnancy_status = 'pending', breeding_attempts = $1,
+         pregnancy_decided_by_uid = NULL, pregnancy_decided_by_name = NULL, pregnancy_decided_by_role = NULL,
+         pregnancy_decided_at = NULL, updated_at = now()
+       WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
+      [JSON.stringify(attempts), current.id]
+    );
+    res.json({ success: true, breeding: serializeBreeding(updated[0]) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to undo." });
+  }
+};
 
 const ownerDecision = async (req, res, decision) => {
   try {
@@ -1126,7 +1179,8 @@ const ownerDecision = async (req, res, decision) => {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
     const actor = { uid: req.user.uid, name: req.userProfile?.displayName || req.userProfile?.email || "Owner", role: "Owner" };
-    const result = await applyDecision(current, decision, actor, req.farmId);
+    const reason = NOT_PREGNANT_REASONS.includes(req.body?.reason) ? req.body.reason : null;
+    const result = await applyDecision(current, decision, actor, req.farmId, reason);
     if (result.error) return res.status(result.error.status).json({ success: false, message: result.error.message });
 
     if (result.changed) {
@@ -1933,6 +1987,7 @@ module.exports = {
   updateBreeding,
   confirmPregnancy,
   markUnsuccessful,
+  undoUnsuccessful,
   confirmMyPregnancy,
   markMyUnsuccessful,
   rebreed,

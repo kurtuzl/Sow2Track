@@ -15,6 +15,7 @@ Future<bool> showConfirmDialog(
   required String message,
   required String confirmLabel,
   required Color confirmColor,
+  Widget? extra,
 }) async {
   final result = await showDialog<bool>(
     context: context,
@@ -63,6 +64,10 @@ Future<bool> showConfirmDialog(
                           color: AppColors.neutral500,
                         ),
                       ),
+                      if (extra != null) ...[
+                        const SizedBox(height: 12),
+                        extra,
+                      ],
                     ],
                   ),
                 ),

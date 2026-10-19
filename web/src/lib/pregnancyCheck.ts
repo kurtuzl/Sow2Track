@@ -264,3 +264,55 @@ export const reminderHourLabel = (hour: number) => {
   const h = ((hour % 24) + 24) % 24
   return `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? 'AM' : 'PM'}`
 }
+
+// ── What the checks mean (the form's preview and the card's result box) ────
+
+/** A heat (or old "not pregnant" scan) result, then a later no-heat one:
+ *  the checks disagree — check her again rather than trust either. */
+export function checksDisagree(checks: Pick<PregnancyCheck, 'checkDate' | 'result' | 'createdAt'>[]): boolean {
+  const list = [...checks].sort(
+    (a, b) => a.checkDate.localeCompare(b.checkDate) || String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')),
+  )
+  const firstBad = list.findIndex((c) => c.result === 'heat' || c.result === 'not-pregnant')
+  return firstBad >= 0 && list.slice(firstBad + 1).some((c) => c.result === 'no-heat' || c.result === 'pregnant')
+}
+
+export interface CheckMeaning {
+  tone: 'good' | 'bad' | 'warn'
+  key: TranslationKey
+  /** The 2nd check's window, for "Next: 2nd check {from}–{to}". */
+  next?: { from: string; to: string }
+}
+
+/** What her checks so far mean, in plain words — null before any check. The
+ *  app only suggests; the Owner decides. */
+export function meaningOf(
+  breedingDate: string,
+  checks: Pick<PregnancyCheck, 'checkDate' | 'result' | 'createdAt'>[],
+  today: string,
+): CheckMeaning | null {
+  if (checks.length === 0) return null
+  if (checksDisagree(checks)) return { tone: 'warn', key: 'heatMeaningDisagree' }
+  const status = checkStatusOf(breedingDate, checks, today)
+  switch (status.phase) {
+    case 'heat-seen':
+      return { tone: 'bad', key: 'heatMeaningHeat' }
+    case 'no-return':
+    case 'scan-pregnant':
+      return { tone: 'good', key: 'heatMeaningNoReturn' }
+    case 'waiting-second':
+    case 'second-due':
+    case 'second-missed':
+      return { tone: 'good', key: 'heatMeaningFirstNoHeat', next: status.windows.second }
+    default:
+      return null
+  }
+}
+
+/** "1st" or "2nd" heat check, by the day she's checked. */
+export const checkRoundOf = (breedingDate: string, checkDate: string): 1 | 2 =>
+  dayOf(breedingDate, checkDate) >= SECOND_WINDOW.from ? 2 : 1
+
+/** Heat was recorded for this attempt — "Not pregnant" may be chosen before Day 18. */
+export const heatRecorded = (checks: Pick<PregnancyCheck, 'result'>[]) =>
+  checks.some((c) => c.result === 'heat' || c.result === 'not-pregnant')

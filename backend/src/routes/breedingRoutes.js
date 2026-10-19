@@ -5,6 +5,7 @@ const {
   updateBreeding,
   confirmPregnancy,
   markUnsuccessful,
+  undoUnsuccessful,
   markPregnancyLost,
   confirmMyPregnancy,
   markMyUnsuccessful,
@@ -52,6 +53,7 @@ router.post("/", createBreeding);
 router.patch("/:id", updateBreeding);
 router.post("/:id/confirm", confirmPregnancy);
 router.post("/:id/unsuccessful", markUnsuccessful);
+router.post("/:id/undo-unsuccessful", undoUnsuccessful);
 // A confirmed pregnancy that ended before farrowing.
 router.post("/:id/lost", markPregnancyLost);
 router.post("/:id/rebreed", rebreed);

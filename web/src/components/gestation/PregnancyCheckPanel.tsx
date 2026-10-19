@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { Bell, BellOff, ClipboardCheck, Trash2 } from 'lucide-react'
 import { WhoBox } from '../ui/WhoBox'
 import { HeatCheckModal } from './HeatCheckModal'
+import { HeatMeaningBox } from './HeatMeaningBox'
 import { useLanguage } from '../../hooks/useLanguage'
 import { formatReadableDate, formatTimeString12h, getTodayString } from '../../lib/dates'
 import {
   attemptChecks,
   checkRowsOf,
+  meaningOf,
   METHOD_KEYS,
   PHASE_DISPLAY,
   recordBlockOf,
@@ -101,6 +103,8 @@ export function PregnancyCheckPanel({
           : null
       })()
   const decided = status.suggestion !== null
+  // Her result so far, in plain words.
+  const meaning = meaningOf(breeding.breedingDate, mine, today)
   const givenToCaretaker = Boolean(openTask?.assignedTo)
 
   async function save(input: PregnancyCheckInput) {
@@ -197,6 +201,17 @@ export function PregnancyCheckPanel({
           ))}
         </div>
       </div>
+
+      {meaning && (
+        <div className="mt-2">
+          <HeatMeaningBox
+            testId="heat-check-result"
+            title={t('heatResultSoFar')}
+            meaning={meaning}
+            text={t(meaning.key, meaning.next ? { from: short(meaning.next.from), to: short(meaning.next.to) } : {})}
+          />
+        </div>
+      )}
 
       {mine.length > 0 && (
         <ul className="mt-2 space-y-1" data-testid="pregnancy-check-list">
@@ -327,6 +342,7 @@ export function PregnancyCheckPanel({
           saving={saving}
           onSave={(input) => void save(input)}
           taskLine={openTask ? t('heatSheetTaskLine', { date: short(openTask.dueDate) }) : null}
+          checks={mine}
         />
       )}
     </div>

@@ -17,7 +17,7 @@ import { sowLifecycleOf } from '../../lib/vaccinationTimeline'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { UsePreviousPlanModal } from '../../components/gestation/UsePreviousPlanModal'
 import { PregnancyLostModal } from '../../components/gestation/PregnancyLostModal'
-import { breedingApi, type RebreedInput } from '../../lib/api/breedings'
+import { breedingApi, type NotPregnantReason, type RebreedInput } from '../../lib/api/breedings'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import {
   addDaysToDate,
@@ -543,8 +543,24 @@ export function GestationPage() {
     })
   }
 
-  function handleUnsuccessful(id: string) {
-    void runAction(id, () => breedingApi.markUnsuccessful(id), t('breedingMarkedUnsuccessful'))
+  // Not pregnant → Needs Rebreeding, with Undo right after.
+  async function handleUnsuccessful(id: string, reason: NotPregnantReason) {
+    setBusyId(id)
+    try {
+      const updated = await breedingApi.markUnsuccessful(id, reason)
+      setBreedings((prev) => prev.map((b) => (b.id === id ? updated : b)))
+      toast.success(t('breedingMarkedNotPregnant', { sow: updated.sowNumber }), {
+        duration: 8000,
+        action: {
+          label: t('undoAction'),
+          onClick: () => void runAction(id, () => breedingApi.undoUnsuccessful(id), t('notPregnantUndone')),
+        },
+      })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateBreeding'))
+    } finally {
+      setBusyId(null)
+    }
   }
 
   function handleRebreed(id: string, input: RebreedInput) {
@@ -925,7 +941,7 @@ export function GestationPage() {
                             breeding={breeding}
                             busy={busyId === breeding.id}
                             onConfirm={() => handleConfirm(breeding.id)}
-                            onUnsuccessful={() => handleUnsuccessful(breeding.id)}
+                            onUnsuccessful={(reason) => void handleUnsuccessful(breeding.id, reason)}
                             onRebreed={(input) => handleRebreed(breeding.id, input)}
                             onEdit={() => setEditing(breeding)}
                             onDelete={() => startDelete(breeding.id)}

@@ -410,3 +410,54 @@ String reminderHourLabel(int hour) {
   final h = hour % 24;
   return '${h % 12 == 0 ? 12 : h % 12}:00 ${h < 12 ? 'AM' : 'PM'}';
 }
+
+// ── What the checks mean (the sheet's preview and the card's result box) ───
+
+typedef CheckLike = ({String checkDate, String result, String? createdAt});
+
+List<CheckLike> _sorted(List<CheckLike> checks) => [...checks]
+  ..sort((a, b) {
+    final byDate = a.checkDate.compareTo(b.checkDate);
+    return byDate != 0 ? byDate : (a.createdAt ?? '').compareTo(b.createdAt ?? '');
+  });
+
+/// A heat (or old "not pregnant" scan) result, then a later no-heat one: the
+/// checks disagree — check her again rather than trust either. Same as Web.
+bool checksDisagree(List<CheckLike> checks) {
+  final list = _sorted(checks);
+  final firstBad = list.indexWhere((c) => c.result == 'heat' || c.result == 'not-pregnant');
+  return firstBad >= 0 &&
+      list.skip(firstBad + 1).any((c) => c.result == 'no-heat' || c.result == 'pregnant');
+}
+
+/// What her checks so far mean: tone ('good' / 'bad' / 'warn'), a text key,
+/// and the 2nd check's window for "Next: …".
+typedef CheckMeaning = ({String tone, String key, CheckWindow? next});
+
+/// Null before any check. The app only suggests; the Owner decides.
+CheckMeaning? meaningOf(String breedingDate, List<CheckLike> checks, String today) {
+  if (checks.isEmpty) return null;
+  if (checksDisagree(checks)) return (tone: 'warn', key: 'heatMeaningDisagree', next: null);
+  final status = checkStatusOf(breedingDate, checks, today);
+  return switch (status.phase) {
+    'heat-seen' => (tone: 'bad', key: 'heatMeaningHeat', next: null),
+    'no-return' || 'scan-pregnant' => (tone: 'good', key: 'heatMeaningNoReturn', next: null),
+    'waiting-second' || 'second-due' || 'second-missed' =>
+      (tone: 'good', key: 'heatMeaningFirstNoHeat', next: status.windows.second),
+    _ => null,
+  };
+}
+
+/// [meaningOf] for saved checks.
+CheckMeaning? meaningOfChecks(String breedingDate, List<PregnancyCheck> checks, String today) =>
+    meaningOf(breedingDate, [
+      for (final c in checks) (checkDate: c.checkDate, result: c.result, createdAt: c.createdAt),
+    ], today);
+
+/// 1st or 2nd heat check, by the day she's checked.
+int checkRoundOf(String breedingDate, String checkDate) =>
+    checkDayOf(breedingDate, checkDate) >= secondWindowFrom ? 2 : 1;
+
+/// Heat was recorded for this attempt — "Not pregnant" may be chosen before Day 18.
+bool heatRecorded(List<PregnancyCheck> checks) =>
+    checks.any((c) => c.result == 'heat' || c.result == 'not-pregnant');

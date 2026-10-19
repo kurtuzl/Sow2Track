@@ -108,7 +108,7 @@ describe("GestationPage — Use last cycle's plan", () => {
     renderPage()
     fireEvent.click(await screen.findByTestId('gestation-tab-awaiting'))
     fireEvent.click(within(screen.getByTestId('awaiting-section')).getByRole('button', { name: en.confirmPregnant }))
-    fireEvent.click(await screen.findByRole('button', { name: en.confirmAnyway }))
+    fireEvent.click(await screen.findByTestId('confirm-pregnant-yes'))
 
     const modal = await screen.findByTestId('previous-plan-modal')
     expect(screen.getByText("Use last cycle's plan for AUG 31?")).toBeTruthy()

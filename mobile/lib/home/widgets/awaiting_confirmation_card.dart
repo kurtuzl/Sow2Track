@@ -115,22 +115,97 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
     }
   }
 
-  /// Confirm with no heat check recorded: allowed, after a soft note.
+  /// Confirm: always one short question — what happens next, and how sure
+  /// the checks are (none yet / only the 1st / they disagree).
   Future<bool> _okToConfirm(
     List<PregnancyCheck> thisAttempt,
     bool showingChecks,
   ) async {
-    if (!showingChecks || thisAttempt.isNotEmpty) return true;
+    final today = todayString();
+    final status = statusOfChecks(b.breedingDate, thisAttempt, today);
+    String short(String iso) =>
+        context.fmtDateRead(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
+    final note = !showingChecks
+        ? null
+        : thisAttempt.isEmpty
+        ? context.tRead('confirmWithoutCheckBody', {'sow': b.sowNumber})
+        : checksDisagree([
+            for (final c in thisAttempt)
+              (checkDate: c.checkDate, result: c.result, createdAt: c.createdAt),
+          ])
+        ? context.tRead('heatMeaningDisagree')
+        : const {'waiting-second', 'second-due', 'second-missed'}.contains(status.phase)
+        ? context.tRead('confirmAfterFirstNote', {
+            'date': short(status.windows.second.from),
+          })
+        : null;
     return showConfirmDialog(
       context,
-      icon: Lucide.circleQuestionMark,
-      iconColor: AppColors.amber600,
-      iconBackground: AppColors.amber100,
-      title: context.tRead('confirmWithoutCheckTitle'),
-      message: context.tRead('confirmWithoutCheckBody', {'sow': b.sowNumber}),
-      confirmLabel: context.tRead('confirmAnyway'),
+      icon: Lucide.circleCheck,
+      iconColor: AppColors.emerald600,
+      iconBackground: AppColors.emerald100,
+      title: context.tRead('confirmDialogTitle', {'sow': b.sowNumber}),
+      message: context.tRead('confirmDialogBody', {
+        'date': context.fmtDateRead(b.expectedFarrowingDate),
+      }),
+      confirmLabel: context.tRead('confirmPregnant'),
       confirmColor: AppColors.emerald600,
+      extra: note == null
+          ? null
+          : Container(
+              key: const Key('confirmNote'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.amber50,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                note,
+                style: const TextStyle(fontSize: 12, color: AppColors.amber800),
+              ),
+            ),
     );
+  }
+
+  /// Not pregnant: asked first, with why. Null on cancel.
+  Future<String?> _askNotPregnant(bool heatSeen) async {
+    final reason = ValueNotifier<String>(heatSeen ? 'heat-seen' : 'other');
+    final ok = await showConfirmDialog(
+      context,
+      icon: Lucide.circleX,
+      iconColor: AppColors.red600,
+      iconBackground: AppColors.red100,
+      title: context.tRead('notPregnantTitle', {'sow': b.sowNumber}),
+      message: context.tRead('notPregnantBody'),
+      confirmLabel: context.tRead('notPregnantButton'),
+      confirmColor: AppColors.red600,
+      extra: _NotPregnantReason(reason: reason),
+    );
+    final picked = reason.value;
+    reason.dispose();
+    return ok ? picked : null;
+  }
+
+  /// Not pregnant → Needs Rebreeding, with Undo right after.
+  Future<void> _markNotPregnant(BreedingController c, String reason) async {
+    setState(() => _busy = true);
+    try {
+      await c.markUnsuccessful(b.id, reason: reason);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final id = b.id;
+      showSnack(
+        context,
+        context.tRead('breedingMarkedNotPregnant', {'sow': b.sowNumber}),
+        actionLabel: context.tRead('undoAction'),
+        onAction: () => c.undoUnsuccessful(id).catchError((_) {}),
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() => _busy = false);
+        showSnack(context, describeError(error), isError: true);
+      }
+    }
   }
 
   Breeding get b => widget.breeding;
@@ -545,19 +620,29 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: _FullButton(
-                              label: context.t('unsuccessful'),
+                              key: const Key('notPregnantButton'),
+                              label: context.t('notPregnantButton'),
                               icon: Lucide.circleX,
                               danger: true,
-                              // A check saw heat: Unsuccessful is suggested.
+                              // A check saw heat: Not pregnant is suggested.
                               emphasized: suggestion == 'unsuccessful',
-                              onPressed: _busy
+                              // From Day 18 too — earlier only once heat
+                              // was recorded (nobody can tell before).
+                              onPressed:
+                                  _busy ||
+                                      _breedingInFuture ||
+                                      (_confirmTooEarly &&
+                                          !heatRecorded(thisAttempt))
                                   ? null
-                                  : () => _run(
-                                      () => c.markUnsuccessful(b.id),
-                                      context.tRead('markedUnsuccessfulFor', {
-                                        'sow': b.sowNumber,
-                                      }),
-                                    ),
+                                  : () async {
+                                      final reason = await _askNotPregnant(
+                                        heatRecorded(thisAttempt),
+                                      );
+                                      if (reason == null || !context.mounted) {
+                                        return;
+                                      }
+                                      await _markNotPregnant(c, reason);
+                                    },
                             ),
                           ),
                         ],
@@ -573,6 +658,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
 
 class _FullButton extends StatelessWidget {
   const _FullButton({
+    super.key,
     required this.label,
     required this.icon,
     required this.onPressed,
@@ -1238,6 +1324,47 @@ class _CardHeatChip extends StatelessWidget {
       child: Text(
         '${context.t('heatDayValue', {'day': heat.daysElapsed})} · ${context.t(chipKey)}',
         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: fg),
+      ),
+    );
+  }
+}
+
+/// "Why?" in the Not pregnant question: heat seen / another reason.
+class _NotPregnantReason extends StatelessWidget {
+  const _NotPregnantReason({required this.reason});
+
+  final ValueNotifier<String> reason;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<String>(
+      valueListenable: reason,
+      builder: (context, value, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.t('notPregnantWhy'),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.neutral700),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (v, key) in const [('heat-seen', 'notPregnantReasonHeat'), ('other', 'notPregnantReasonOther')])
+                ChoiceChip(
+                  key: Key('notPregnantReason-$v'),
+                  label: Text(context.t(key)),
+                  selected: value == v,
+                  onSelected: (_) => reason.value = v,
+                  selectedColor: AppColors.red50,
+                  side: BorderSide(color: value == v ? AppColors.red200 : AppColors.neutral200),
+                  labelStyle: TextStyle(fontSize: 13, color: value == v ? AppColors.red700 : AppColors.neutral700),
+                  showCheckmark: false,
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

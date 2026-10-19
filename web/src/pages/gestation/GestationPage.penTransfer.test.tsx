@@ -103,7 +103,7 @@ describe('GestationPage — Confirm Pregnancy shows the farrowing pen plan', () 
     const section = screen.getByTestId('awaiting-section')
     fireEvent.click(within(section).getByRole('button', { name: en.confirmPregnant }))
     // No heat check recorded yet — the Owner can still confirm.
-    fireEvent.click(await screen.findByRole('button', { name: en.confirmAnyway }))
+    fireEvent.click(await screen.findByTestId('confirm-pregnant-yes'))
 
     await waitFor(() => expect(breedingsApi.breedingApi.confirm).toHaveBeenCalledWith('p1'))
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.list).toHaveBeenCalledTimes(2))

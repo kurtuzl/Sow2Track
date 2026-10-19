@@ -300,7 +300,7 @@ void main() {
   );
 
   testWidgets(
-    'ultrasound asks Pregnant / Not pregnant and is refused before Day 25',
+    'no ultrasound; "What this means" shows while choosing',
     (tester) async {
       final checks = PregnancyCheckController(api: _FakeCheckApi(const []));
       await tester.pumpWidget(
@@ -313,11 +313,11 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('recordHeatCheck')));
       await tester.tap(find.byKey(const Key('recordHeatCheck')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('heatMethod-ultrasound')));
+      expect(find.byKey(const Key('heatMethod-ultrasound')), findsNothing);
+      await tester.tap(find.byKey(const Key('heatResult-no-heat')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('heatResult-pregnant')));
-      await tester.pumpAndSettle();
-      expect(find.text(_en('heatCheckUltrasoundFrom')), findsOneWidget);
+      expect(find.byKey(const Key('heatCheckMeaning')), findsOneWidget);
+      expect(find.textContaining('likely pregnant'), findsOneWidget);
     },
   );
 
@@ -356,7 +356,7 @@ void main() {
   );
 
   testWidgets(
-    'Confirm with no check: a soft note first; "Confirm anyway" confirms',
+    'Confirm with no check: a soft note in the question, then it confirms',
     (tester) async {
       final breedingApi = _FakeBreedingApi();
       final checks = PregnancyCheckController(api: _FakeCheckApi(const []));
@@ -371,9 +371,9 @@ void main() {
       await tester.ensureVisible(find.text(_en('confirmPregnant')));
       await tester.tap(find.text(_en('confirmPregnant')));
       await tester.pumpAndSettle();
-      expect(find.text(_en('confirmWithoutCheckTitle')), findsOneWidget);
+      expect(find.byKey(const Key('confirmNote')), findsOneWidget);
       expect(breedingApi.confirmCalls, 0);
-      await tester.tap(find.text(_en('confirmAnyway')));
+      await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text(_en('confirmPregnant'))));
       await tester.pumpAndSettle();
       expect(breedingApi.confirmCalls, 1);
     },
@@ -402,7 +402,10 @@ void main() {
     await tester.ensureVisible(find.text(_en('confirmPregnant')));
     await tester.tap(find.text(_en('confirmPregnant')));
     await tester.pumpAndSettle();
-    expect(find.text(_en('confirmWithoutCheckTitle')), findsNothing);
+    // Asked once — no extra note when both checks are done.
+    expect(find.byKey(const Key('confirmNote')), findsNothing);
+    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text(_en('confirmPregnant'))));
+    await tester.pumpAndSettle();
     expect(breedingApi.confirmCalls, 1);
   });
 

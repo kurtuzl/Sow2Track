@@ -8,6 +8,7 @@ import '../models/breeding.dart';
 import '../shared/widgets/app_bottom_sheet.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import 'heat_check_sheet.dart';
+import 'heat_meaning_box.dart';
 import '../core/gestation.dart';
 import '../shared/widgets/lucide_icons.dart';
 import '../shared/widgets/already_checked_dialog.dart';
@@ -108,6 +109,7 @@ class PregnancyCheckPanel extends StatelessWidget {
       title: '${context.tRead('recordHeatCheck')} · ${breeding.sowNumber}',
       child: HeatCheckSheet(
         breedingDate: breeding.breedingDate,
+        checks: attemptChecks(checks, breeding.id, breeding.breedingDate),
         taskLine: openTask == null
             ? null
             : context.tRead('heatSheetTaskLine', {'date': _short(context, openTask!.dueDate)}),
@@ -288,6 +290,19 @@ class PregnancyCheckPanel extends StatelessWidget {
               ],
             ),
           ),
+          // Her result so far, in plain words.
+          if (meaningOfChecks(breeding.breedingDate, mine, today) case final meaning?) ...[
+            const SizedBox(height: 8),
+            HeatMeaningBox(
+              key: const Key('heatCheckResult'),
+              meaning: meaning,
+              title: context.t('heatResultSoFar'),
+              text: context.t(meaning.key, {
+                if (meaning.next != null) 'from': _short(context, meaning.next!.from),
+                if (meaning.next != null) 'to': _short(context, meaning.next!.to),
+              }),
+            ),
+          ],
           for (final c in mine)
             Padding(
               key: Key('heatCheck-${c.id}'),
@@ -548,7 +563,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                           ),
                           onPressed: busy ? null : onUnsuccessful,
                           icon: const LucideIcon(Lucide.circleX, size: 16),
-                          label: Text(context.t('unsuccessful')),
+                          label: Text(context.t('notPregnantButton')),
                         )
                       : OutlinedButton.icon(
                           key: const Key('caretakerUnsuccessful'),
@@ -560,7 +575,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                           ),
                           onPressed: busy ? null : onUnsuccessful,
                           icon: const LucideIcon(Lucide.circleX, size: 16),
-                          label: Text(context.t('unsuccessful')),
+                          label: Text(context.t('notPregnantButton')),
                         ),
                 ),
               ],

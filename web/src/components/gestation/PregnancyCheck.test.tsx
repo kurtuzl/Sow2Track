@@ -268,19 +268,22 @@ describe('Awaiting Check card — pregnancy check', () => {
     await waitFor(() => expect(screen.queryByTestId('heat-check-form')).toBeNull())
   })
 
-  it('ultrasound asks "Pregnant / Not pregnant" and is refused before Day 25', () => {
+  it('no ultrasound; "What this means" shows while choosing', () => {
     renderCard(22)
     fireEvent.click(screen.getByTestId('record-heat-check'))
-    fireEvent.click(screen.getByTestId('heat-method-ultrasound'))
-    expect(screen.getByTestId('heat-result-pregnant')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('heat-result-pregnant'))
-    expect(screen.getByTestId('heat-check-error').textContent).toBe(en.heatCheckUltrasoundFrom)
+    expect(screen.queryByTestId('heat-method-ultrasound')).toBeNull()
+    fireEvent.click(screen.getByTestId('heat-result-no-heat'))
+    expect(screen.getByTestId('heat-check-meaning').dataset.tone).toBe('good')
+    expect(screen.getByTestId('heat-check-meaning').textContent).toContain('likely pregnant')
+    fireEvent.click(screen.getByTestId('heat-result-heat'))
+    expect(screen.getByTestId('heat-check-meaning').dataset.tone).toBe('bad')
   })
 
   it('heat seen → "Not pregnant" and Unsuccessful is the suggested button; the check is listed', () => {
     renderCard(21, [{ ...check('', 20, 'heat') }])
     expect(screen.getByTestId('pregnancy-check-status').dataset.phase).toBe('heat-seen')
-    expect(screen.getByRole('button', { name: en.unsuccessful }).dataset.suggested).toBe('true')
+    expect(screen.getByRole('button', { name: en.notPregnantButton }).dataset.suggested).toBe('true')
+    expect(screen.getByTestId('heat-check-result').dataset.tone).toBe('bad')
     expect(screen.getByTestId('pregnancy-check-list').textContent).toContain('Day 20 · Heat seen · Boar near her · by Juan')
     expect(screen.getByTestId('heat-row-1').textContent).toContain('✗ Heat seen · Day 20')
     expect(screen.getByTestId('heat-row-2').dataset.kind).toBe('not-needed')
@@ -296,16 +299,25 @@ describe('Awaiting Check card — pregnancy check', () => {
     const confirm = screen.getByRole('button', { name: en.confirmPregnant })
     expect(confirm.dataset.suggested).toBe('true')
     fireEvent.click(confirm)
+    // Asked once: what happens next — no extra note when both checks are done.
+    expect(screen.getByTestId('confirm-pregnant-dialog')).toBeTruthy()
+    expect(screen.queryByTestId('confirm-without-check')).toBeNull()
+    fireEvent.click(screen.getByTestId('confirm-pregnant-yes'))
     expect(onConfirm).toHaveBeenCalled()
   })
 
-  it('Confirm with no check: a soft note first, then "Confirm anyway"', () => {
+  it('Confirm with no check: a soft note first, then confirm', () => {
     const { onConfirm } = renderCard(20)
     fireEvent.click(screen.getByRole('button', { name: en.confirmPregnant }))
     expect(onConfirm).not.toHaveBeenCalled()
     expect(screen.getByTestId('confirm-without-check').textContent).toContain('BELLA')
-    fireEvent.click(screen.getByRole('button', { name: en.confirmAnyway }))
+    fireEvent.click(screen.getByTestId('confirm-pregnant-yes'))
     expect(onConfirm).toHaveBeenCalled()
+  })
+
+  it('Not pregnant: locked before Day 18 (no heat seen), then asks first with why', () => {
+    renderCard(6)
+    expect((screen.getByTestId('not-pregnant-button') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('a check from an earlier attempt (before rebreeding) does not count', () => {

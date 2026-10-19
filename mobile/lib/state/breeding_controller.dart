@@ -245,8 +245,11 @@ class BreedingController extends ChangeNotifier {
   Future<void> confirmPregnancy(String id) =>
       _mutate(() async => breedingApi.confirmPregnancy(id));
 
-  Future<void> markUnsuccessful(String id) =>
-      _mutate(() async => breedingApi.markUnsuccessful(id));
+  Future<void> markUnsuccessful(String id, {String? reason}) =>
+      _mutate(() async => breedingApi.markUnsuccessful(id, reason: reason));
+
+  Future<void> undoUnsuccessful(String id) =>
+      _mutate(() async => breedingApi.undoUnsuccessful(id));
 
   Future<void> markLost(
     String id, {

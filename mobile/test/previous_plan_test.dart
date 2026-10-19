@@ -220,7 +220,7 @@ void main() {
     await tester.tap(find.text(_en('confirmPregnant')));
     await tester.pumpAndSettle();
     // No heat check recorded yet — the Owner can still confirm.
-    await tester.tap(find.text(_en('confirmAnyway')));
+    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text(_en('confirmPregnant'))));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('previousPlanSheet')), findsOneWidget);
     expect(find.text(_en('previousPlanTitle', {'sow': 'AUG 31'})), findsOneWidget);

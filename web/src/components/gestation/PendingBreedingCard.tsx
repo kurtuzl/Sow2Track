@@ -10,6 +10,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { DateField } from '../ui/DateField'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Modal } from '../ui/Modal'
 import { formatDisplayDate, formatReadableDate, getTodayString } from '../../lib/dates'
 import {
@@ -22,12 +23,14 @@ import {
 import type { TranslationKey } from '../../lib/i18n/translations'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
-import type { RebreedInput } from '../../lib/api/breedings'
+import type { NotPregnantReason, RebreedInput } from '../../lib/api/breedings'
 import { PregnancyCheckPanel } from './PregnancyCheckPanel'
 import { LOST_REASON_KEYS, confirmFromDate } from '../../lib/gestation'
 import {
   attemptChecks,
   checkStatusOf,
+  checksDisagree,
+  heatRecorded,
   type OpenHeatTask,
   type PregnancyCheck,
   type PregnancyCheckInput,
@@ -73,7 +76,8 @@ interface PendingBreedingCardProps {
   /** Non-archived registered boars for the inline Rebreed picker. */
   availableBoars: Boar[]
   onConfirm: () => void
-  onUnsuccessful: () => void
+  /** "Not pregnant" — asked first, with why. */
+  onUnsuccessful: (reason: NotPregnantReason) => void
   onRebreed: (input: RebreedInput) => void
   onEdit: () => void
   onDelete: () => void
@@ -137,16 +141,40 @@ export function PendingBreedingCard({
   const boarSelectId = useId()
 
   const [rebreeding, setRebreeding] = useState(false)
-  const [confirmingWithoutCheck, setConfirmingWithoutCheck] = useState(false)
+  // "Are you sure?" before Confirm Pregnant / Not pregnant.
+  const [confirming, setConfirming] = useState(false)
+  const [markingNotPregnant, setMarkingNotPregnant] = useState(false)
+  const [notPregnantReason, setNotPregnantReason] = useState<NotPregnantReason>('heat-seen')
   // Guided pregnancy check (pending only): the suggested decision, and whether
   // any check was recorded for this attempt (Confirm asks first when not).
   const showChecks = !isUnsuccessful && !breedingInFuture && Boolean(onRecordCheck)
   const thisAttempt = attemptChecks(checks, breeding.id, breeding.breedingDate)
-  const suggestion = showChecks ? checkStatusOf(breeding.breedingDate, thisAttempt, today).suggestion : null
+  const checkStatus = showChecks ? checkStatusOf(breeding.breedingDate, thisAttempt, today) : null
+  const suggestion = checkStatus?.suggestion ?? null
+  // "Not pregnant" from Day 18 too — earlier only once heat was recorded.
+  const heatSeen = heatRecorded(thisAttempt)
+  const notPregnantTooEarly = confirmTooEarly && !heatSeen
+
+  // Confirm: always one short question — what happens, and how sure.
+  const confirmNote = !showChecks
+    ? null
+    : thisAttempt.length === 0
+      ? t('confirmWithoutCheckBody', { sow: breeding.sowNumber })
+      : checksDisagree(thisAttempt)
+        ? t('heatMeaningDisagree')
+        : checkStatus && ['waiting-second', 'second-due', 'second-missed'].includes(checkStatus.phase)
+          ? t('confirmAfterFirstNote', {
+              date: formatReadableDate(checkStatus.windows.second.from, language).replace(/,? \d{4}$/, ''),
+            })
+          : null
 
   function handleConfirmClick() {
-    if (showChecks && thisAttempt.length === 0) setConfirmingWithoutCheck(true)
-    else onConfirm()
+    setConfirming(true)
+  }
+
+  function handleNotPregnantClick() {
+    setNotPregnantReason(heatSeen ? 'heat-seen' : 'other')
+    setMarkingNotPregnant(true)
   }
   const [rebreedDate, setRebreedDate] = useState(getTodayString())
   const [rebreedBoar, setRebreedBoar] = useState('')
@@ -329,8 +357,9 @@ export function PendingBreedingCard({
               </button>
               <button
                 type="button"
-                onClick={onUnsuccessful}
-                disabled={busy}
+                onClick={handleNotPregnantClick}
+                disabled={busy || breedingInFuture || notPregnantTooEarly}
+                data-testid="not-pregnant-button"
                 data-suggested={suggestion === 'unsuccessful' ? 'true' : undefined}
                 className={`flex flex-1 items-center justify-center gap-2 rounded-xl border py-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                   suggestion === 'unsuccessful'
@@ -339,41 +368,84 @@ export function PendingBreedingCard({
                 }`}
               >
                 <XCircle className="size-4" />
-                {t('unsuccessful')}
+                {t('notPregnantButton')}
               </button>
             </>
           )}
         </div>
       </div>
-        {/* No heat check yet — confirming is still allowed (the Owner decides). */}
-        <Modal
-          open={confirmingWithoutCheck}
-          onClose={() => setConfirmingWithoutCheck(false)}
-          title={t('confirmWithoutCheckTitle')}
-        >
-          <div className="p-6" data-testid="confirm-without-check">
-            <p className="text-sm text-neutral-700">{t('confirmWithoutCheckBody', { sow: breeding.sowNumber })}</p>
-            <div className="mt-5 flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmingWithoutCheck(false)
-                  onConfirm()
-                }}
-                className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
-              >
-                {t('confirmAnyway')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmingWithoutCheck(false)}
-                className="flex-1 rounded-xl border border-neutral-300 py-3 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
-              >
-                {t('cancel')}
-              </button>
-            </div>
-          </div>
-        </Modal>
+        {/* Confirm: what happens next, and how sure the checks are. */}
+        {confirming && (
+          <ConfirmDialog
+            icon={CheckCircle2}
+            tone="emerald"
+            testId="confirm-pregnant-dialog"
+            confirmTestId="confirm-pregnant-yes"
+            title={t('confirmDialogTitle', { sow: breeding.sowNumber })}
+            message={t('confirmDialogBody', {
+              date: formatReadableDate(breeding.expectedFarrowingDate, language),
+            })}
+            confirmLabel={t('confirmPregnant')}
+            cancelLabel={t('cancel')}
+            onConfirm={() => {
+              setConfirming(false)
+              onConfirm()
+            }}
+            onCancel={() => setConfirming(false)}
+          >
+            {confirmNote && (
+              <p data-testid="confirm-without-check" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-left text-xs text-amber-800">
+                {confirmNote}
+              </p>
+            )}
+          </ConfirmDialog>
+        )}
+        {/* Not pregnant: asked first, with why. */}
+        {markingNotPregnant && (
+          <ConfirmDialog
+            icon={XCircle}
+            tone="red"
+            testId="not-pregnant-dialog"
+            confirmTestId="not-pregnant-yes"
+            title={t('notPregnantTitle', { sow: breeding.sowNumber })}
+            message={t('notPregnantBody')}
+            confirmLabel={t('notPregnantButton')}
+            cancelLabel={t('cancel')}
+            onConfirm={() => {
+              setMarkingNotPregnant(false)
+              onUnsuccessful(notPregnantReason)
+            }}
+            onCancel={() => setMarkingNotPregnant(false)}
+          >
+            <fieldset className="mt-3 text-left">
+              <legend className="mb-1.5 text-xs font-semibold text-neutral-700">{t('notPregnantWhy')}</legend>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ['heat-seen', 'notPregnantReasonHeat'],
+                    ['other', 'notPregnantReasonOther'],
+                  ] as const
+                ).map(([value, key]) => (
+                  <label
+                    key={value}
+                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
+                      notPregnantReason === value ? 'border-red-300 bg-red-50 text-red-800' : 'border-neutral-200 text-neutral-700'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`not-pregnant-${breeding.id}`}
+                      checked={notPregnantReason === value}
+                      onChange={() => setNotPregnantReason(value)}
+                      className="size-4 text-red-600 focus:ring-red-500"
+                    />
+                    {t(key)}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </ConfirmDialog>
+        )}
         {/* Rebreed form — in a modal, so the card (and the grid) never resizes. */}
         <Modal
           open={isUnsuccessful && rebreeding}

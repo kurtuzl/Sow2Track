@@ -6,13 +6,23 @@ import '../core/pregnancy_check.dart';
 import '../i18n/t.dart';
 import '../shared/widgets/date_field.dart';
 import '../shared/widgets/lucide_icons.dart';
+import 'heat_meaning_box.dart';
 
-/// "Record heat check": how she was checked and what was seen. Pops the
-/// answers (method, result, date, notes); null on cancel. Same as Web.
+/// "Record heat check": which check it is, whether she is in heat, how she
+/// was checked — and what that means, shown while choosing. Pops the answers
+/// (method, result, date, notes); null on cancel. Same as Web.
 class HeatCheckSheet extends StatefulWidget {
-  const HeatCheckSheet({super.key, required this.breedingDate, this.taskLine});
+  const HeatCheckSheet({
+    super.key,
+    required this.breedingDate,
+    this.taskLine,
+    this.checks = const [],
+  });
 
   final String breedingDate;
+
+  /// This attempt's checks so far — "What this means" counts them too.
+  final List<PregnancyCheck> checks;
 
   /// "This completes the heat check task (due Nov 1)" — when she has one.
   final String? taskLine;
@@ -32,8 +42,6 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
     _notes.dispose();
     super.dispose();
   }
-
-  bool get _scan => _method == 'ultrasound';
 
   Widget _choice(String key, String label, bool selected, VoidCallback onTap) => InkWell(
         key: Key(key),
@@ -82,9 +90,17 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
         ? null
         : checkInputError(method: _method!, checkDate: _date, breedingDate: widget.breedingDate, today: today);
     final canSave = _method != null && _result != null && error == null;
-    final results = _scan
-        ? const [('pregnant', 'scanResultPregnant'), ('not-pregnant', 'scanResultNotPregnant')]
-        : const [('heat', 'heatResultHeat'), ('no-heat', 'heatResultNoHeat')];
+    const results = [('no-heat', 'heatResultNoHeat'), ('heat', 'heatResultHeat')];
+    final date = _date.isEmpty ? today : _date;
+    final round = checkRoundOf(widget.breedingDate, date);
+    // What this check would mean, counted with her earlier ones.
+    final preview = _result == null || (error != null)
+        ? null
+        : meaningOf(widget.breedingDate, [
+            for (final c in widget.checks) (checkDate: c.checkDate, result: c.result, createdAt: c.createdAt),
+            (checkDate: date, result: _result!, createdAt: '~'),
+          ], today);
+    String short(String iso) => context.fmtDate(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
 
     return Column(
       key: const Key('heatCheckForm'),
@@ -110,42 +126,36 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           const SizedBox(height: 10),
         ],
         Text(
-          context.t('heatCheckDayLine', {'day': checkDayOf(widget.breedingDate, _date.isEmpty ? today : _date)}),
-          style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+          '${context.t(round == 1 ? 'heatRowFirst' : 'heatRowSecond')} · '
+          '${context.t('heatCheckDayLine', {'day': checkDayOf(widget.breedingDate, date)})}',
+          key: const Key('heatCheckRound'),
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.neutral600),
         ),
         const SizedBox(height: 12),
+        _label(context.t('heatCheckSignsLabel')),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(context.t('heatSignsHint'), style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (value, key) in results)
+              _choice('heatResult-$value', context.t(key), _result == value, () => setState(() => _result = value)),
+          ],
+        ),
+        const SizedBox(height: 16),
+        // Small farms check by watching her (no ultrasound; old scan records still show).
         _label(context.t('heatCheckHowLabel')),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final m in const ['boar', 'back-pressure', 'ultrasound'])
-              _choice('heatMethod-$m', context.t(checkMethodKeys[m]!), _method == m, () {
-                setState(() {
-                  // Heat results and scan results are different answers.
-                  if ((m == 'ultrasound') != _scan) _result = null;
-                  _method = m;
-                });
-              }),
+            for (final m in const ['back-pressure', 'boar'])
+              _choice('heatMethod-$m', context.t(checkMethodKeys[m]!), _method == m, () => setState(() => _method = m)),
           ],
         ),
-        if (_method != null) ...[
-          const SizedBox(height: 16),
-          _label(context.t(_scan ? 'scanResultLabel' : 'heatCheckSignsLabel')),
-          if (!_scan)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(context.t('heatSignsHint'), style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
-            ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (value, key) in results)
-                _choice('heatResult-$value', context.t(key), _result == value, () => setState(() => _result = value)),
-            ],
-          ),
-        ],
         const SizedBox(height: 16),
         DateField(
           label: context.t('heatCheckDateLabel'),
@@ -154,6 +164,18 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           minDate: addCheckDays(widget.breedingDate, firstWindowFrom),
           maxDate: today,
         ),
+        if (preview != null) ...[
+          const SizedBox(height: 12),
+          HeatMeaningBox(
+            key: const Key('heatCheckMeaning'),
+            meaning: preview,
+            title: context.t('heatMeaningTitle'),
+            text: context.t(preview.key, {
+              if (preview.next != null) 'from': short(preview.next!.from),
+              if (preview.next != null) 'to': short(preview.next!.to),
+            }),
+          ),
+        ],
         const SizedBox(height: 12),
         TextField(
           key: const Key('heatCheckNotes'),

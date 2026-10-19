@@ -8,6 +8,7 @@ import '../../i18n/t.dart';
 import '../../models/sow.dart';
 import '../../models/task.dart';
 import 'task_due_line.dart';
+import 'task_stat_cards.dart' show isTaskDueToday;
 import 'vax_plan_task.dart';
 import 'task_card_parts.dart';
 import '../../shared/widgets/health_icon.dart';
@@ -69,7 +70,11 @@ class TaskCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final completed = task.completed;
     final showRed = !completed && overdue;
-    final dueToday = !completed && !overdue && task.dueDate == todayString();
+    // A Heat Check task: due any day in its window.
+    final win = heatTaskWindowOf(context, task);
+    final dueToday = win != null
+        ? !overdue && isTaskDueToday(task, win)
+        : !completed && !overdue && task.dueDate == todayString();
 
     // Subtle tints over white — Web's `bg-*-50/30` card backgrounds.
     Color tint(Color c) => Color.alphaBlend(c.withValues(alpha: 0.3), AppColors.white);

@@ -211,13 +211,20 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
       return [for (final c in cats.take(2)) calCategoryConfig(c).dot];
     }
 
-    // Open heat check windows: a line under each of their days.
-    bool heatForDay(int day) {
-      final iso = dateString(DateTime(_current.year, _current.month, day));
-      return categoryFiltered.any(
-        (e) => isOpenHeatWindow(e) && calendarEventOnDay(e, iso),
-      );
-    }
+    // Open heat check windows: one line per sow under each of their days,
+    // each sow on her own row through the month.
+    final monthFrom = dateString(DateTime(_current.year, _current.month, 1));
+    final monthTo = dateString(DateTime(_current.year, _current.month + 1, 0));
+    final heatLanes = heatWindowLanes(categoryFiltered, monthFrom, monthTo);
+    final heatLaneCount = heatLanes.isEmpty
+        ? 0
+        : (heatLanes.values.reduce((a, b) => a > b ? a : b) + 1).clamp(1, maxHeatLanes);
+    HeatDayLines heatForDay(int day) => heatLinesForDay(
+      categoryFiltered,
+      heatLanes,
+      heatLaneCount,
+      dateString(DateTime(_current.year, _current.month, day)),
+    );
 
     bool doneForDay(int day) {
       final iso = dateString(DateTime(_current.year, _current.month, day));
@@ -298,6 +305,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
                       onClear: selectedDate != null
                           ? () => setState(() => _selectedDay = null)
                           : null,
+                      selectedDay: selectedDate == null ? null : dateString(selectedDate),
                     ),
             ),
           ],
@@ -307,7 +315,8 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
   }
 
   void _openDetail(MyTaskController taskC, CalEvent event) {
-    final heat = event.heat;
+    // A window (a Heat Check task drawn as its window opens as the task).
+    final heat = event.type == CalEventType.heat ? event.heat : null;
     if (heat != null) {
       openHeatWindowSheet(
         context,
@@ -379,6 +388,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     openCaretakerTaskDetailSheet(
       context,
       heatOpenUntil: event.heatOpenUntil,
+      heat: event.heat,
       task: t,
       relatedSow: taskC.sowById(t.sowId),
       onMarkDone: () => _markTaskDone(taskC, t),
@@ -464,7 +474,7 @@ class _CalendarHeader extends StatelessWidget {
   final bool Function(int day) doneForDay;
 
   /// Inside an open heat check window (an indigo line under the date).
-  final bool Function(int day) heatForDay;
+  final HeatDayLines Function(int day) heatForDay;
   final VoidCallback onToday;
   final VoidCallback onPrev;
   final VoidCallback onNext;

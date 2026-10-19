@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
+  ArrowLeft,
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
@@ -25,6 +26,7 @@ import { taskApi } from '../../lib/api/tasks'
 import { ApiError } from '../../lib/api/client'
 import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
 import { isHeatCheckTask } from '../../lib/heatCheckTasks'
+import { heatTaskWindow } from '../../lib/heatCalendar'
 import { useSowStages } from '../../hooks/useSowStages'
 import { sowApi } from '../../lib/api/sows'
 import { caretakerApi } from '../../lib/api/caretakers'
@@ -44,6 +46,7 @@ import {
   getTodayString,
 } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
+import { calendarReturnState, type BackToCalendar } from '../../lib/backToCalendar'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, Caretaker, Sow, Task } from '../../lib/types'
 import { VaxPlanTaskChip } from '../../components/tasks/VaxPlanTaskPicker'
@@ -71,13 +74,19 @@ type Filter = 'all' | 'due-today' | 'missing' | 'upcoming' | 'completed'
 // Delegates to the shared taskStatus() (lib/taskCategories.ts) — also used
 // by the Calendar page's own Status display — so "overdue" is defined once,
 // not recalculated separately per page.
-function isOverdue(task: Task): boolean {
+/** A Heat Check task's window: any day in it does the check (its time is
+ *  only the reminder) — late only after the last day. */
+type HeatWin = { from: string; to: string } | null
+
+function isOverdue(task: Task, win: HeatWin = null): boolean {
+  if (win) return !task.completed && getTodayString() > win.to
   return taskStatus(task) === 'overdue'
 }
 
 /** Not completed, due on today's (Manila) date, and its time hasn't
  *  passed yet (then it's Overdue). */
-function isDueToday(task: Task): boolean {
+function isDueToday(task: Task, win: HeatWin = null): boolean {
+  if (win) return !task.completed && getTodayString() >= win.from && getTodayString() <= win.to
   return !task.completed && task.dueDate === getTodayString() && !isOverdue(task)
 }
 
@@ -88,14 +97,14 @@ const RELATIVE_DAYS_LIMIT = 30
 type CardState = 'overdue' | 'due-today' | 'upcoming' | 'completed'
 
 /** Active and due after today — the Upcoming filter / card state. */
-function isUpcoming(task: Task): boolean {
-  return !task.completed && !isOverdue(task) && !isDueToday(task)
+function isUpcoming(task: Task, win: HeatWin = null): boolean {
+  return !task.completed && !isOverdue(task, win) && !isDueToday(task, win)
 }
 
-function cardStateOf(task: Task): CardState {
+function cardStateOf(task: Task, win: HeatWin = null): CardState {
   if (task.completed) return 'completed'
-  if (isOverdue(task)) return 'overdue'
-  if (isDueToday(task)) return 'due-today'
+  if (isOverdue(task, win)) return 'overdue'
+  if (isDueToday(task, win)) return 'due-today'
   return 'upcoming'
 }
 
@@ -118,6 +127,11 @@ function sortByDeadline(tasks: Task[]): Task[] {
 export function TasksPage() {
   const { t, language } = useLanguage()
   const location = useLocation()
+  // Opened from a Calendar card: "← Back to Calendar" (kept — the highlight
+  // below clears the page's incoming state).
+  const [backToCalendar] = useState<BackToCalendar | null>(
+    () => (location.state as { backToCalendar?: BackToCalendar } | null)?.backToCalendar ?? null,
+  )
   const navigate = useNavigate()
   // Heat Check tasks: is the sow still waiting for her pregnancy check?
   const stageOf = useSowStages()
@@ -210,6 +224,13 @@ export function TasksPage() {
   const activeTasks = useMemo(() => tasks.filter((t) => !t.completed), [tasks, minuteTick])
   const completedTasks = useMemo(() => sortByCompletedDesc(tasks.filter((t) => t.completed)), [tasks])
 
+  /** An open Heat Check task's window (the check it's for), else null. */
+  const heatWinOf = useCallback(
+    (task: Task): HeatWin =>
+      !task.completed && isHeatCheckTask(task) ? heatTaskWindow(task, breedings, checks, getTodayString()) : null,
+    [breedings, checks],
+  )
+
   const filteredTasks = useMemo(() => {
     // Only Completed shows completed tasks. All / Due Today / Missing are
     // active (incomplete) tasks only — same as Mobile.
@@ -217,16 +238,16 @@ export function TasksPage() {
       filter === 'completed'
         ? completedTasks
         : filter === 'missing'
-          ? activeTasks.filter((t) => isOverdue(t))
+          ? activeTasks.filter((t) => isOverdue(t, heatWinOf(t)))
           : filter === 'due-today'
-            ? activeTasks.filter((t) => isDueToday(t))
+            ? activeTasks.filter((t) => isDueToday(t, heatWinOf(t)))
             : filter === 'upcoming'
-              ? activeTasks.filter((t) => isUpcoming(t))
+              ? activeTasks.filter((t) => isUpcoming(t, heatWinOf(t)))
               : activeTasks
     if (categoryFilter === 'all') return byStatus
     // Farm tasks = General, Cleaning and the old kinds.
     return byStatus.filter((t) => workKindOf(t.category) === categoryFilter)
-  }, [filter, categoryFilter, activeTasks, completedTasks])
+  }, [filter, categoryFilter, activeTasks, completedTasks, heatWinOf])
 
   const work = useMemo((): OwnerWork[] => {
     const today = getTodayString()
@@ -367,7 +388,7 @@ export function TasksPage() {
     const target = targetId ? tasks.find((t) => t.id === targetId) : undefined
     if (target) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setFilter(target.completed ? 'completed' : isOverdue(target) ? 'missing' : 'all')
+      setFilter(target.completed ? 'completed' : isOverdue(target, heatWinOf(target)) ? 'missing' : 'all')
       setCategoryFilter('all')
       setHighlightedTaskId(target.id)
       return
@@ -396,7 +417,7 @@ export function TasksPage() {
       .catch(() => {
         if (mountedRef.current) toast.error(t('taskNoLongerAvailable'))
       })
-  }, [location, navigate, tasks, status, t])
+  }, [location, navigate, tasks, status, t, heatWinOf])
 
   // Opened from a care reminder (bell): that plan of mine, highlighted — or
   // a message when it's already done / given to a caretaker.
@@ -578,6 +599,17 @@ export function TasksPage() {
   return (
     <div className="min-h-full bg-neutral-50">
       <div className="border-b border-neutral-200 bg-white px-6 pb-6 pt-6">
+        {backToCalendar && (
+          <button
+            type="button"
+            data-testid="tasks-back-to-calendar"
+            onClick={() => navigate('/calendar', { state: calendarReturnState(backToCalendar) })}
+            className="mb-4 flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+          >
+            <ArrowLeft className="size-4" />
+            {t('backToCalendar')}
+          </button>
+        )}
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-neutral-900">{t('navTasks')}</h1>
@@ -661,9 +693,9 @@ export function TasksPage() {
       <div className="px-6 pb-1 pt-5">
         <TaskStatTiles
           counts={{
-            'due-today': activeTasks.filter((t) => isDueToday(t)).length + activeWork.filter((w) => w.state === 'due-today').length,
-            overdue: activeTasks.filter((t) => isOverdue(t)).length + activeWork.filter((w) => w.state === 'overdue').length,
-            upcoming: activeTasks.filter((t) => isUpcoming(t)).length + activeWork.filter((w) => w.state === 'upcoming').length,
+            'due-today': activeTasks.filter((t) => isDueToday(t, heatWinOf(t))).length + activeWork.filter((w) => w.state === 'due-today').length,
+            overdue: activeTasks.filter((t) => isOverdue(t, heatWinOf(t))).length + activeWork.filter((w) => w.state === 'overdue').length,
+            upcoming: activeTasks.filter((t) => isUpcoming(t, heatWinOf(t))).length + activeWork.filter((w) => w.state === 'upcoming').length,
             completed: completedTasks.length + completedWorkCount,
           }}
           // Overdue maps to the Missing filter.
@@ -746,7 +778,8 @@ export function TasksPage() {
                 if (!task) return null
                 // Figma card states: Overdue (red), Due Today (amber),
                 // Upcoming (neutral), Completed (green).
-                const state = cardStateOf(task)
+                const heatWin = heatWinOf(task)
+                const state = cardStateOf(task, heatWin)
                 const stateStyle = CARD_STATE_STYLES[state]
                 const sow = task.sowId ? sows.find((s) => s.id === task.sowId) : null
                 const assignee = task.assignedTo
@@ -837,7 +870,34 @@ export function TasksPage() {
                             data-testid="task-due-line"
                             className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-neutral-500"
                           >
-                            {(() => {
+                            {heatWin ? (
+                              // Any day in her window; the time is only the reminder.
+                              <>
+                                <span className="inline-flex items-center gap-1">
+                                  <CalendarDays className="size-3.5 flex-shrink-0" aria-hidden="true" />
+                                  <span data-testid="task-heat-window">
+                                    {t('workCheckAnyDay', {
+                                      from: formatReadableDate(heatWin.from, language).replace(/,? \d{4}$/, ''),
+                                      to: formatReadableDate(heatWin.to, language).replace(/,? \d{4}$/, ''),
+                                    })}
+                                  </span>
+                                </span>
+                                {task.dueTime && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="inline-flex items-center gap-1">
+                                      <Clock className="size-3.5 flex-shrink-0" aria-hidden="true" />
+                                      <span data-testid="task-heat-reminder">
+                                        {t('heatTaskReminderLine', {
+                                          date: formatReadableDate(task.dueDate, language).replace(/,? \d{4}$/, ''),
+                                          time: formatTimeString12h(task.dueTime),
+                                        })}
+                                      </span>
+                                    </span>
+                                  </>
+                                )}
+                              </>
+                            ) : (() => {
                               // Readable due date: "Today" / "Tomorrow" for an
                               // active task, else "Oct 2, 2026"; plus a relative
                               // hint for active tasks within a month.

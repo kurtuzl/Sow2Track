@@ -12,6 +12,7 @@ import '../../models/vaccination_record.dart';
 import '../../sow_condition/vaccination/vax_record_card.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import 'cal_detail.dart';
+import '../../core/heat_calendar.dart' show HeatWindowEntry;
 import '../../core/vaccination_timeline.dart' show isPenPrep;
 import '../../shared/widgets/health_icon.dart';
 
@@ -24,6 +25,8 @@ Future<void> openPlanDetailSheet(
   required VaccinationRecord plan,
   String? sowLabel,
   String? assigneeName,
+  // "Open in Vaccination & Care": her care, just her.
+  VoidCallback? onOpenIn,
 }) {
   final style = vaxCategoryStyle(plan.category);
   return showAppBottomSheet<void>(
@@ -32,6 +35,8 @@ Future<void> openPlanDetailSheet(
     child: Builder(
       builder: (context) => CalDetail(
         key: const Key('calPlanDetail'),
+        onOpenIn: onOpenIn,
+        openInPageKey: 'navCare',
         icon: style.glyph,
         foreground: AppColors.pink700,
         background: AppColors.pink50,
@@ -83,6 +88,10 @@ Future<void> openTaskDetailSheet(
   VoidCallback? onUndo,
   bool? needsAssessment,
   bool needsHeatCheck = false,
+  // "Open in Tasks": the task outlined.
+  VoidCallback? onOpenIn,
+  // A Heat Check task drawn as its check's window.
+  HeatWindowEntry? heat,
 }) {
   return showAppBottomSheet<void>(
     context,
@@ -97,6 +106,8 @@ Future<void> openTaskDetailSheet(
       onUndo: onUndo,
       needsAssessment: needsAssessment ?? task.isHealthAssessment,
       needsHeatCheck: needsHeatCheck,
+      onOpenIn: onOpenIn,
+      heat: heat,
     ),
   );
 }
@@ -106,8 +117,11 @@ Future<void> openTaskDetailSheet(
 ({String when, Widget status}) taskWhenAndStatus(
   BuildContext context,
   Task task,
-  String? heatOpenUntil,
-) {
+  String? heatOpenUntil, {
+  // A Heat Check task: its check's window — any day in it does the check.
+  HeatWindowEntry? heat,
+}) {
+  if (heat != null) heatOpenUntil ??= heat.to;
   final dueTime = task.dueTime.trim();
   // Shared with TaskController/MyTaskController's own isOverdue() (see
   // core/date_utils.dart) — not a separate calculation.
@@ -118,8 +132,10 @@ Future<void> openTaskDetailSheet(
   );
   // A late heat check task with her window still open isn't overdue yet.
   final stillTime = raw == TaskStatus.overdue && heatOpenUntil != null;
-  final when =
-      '${formatDate(task.dueDate)}${dueTime.isNotEmpty ? ' · ${formatTimeString12h(dueTime)}' : ''}';
+  String short(String d) => context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+  final when = heat != null
+      ? '${short(heat.from)} – ${short(heat.to)}'
+      : '${formatDate(task.dueDate)}${dueTime.isNotEmpty ? ' · ${formatTimeString12h(dueTime)}' : ''}';
   final Widget status = stillTime
       ? CalStatusChip(
           tone: CalTone.soon,
@@ -179,7 +195,12 @@ class _TaskDetail extends StatelessWidget {
     this.onUndo,
     this.needsAssessment = false,
     this.needsHeatCheck = false,
+    this.onOpenIn,
+    this.heat,
   });
+
+  final VoidCallback? onOpenIn;
+  final HeatWindowEntry? heat;
 
   /// A Health Assessment task whose sow can still be assessed: its button
   /// opens the assessment instead of ticking it.
@@ -207,10 +228,12 @@ class _TaskDetail extends StatelessWidget {
         assignedCaretakerName != null &&
         !(task.createdByCaretaker &&
             task.createdByName == assignedCaretakerName);
-    final ws = taskWhenAndStatus(context, task, heatOpenUntil);
+    final ws = taskWhenAndStatus(context, task, heatOpenUntil, heat: heat);
     final sow = relatedSow;
 
     return CalDetail(
+      onOpenIn: onOpenIn,
+      openInPageKey: 'navTasks',
       icon: cfg.glyph,
       foreground: cfg.foreground,
       background: cfg.background,
@@ -225,6 +248,7 @@ class _TaskDetail extends StatelessWidget {
             label: context.t('relatedSow'),
             value: '${sow.tagId} · ${sow.breed}',
           ),
+        ...heatTaskRows(context, task, heat),
         if (description.isNotEmpty)
           CalRow(
             label: context.t('descriptionLabel'),
@@ -305,4 +329,28 @@ class _TaskDetail extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A Heat Check task: which check, its window, and the reminder (its time
+/// only rings the reminder) — shared by the Owner's and the Caretaker's sheet.
+List<Widget> heatTaskRows(BuildContext context, Task task, HeatWindowEntry? heat) {
+  if (heat == null) return const [];
+  String short(String d) => context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+  final dueTime = task.dueTime.trim();
+  return [
+    CalRow.text(
+      label: context.t('calRowCheck'),
+      value: context.t('heatCalWindow', {
+        'round': context.t(heat.round == 1 ? 'heatRowFirst' : 'heatRowSecond'),
+        'from': short(heat.from),
+        'to': short(heat.to),
+      }),
+    ),
+    if (dueTime.isNotEmpty)
+      CalRow.text(
+        key: const Key('calTaskReminder'),
+        label: context.t('calRowReminder'),
+        value: '${formatDate(task.dueDate)}, ${formatTimeString12h(dueTime)}',
+      ),
+  ];
 }

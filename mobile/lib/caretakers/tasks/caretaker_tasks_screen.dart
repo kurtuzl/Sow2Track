@@ -23,6 +23,7 @@ import 'sheets/create_my_task_sheet.dart';
 import 'sheets/edit_my_task_sheet.dart';
 import '../../tasks/widgets/task_category_dropdown.dart';
 import '../../tasks/widgets/task_stat_cards.dart';
+import '../../tasks/widgets/task_due_line.dart' show heatTaskWindowOf;
 import 'widgets/caretaker_task_card.dart';
 import '../../pregnancy_check/heat_task_screen.dart';
 import '../../core/date_utils.dart';
@@ -423,12 +424,15 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       _Filter.all => c.activeTasks,
       _Filter.dueToday => [
         for (final t in c.activeTasks)
-          if (isTaskDueToday(t)) t,
+          if (isTaskDueToday(t, heatTaskWindowOf(context, t))) t,
       ],
-      _Filter.missing => c.missingTasks,
+      _Filter.missing => [
+        for (final t in c.activeTasks)
+          if (isTaskOverdue(t, heatTaskWindowOf(context, t))) t,
+      ],
       _Filter.upcoming => [
         for (final t in c.activeTasks)
-          if (isTaskUpcoming(t)) t,
+          if (isTaskUpcoming(t, heatTaskWindowOf(context, t))) t,
       ],
       _Filter.completed => c.completedTasks,
     };
@@ -480,11 +484,11 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
             ),
             TaskStatCards(
               dueToday:
-                  c.activeTasks.where(isTaskDueToday).length +
+                  c.activeTasks.where((t) => isTaskDueToday(t, heatTaskWindowOf(context, t))).length +
                   penCount(WorkState.dueToday),
-              overdue: c.missingTasks.length + penCount(WorkState.overdue),
+              overdue: c.activeTasks.where((t) => isTaskOverdue(t, heatTaskWindowOf(context, t))).length + penCount(WorkState.overdue),
               upcoming:
-                  c.activeTasks.where(isTaskUpcoming).length +
+                  c.activeTasks.where((t) => isTaskUpcoming(t, heatTaskWindowOf(context, t))).length +
                   penCount(WorkState.upcoming),
               completed:
                   c.completedTasks.length + penCount(WorkState.completed),
@@ -565,7 +569,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
                   sow: c.sowById(task.sowId),
                   currentUid: currentUid,
                   ownerName: ownerName,
-                  overdue: c.isOverdue(task),
+                  overdue: isTaskOverdue(task, heatTaskWindowOf(context, task)),
                   busy: _busy.contains(task.id),
                   // Only the actual completer may reopen a completed task — if
                   // the Owner completed this one, this Caretaker cannot undo it

@@ -74,6 +74,23 @@ export function heatWindowEntries(
   return out
 }
 
+/** The check a Heat Check task is for (1st / 2nd) and its window: the first
+ *  window its due day isn't past. A task covers that one check only — her
+ *  other check still shows as usual. Same as Mobile's `heatTaskWindow`. */
+export function heatTaskWindow(
+  task: { sowId?: string | null; dueDate: string },
+  breedings: BreedingLike[],
+  checks: PregnancyCheck[],
+  today: string,
+): { round: 1 | 2; from: string; to: string } | null {
+  if (!task.sowId) return null
+  const b = breedings.find((x) => x.sowId === task.sowId && !x.completed && task.dueDate >= x.breedingDate)
+  if (!b) return null
+  const { rows } = checkRowsOf(b.breedingDate, attemptChecks(checks, b.id, b.breedingDate), today)
+  const row = rows.find((r) => task.dueDate <= r.window.to) ?? rows[rows.length - 1]
+  return row ? { round: row.round, from: row.window.from, to: row.window.to } : null
+}
+
 /** A late Heat Check task whose check window is still open: the window's
  *  last day ("still time until …"), else null (then it's truly overdue). */
 export function heatTaskOpenUntil(

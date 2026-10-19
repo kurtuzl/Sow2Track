@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   CheckCircle2,
@@ -27,7 +27,8 @@ import { taskApi } from '../../lib/api/tasks'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
-import { formatDate, formatReadableDate, formatTimeString12h, getManilaNow, toISODate } from '../../lib/dates'
+import { formatDate, formatReadableDate, formatTimeString12h, getManilaNow, parseISODate, toISODate } from '../../lib/dates'
+import type { BackToCalendar } from '../../lib/backToCalendar'
 import {
   CALENDAR_FILTER_TABS,
   workKindOf,
@@ -59,12 +60,12 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Breeding, Caretaker, Sow, Task, VaccinationRecord } from '../../lib/types'
 import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
 import { isHeatCheckTask } from '../../lib/heatCheckTasks'
-import { heatTaskOpenUntil, heatWindowEntries, type HeatWindowEntry } from '../../lib/heatCalendar'
+import { heatTaskOpenUntil, heatTaskWindow, heatWindowEntries, type HeatWindowEntry } from '../../lib/heatCalendar'
 import { dayOf as checkDayOf, type PregnancyCheck, type PregnancyCheckInput } from '../../lib/pregnancyCheck'
 import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
 import { AssignHeatCheckModal } from '../../components/gestation/AssignHeatCheckModal'
 import { HeatCheckModal } from '../../components/gestation/HeatCheckModal'
-import { CalendarDetail, DetailList, DetailRow, StatusChip } from '../../components/calendar/CalendarDetail'
+import { CalendarDetail, DetailList, DetailRow, OpenInLink, StatusChip } from '../../components/calendar/CalendarDetail'
 import { calBtn } from '../../lib/calendarButtons'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { planWritable } from '../../lib/ownerWork'
@@ -141,6 +142,8 @@ function buildGrid(year: number, month: number): { date: Date; isCurrentMonth: b
 export function CalendarPage() {
   const { t, language } = useLanguage()
   const navigate = useNavigate()
+  // Back from a page opened here ("Open in …"): that month, that day open.
+  const openDate = (useLocation().state as { openDate?: string } | null)?.openDate ?? null
   const [sows, setSows] = useState<Sow[]>([])
   const [breedings, setBreedings] = useState<Breeding[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
@@ -151,12 +154,12 @@ export function CalendarPage() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
-  const [currentDate, setCurrentDate] = useState(getManilaNow())
+  const [currentDate, setCurrentDate] = useState(() => (openDate ? parseISODate(openDate) : getManilaNow()))
   const [activeFilter, setActiveFilter] = useState<CalendarFilterKey>('all')
   // Everyone's / only mine / only the caretakers' items.
   const [whoFilter, setWhoFilter] = useState<'all' | 'mine' | 'caretakers'>('all')
   const [selectedEvent, setSelectedEvent] = useState<CalEvent | null>(null)
-  const [selectedDayStr, setSelectedDayStr] = useState<string | null>(null)
+  const [selectedDayStr, setSelectedDayStr] = useState<string | null>(openDate)
   const [showAllSidebar, setShowAllSidebar] = useState(false)
   const [showSidebarFilter, setShowSidebarFilter] = useState(false)
   const [showMonthPicker, setShowMonthPicker] = useState(false)
@@ -388,16 +391,24 @@ export function CalendarPage() {
   }, [tasks, vaccinationRecords, vaxRecordToEvent])
 
   // Heat check windows (Day 18–24 / 38–45) — the same rules as the
-  // Gestation card. A sow with an open Heat Check task shows the task instead.
+  // Gestation card. A check with an open Heat Check task is that task, drawn
+  // over the same days (any day in the window does it); her other check
+  // still shows as usual.
   const heatEvents = useMemo((): CalEvent[] => {
     const today = toISODate(getManilaNow())
-    const withTask = new Set(
-      tasks.filter((x) => isHeatCheckTask(x) && !x.completed && x.sowId).map((x) => x.sowId as string),
-    )
+    const openHeatTasks = tasks.filter((x) => isHeatCheckTask(x) && !x.completed && x.sowId)
     const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
-    return heatWindowEntries(breedings, pregnancyChecks, withTask, today).map((h) => {
+    return heatWindowEntries(breedings, pregnancyChecks, new Set(), today).map((h) => {
       const round = t(h.round === 1 ? 'heatRowFirst' : 'heatRowSecond')
       const range = { round, from: short(h.from), to: short(h.to) }
+      const task =
+        h.state === 'upcoming' || h.state === 'due'
+          ? openHeatTasks.find(
+              (x) => x.sowId === h.sowId && heatTaskWindow(x, breedings, pregnancyChecks, today)?.round === h.round,
+            )
+          : undefined
+      // Its task: opens as the task (Edit / Do heat check), drawn as the window.
+      if (task) return { ...taskToEvent(task), id: h.id, date: h.date, secondary: t('heatCalWindow', range), heat: h }
       return {
         id: h.id,
         type: 'heat' as const,
@@ -416,7 +427,13 @@ export function CalendarPage() {
         heat: h,
       }
     })
-  }, [breedings, pregnancyChecks, tasks, language, t])
+  }, [breedings, pregnancyChecks, tasks, language, t, taskToEvent])
+
+  // Heat Check tasks drawn as their window above — not again on their due day.
+  const heatBarTaskIds = useMemo(
+    () => new Set(heatEvents.filter((e) => e.type === 'task').map((e) => e.sourceId)),
+    [heatEvents],
+  )
 
   // "expected-farrowing" shows only breeding events; any task-category (or
   // vaccination-category) tab shows only matching events; "all" shows
@@ -447,7 +464,7 @@ export function CalendarPage() {
         if (showsFarrowing(b) && b.expectedFarrowingDate === dateStr) events.push(breedingToEvent(b))
       })
       calendarTasks.forEach((t) => {
-        if (t.dueDate === dateStr) events.push(taskToEvent(t))
+        if (t.dueDate === dateStr && !heatBarTaskIds.has(t.id)) events.push(taskToEvent(t))
       })
       vaccinationRecords.forEach((r) => {
         const event = vaxRecordToEvent(r)
@@ -463,7 +480,7 @@ export function CalendarPage() {
         .filter(matchesFilter)
         .sort((a, b) => Number(a.completed ?? false) - Number(b.completed ?? false))
     },
-    [breedings, calendarTasks, vaccinationRecords, heatEvents, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter],
+    [breedings, calendarTasks, vaccinationRecords, heatEvents, heatBarTaskIds, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter],
   )
 
   const allEvents = useMemo(() => {
@@ -472,7 +489,7 @@ export function CalendarPage() {
       if (showsFarrowing(b)) events.push(breedingToEvent(b))
     })
     calendarTasks.forEach((t) => {
-      if (!t.completed) events.push(taskToEvent(t))
+      if (!t.completed && !heatBarTaskIds.has(t.id)) events.push(taskToEvent(t))
     })
     // Completed vaccination records are excluded here too, matching the
     // task convention — they stay visible on their own day (above), just
@@ -487,7 +504,7 @@ export function CalendarPage() {
       if (!e.completed) events.push(e)
     })
     return events.filter(matchesFilter).sort((a, b) => a.date.localeCompare(b.date))
-  }, [breedings, calendarTasks, vaccinationRecords, heatEvents, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter])
+  }, [breedings, calendarTasks, vaccinationRecords, heatEvents, heatBarTaskIds, breedingToEvent, taskToEvent, vaxRecordToEvent, matchesFilter])
 
   // Open heat check windows as bars over their days — per week row of the
   // grid, in a fixed order so each bar keeps its line across the week.
@@ -964,7 +981,7 @@ export function CalendarPage() {
                     const dayEvents = getEventsForDate(dateStr)
                     // Open heat check windows are drawn as bars (below).
                     const events = dayEvents.filter(
-                      (ev) => !ev.completed && !(ev.type === 'heat' && ev.heat && ev.heat.state !== 'missed'),
+                      (ev) => !ev.completed && !(ev.heat && ev.heat.state !== 'missed'),
                     )
                     const doneCount = dayEvents.filter((ev) => ev.completed).length
                     const isToday = dateStr === todayStr
@@ -1310,6 +1327,15 @@ export function CalendarPage() {
       {selectedEvent && (() => {
         const cfg = categoryConfig(selectedEvent.category)
         const close = () => setSelectedEvent(null)
+        // "Open in …": its own page, just that sow (or task), with "← Back to Calendar".
+        const backToCalendar: BackToCalendar = { date: selectedEvent.date }
+        const openIn = (pageKey: TranslationKey, path: string, state: Record<string, unknown>, testId: string) => (
+          <OpenInLink
+            testId={testId}
+            label={t('calOpenIn', { page: t(pageKey) })}
+            onClick={() => navigate(path, { state: { ...state, backToCalendar } })}
+          />
+        )
         const closeBtn = (
           <button type="button" onClick={close} className={calBtn.secondary}>
             {t('close')}
@@ -1391,6 +1417,7 @@ export function CalendarPage() {
                   <DetailRow label={t('calRowRecordedBy')}>{selHeatCheck.checkedByName || '—'}</DetailRow>
                 )}
               </DetailList>
+              {openIn('navHome', '/gestation', { focusSowId: selHeat.sowId }, 'cal-open-in-gestation')}
             </CalendarDetail>
           )
         }
@@ -1493,6 +1520,7 @@ export function CalendarPage() {
                   </DetailRow>
                 )}
               </DetailList>
+              {openIn('navHome', '/gestation', { focusSowId: selBreeding.sowId }, 'cal-open-in-gestation')}
             </CalendarDetail>
           )
         }
@@ -1527,7 +1555,11 @@ export function CalendarPage() {
                   t(cfg.labelKey)
                 )
               }
-              when={`${formatDate(selTask.dueDate)}${selTask.dueTime ? ` · ${formatTimeString12h(selTask.dueTime)}` : ''}`}
+              when={
+                selectedEvent.heat
+                  ? `${formatReadableDate(selectedEvent.heat.from, language).replace(/,? \d{4}$/, '')} – ${formatReadableDate(selectedEvent.heat.to, language).replace(/,? \d{4}$/, '')}`
+                  : `${formatDate(selTask.dueDate)}${selTask.dueTime ? ` · ${formatTimeString12h(selTask.dueTime)}` : ''}`
+              }
               status={
                 <StatusChip
                   label={t('statusLabel')}
@@ -1573,7 +1605,7 @@ export function CalendarPage() {
                       data-testid="cal-do-assessment"
                       onClick={() =>
                         navigate('/sow-condition', {
-                          state: { sowId: selTask.sowId, assessTaskId: selTask.id },
+                          state: { sowId: selTask.sowId, assessTaskId: selTask.id, backToCalendar },
                         })
                       }
                       className={calBtn.primary}
@@ -1613,6 +1645,17 @@ export function CalendarPage() {
                     {selSow.tagId} · {selSow.breed}
                   </DetailRow>
                 )}
+                {/* A heat check task: any day in its window; the time is only the reminder. */}
+                {selectedEvent.heat && (
+                  <>
+                    <DetailRow label={t('calRowCheck')}>{selectedEvent.secondary}</DetailRow>
+                    {selTask.dueTime && (
+                      <DetailRow label={t('calRowReminder')} testId="cal-task-reminder">
+                        {formatDate(selTask.dueDate)}, {formatTimeString12h(selTask.dueTime)}
+                      </DetailRow>
+                    )}
+                  </>
+                )}
                 {description && (
                   <DetailRow label={t('descriptionLabel')} valueClass="whitespace-pre-line text-neutral-700">
                     {description}
@@ -1640,6 +1683,10 @@ export function CalendarPage() {
                   </DetailRow>
                 )}
               </DetailList>
+              {/* A caretaker's task lives in their details (Tasks lists only yours). */}
+              {selTask.assignedTo
+                ? openIn('navCaretaker', `/caretaker?caretakerId=${encodeURIComponent(selTask.assignedTo)}&taskId=${encodeURIComponent(selTask.id)}`, {}, 'cal-open-in-caretaker')
+                : openIn('navTasks', '/tasks', { highlightId: selTask.id }, 'cal-open-in-tasks')}
             </CalendarDetail>
           )
         }
@@ -1842,6 +1889,7 @@ export function CalendarPage() {
                   </DetailRow>
                 )}
               </DetailList>
+              {openIn('navCare', '/care', { vaxSowId: selVaxRecord.sowId, highlightRecordId: selVaxRecord.id }, 'cal-open-in-care')}
             </CalendarDetail>
           )
         }

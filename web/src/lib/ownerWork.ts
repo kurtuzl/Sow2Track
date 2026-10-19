@@ -1,4 +1,4 @@
-import { heatWindowEntries, type HeatWindowEntry } from './heatCalendar'
+import { heatTaskWindow, heatWindowEntries, type HeatWindowEntry } from './heatCalendar'
 import { isHeatCheckTask } from './heatCheckTasks'
 import type { PregnancyCheck } from './pregnancyCheck'
 import type { Breeding, Sow, Task, VaccinationRecord } from './types'
@@ -147,8 +147,9 @@ export function ownerPlanWork(
   return out
 }
 
-/** Heat check windows that aren't anyone's task (a sow with a Heat Check
- *  task this cycle — mine or a caretaker's — shows that task instead). */
+/** Heat check windows that aren't anyone's task (a check with a Heat Check
+ *  task — mine or a caretaker's — shows that task instead; her other check
+ *  still shows here). */
 export function ownerHeatWork(
   breedings: Breeding[],
   checks: PregnancyCheck[],
@@ -159,7 +160,11 @@ export function ownerHeatWork(
     const breeding = breedings.find((b) => b.id === heat.breedingId)
     if (!breeding) return []
     const hasTask = allTasks.some(
-      (t) => isHeatCheckTask(t) && t.sowId === heat.sowId && t.dueDate >= breeding.breedingDate,
+      (t) =>
+        isHeatCheckTask(t) &&
+        t.sowId === heat.sowId &&
+        t.dueDate >= breeding.breedingDate &&
+        heatTaskWindow(t, breedings, checks, today)?.round === heat.round,
     )
     if (hasTask) return []
     const state: WorkState =

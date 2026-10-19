@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../calendar/widgets/month_grid.dart' show buildMonthGrid;
+import '../../../calendar/calendar_event.dart' show HeatDayLines;
+import '../../../calendar/widgets/month_grid.dart' show HeatDayLinesView, buildMonthGrid;
 import '../../../core/app_colors.dart';
 import '../../../i18n/t.dart';
 import '../../../shared/widgets/lucide_icons.dart';
@@ -43,9 +44,9 @@ class CaretakerMonthGrid extends StatelessWidget {
   /// and a small ✓ marks the day instead (tap it to see them in the list).
   final bool Function(int day)? doneForDay;
 
-  /// True when [day] is inside an open heat check window — a short indigo
-  /// line under the date (the window is listed once when a day is tapped).
-  final bool Function(int day)? heatForDay;
+  /// [day]'s heat check lines — one per sow in her window, a dot on her
+  /// last day (the windows are listed when a day is tapped).
+  final HeatDayLines Function(int day)? heatForDay;
 
   final ValueChanged<int> onDayTap;
 
@@ -70,7 +71,7 @@ class CaretakerMonthGrid extends StatelessWidget {
                       isSelected: day == selectedDay,
                       dots: dotsForDay(day),
                       done: doneForDay?.call(day) ?? false,
-                      heat: heatForDay?.call(day) ?? false,
+                      heat: heatForDay?.call(day),
                       onTap: () => onDayTap(day),
                     ),
             ),
@@ -121,7 +122,7 @@ class _CaretakerDayCell extends StatelessWidget {
     required this.isSelected,
     required this.dots,
     this.done = false,
-    this.heat = false,
+    this.heat,
     required this.onTap,
   });
 
@@ -133,8 +134,8 @@ class _CaretakerDayCell extends StatelessWidget {
   /// The day had completed tasks — shown as a tiny ✓ after the dots.
   final bool done;
 
-  /// Inside an open heat check window: a short indigo line under the date.
-  final bool heat;
+  /// Its heat check lines (null — no heat windows this month).
+  final HeatDayLines? heat;
   final VoidCallback onTap;
 
   /// Tailwind `emerald-400` — Figma's selected-day ring colour. Not part of
@@ -174,15 +175,10 @@ class _CaretakerDayCell extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 2),
-            Container(
-              key: heat ? ValueKey('dayHeat-$day') : null,
-              width: 22,
-              height: 3,
-              decoration: BoxDecoration(
-                color: heat ? (isToday ? AppColors.white : AppColors.indigo500) : Colors.transparent,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
+            if (heat != null && heat!.lanes.isNotEmpty)
+              HeatDayLinesView(day: day, lines: heat!, color: AppColors.indigo500, isToday: isToday)
+            else
+              const SizedBox(height: 3),
             const SizedBox(height: 2),
             SizedBox(
               height: 9,

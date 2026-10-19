@@ -109,7 +109,7 @@ void main() {
       expect(failed.where((e) => e.type == CalEventType.farrowing), isEmpty);
     });
 
-    test('heat windows show under Heat Check — but not beside her open Heat Check task', () {
+    test('heat windows show under Heat Check — her open Heat Check task is drawn as its own check', () {
       final events = buildCalendarEvents(
           breedings: [_breeding(recent)], tasks: const [], sows: const [], checks: const []);
       final heat = events.where((e) => e.type == CalEventType.heat).toList();
@@ -126,7 +126,12 @@ void main() {
 
       final withTask = buildCalendarEvents(
           breedings: [_breeding(recent)], tasks: [_heatTask()], sows: const [], checks: const []);
-      expect(withTask.where((e) => e.type == CalEventType.heat), isEmpty);
+      // The task is her 1st check, drawn over its window (once); her 2nd
+      // check still shows as usual.
+      expect(withTask.where((e) => e.type == CalEventType.heat).map((e) => e.heat!.round), [2]);
+      final asTask = withTask.where((e) => e.type == CalEventType.task).single;
+      expect(asTask.sourceId, 't1');
+      expect(asTask.heat?.round, 1);
     });
   });
 

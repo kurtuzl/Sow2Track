@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../shared/widgets/lucide_icons.dart';
 
 import '../../core/app_colors.dart';
+import '../../i18n/t.dart';
 
 /// The one layout every Calendar detail sheet uses (task, care plan, heat
 /// check) — same order as Web's CalendarDetail, so they read the same:
@@ -24,6 +25,8 @@ class CalDetail extends StatelessWidget {
     this.rows = const [],
     this.actions = const [],
     this.footerNote,
+    this.onOpenIn,
+    this.openInPageKey,
   });
 
   final LucideGlyph icon;
@@ -46,6 +49,10 @@ class CalDetail extends StatelessWidget {
 
   /// Why the main action can't be done yet — under the buttons.
   final String? footerNote;
+
+  /// "Open in {page} →" under the facts: her page, just her; ← comes back.
+  final VoidCallback? onOpenIn;
+  final String? openInPageKey;
 
   @override
   Widget build(BuildContext context) {
@@ -106,6 +113,7 @@ class CalDetail extends StatelessWidget {
             ),
           ),
         ],
+        if (onOpenIn != null && openInPageKey != null) CalOpenInLink(pageKey: openInPageKey!, onTap: onOpenIn!),
         if (actions.isNotEmpty) ...[
           const SizedBox(height: 16),
           Row(
@@ -244,3 +252,33 @@ ButtonStyle calUndoStyle() => ElevatedButton.styleFrom(
       minimumSize: const Size.fromHeight(48),
       textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
     );
+
+/// "Open in Breeding & Farrowing →" — her own page, just her (or the task);
+/// ← (top-left) comes back to the Calendar. Same as Web's `OpenInLink`.
+class CalOpenInLink extends StatelessWidget {
+  const CalOpenInLink({super.key, required this.pageKey, required this.onTap});
+
+  /// The page's name (a translation key, e.g. 'navHome').
+  final String pageKey;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        key: const Key('calOpenIn'),
+        onPressed: onTap,
+        iconAlignment: IconAlignment.end,
+        icon: const LucideIcon(Lucide.arrowRight, size: 16, color: AppColors.emerald700),
+        label: Text(context.t('calOpenIn', {'page': context.t(pageKey)})),
+        style: TextButton.styleFrom(
+          foregroundColor: AppColors.emerald700,
+          minimumSize: const Size(0, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
+}

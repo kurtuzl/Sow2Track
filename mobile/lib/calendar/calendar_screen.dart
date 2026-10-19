@@ -22,6 +22,7 @@ import '../state/vaccination_controller.dart';
 import '../tasks/sheets/edit_task_sheet.dart';
 import 'calendar_event.dart';
 import 'widgets/event_detail_sheet.dart';
+import 'widgets/cal_detail.dart' show CalOpenInLink;
 import 'widgets/calendar_controls.dart';
 import 'widgets/month_grid.dart';
 import 'widgets/upcoming_events.dart';
@@ -205,13 +206,20 @@ class _CalendarScreenState extends State<CalendarScreen> {
       return [for (final c in cats.take(2)) calCategoryConfig(c).dot];
     }
 
-    // Open heat check windows: a line under each of their days.
-    bool heatForDay(int day) {
-      final iso = dateString(DateTime(_current.year, _current.month, day));
-      return categoryFiltered.any(
-        (e) => isOpenHeatWindow(e) && calendarEventOnDay(e, iso),
-      );
-    }
+    // Open heat check windows: one line per sow under each of their days,
+    // each sow on her own row through the month.
+    final monthFrom = dateString(DateTime(_current.year, _current.month, 1));
+    final monthTo = dateString(DateTime(_current.year, _current.month + 1, 0));
+    final heatLanes = heatWindowLanes(categoryFiltered, monthFrom, monthTo);
+    final heatLaneCount = heatLanes.isEmpty
+        ? 0
+        : (heatLanes.values.reduce((a, b) => a > b ? a : b) + 1).clamp(1, maxHeatLanes);
+    HeatDayLines heatForDay(int day) => heatLinesForDay(
+      categoryFiltered,
+      heatLanes,
+      heatLaneCount,
+      dateString(DateTime(_current.year, _current.month, day)),
+    );
 
     bool doneForDay(int day) {
       final iso = dateString(DateTime(_current.year, _current.month, day));
@@ -304,6 +312,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       onClear: selectedDate != null
                           ? () => setState(() => _selectedDay = null)
                           : null,
+                      selectedDay: selectedDate == null ? null : dateString(selectedDate),
                       assigneeName: (e) => caretakerC.byId(e.assignedTo)?.name,
                     ),
             ),
@@ -318,7 +327,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
     CaretakerController caretakerC,
     CalEvent event,
   ) {
-    final heat = event.heat;
+    // A window (a Heat Check task drawn as its window opens as the task).
+    final heat = event.type == CalEventType.heat ? event.heat : null;
     if (heat != null) {
       final breeding = context
           .read<BreedingController>()
@@ -338,6 +348,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         checkController: context.read<PregnancyCheckController?>(),
         // Her Heat Check task (if any) is done now.
         onRecorded: () => taskC.loadCaretakerManagement(silent: true),
+        onOpenIn: () => _openIn('/', GestationFocusLaunch(sowId: heat.sowId)),
       );
       return;
     }
@@ -349,7 +360,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
               ? 'expectedFarrowingIfPregnant'
               : 'expectedFarrowingTitle',
         ),
-        child: _ExpectedFarrowingSheet(breedingId: event.sourceId),
+        child: _ExpectedFarrowingSheet(
+          breedingId: event.sourceId,
+          onOpenIn: (sowId) => _openIn('/', GestationFocusLaunch(sowId: sowId)),
+        ),
       );
       return;
     }
@@ -377,6 +391,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
           plan: plan,
           sowLabel: taskC.sowById(plan.sowId)?.tagId,
           assigneeName: planTask?.assigneeName,
+          onOpenIn: () => _openIn(
+            '/care',
+            HealthVaccinationLaunch(sowId: plan.sowId, highlightRecordId: plan.id, focused: true),
+          ),
         );
         return;
       }
@@ -407,11 +425,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
     openTaskDetailSheet(
       context,
       heatOpenUntil: event.heatOpenUntil,
+      heat: event.heat,
       needsAssessment: needsAssessment,
       needsHeatCheck: needsHeatCheck,
       task: t,
       relatedSow: taskC.sowById(t.sowId),
       assignedCaretakerName: assignedCaretakerName,
+      onOpenIn: () => _openIn('/tasks', CalendarTaskLaunch(t.id)),
       onEdit: () {
         Navigator.of(context).pop();
         openEditTaskSheet(context, t);
@@ -464,6 +484,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
           ? () => _toggleTaskCompletion(taskC, t)
           : null,
     );
+  }
+
+  /// "Open in …": closes the sheet and opens the page on top — ← (top-left)
+  /// comes back here, same month and day.
+  void _openIn(String route, Object launch) {
+    Navigator.of(context).pop();
+    context.push(route, extra: launch);
   }
 
   Future<void> _toggleTaskCompletion(TaskController taskC, Task task) async {
@@ -576,9 +603,12 @@ class _FilterLabel extends StatelessWidget {
 /// (edit / delete / "Farrowed" all handled inside that widget). Closes itself
 /// when the breeding is deleted or farrowed and drops off the active list.
 class _ExpectedFarrowingSheet extends StatelessWidget {
-  const _ExpectedFarrowingSheet({required this.breedingId});
+  const _ExpectedFarrowingSheet({required this.breedingId, required this.onOpenIn});
 
   final String breedingId;
+
+  /// "Open in Breeding & Farrowing": her card, just her.
+  final ValueChanged<String> onOpenIn;
 
   @override
   Widget build(BuildContext context) {
@@ -601,13 +631,20 @@ class _ExpectedFarrowingSheet extends StatelessWidget {
 
     // Not confirmed yet: her pregnancy check (record, confirm…) — Farrowed
     // comes once she's confirmed.
-    if (breeding.pregnancyStatus == Breeding.statusPending) {
-      return AwaitingConfirmationCard(breeding: breeding);
-    }
-    return GestationCard(
-      breeding: breeding,
-      lockFarrowingDateToToday: true,
-      showDelete: false,
+    final sowId = breeding.sowId;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (breeding.pregnancyStatus == Breeding.statusPending)
+          AwaitingConfirmationCard(breeding: breeding)
+        else
+          GestationCard(
+            breeding: breeding,
+            lockFarrowingDateToToday: true,
+            showDelete: false,
+          ),
+        CalOpenInLink(pageKey: 'navHome', onTap: () => onOpenIn(sowId)),
+      ],
     );
   }
 }
@@ -640,7 +677,7 @@ class _CalendarHeader extends StatelessWidget {
   final bool Function(int day) doneForDay;
 
   /// Inside an open heat check window (an indigo line under the date).
-  final bool Function(int day) heatForDay;
+  final HeatDayLines Function(int day) heatForDay;
   final VoidCallback onToday;
   final VoidCallback onPrev;
   final VoidCallback onNext;

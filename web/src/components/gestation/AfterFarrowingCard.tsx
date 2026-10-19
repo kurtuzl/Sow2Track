@@ -77,6 +77,7 @@ export function AfterFarrowingCard({
   return (
     <div
       data-testid={`after-farrowing-card-${breeding.id}`}
+      data-sow-id={breeding.sowId}
       className="relative flex h-full flex-col overflow-hidden rounded-2xl border border-neutral-100 bg-white p-4 pt-5 shadow-sm transition-all hover:shadow-md"
     >
       <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-1 ${tone.strip}`} />

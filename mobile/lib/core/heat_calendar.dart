@@ -90,6 +90,28 @@ List<HeatWindowEntry> heatWindowEntries(
   return out;
 }
 
+/// The check a Heat Check task is for (1st / 2nd) and its window: the first
+/// window its due day isn't past. A task covers that one check only — her
+/// other check still shows as usual. Same as Web's `heatTaskWindow`.
+({int round, String from, String to})? heatTaskWindow({
+  required String? sowId,
+  required String dueDate,
+  required List<Breeding> breedings,
+  required List<PregnancyCheck> checks,
+  required String today,
+}) {
+  if (sowId == null) return null;
+  final b = breedings
+      .where((x) => x.sowId == sowId && !x.completed && dueDate.compareTo(x.breedingDate) >= 0)
+      .firstOrNull;
+  if (b == null) return null;
+  final mine = attemptChecks(checks, b.id, b.breedingDate);
+  final rows = checkRowsOf(statusOfChecks(b.breedingDate, mine, today), mine);
+  if (rows.isEmpty) return null;
+  final row = rows.where((r) => dueDate.compareTo(r.window.to) <= 0).firstOrNull ?? rows.last;
+  return (round: row.round, from: row.window.from, to: row.window.to);
+}
+
 /// A late Heat Check task whose check window is still open: the window's
 /// last day ("still time until …"), else null (then it's truly overdue).
 /// Same as Web's `heatTaskOpenUntil`.

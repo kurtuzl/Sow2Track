@@ -231,8 +231,10 @@ void main() {
     final later = find.byKey(const Key('workRecordHeatLater-b2-2'));
     expect(later, findsOneWidget);
     expect(tester.widget<FilledButton>(find.descendant(of: later, matching: find.byWidgetPredicate((w) => w is FilledButton)).first).onPressed, isNull);
-    // The vaccine + her 1st check (due) + her 2nd check (later): counted.
-    expect(find.textContaining('3 active, 0 completed'), findsOneWidget);
+    // OCT 3's task is her 1st check only — her 2nd (no task) is mine.
+    expect(find.byKey(const Key('workRecordHeatLater-b3-2')), findsOneWidget);
+    // The vaccine + AUG 31's two checks + OCT 3's 2nd check: counted.
+    expect(find.textContaining('4 active, 0 completed'), findsOneWidget);
   });
 
   testWidgets('Mark done completes the plan', (tester) async {

@@ -5,21 +5,33 @@ import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../models/task.dart';
 
+/// An open Heat Check task's check window (any day in it does the check).
+typedef HeatTaskWindow = ({int round, String from, String to});
+
+/// Past due — or, for a Heat Check task, past its window's last day.
+bool isTaskOverdue(Task t, [HeatTaskWindow? win]) => win != null
+    ? !t.completed && todayString().compareTo(win.to) > 0
+    : taskStatus(completed: t.completed, dueDate: t.dueDate, dueTime: t.dueTime) == TaskStatus.overdue;
+
 /// Which stat card is selected (its filter is the current one), if any.
 enum TaskStat { dueToday, overdue, upcoming, completed }
 
 /// Not completed, due on today's date, and its time hasn't passed yet (then
 /// it's Overdue) — the Due Today tab and stat card on the Owner and
 /// Caretaker Tasks screens.
-bool isTaskDueToday(Task t) =>
-    !t.completed &&
-    t.dueDate == todayString() &&
-    taskStatus(completed: false, dueDate: t.dueDate, dueTime: t.dueTime) != TaskStatus.overdue;
+bool isTaskDueToday(Task t, [HeatTaskWindow? win]) => win != null
+    // A Heat Check task: any day in its window.
+    ? !t.completed && todayString().compareTo(win.from) >= 0 && todayString().compareTo(win.to) <= 0
+    : !t.completed &&
+        t.dueDate == todayString() &&
+        taskStatus(completed: false, dueDate: t.dueDate, dueTime: t.dueTime) != TaskStatus.overdue;
 
 /// Not completed and due after today — the Upcoming tab / stat card / card
 /// state. Every active task is exactly one of overdue (before today), due
 /// today, or upcoming.
-bool isTaskUpcoming(Task t) => !t.completed && t.dueDate.compareTo(todayString()) > 0;
+bool isTaskUpcoming(Task t, [HeatTaskWindow? win]) => win != null
+    ? !t.completed && todayString().compareTo(win.from) < 0
+    : !t.completed && t.dueDate.compareTo(todayString()) > 0;
 
 /// Figma `Tasks.tsx` stat cards, shared by the Owner and Caretaker Tasks
 /// screens: Due Today (amber), Overdue (red), Upcoming (neutral), Completed

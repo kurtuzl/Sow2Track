@@ -54,7 +54,10 @@ GoRouter createRouter(AuthController auth) {
       GoRoute(
         path: '/',
         builder: (_, state) => HomeScreen(
+          key: state.extra is GestationFocusLaunch ? ObjectKey(state.extra) : null,
           awaitingLaunch: state.extra is AwaitingNotificationLaunch ? state.extra as AwaitingNotificationLaunch : null,
+          // From a Calendar card: just her, ← back to the Calendar.
+          focusSowId: state.extra is GestationFocusLaunch ? (state.extra as GestationFocusLaunch).sowId : null,
         ),
       ),
       GoRoute(
@@ -76,9 +79,17 @@ GoRouter createRouter(AuthController auth) {
           return TasksScreen(
             // A fresh screen per notification tap, so tapping one while
             // already on Tasks still focuses its task.
-            key: extra is TaskNotificationLaunch || extra is CareNotificationLaunch ? ObjectKey(extra) : null,
-            initialOpenTaskId: extra is TaskNotificationLaunch ? extra.taskId : null,
-            openedFromNotification: extra is TaskNotificationLaunch,
+            key: extra is TaskNotificationLaunch || extra is CareNotificationLaunch || extra is CalendarTaskLaunch
+                ? ObjectKey(extra)
+                : null,
+            initialOpenTaskId: extra is TaskNotificationLaunch
+                ? extra.taskId
+                : extra is CalendarTaskLaunch
+                ? extra.taskId
+                : null,
+            openedFromNotification: extra is TaskNotificationLaunch || extra is CalendarTaskLaunch,
+            // From a Calendar card: ← back to the Calendar.
+            showBack: extra is CalendarTaskLaunch,
             initialOpenPlanId: extra is CareNotificationLaunch ? extra.planId : null,
             openedFromCareNotification: extra is CareNotificationLaunch,
           );

@@ -22,6 +22,7 @@ import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { taskApi } from '../../lib/api/tasks'
 import { caretakerReturnPath, type BackToCaretaker } from '../../lib/backToCaretaker'
+import { calendarReturnState, type BackToCalendar } from '../../lib/backToCalendar'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
 import { formatDate, formatDisplayDate, formatTimeString12h, getTodayString, isPastDue } from '../../lib/dates'
@@ -88,6 +89,8 @@ export function SowConditionPage() {
         /** Opened from a caretaker's details: "← Back to {name}" (their
          *  details reopened on that task). */
         backToCaretaker?: BackToCaretaker
+        /** Opened from a Calendar card: "← Back to Calendar" (that day). */
+        backToCalendar?: BackToCalendar
         /** After "View all sows": this sow's card outlined. */
         highlightSowId?: string
       }
@@ -355,7 +358,17 @@ export function SowConditionPage() {
       <div className="border-b border-neutral-200 bg-white px-8 pb-5 pt-6">
         {focusedSowId && (
           <div className="mb-4 flex items-center justify-between gap-3">
-            {navState?.backToCaretaker ? (
+            {navState?.backToCalendar ? (
+              <button
+                type="button"
+                data-testid="health-back-to-calendar"
+                onClick={() => navigate('/calendar', { state: calendarReturnState(navState.backToCalendar!) })}
+                className="flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+              >
+                <ArrowLeft className="size-4" />
+                {t('backToCalendar')}
+              </button>
+            ) : navState?.backToCaretaker ? (
               <button
                 type="button"
                 data-testid="health-back-to-caretaker"

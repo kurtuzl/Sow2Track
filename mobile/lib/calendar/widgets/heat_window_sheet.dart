@@ -28,6 +28,8 @@ Future<void> openHeatWindowSheet(
   // Records the check (Owner's or the caretaker's controller).
   PregnancyCheckController? checkController,
   Future<void> Function()? onRecorded,
+  // "Open in Breeding & Farrowing": her card, just her.
+  VoidCallback? onOpenIn,
 }) => showAppBottomSheet<void>(
   context,
   title: heat.sowNumber,
@@ -40,6 +42,7 @@ Future<void> openHeatWindowSheet(
     canAssign: canAssign,
     checkController: checkController,
     onRecorded: onRecorded,
+    onOpenIn: onOpenIn,
     // The calendar's own context: this sheet closes before the form opens.
     hostContext: context,
   ),
@@ -55,8 +58,11 @@ class _HeatWindowDetail extends StatelessWidget {
     required this.canAssign,
     this.checkController,
     this.onRecorded,
+    this.onOpenIn,
     required this.hostContext,
   });
+
+  final VoidCallback? onOpenIn;
 
   final PregnancyCheckController? checkController;
   final Future<void> Function()? onRecorded;
@@ -95,6 +101,8 @@ class _HeatWindowDetail extends StatelessWidget {
         waiting && b != null && canRecord && heat.state != 'upcoming';
     return CalDetail(
       key: const Key('calHeatDetail'),
+      onOpenIn: onOpenIn,
+      openInPageKey: 'navHome',
       icon: cfg.glyph,
       foreground: cfg.pillForeground,
       background: cfg.pillBackground,

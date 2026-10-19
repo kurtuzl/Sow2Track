@@ -37,10 +37,14 @@ class GestationLists extends StatefulWidget {
     this.dueFilter,
     this.onDueFilterChanged,
     this.highlight,
+    this.focusSowId,
   });
 
   /// "View all sows" from a heat check task: this sow's card is outlined.
   final AwaitingNotificationLaunch? highlight;
+
+  /// From a Calendar card: only her card — no tabs or filters.
+  final String? focusSowId;
 
   final List<Breeding> pending;
   final List<Breeding> confirmed;
@@ -75,14 +79,19 @@ class _GestationListsState extends State<GestationLists> {
 
   @override
   Widget build(BuildContext context) {
-    final needsRebreeding =
-        widget.pending.where((b) => b.pregnancyStatus == Breeding.statusUnsuccessful).toList();
-    final awaitingCheck =
-        widget.pending.where((b) => b.pregnancyStatus != Breeding.statusUnsuccessful).toList();
+    final focus = widget.focusSowId;
+    bool hers(String sowId) => focus == null || sowId == focus;
+    final needsRebreeding = widget.pending
+        .where((b) => b.pregnancyStatus == Breeding.statusUnsuccessful && hers(b.sowId))
+        .toList();
+    final awaitingCheck = widget.pending
+        .where((b) => b.pregnancyStatus != Breeding.statusUnsuccessful && hers(b.sowId))
+        .toList();
     final c = context.read<BreedingController>();
+    final afterFarrowing = [for (final a in c.afterFarrowing) if (hers(a.sow.id)) a];
     final shown = [
       for (final b in widget.confirmed)
-        if ((_farrowFilter == 'all' || (_farrowFilter == 'caretaker') == (b.farrowingCaretakerId != null)) &&
+        if (focus != null ? b.sowId == focus : (_farrowFilter == 'all' || (_farrowFilter == 'caretaker') == (b.farrowingCaretakerId != null)) &&
             switch (_due) {
               DueFilter.all => true,
               DueFilter.near => c.daysRemaining(b) >= 0 && c.daysRemaining(b) <= 7,
@@ -99,6 +108,7 @@ class _GestationListsState extends State<GestationLists> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // One switch, same as Health and Sows & Boars.
+        if (focus == null) ...[
         Container(
           key: const Key('gestationViewTabs'),
           padding: const EdgeInsets.all(4),
@@ -128,14 +138,17 @@ class _GestationListsState extends State<GestationLists> {
           ),
         ),
         const SizedBox(height: 16),
+        ],
         // After Farrowing: until her litter is weaned — then she's Open.
         if (_view == GestationView.after) ...[
-          Text(
-            context.t('afHint'),
-            style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
-          ),
-          const SizedBox(height: 12),
-          if (c.afterFarrowing.isEmpty)
+          if (focus == null) ...[
+            Text(
+              context.t('afHint'),
+              style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (afterFarrowing.isEmpty)
             Container(
               padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
               decoration: BoxDecoration(
@@ -149,7 +162,7 @@ class _GestationListsState extends State<GestationLists> {
                 style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
               ),
             ),
-          for (final a in c.afterFarrowing) ...[
+          for (final a in afterFarrowing) ...[
             AfterFarrowingCard(breeding: a.breeding, sow: a.sow),
             const SizedBox(height: 12),
           ],
@@ -164,7 +177,7 @@ class _GestationListsState extends State<GestationLists> {
         else ...[
           // Who farrows — only when the farm has a caretaker. Same chips as
           // the Calendar's.
-          if (hasCaretaker) ...[
+          if (hasCaretaker && focus == null) ...[
             Column(
               key: const Key('farrowFilter'),
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -229,7 +242,7 @@ class _GestationListsState extends State<GestationLists> {
             const SizedBox(height: 12),
           ],
           // From a stat card: say what's shown, with a way back.
-          if (_due != DueFilter.all) ...[
+          if (_due != DueFilter.all && focus == null) ...[
             Wrap(
               key: const Key('dueFilterNote'),
               crossAxisAlignment: WrapCrossAlignment.center,

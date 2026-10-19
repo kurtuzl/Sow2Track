@@ -14,13 +14,17 @@ import 'widgets/gestation_lists.dart';
 import 'widgets/home_hero.dart';
 import '../shared/widgets/manila_clock.dart';
 import '../shared/widgets/lucide_icons.dart';
+import '../shared/widgets/view_all_sows_button.dart';
 
 /// Home / Sow in Gestation — Figma `pages/Home.tsx`.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.awaitingLaunch});
+  const HomeScreen({super.key, this.awaitingLaunch, this.focusSowId});
 
   /// From a heat check reminder: open Awaiting Check.
   final AwaitingNotificationLaunch? awaitingLaunch;
+
+  /// From a Calendar card: just her card, in whichever list she's in.
+  final String? focusSowId;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -34,6 +38,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Opened by a reminder (not picked): Awaiting Check falls back to Needs
   /// Rebreeding when only that waits.
   bool _fromReminder = false;
+
+  /// Just this sow (from a Calendar card) — until "View all sows".
+  late String? _focusSowId = widget.focusSowId;
 
   /// The lists below the header — a stat card scrolls them into view.
   final _listKey = GlobalKey();
@@ -97,14 +104,37 @@ class _HomeScreenState extends State<HomeScreen> {
     return !waiting && redo ? GestationView.rebreed : _view;
   }
 
+  /// The list [sowId] is in, and her tag — null once she's in none.
+  ({GestationView view, String tag})? _herPlace(BreedingController c, String sowId) {
+    for (final b in c.confirmedBreedings) {
+      if (b.sowId == sowId) return (view: GestationView.gestation, tag: b.sowNumber);
+    }
+    for (final b in c.pendingBreedings) {
+      if (b.sowId == sowId) {
+        final redo = b.pregnancyStatus == Breeding.statusUnsuccessful;
+        return (view: redo ? GestationView.rebreed : GestationView.awaiting, tag: b.sowNumber);
+      }
+    }
+    for (final a in c.afterFarrowing) {
+      if (a.sow.id == sowId) return (view: GestationView.after, tag: a.sow.tagId);
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.watch<BreedingController>();
+    final focusId = _focusSowId;
+    final her = focusId == null ? null : _herPlace(c, focusId);
 
     return AppScaffold(
       currentRoute: '/',
+      // From the Calendar: ← goes back to it.
+      showBack: widget.focusSowId != null,
       // "New Breeding" floats bottom-right — always reachable while scrolling.
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: her != null
+          ? null
+          : FloatingActionButton.extended(
         key: const Key('newBreedingFab'),
         onPressed: () => openCreateBreedingSheet(context),
         backgroundColor: AppColors.emerald600,
@@ -120,6 +150,18 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
+            // Just her: her name, what this page is, and "View all sows".
+            if (her != null)
+              _FocusHeader(
+                tag: her.tag,
+                onViewAll: () => setState(() {
+                  _view = her.view;
+                  _due = DueFilter.all;
+                  _fromReminder = false;
+                  _focusSowId = null;
+                }),
+              )
+            else
             // Only the header's clock ticks, not the whole screen.
             ManilaClock(
               builder: (_, now) => HomeHero(
@@ -141,7 +183,8 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(24, 24, 24, 96),
               child: _Body(
                 controller: c,
-                view: _shownView(c),
+                view: her?.view ?? _shownView(c),
+                focusSowId: her == null ? null : focusId,
                 onViewChanged: (v) => setState(() {
                   _view = v;
                   _fromReminder = false;
@@ -167,9 +210,11 @@ class _Body extends StatelessWidget {
     required this.dueFilter,
     required this.onDueFilterChanged,
     this.highlight,
+    this.focusSowId,
   });
 
   final AwaitingNotificationLaunch? highlight;
+  final String? focusSowId;
 
   final BreedingController controller;
   final GestationView view;
@@ -210,6 +255,43 @@ class _Body extends StatelessWidget {
       dueFilter: dueFilter,
       onDueFilterChanged: onDueFilterChanged,
       highlight: highlight,
+      focusSowId: focusSowId,
+    );
+  }
+}
+
+/// From a Calendar card: "View all sows", her name, what this page is.
+class _FocusHeader extends StatelessWidget {
+  const _FocusHeader({required this.tag, required this.onViewAll});
+
+  final String tag;
+  final VoidCallback onViewAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('gestationFocusHeader'),
+      color: AppColors.white,
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: ViewAllSowsButton(key: const Key('gestationViewAll'), onPressed: onViewAll),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            tag,
+            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.neutral900),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            context.t('gestationPageSubtitle'),
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -362,6 +362,12 @@ abstract final class Lucide {
     LucidePart.path('M19 12H5'),
   ]);
 
+  /// Lucide `arrow-right`.
+  static const arrowRight = LucideGlyph([
+    LucidePart.path('M5 12h14'),
+    LucidePart.path('m12 5 7 7-7 7'),
+  ]);
+
   /// Lucide `search`.
   static const search = LucideGlyph([
     LucidePart.path('m21 21-4.34-4.34'),

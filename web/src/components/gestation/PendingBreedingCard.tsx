@@ -184,6 +184,7 @@ export function PendingBreedingCard({
     <>
       <div
         data-testid={`pending-card-${breeding.id}`}
+        data-sow-id={breeding.sowId}
         className="relative overflow-hidden rounded-2xl border border-neutral-100 bg-white shadow-sm"
       >
         {/* Same look as the Sows & Boars card: a strip in her stage's colour

@@ -227,11 +227,15 @@ List<HeatWork> ownerHeatWork(
   for (final heat in heatWindowEntries(breedings, checks, const {}, today)) {
     final b = breedings.where((x) => x.id == heat.breedingId).firstOrNull;
     if (b == null) continue;
+    // Only the check a task is for — her other check still shows here.
     final hasTask = allTasks.any(
       (t) =>
           t.isHeatCheck &&
           t.sowId == heat.sowId &&
-          t.dueDate.compareTo(b.breedingDate) >= 0,
+          t.dueDate.compareTo(b.breedingDate) >= 0 &&
+          heatTaskWindow(sowId: t.sowId, dueDate: t.dueDate, breedings: breedings, checks: checks, today: today)
+                  ?.round ==
+              heat.round,
     );
     if (hasTask) continue;
     out.add(

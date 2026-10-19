@@ -337,11 +337,24 @@ List<CalEvent> buildCalendarEvents({
     );
   }
 
+  // An open Heat Check task is drawn as its check's window (any day in it
+  // does the check) — below, with the windows — not on its due day.
+  final today = todayString();
+  final heatTaskByCheck = <String, Task>{};
+  if (checks != null) {
+    for (final t in tasks) {
+      if (!t.isHeatCheck || t.completed) continue;
+      final w = heatTaskWindow(sowId: t.sowId, dueDate: t.dueDate, breedings: breedings, checks: checks, today: today);
+      if (w != null && today.compareTo(w.to) <= 0) heatTaskByCheck['${t.sowId}#${w.round}'] = t;
+    }
+  }
+
   for (final t in tasks) {
     if (t.completed && !includeCompletedTasks) continue;
     // Shown once — as its plan.
     final planId = t.vaccinationRecordId;
     if (planId != null && shownPlans.contains(planId)) continue;
+    if (heatTaskByCheck.containsValue(t)) continue;
     final sow = sowById(t.sowId);
     events.add(
       CalEvent(
@@ -369,20 +382,32 @@ List<CalEvent> buildCalendarEvents({
     );
   }
 
-  // Heat check windows — the same rules as the Gestation card. A sow with an
-  // open Heat Check task shows the task instead (one item per job).
+  // Heat check windows — the same rules as the Gestation card. A check with
+  // an open Heat Check task is that task, drawn over the same days; her other
+  // check still shows as usual.
   if (checks != null) {
-    final withTask = {
-      for (final t in tasks)
-        if (t.isHeatCheck && !t.completed) t.sowId!,
-    };
-    for (final h in heatWindowEntries(
-      breedings,
-      checks,
-      withTask,
-      todayString(),
-    )) {
+    for (final h in heatWindowEntries(breedings, checks, const {}, today)) {
       if (h.state == 'done' && !includeCompletedTasks) continue;
+      final task = h.state == 'upcoming' || h.state == 'due' ? heatTaskByCheck['${h.sowId}#${h.round}'] : null;
+      if (task != null) {
+        events.add(
+          CalEvent(
+            id: h.id,
+            type: CalEventType.task,
+            category: CalCategory.heatCheck,
+            title: task.title,
+            sowNumber: h.sowNumber,
+            date: h.date,
+            time: task.dueTime,
+            sourceId: task.id,
+            completed: false,
+            sowId: h.sowId,
+            assignedTo: task.assignedTo,
+            heat: h,
+          ),
+        );
+        continue;
+      }
       events.add(
         CalEvent(
           id: h.id,
@@ -529,4 +554,55 @@ List<CalEvent> sortCalendarEventsForDisplay(List<CalEvent> events) {
     return a.date.compareTo(b.date);
   });
   return sorted;
+}
+
+/// The month grid's heat lines for one day: one slot per lane (null — no
+/// window in that lane today; false — in her window; true — her last day),
+/// and how many more windows than the lanes shown.
+typedef HeatDayLines = ({List<bool?> lanes, int more});
+
+/// Most heat lines a day shows; more windows read "+N".
+const int maxHeatLanes = 3;
+
+/// A lane (row of lines) for each open heat window in [events] that touches
+/// [from]–[to] (the visible month): the first lane free over all its days, so
+/// a sow keeps her own line across the week.
+Map<String, int> heatWindowLanes(Iterable<CalEvent> events, String from, String to) {
+  final open = [
+    for (final e in events)
+      if (isOpenHeatWindow(e) && e.heat!.from.compareTo(to) <= 0 && e.heat!.to.compareTo(from) >= 0) e,
+  ]..sort((a, b) {
+      final byStart = a.heat!.from.compareTo(b.heat!.from);
+      return byStart != 0 ? byStart : (a.sowNumber ?? '').compareTo(b.sowNumber ?? '');
+    });
+  final laneEnds = <String>[];
+  final out = <String, int>{};
+  for (final e in open) {
+    var lane = laneEnds.indexWhere((end) => end.compareTo(e.heat!.from) < 0);
+    if (lane == -1) {
+      lane = laneEnds.length;
+      laneEnds.add(e.heat!.to);
+    } else {
+      laneEnds[lane] = e.heat!.to;
+    }
+    out[e.id] = lane;
+  }
+  return out;
+}
+
+/// [iso]'s heat lines: [laneCount] slots (the month's lanes, at most
+/// [maxHeatLanes]) so every day's lines line up.
+HeatDayLines heatLinesForDay(Iterable<CalEvent> events, Map<String, int> lanes, int laneCount, String iso) {
+  final slots = List<bool?>.filled(laneCount, null);
+  var more = 0;
+  for (final e in events) {
+    final lane = lanes[e.id];
+    if (lane == null || !calendarEventOnDay(e, iso)) continue;
+    if (lane < laneCount) {
+      slots[lane] = iso == e.heat!.to;
+    } else {
+      more++;
+    }
+  }
+  return (lanes: slots, more: more);
 }

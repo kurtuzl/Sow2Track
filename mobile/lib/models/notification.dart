@@ -395,6 +395,24 @@ class AwaitingNotificationLaunch {
   final String? highlightSowId;
 }
 
+/// `GoRoute.extra` for `/` from a Calendar card ("Open in Breeding &
+/// Farrowing"): just [sowId]'s card, in whichever list she's in; ← goes
+/// back to the Calendar.
+class GestationFocusLaunch {
+  const GestationFocusLaunch({required this.sowId});
+
+  final String sowId;
+}
+
+/// `GoRoute.extra` for `/tasks` from a Calendar card ("Open in Tasks"):
+/// that task outlined (a caretaker's opens in their details); ← goes back
+/// to the Calendar.
+class CalendarTaskLaunch {
+  const CalendarTaskLaunch(this.taskId);
+
+  final String taskId;
+}
+
 /// Only the notifications this client can render: unknown types (null
 /// [AppNotification.type]) are dropped rather than shown as something else.
 List<AppNotification> knownNotifications(List<AppNotification> list) => [

@@ -44,6 +44,7 @@ import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { DeleteSummary, DeleteWithCodeModal } from '../../components/ui/DeleteWithCodeModal'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { caretakerReturnPath, type BackToCaretaker } from '../../lib/backToCaretaker'
+import { calendarReturnState, type BackToCalendar } from '../../lib/backToCalendar'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 
@@ -97,6 +98,11 @@ export function GestationPage() {
   const [heatTask, setHeatTask] = useState<HeatTaskFocus | null>(
     () => (location.state as { heatTask?: HeatTaskFocus } | null)?.heatTask ?? null,
   )
+  /** Opened from a Calendar card: just her, in whichever list she's in. */
+  const [calFocus, setCalFocus] = useState<{ sowId: string; back: BackToCalendar } | null>(() => {
+    const st = location.state as { focusSowId?: string; backToCalendar?: BackToCalendar } | null
+    return st?.focusSowId && st.backToCalendar ? { sowId: st.focusSowId, back: st.backToCalendar } : null
+  })
   /** The Owner picked a view (vs. a link that opened "awaiting"). */
   const [viewPicked, setViewPicked] = useState(false)
   /** The Near Farrowing / Overdue stat cards filter In Gestation. */
@@ -363,38 +369,6 @@ export function GestationPage() {
     () => pending.filter((b) => b.pregnancyStatus === 'pending'),
     [pending],
   )
-  // A link to "awaiting" with only a breeding to redo shows Needs Rebreeding.
-  const shownView: GestationView =
-    !viewPicked && view === 'awaiting' && awaitingCheck.length === 0 && needsRebreeding.length > 0 ? 'rebreed' : view
-  const shownAwaiting = (shownView === 'rebreed' ? needsRebreeding : awaitingCheck).filter(
-    (b) => !heatTask || shownView !== 'awaiting' || b.sowId === heatTask.sowId,
-  )
-  function pickView(next: GestationView) {
-    setView(next)
-    setViewPicked(true)
-    setHeatTask(null)
-    if (next !== 'gestation') setDueFilter('all')
-  }
-  // Nearest farrowing on top (overdue sows have the earliest dates, so they
-  // come first) — same order as Mobile and the Farrowing page.
-  const confirmed = useMemo(
-    () =>
-      activeBreedings
-        .filter((b) => b.pregnancyStatus === 'confirmed')
-        .sort((a, b) => a.expectedFarrowingDate.localeCompare(b.expectedFarrowingDate)),
-    [activeBreedings],
-  )
-
-  // In Gestation after the Who farrows chips and a stat card's filter.
-  const shownConfirmed = confirmed.filter((b) => {
-    if (farrowFilter === 'caretaker' && !b.farrowingCaretakerId) return false
-    if (farrowFilter === 'owner' && b.farrowingCaretakerId) return false
-    const d = daysUntilFarrowing(b.expectedFarrowingDate)
-    if (dueFilter === 'near') return d >= 0 && d <= 7
-    if (dueFilter === 'overdue') return d < 0
-    return true
-  })
-
   // After Farrowing: farrowed, her litter not weaned yet (≤ 37 days) — until
   // the weaning is recorded. Oldest litter (nearest weaning) first.
   const afterFarrowing = useMemo(() => {
@@ -410,6 +384,54 @@ export function GestationPage() {
     }
     return out.sort((a, b) => a.breeding.farrowingDate!.localeCompare(b.breeding.farrowingDate!))
   }, [sows, breedings])
+
+  // From a Calendar card: the list she's in (none — she's left them all).
+  const calFocusView: GestationView | null = !calFocus
+    ? null
+    : activeBreedings.some((b) => b.sowId === calFocus.sowId && b.pregnancyStatus === 'confirmed')
+      ? 'gestation'
+      : awaitingCheck.some((b) => b.sowId === calFocus.sowId)
+        ? 'awaiting'
+        : needsRebreeding.some((b) => b.sowId === calFocus.sowId)
+          ? 'rebreed'
+          : afterFarrowing.some((a) => a.sow.id === calFocus.sowId)
+            ? 'after'
+            : null
+  const calSowId = calFocusView ? calFocus!.sowId : null
+  // A link to "awaiting" with only a breeding to redo shows Needs Rebreeding.
+  const shownView: GestationView =
+    calFocusView ?? (!viewPicked && view === 'awaiting' && awaitingCheck.length === 0 && needsRebreeding.length > 0 ? 'rebreed' : view)
+  const shownAwaiting = (shownView === 'rebreed' ? needsRebreeding : awaitingCheck).filter(
+    (b) => (!heatTask || shownView !== 'awaiting' || b.sowId === heatTask.sowId) && (!calSowId || b.sowId === calSowId),
+  )
+  function pickView(next: GestationView) {
+    setView(next)
+    setViewPicked(true)
+    setHeatTask(null)
+    setCalFocus(null)
+    if (next !== 'gestation') setDueFilter('all')
+  }
+  // Nearest farrowing on top (overdue sows have the earliest dates, so they
+  // come first) — same order as Mobile and the Farrowing page.
+  const confirmed = useMemo(
+    () =>
+      activeBreedings
+        .filter((b) => b.pregnancyStatus === 'confirmed')
+        .sort((a, b) => a.expectedFarrowingDate.localeCompare(b.expectedFarrowingDate)),
+    [activeBreedings],
+  )
+
+  // In Gestation after the Who farrows chips and a stat card's filter.
+  const shownConfirmed = confirmed.filter((b) => {
+    if (calSowId) return b.sowId === calSowId
+    if (farrowFilter === 'caretaker' && !b.farrowingCaretakerId) return false
+    if (farrowFilter === 'owner' && b.farrowingCaretakerId) return false
+    const d = daysUntilFarrowing(b.expectedFarrowingDate)
+    if (dueFilter === 'near') return d >= 0 && d <= 7
+    if (dueFilter === 'overdue') return d < 0
+    return true
+  })
+
 
   /** Her care, just her (Vaccination & Care), with the way back here. */
   function openCareFor(sowId: string) {
@@ -612,7 +634,7 @@ export function GestationPage() {
   }
 
   // Opened from a heat check task: only her card, a clean page.
-  const focused = Boolean(heatTask) && shownView === 'awaiting'
+  const focused = (Boolean(heatTask) && shownView === 'awaiting') || Boolean(calSowId)
 
   return (
     <div className="min-h-full bg-neutral-50">
@@ -696,6 +718,34 @@ export function GestationPage() {
               )
             })()}
           </div>
+        </div>
+      ) : calSowId && calFocus ? (
+        <div data-testid="cal-focus-header" className="border-b border-neutral-200 bg-white px-8 pb-5 pt-6">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              data-testid="gestation-back-to-calendar"
+              onClick={() => navigate('/calendar', { state: calendarReturnState(calFocus.back) })}
+              className="flex items-center gap-1.5 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+            >
+              <ArrowLeft className="size-4" />
+              {t('backToCalendar')}
+            </button>
+            <ViewAllSowsButton
+              testId="gestation-view-all"
+              onClick={() => {
+                const sowId = calSowId
+                setView(shownView)
+                setViewPicked(true)
+                setCalFocus(null)
+                flashElement(`[data-sow-id="${sowId}"]`)
+              }}
+            />
+          </div>
+          <h1 className="mb-1 text-2xl font-bold text-neutral-900">
+            {sows.find((sw) => sw.id === calSowId)?.tagId ?? t('navHome')}
+          </h1>
+          <p className="text-sm text-neutral-500">{t('gestationPageSubtitle')}</p>
         </div>
       ) : (
         <>
@@ -828,7 +878,7 @@ export function GestationPage() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    {afterFarrowing.map(({ breeding, sow }) => (
+                    {afterFarrowing.filter(({ sow }) => !calSowId || sow.id === calSowId).map(({ breeding, sow }) => (
                       <AfterFarrowingCard
                         key={breeding.id}
                         breeding={breeding}
@@ -916,7 +966,7 @@ export function GestationPage() {
                   <>
                   {/* Who farrows — only when the farm has a caretaker (or one
                       already has a farrowing). Same chips as the Calendar's. */}
-                  {(caretakers.some((c) => c.status === 'active') || confirmed.some((b) => b.farrowingCaretakerId)) && (
+                  {!calSowId && (caretakers.some((c) => c.status === 'active') || confirmed.some((b) => b.farrowingCaretakerId)) && (
                     <div data-testid="farrow-filter" className="mb-4 flex flex-wrap items-center gap-2">
                       <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
                         {t('whoFarrowsLabel')}

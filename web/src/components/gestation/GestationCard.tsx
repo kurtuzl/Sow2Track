@@ -380,6 +380,7 @@ export function GestationCard({
 
   return (
     <div
+      data-sow-id={breeding.sowId}
       data-testid="gestation-card"
       className="relative flex h-full flex-col overflow-hidden rounded-2xl border border-neutral-100 bg-white p-4 pt-5 shadow-sm transition-all hover:shadow-md"
     >

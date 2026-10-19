@@ -36,6 +36,7 @@ import 'widgets/owner_work_card.dart';
 import 'widgets/task_card.dart';
 import 'widgets/task_category_dropdown.dart';
 import 'widgets/task_stat_cards.dart';
+import 'widgets/task_due_line.dart' show heatTaskWindowOf;
 import '../pregnancy_check/heat_task_screen.dart';
 import '../shared/widgets/lucide_icons.dart';
 
@@ -70,6 +71,7 @@ class TasksScreen extends StatefulWidget {
     super.key,
     this.initialOpenTaskId,
     this.openedFromNotification = false,
+    this.showBack = false,
     this.initialOpenPlanId,
     this.openedFromCareNotification = false,
   });
@@ -93,6 +95,9 @@ class TasksScreen extends StatefulWidget {
   /// message) from "opened normally" (say nothing), which a null
   /// [initialOpenTaskId] alone can't tell apart.
   final bool openedFromNotification;
+
+  /// Opened from a Calendar card: ← (top-left) goes back to it.
+  final bool showBack;
 
   @override
   State<TasksScreen> createState() => _TasksScreenState();
@@ -558,12 +563,15 @@ class _TasksScreenState extends State<TasksScreen> {
       _Filter.all => c.activeTasks,
       _Filter.dueToday => [
         for (final t in c.activeTasks)
-          if (isTaskDueToday(t)) t,
+          if (isTaskDueToday(t, heatTaskWindowOf(context, t))) t,
       ],
-      _Filter.missing => c.missingTasks,
+      _Filter.missing => [
+        for (final t in c.activeTasks)
+          if (isTaskOverdue(t, heatTaskWindowOf(context, t))) t,
+      ],
       _Filter.upcoming => [
         for (final t in c.activeTasks)
-          if (isTaskUpcoming(t)) t,
+          if (isTaskUpcoming(t, heatTaskWindowOf(context, t))) t,
       ],
       _Filter.completed => c.completedTasks,
     };
@@ -585,6 +593,7 @@ class _TasksScreenState extends State<TasksScreen> {
 
     return AppScaffold(
       currentRoute: '/tasks',
+      showBack: widget.showBack,
       body: RefreshIndicator(
         onRefresh: () => c.load(silent: true),
         child: ListView(
@@ -601,11 +610,11 @@ class _TasksScreenState extends State<TasksScreen> {
             ),
             TaskStatCards(
               dueToday:
-                  c.activeTasks.where(isTaskDueToday).length +
+                  c.activeTasks.where((t) => isTaskDueToday(t, heatTaskWindowOf(context, t))).length +
                   count(WorkState.dueToday),
-              overdue: c.missingTasks.length + count(WorkState.overdue),
+              overdue: c.activeTasks.where((t) => isTaskOverdue(t, heatTaskWindowOf(context, t))).length + count(WorkState.overdue),
               upcoming:
-                  c.activeTasks.where(isTaskUpcoming).length +
+                  c.activeTasks.where((t) => isTaskUpcoming(t, heatTaskWindowOf(context, t))).length +
                   count(WorkState.upcoming),
               completed: c.completedTasks.length + count(WorkState.completed),
               selected: _statFor(_filter),
@@ -845,7 +854,7 @@ class _TasksScreenState extends State<TasksScreen> {
                     completionSummary: task.completed
                         ? completionLine(task)
                         : '',
-                    overdue: c.isOverdue(task),
+                    overdue: isTaskOverdue(task, heatTaskWindowOf(context, task)),
                     busy: _busy.contains(task.id),
                     onToggle: () => _toggle(c, task),
                     onEdit: () => openEditTaskSheet(context, task),

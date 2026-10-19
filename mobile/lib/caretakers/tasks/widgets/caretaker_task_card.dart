@@ -9,6 +9,7 @@ import '../../../models/sow.dart';
 import '../../../models/task.dart';
 import '../../../tasks/widgets/task_card_parts.dart';
 import '../../../tasks/widgets/task_due_line.dart';
+import '../../../tasks/widgets/task_stat_cards.dart' show isTaskDueToday;
 import '../../../tasks/widgets/vax_plan_task.dart';
 import '../../../shared/widgets/health_icon.dart';
 
@@ -101,7 +102,11 @@ class CaretakerTaskCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final completed = task.completed;
     final showRed = !completed && overdue;
-    final dueToday = !completed && !overdue && task.dueDate == todayString();
+    // A Heat Check task: due any day in its window.
+    final win = heatTaskWindowOf(context, task);
+    final dueToday = win != null
+        ? !overdue && isTaskDueToday(task, win)
+        : !completed && !overdue && task.dueDate == todayString();
     final completionLine = completed ? _completionLine(context) : '';
     final assignedByOwner =
         task.assignedTo != null && task.createdBy != currentUid;

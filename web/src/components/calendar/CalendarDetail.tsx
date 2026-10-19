@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react'
-import { X, type LucideIcon } from 'lucide-react'
+import { ArrowRight, X, type LucideIcon } from 'lucide-react'
 
 /**
  * The one layout every Calendar detail window uses (vaccine / care, task,
@@ -156,5 +156,21 @@ export function DetailRow({
       <dt className="text-neutral-500">{label}</dt>
       <dd className={`min-w-0 break-words ${valueClass}`}>{children}</dd>
     </div>
+  )
+}
+
+/** "Open in Breeding & Farrowing →" — under the details: her page, just
+ *  her, with "← Back to Calendar". */
+export function OpenInLink({ label, onClick, testId }: { label: string; onClick: () => void; testId?: string }) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onClick}
+      className="mt-3 flex items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:text-emerald-900"
+    >
+      {label}
+      <ArrowRight className="size-4" aria-hidden="true" />
+    </button>
   )
 }

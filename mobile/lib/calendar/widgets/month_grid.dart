@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../calendar_event.dart' show HeatDayLines;
 
 /// The calendar days for [month] — leading `null`s for the weekday offset of the
 /// 1st, then `1..daysInMonth`. Matches Figma `Calendar.tsx`: no leading/trailing
@@ -48,9 +49,9 @@ class MonthGrid extends StatelessWidget {
   /// and a small ✓ marks the day instead (tap it to see them in the list).
   final bool Function(int day)? doneForDay;
 
-  /// True when [day] is inside an open heat check window — a short yellow
-  /// line under the date (the window is listed once when a day is tapped).
-  final bool Function(int day)? heatForDay;
+  /// [day]'s heat check lines — one per sow in her window, a dot on her
+  /// last day (the windows are listed when a day is tapped).
+  final HeatDayLines Function(int day)? heatForDay;
 
   /// Day-of-month currently selected, or null when nothing is selected.
   final int? selectedDay;
@@ -82,7 +83,7 @@ class MonthGrid extends StatelessWidget {
                       isSelected: day == selectedDay,
                       dots: dotsForDay(day),
                       done: doneForDay?.call(day) ?? false,
-                      heat: heatForDay?.call(day) ?? false,
+                      heat: heatForDay?.call(day),
                       onTap: onDayTap == null ? null : () => onDayTap!(day),
                     ),
             ),
@@ -133,7 +134,7 @@ class _DayCell extends StatelessWidget {
     required this.isSelected,
     required this.dots,
     this.done = false,
-    this.heat = false,
+    this.heat,
     required this.onTap,
   });
 
@@ -145,8 +146,8 @@ class _DayCell extends StatelessWidget {
   /// The day had completed tasks — shown as a tiny ✓ after the dots.
   final bool done;
 
-  /// Inside an open heat check window: a short yellow line under the date.
-  final bool heat;
+  /// Its heat check lines (null — no heat windows this month).
+  final HeatDayLines? heat;
   final VoidCallback? onTap;
 
   /// Tailwind `emerald-400` — Figma's selected-day ring colour. Matches
@@ -185,15 +186,10 @@ class _DayCell extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 2),
-            Container(
-              key: heat ? ValueKey('dayHeat-$day') : null,
-              width: 22,
-              height: 3,
-              decoration: BoxDecoration(
-                color: heat ? (isToday ? AppColors.white : AppColors.amber500) : Colors.transparent,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
+            if (heat != null && heat!.lanes.isNotEmpty)
+              HeatDayLinesView(day: day, lines: heat!, color: AppColors.amber500, isToday: isToday)
+            else
+              const SizedBox(height: 3),
             const SizedBox(height: 2),
             SizedBox(
               height: 9,
@@ -228,6 +224,70 @@ class _DayCell extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A day's heat check lines — one thin line per sow in her window (each keeps
+/// her own row across the week), a dot on her last day, "+N" past the
+/// lanes shown. Shared by the Owner's and the Caretaker's month grid.
+class HeatDayLinesView extends StatelessWidget {
+  const HeatDayLinesView({
+    super.key,
+    required this.day,
+    required this.lines,
+    required this.color,
+    required this.isToday,
+  });
+
+  final int day;
+  final HeatDayLines lines;
+  final Color color;
+  final bool isToday;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = isToday ? AppColors.white : color;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (i, slot) in lines.lanes.indexed)
+          Padding(
+            padding: EdgeInsets.only(top: i == 0 ? 0 : 4, left: 3, right: 3),
+            child: SizedBox(
+              height: 6,
+              child: slot == null
+                  ? null
+                  : Row(
+                      key: ValueKey('dayHeat-$day-$i'),
+                      children: [
+                        Expanded(
+                          child: Container(
+                            height: 2.5,
+                            decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2)),
+                          ),
+                        ),
+                        // Her last day.
+                        if (slot) ...[
+                          const SizedBox(width: 1),
+                          Container(
+                            key: ValueKey('dayHeatLast-$day-$i'),
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+                          ),
+                        ],
+                      ],
+                    ),
+            ),
+          ),
+        if (lines.more > 0)
+          Text(
+            '+${lines.more}',
+            key: ValueKey('dayHeatMore-$day'),
+            style: TextStyle(fontSize: 8, height: 1.1, fontWeight: FontWeight.w700, color: c),
+          ),
+      ],
     );
   }
 }

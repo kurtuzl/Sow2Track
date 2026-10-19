@@ -23,9 +23,14 @@ class CalendarEventList extends StatelessWidget {
     required this.onTap,
     this.onClear,
     this.assigneeName,
+    this.selectedDay,
   });
 
   final String heading;
+
+  /// The picked day (YYYY-MM-DD), or null: everything for it sits under the
+  /// heading (no date groups), and a heat window says how many days are left.
+  final String? selectedDay;
 
   /// Already filtered by the active category (and, if selected, the day) and
   /// sorted for display.
@@ -47,10 +52,11 @@ class CalendarEventList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Open events grouped by date, dates ascending (stable within a date).
+    // Open events grouped by date, dates ascending (stable within a date) —
+    // one group with no date heading when a day is picked.
     final byDate = <String, List<CalEvent>>{};
     for (final e in _activeEvents) {
-      byDate.putIfAbsent(e.date, () => []).add(e);
+      byDate.putIfAbsent(selectedDay ?? e.date, () => []).add(e);
     }
     final dates = byDate.keys.toList()..sort();
 
@@ -114,6 +120,7 @@ class CalendarEventList extends StatelessWidget {
         else ...[
           for (final (i, date) in dates.indexed) ...[
             if (i > 0) const SizedBox(height: 16),
+            if (selectedDay == null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
@@ -128,7 +135,7 @@ class CalendarEventList extends StatelessWidget {
             ),
             for (final (j, e) in byDate[date]!.indexed) ...[
               if (j > 0) const SizedBox(height: 8),
-              _EventCard(event: e, onTap: () => onTap(e), assigneeName: assigneeName?.call(e)),
+              _EventCard(event: e, onTap: () => onTap(e), assigneeName: assigneeName?.call(e), day: selectedDay),
             ],
           ],
           if (_completedEvents.isNotEmpty) ...[
@@ -171,9 +178,12 @@ bool _isOverdue(CalEvent event) => calendarEventOverdue(event);
 /// (the task title / category), and the time · assignee line. Overdue cards
 /// are tinted red; completed ones are muted and struck through.
 class _EventCard extends StatelessWidget {
-  const _EventCard({required this.event, required this.onTap, this.assigneeName});
+  const _EventCard({required this.event, required this.onTap, this.assigneeName, this.day});
 
   final CalEvent event;
+
+  /// The picked day: an open heat window there says how many days are left.
+  final String? day;
   final VoidCallback onTap;
   final String? assigneeName;
 
@@ -199,6 +209,19 @@ class _EventCard extends StatelessWidget {
         : (event.sowNumber != null ? event.title : context.t(cfg.labelKey));
     final time = event.time;
     final timeText = time != null && time.isNotEmpty ? formatTimeString12h(time) : context.t('allDayLabel');
+    // Her window, on the picked day: "3 days left" / "Last day" (+ a task's reminder time).
+    final h = event.heat;
+    final left = day != null && h != null && isOpenHeatWindow(event)
+        ? (parseDate(h.to)!.difference(parseDate(day!)!).inDays)
+        : null;
+    final whenText = left == null || left < 0
+        ? timeText
+        : [
+            left == 0
+                ? context.t('heatBarLastDay')
+                : context.t(left == 1 ? 'heatDaysLeftOne' : 'heatDaysLeftMany', {'n': left}),
+            if (time != null && time.isNotEmpty) formatTimeString12h(time),
+          ].join(' · ');
 
     final (Color bg, Color border) = overdue
         ? (AppColors.red50, AppColors.red200)
@@ -327,8 +350,8 @@ class _EventCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         assigneeName != null
-                            ? '$timeText · ${context.t('assignedToLabel', {'name': assigneeName!})}'
-                            : timeText,
+                            ? '$whenText · ${context.t('assignedToLabel', {'name': assigneeName!})}'
+                            : whenText,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 12, color: AppColors.neutral400),

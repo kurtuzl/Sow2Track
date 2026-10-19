@@ -287,14 +287,19 @@ export function SettingsPage() {
                 return (
                   <div
                     key={farm.id}
-                    className={`flex items-center gap-3 p-4 ${
+                    className={`relative flex items-center gap-3 p-4 ${
                       idx !== farms.length - 1 ? 'border-b border-neutral-100' : ''
-                    } ${isArchived ? 'opacity-50' : ''}`}
+                    } ${menuOpenId === farm.id ? 'z-20' : ''}`}
                   >
-                    <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50">
+                    {/* An archived farm is faded — its name, not its menu. */}
+                    <div
+                      className={`flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50 ${
+                        isArchived ? 'opacity-50' : ''
+                      }`}
+                    >
                       <FarmIcon className="size-5 text-emerald-600" />
                     </div>
-                    <div className="min-w-0 flex-1">
+                    <div className={`min-w-0 flex-1 ${isArchived ? 'opacity-50' : ''}`}>
                       <div className="flex items-center gap-2">
                         <span className="truncate font-medium text-neutral-900">
                           {farm.name}
@@ -344,14 +349,18 @@ export function SettingsPage() {
                           aria-haspopup="menu"
                           aria-expanded={menuOpenId === farm.id}
                           title={t('moreActions')}
-                          className="rounded-lg p-1.5 text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-600"
+                          className={`rounded-lg p-1.5 transition-colors ${
+                            menuOpenId === farm.id
+                              ? 'bg-neutral-100 text-neutral-700'
+                              : 'text-neutral-400 hover:bg-neutral-100 hover:text-neutral-600'
+                          }`}
                         >
                           <MoreVertical className="size-4" />
                         </button>
                         {menuOpenId === farm.id && (
                           <div
                             role="menu"
-                            className="absolute right-0 top-full z-10 mt-1 w-44 overflow-hidden rounded-2xl border border-neutral-200 bg-white py-1 shadow-lg"
+                            className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-neutral-200 bg-white p-1 shadow-xl"
                           >
                             <button
                               type="button"
@@ -360,7 +369,7 @@ export function SettingsPage() {
                                 setMenuOpenId(null)
                                 setEditing(farm)
                               }}
-                              className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-neutral-700 transition-colors hover:bg-neutral-50"
+                              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-100"
                             >
                               <Pencil className="size-4" />
                               {t('edit')}
@@ -374,7 +383,7 @@ export function SettingsPage() {
                                   setMenuOpenId(null)
                                   void handleRestore(farm.id)
                                 }}
-                                className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-blue-600 transition-colors hover:bg-blue-50"
+                                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50"
                               >
                                 <RotateCcw className="size-4" />
                                 {t('restore')}
@@ -390,7 +399,7 @@ export function SettingsPage() {
                                   setMenuOpenId(null)
                                   setArchivingId(farm.id)
                                 }}
-                                className={`flex w-full items-center gap-3 px-4 py-2.5 text-sm transition-colors ${
+                                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                                   canArchive
                                     ? 'text-amber-600 hover:bg-amber-50'
                                     : 'cursor-not-allowed text-amber-200'
@@ -404,6 +413,7 @@ export function SettingsPage() {
                             {/* Delete does not require archiving first — it is
                                 always available; the backend still refuses
                                 unless the farm has zero remaining records. */}
+                            <div className="my-1 h-px bg-neutral-100" aria-hidden="true" />
                             <button
                               type="button"
                               role="menuitem"
@@ -411,7 +421,7 @@ export function SettingsPage() {
                                 setMenuOpenId(null)
                                 openDeleteDialog(farm.id)
                               }}
-                              className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-red-600 transition-colors hover:bg-red-50"
+                              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
                             >
                               <Trash2 className="size-4" />
                               {t('delete')}
